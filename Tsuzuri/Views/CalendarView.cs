@@ -600,8 +600,9 @@ namespace Tsuzuri.Views
                 laneGrid.Children.Add(bar);
             }
 
-            // 日ごとに、その日に帯がある一番下の段の次の段（帯が無ければ 0）。積みはそこから置き、最後の Auto の行まで掛ける。
-            // その日の列のそれより下の段には帯が無いので重ならず、足りない高さは Auto の行が受け持つ
+            // 日ごとに、その日に帯がある一番下の段の次の段（帯が無ければ 0）。積みは最後の Auto の行に置き、上の余白を負にしてその段まで引き上げる
+            // （その日の列のそれより下の段には帯が無いので重ならない。Auto の行の高さは、積みの高さから引き上げた分を引いた残りの、日ごとの最大になる）。
+            // 積みをその段から Auto の行まで掛けると、掛けた範囲の高さが固定の高さの段にも配られ、ほかの日の帯が2倍の高さになった（2026-11-28）
             var used = new int[7];
             foreach (var entry in placed)
                 for (var c = entry.Item3; c <= entry.Item4; c++)
@@ -613,8 +614,8 @@ namespace Tsuzuri.Views
                 var stack = new StackPanel { VerticalAlignment = VerticalAlignment.Top };
                 foreach (var occ in singles[d]) stack.Children.Add(BuildBar(occ, weekStart, weekEnd, true));
                 if (d == newColumn) stack.Children.Add(NewBox());
-                Grid.SetRow(stack, used[d]);
-                Grid.SetRowSpan(stack, laneEnds.Count - used[d] + 1);
+                stack.Margin = new Thickness(0, -(laneEnds.Count - used[d]) * LaneHeight, 0, 0);
+                Grid.SetRow(stack, laneEnds.Count);
                 Grid.SetColumn(stack, d);
                 laneGrid.Children.Add(stack);
             }

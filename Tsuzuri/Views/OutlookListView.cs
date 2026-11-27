@@ -88,6 +88,9 @@ namespace Tsuzuri.Views
         /// <summary>「更新」を押した。</summary>
         public event Action RefreshRequested;
 
+        /// <summary>「送受信」を押した（Outlook の「すべて送受信」を始める）。</summary>
+        public event Action SendReceiveRequested;
+
         /// <summary>一番下の「Outlook で AI にいつも伝えること」を押した（メモ帳で開く。OfficeNotes）。</summary>
         public event Action NotesRequested;
 
@@ -118,12 +121,34 @@ namespace Tsuzuri.Views
                 var requested = RefreshRequested;
                 if (requested != null) requested();
             };
-            DockPanel.SetDock(refresh, Dock.Right);
+            // 「送受信」（2026-11-27。利用者の判断）。「更新」と同じ矢印の形の字だと見分けにくいので、字で書く
+            var sync = new Button
+            {
+                Content = "送受信",
+                FontSize = 12,
+                Padding = new Thickness(6, 2, 6, 2),
+                Margin = new Thickness(0, 0, 2, 0),
+                Focusable = false,
+                VerticalAlignment = VerticalAlignment.Center,
+                ToolTip = SyncTip,
+            };
+            if (style != null) sync.Style = style;
+            sync.Click += delegate
+            {
+                var requested = SendReceiveRequested;
+                if (requested != null) requested();
+            };
+            _sync = sync;
+
+            var buttons = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            buttons.Children.Add(sync);
+            buttons.Children.Add(refresh);
+            DockPanel.SetDock(buttons, Dock.Right);
 
             var head = new DockPanel { Margin = new Thickness(12, 0, 6, 0), Height = 28 };
             _head = head;
-            _refresh = refresh;
-            head.Children.Add(refresh);
+            _refresh = buttons;
+            head.Children.Add(buttons);
             head.Children.Add(title);
             DockPanel.SetDock(head, Dock.Top);
             Children.Add(head);
@@ -168,12 +193,23 @@ namespace Tsuzuri.Views
         }
 
         private DockPanel _head;
-        private Button _refresh;
+        private StackPanel _refresh;
+        private Button _sync;
+
+        private const string SyncTip = "Outlook の「すべて送受信」（F9 と同じ）。送信トレイのメールも送られる。\n送受信は Outlook の裏で進むので、少しおいて開いているフォルダのメールを読み直す";
+
+        /// <summary>送受信の最中か（ボタンを押せなくし、そのことを出す）。</summary>
+        public void SetSyncing(bool syncing)
+        {
+            _sync.IsEnabled = !syncing;
+            _sync.Content = syncing ? "送受信中…" : "送受信";
+            _sync.ToolTip = syncing ? "送受信を始めました。少しおいて、開いているフォルダのメールを読み直します" : SyncTip;
+        }
 
         /// <summary>
-        /// 見出しの段（題と「更新」）を外し、「更新」のボタンを返す（OfficeTabs がタブの段に置く。2026-11-26。Excel と Outlook をタブで切り替えるため）。
+        /// 見出しの段（題と「送受信」「更新」）を外し、「送受信」「更新」のボタンの並びを返す（OfficeTabs がタブの段に置く。2026-11-26。Excel と Outlook をタブで切り替えるため）。
         /// </summary>
-        public Button DetachHead()
+        public FrameworkElement DetachHead()
         {
             Children.Remove(_head);
             _head.Children.Remove(_refresh);

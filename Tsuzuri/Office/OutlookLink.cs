@@ -106,6 +106,7 @@ namespace Tsuzuri.Office
             _changed = changed;
             View = new OutlookListView();
             View.RefreshRequested += () => Refresh(true);
+            View.SendReceiveRequested += SendAndReceive;
             View.RowClicked += Choose;
             View.MailClicked += ChooseMail;
             View.BodyClicked += CloseBody;
@@ -151,6 +152,60 @@ namespace Tsuzuri.Office
             {
                 _reading = false;
                 Show("Outlook を読めませんでした");
+            });
+        }
+
+        /// <summary>送受信を始めてから、開いているフォルダのメールを読み直すまでの間（秒）。終わった知らせが無いので、2回読み直す。</summary>
+        private static readonly int[] SyncRereads = { 8, 25 };
+
+        private bool _syncing;
+
+        /// <summary>
+        /// 「送受信」: Outlook の「すべて送受信」を始め、少しおいて開いているフォルダのメールを読み直す（2026-11-27。利用者の判断。画面からだけ）。
+        /// 読み直すあいだはボタンを押せなくする（何度も押して読み直しを重ねないように）。
+        /// </summary>
+        private void SendAndReceive()
+        {
+            if (_syncing) return;
+            _syncing = true;
+            View.SetSyncing(true);
+            var dispatcher = View.Dispatcher;
+            Action done = () =>
+            {
+                _syncing = false;
+                View.SetSyncing(false);
+            };
+            Enqueue(() =>
+            {
+                string problem;
+                var started = OutlookBridge.SendAndReceive(15000, out problem);
+                dispatcher.BeginInvoke(new Action(() =>
+                {
+                    if (!started)
+                    {
+                        done();
+                        View.Notice("送受信を始められませんでした: " + UserText(problem));
+                        return;
+                    }
+                    var step = 0;
+                    var timer = new DispatcherTimer(DispatcherPriority.Background, dispatcher) { Interval = TimeSpan.FromSeconds(SyncRereads[0]) };
+                    timer.Tick += delegate
+                    {
+                        foreach (var folder in _pages.Keys.ToList()) LoadMails(folder, true);
+                        if (++step < SyncRereads.Length)
+                        {
+                            timer.Interval = TimeSpan.FromSeconds(SyncRereads[step] - SyncRereads[step - 1]);
+                            return;
+                        }
+                        timer.Stop();
+                        done();
+                    };
+                    timer.Start();
+                }));
+            }, () =>
+            {
+                done();
+                View.Notice("送受信を始められませんでした");
             });
         }
 

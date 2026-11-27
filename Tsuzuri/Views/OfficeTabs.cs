@@ -8,13 +8,13 @@ namespace Tsuzuri.Views
 {
     /// <summary>
     /// Excel の一覧と Outlook の一覧を、タブで切り替えて出す（2026-11-26。利用者の判断。Tsuzuri と AiLink で同じファイルを使う。AiLink はリンクしてコンパイルする）。
-    /// 上の段の左に「Excel」「Outlook」のタブ、右に今出している一覧の「更新」。それぞれの一覧の見出しの段は外して、ここに置く（DetachHead）。
+    /// 上の段の左に「Excel」「Outlook」のタブ、右に今出している一覧の「更新」（Outlook は「送受信」も）。それぞれの一覧の見出しの段は外して、ここに置く（DetachHead）。
     /// 選んでいるシート・フォルダは、出していないほうも覚えたまま（タブは見た目を切り替えるだけ）。初めは Excel。
     /// </summary>
     public sealed class OfficeTabs : DockPanel
     {
         private readonly UIElement[] _views;
-        private readonly Button[] _refresh;
+        private readonly FrameworkElement[] _refresh;
         private readonly TextBlock[] _tabs;
         private int _current = -1;
 
@@ -24,7 +24,7 @@ namespace Tsuzuri.Views
         public OfficeTabs(ExcelListView excel, OutlookListView outlook)
         {
             _views = new UIElement[] { excel, outlook };
-            _refresh = new[] { excel.DetachHead(), outlook.DetachHead() };
+            _refresh = new FrameworkElement[] { excel.DetachHead(), outlook.DetachHead() };
             _tabs = new[] { Tab("Excel", 0), Tab("Outlook", 1) };
 
             var strip = new DockPanel { Margin = new Thickness(6, 0, 6, 0), Height = 30 };

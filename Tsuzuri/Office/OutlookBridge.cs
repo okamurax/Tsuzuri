@@ -671,6 +671,39 @@ namespace Tsuzuri.Office
             }
         }
 
+        /// <summary>
+        /// Outlook の「すべて送受信」（F9 と同じ。NameSpace.SendAndReceive）を始める（2026-11-27。利用者の判断。画面のボタンからだけで、AI からはしない。送信トレイのメールが実際に送られるため）。
+        /// 始めるとすぐ戻り、送受信は Outlook の裏で進む（終わった知らせは無い）。始められなければ false（problem にわけ）。
+        /// </summary>
+        public static bool SendAndReceive(int timeout, out string problem)
+        {
+            var started = false;
+            string why = null;
+            var outcome = RunSta(() => started = SendAndReceiveCore(out why), timeout, 2000);
+            problem = outcome == Outcome.Done ? why ?? Unknown : outcome == Outcome.Previous ? StillBusy : NotAnswering;
+            return outcome == Outcome.Done && started;
+        }
+
+        private static bool SendAndReceiveCore(out string problem)
+        {
+            problem = null;
+            using (var scope = new Scope())
+            {
+                var session = Session(scope, out problem);
+                if (session == null) return false;
+                try
+                {
+                    scope.Call(session, "SendAndReceive", false);   // false = 進み具合の画面を出さない
+                    return true;
+                }
+                catch (Exception ex)
+                {
+                    problem = Failure(ex);
+                    return false;
+                }
+            }
+        }
+
         /// <summary>1通を読み、ファイルに書く文を返す。読めなければ null（problem にわけ）。</summary>
         public static string Read(string folderPath, string entryId, int timeout, out string problem)
         {

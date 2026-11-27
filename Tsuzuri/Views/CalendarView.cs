@@ -60,8 +60,10 @@ namespace Tsuzuri.Views
         /// <summary>1日の予定に載せた・選んだときの地（マスの地は今日・偶数月・選んだ日で違うので、白を薄く重ねる）。</summary>
         private static readonly Brush PlainHover = Freeze(Color.FromArgb(0x1C, 0xFF, 0xFF, 0xFF));
         private static readonly Brush PlainSelected = Freeze(Color.FromArgb(0x2C, 0xFF, 0xFF, 0xFF));
-        private static readonly Brush EvenMonthFill = Freeze(Color.FromRgb(0x1A, 0x22, 0x37));   // 月の境が分かるよう、偶数月の地を少し変える
-        private static readonly Brush TodayFill = Freeze(Color.FromRgb(0x1F, 0x30, 0x55));       // 今日のマス（偶数月の地と見分けが付くように濃く）
+        // 月の境が分かるよう、奇数月は地（#161E32）より暗く、偶数月は明るくする（2026-11-27。利用者の希望。前は奇数月が地のまま、偶数月が #1A2237 で差が小さかった）
+        private static readonly Brush OddMonthFill = Freeze(Color.FromRgb(0x12, 0x19, 0x2A));
+        private static readonly Brush EvenMonthFill = Freeze(Color.FromRgb(0x1F, 0x29, 0x42));
+        private static readonly Brush TodayFill = Freeze(Color.FromRgb(0x23, 0x3A, 0x68));       // 今日のマス（偶数月の地と見分けが付くように濃く）
         private static readonly Brush TodayEdge = Freeze(Color.FromRgb(0x5D, 0x89, 0xEA));       // 今日のマスの枠と、日の数字の地（AccentText と同じ色）
         private static readonly Brush DropFill = Freeze(Color.FromArgb(0x60, 0x5D, 0x89, 0xEA));    // アウトラインから落とす先の日
         private static readonly Color FlashColor = Color.FromRgb(0x5D, 0x89, 0xEA);
@@ -646,7 +648,7 @@ namespace Tsuzuri.Views
 
         private static Brush BaseFill(DateTime date)
         {
-            return date == DateTime.Today ? TodayFill : date.Month % 2 == 0 ? EvenMonthFill : Brushes.Transparent;
+            return date == DateTime.Today ? TodayFill : date.Month % 2 == 0 ? EvenMonthFill : OddMonthFill;
         }
 
         // ---------------------------------------------------------------

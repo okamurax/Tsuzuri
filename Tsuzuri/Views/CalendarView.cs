@@ -490,7 +490,8 @@ namespace Tsuzuri.Views
             var row = new Grid { MinHeight = _weekHeights.TryGetValue(weekStart, out tall) ? Math.Max(_rowHeight, tall) : _rowHeight };
             for (var d = 0; d < 7; d++) row.ColumnDefinitions.Add(new ColumnDefinition());
             row.RowDefinitions.Add(new RowDefinition { Height = new GridLength(DayNumberHeight) });
-            for (var i = 0; i < lanes; i++) row.RowDefinitions.Add(new RowDefinition { Height = new GridLength(LaneHeight) });
+            // 段の高さは中身に合わせる（長い名前の予定は折り返すので、その段だけ高くなる。2026-11-27。利用者の希望）
+            for (var i = 0; i < lanes; i++) row.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto, MinHeight = LaneHeight });
             row.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star), MinHeight = 6 });
             var rowCount = row.RowDefinitions.Count;
 
@@ -835,7 +836,7 @@ namespace Tsuzuri.Views
             var found = Found(item);
             var text = new TextBlock
             {
-                TextTrimming = TextTrimming.CharacterEllipsis,
+                TextWrapping = TextWrapping.Wrap,   // 長い名前は切らずに折り返す（2026-11-27。利用者の希望）
                 VerticalAlignment = VerticalAlignment.Center,
                 Foreground = Resource("TextPrimary"),
                 Opacity = item.Title.Length > 0 && found ? 1 : 0.6,
@@ -870,7 +871,7 @@ namespace Tsuzuri.Views
             {
                 Child = text,
                 Margin = new Thickness(startsHere ? 3 : 0, 1, endsHere ? 3 : 0, 1),
-                Padding = new Thickness(6, 0, 6, 0),
+                Padding = new Thickness(6, 1, 6, 1),
                 CornerRadius = new CornerRadius(startsHere ? 3 : 0, endsHere ? 3 : 0, endsHere ? 3 : 0, startsHere ? 3 : 0),
                 Background = FlashFill(item, occ.Days > 1 ? MultiFill : SingleFill),
                 BorderBrush = selected ? Resource("AccentBrush") : Brushes.Transparent,

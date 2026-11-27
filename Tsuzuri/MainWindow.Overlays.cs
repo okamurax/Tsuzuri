@@ -59,6 +59,7 @@ namespace Tsuzuri
             // カレンダーとランチャーは、いつもどちらか一方だけ（2026-11-26。利用者の判断。前は別々に開け閉めして重ねていた）。カレンダーを出していれば閉じる
             // 閉じられなければ（予定の欄に読めない打ちかけがある）、ランチャーは出さない（前は出して、カレンダーがランチャーの奥に残っていた。2026-11-27 のレビュー）
             if (_calendar != null && !CloseCalendar()) return;
+            HideComExplorer();   // COM のエクスプローラともどれか1つだけ（2026-11-27）
 
             _launcher = new LauncherView(_settings, OpenFromLauncher, Status, folder =>
             {

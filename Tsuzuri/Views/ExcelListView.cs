@@ -9,7 +9,7 @@ using Tsuzuri.Office;
 namespace Tsuzuri.Views
 {
     /// <summary>
-    /// 開いている Excel の一覧（2026-11-24。利用者の考え。SPEC 4章・19章）。Tsuzuri では本文の右の COM のエクスプローラ（2026-11-27 まではランチャーのファイラーの下の段）、AiLink では左の列（Tsuzuri と AiLink で同じファイルを使う。AiLink はリンクしてコンパイルする。2026-11-26）。
+    /// 開いている Excel の一覧（2026-11-24。利用者の考え。SPEC 4章・19章）。Tsuzuri では本文の場所に重ねる COM のエクスプローラ（2026-11-27 まではランチャーのファイラーの下の段）、AiLink では左の列（Tsuzuri と AiLink で同じファイルを使う。AiLink はリンクしてコンパイルする。2026-11-26）。
     /// ブックを並べ、その下に字下げしてシートを並べる。選び方はエクスプローラーと同じ（2026-11-26。利用者の判断）: 押すとそれだけを選び（ほかは外れる）、
     /// Ctrl を押しながらだと足す・外す、Shift を押しながらだと前に押した所からの範囲。ブックの行は、そのブックのシート全部として扱う。何もない所を押すと全部外す。初めは何も選んでいない。
     /// 選んだブックとシート（名前だけ。中身は渡さない）が AI の欄の AI に渡り、AI への「このシート」になる（MainWindow.Excel.cs）。Excel の側は何も切り替えない。
@@ -93,6 +93,7 @@ namespace Tsuzuri.Views
             };
             DockPanel.SetDock(notes, Dock.Bottom);
             Children.Add(notes);
+            _notes = notes;
 
             _scroll.Content = _list;
             _scroll.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
@@ -114,6 +115,15 @@ namespace Tsuzuri.Views
 
         private DockPanel _head;
         private Button _refresh;
+
+        private TextBlock _notes;
+
+        /// <summary>一番下の「Excel で AI にいつも伝えること」の行の左の空き（Tsuzuri は本文の左下のつまみの板にかからないように広げる。2026-11-27）。</summary>
+        public void IndentNotes(double left)
+        {
+            var margin = _notes.Margin;
+            _notes.Margin = new Thickness(left, margin.Top, margin.Right, margin.Bottom);
+        }
 
         /// <summary>
         /// 見出しの段（題と「更新」）を外し、「更新」のボタンを返す（OfficeTabs がタブの段に置く。2026-11-26。Excel と Outlook をタブで切り替えるため）。

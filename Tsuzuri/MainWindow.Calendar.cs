@@ -63,7 +63,7 @@ namespace Tsuzuri
             if (_calendar == null && _drawing != null)
             {
                 Status("図エディタを出している間は、カレンダーを出せません。図を保存するか終了してから出してください");
-                if (_launcher == null) _drawing.View.FocusCanvas();   // 図エディタの上にランチャーを出していれば、キーボードはランチャーのまま
+                if (_launcher == null && !ComExplorerOpen) _drawing.View.FocusCanvas();   // 図エディタの上にランチャーか COM のエクスプローラを出していれば、キーボードはそのまま
                 return;
             }
 
@@ -75,6 +75,7 @@ namespace Tsuzuri
 
             // カレンダーとランチャーは、いつもどちらか一方だけ（2026-11-26。利用者の判断。前は別々に開け閉めして重ねていた）。ランチャーを出していれば閉じる
             if (_launcher != null) CloseLauncher();
+            HideComExplorer();   // COM のエクスプローラともどれか1つだけ（2026-11-27）
 
             var heights = ReadWeekHeights();
             _calendar = new CalendarView(ScheduleFilePath, Status, ScheduleHeadings, OpenScheduleLink,
@@ -461,6 +462,7 @@ namespace Tsuzuri
             }
             if (!CloseCalendar()) return;
             CloseLauncher();   // 奥にランチャーを出していれば、それも閉じて開いた先を見せる（ランチャーから開くとき・アウトラインのダブルクリックと同じ）
+            HideComExplorer();   // COM のエクスプローラも、ランチャーと同じく閉じて開いた先を見せる（2026-11-27）
 
             var mark = new HeadingBookmark { File = item.LinkFile, Page = item.LinkPage ?? string.Empty, Text = item.LinkHeading };
             OpenFileThen(item.LinkFile, (window, document) =>

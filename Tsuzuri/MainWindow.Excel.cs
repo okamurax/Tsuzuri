@@ -14,7 +14,7 @@ namespace Tsuzuri
     // MainWindow の一部: 開いている Excel を読み書きする（2026-11-24。利用者の考え。SPEC 19章・4章）。
     // ・Claude は、開いているブックのどのシートも読める・書ける（2026-11-25。利用者の判断。前は一覧で選んだ1つのシートだけ書けた）。
     //   AI に渡さない場所・https:// などの URL の場所・隠れたブックは扱わない（LAN の共有フォルダ・NAS は扱う）。書く前に、Claude が利用者の許可を取る（AI に渡す文で指示する）。保存は利用者がする。
-    // ・COM のエクスプローラ（本文の右の欄。2026-11-27 まではランチャーのファイラーの下の段）に、開いているブックとシートの一覧。選び方はエクスプローラーと同じ（押すとそれだけ・Ctrl で足す外す・Shift で範囲。ブックの行はシート全部。初めは何も選んでいない）。
+    // ・COM のエクスプローラ（本文の場所に重ねて出す。2026-11-27 まではランチャーのファイラーの下の段）に、開いているブックとシートの一覧。選び方はエクスプローラーと同じ（押すとそれだけ・Ctrl で足す外す・Shift で範囲。ブックの行はシート全部。初めは何も選んでいない）。
     //   選んだシートが、AI への「このシート」になる。話しかけるたびの今の状態に、選んだブックとシートの名前だけを書く（中身・Excel で前に出ているもの・保存したかは渡さない）。
     // ・Claude が範囲を指定して読む（excel.ps1 → パイプの excel-read）・書く（excel.ps1 -Write → パイプの excel-write）・COM の台本を動かす（excel.ps1 -Script → excel-script）。
     //   読むときは、ブック・シートを付けなければ、選んだシートが1つのときだけそのシート（2つ以上なら付けさせる）。書くときは、どちらも付けさせる
@@ -690,9 +690,10 @@ namespace Tsuzuri
         }
 
         // ---------------------------------------------------------------
-        // COM のエクスプローラ（2026-11-27。利用者の判断。本文の右に、本文と並べて出す Excel と Outlook の一覧。前はランチャーのファイラーの下の段）
-        // 本文の左下のつまみ（3つ目）・Alt+X で出し入れする。カレンダー・ランチャーとは別で、どれを出していても出せる（本文を覆わない）。
-        // 幅と、出していたかを覚える（次に起動したときも出す）。
+        // COM のエクスプローラ（2026-11-27。利用者の判断。Excel と Outlook の一覧。前はランチャーのファイラーの下の段）
+        // ランチャーと同じく本文の場所いっぱいに重ねる。カレンダー・ランチャーとはいつもどれか1つだけ（出すとほかは閉じる）。
+        // 同じ日に一度、本文の右に本文と並べて出す形にしたが、利用者の判断でほかと同じ挙動にそろえた。
+        // 本文の左下のつまみ（3つ目）・Alt+X で出し入れする。図エディタの上にも重ねられる（ランチャーと同じ）。外を押しても Esc でも閉じない。
         // ---------------------------------------------------------------
 
         /// <summary>COM のエクスプローラを出しているか。</summary>
@@ -705,49 +706,34 @@ namespace Tsuzuri
         {
             if (ComExplorerOpen) HideComExplorer();
             else ShowComExplorer();
-            _settings.ComExplorerOpen = ComExplorerOpen;
-            _settings.Save();
         }
 
         private void ShowComExplorer()
         {
             if (ComExplorerOpen) return;
+            // カレンダー・ランチャーとはどれか1つだけ。予定の欄に読めない打ちかけがあれば、カレンダーを閉じられないので出さない
+            if (_calendar != null && !CloseCalendar()) return;
+            if (_launcher != null) CloseLauncher();
             EnsureOfficeTabs();
             ComHost.Visibility = Visibility.Visible;
-            ComSplitter.Visibility = Visibility.Visible;
-            ComSplitterColumn.Width = new GridLength(4);
-            ComColumn.MinWidth = 240;
-            ComColumn.Width = new GridLength(_settings.ComExplorerWidth);
             PaintSideTabs();
             RefreshExcelList();
+            // 覆われたエディタにキー入力が届かないよう、フォーカスをこちらへ移す（ランチャーと同じ。組み版のあとで）
+            Dispatcher.BeginInvoke(new Action(delegate
+            {
+                if (ComExplorerOpen && !ComHost.IsKeyboardFocusWithin) System.Windows.Input.Keyboard.Focus(ComHost);
+            }), System.Windows.Threading.DispatcherPriority.Loaded);
         }
 
         private void HideComExplorer()
         {
             if (!ComExplorerOpen) return;
             var hadFocus = ComHost.IsKeyboardFocusWithin;
-            StoreComWidth();
             ComHost.Visibility = Visibility.Collapsed;
-            ComSplitter.Visibility = Visibility.Collapsed;
-            ComSplitterColumn.Width = new GridLength(0);
-            ComColumn.MinWidth = 0;
-            ComColumn.Width = new GridLength(0);
             PaintSideTabs();
-            // 中にキーボードがあったら、エディタへ戻す
+            // 中にキーボードがあったら、下（図エディタを出していればそれ、無ければエディタ）へ戻す
             if (hadFocus && _drawing != null) _drawing.View.FocusCanvas();
             else if (hadFocus && Active != null) Active.TextArea.Focus();
-        }
-
-        private void StoreComWidth()
-        {
-            if (ComColumn.ActualWidth < 240) return;
-            _settings.ComExplorerWidth = ComColumn.ActualWidth;
-        }
-
-        private void ComSplitter_DragCompleted(object sender, System.Windows.Controls.Primitives.DragCompletedEventArgs e)
-        {
-            StoreComWidth();
-            _settings.Save();
         }
 
         private void ComTab_Click(object sender, System.Windows.Input.MouseButtonEventArgs e)
@@ -767,6 +753,9 @@ namespace Tsuzuri
             _excelList.RowClicked += ChooseExcelRow;
             _excelList.EmptyClicked += ClearExcelChoices;
             // Excel と Outlook はタブで切り替える（2026-11-26。利用者の判断。MainWindow.Outlook.cs）。Outlook のタブを初めて出したときに読む
+            // 一番下の「〜で AI にいつも伝えること」を、本文の左下のつまみの板（幅 42・左の空き 8）にかからないよう右へずらす
+            _excelList.IndentNotes(60);
+            Outlook.View.IndentNotes(60);
             _officeTabs = new OfficeTabs(_excelList, Outlook.View);
             _officeTabs.Switched += index => { if (index == 1) Outlook.Refresh(false); };
             ComHost.Child = _officeTabs;

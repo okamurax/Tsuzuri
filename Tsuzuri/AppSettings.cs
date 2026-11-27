@@ -30,14 +30,6 @@ namespace Tsuzuri
         [DataMember(Name = "filerWidth")]
         public double FilerWidth { get; set; }
 
-        /// <summary>COM のエクスプローラ（本文の右の Excel・Outlook の一覧）の幅（2026-11-27。SPEC 4章）。</summary>
-        [DataMember(Name = "comExplorerWidth")]
-        public double ComExplorerWidth { get; set; }
-
-        /// <summary>COM のエクスプローラを出していたか（次に起動したときも出す）。</summary>
-        [DataMember(Name = "comExplorerOpen")]
-        public bool ComExplorerOpen { get; set; }
-
         /// <summary>右の AI の欄の幅（SPEC 19章）。</summary>
         [DataMember(Name = "aiWidth")]
         public double AiWidth { get; set; }
@@ -169,7 +161,6 @@ namespace Tsuzuri
 
             if (SidebarWidth < 110 || SidebarWidth > 2000) SidebarWidth = 190;
             if (FilerWidth < 180 || FilerWidth > 2000) FilerWidth = 300;
-            if (!(ComExplorerWidth >= 240 && ComExplorerWidth <= 2000)) ComExplorerWidth = 340;   // NaN もここで直す
             if (AiWidth < 200 || AiWidth > 4000) AiWidth = 560;
             if (!(SearchResultHeight >= 40 && SearchResultHeight <= 4000)) SearchResultHeight = 132;   // NaN もここで直す
             if (!(AiShellSplit >= 0.15 && AiShellSplit <= 0.85)) AiShellSplit = 0.6;   // NaN もここで直す

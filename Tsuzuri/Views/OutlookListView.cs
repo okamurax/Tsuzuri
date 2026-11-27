@@ -174,6 +174,7 @@ namespace Tsuzuri.Views
             };
             DockPanel.SetDock(notes, Dock.Bottom);
             Children.Add(notes);
+            _notes = notes;
 
             _scroll.Content = _list;
             _scroll.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
@@ -204,6 +205,15 @@ namespace Tsuzuri.Views
             _sync.IsEnabled = !syncing;
             _sync.Content = syncing ? "送受信中…" : "送受信";
             _sync.ToolTip = syncing ? "送受信を始めました。少しおいて、開いているフォルダのメールを読み直します" : SyncTip;
+        }
+
+        private TextBlock _notes;
+
+        /// <summary>一番下の「Outlook で AI にいつも伝えること」の行の左の空き（Tsuzuri は本文の左下のつまみの板にかからないように広げる。2026-11-27）。</summary>
+        public void IndentNotes(double left)
+        {
+            var margin = _notes.Margin;
+            _notes.Margin = new Thickness(left, margin.Top, margin.Right, margin.Bottom);
         }
 
         /// <summary>

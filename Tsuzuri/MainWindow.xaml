@@ -104,8 +104,6 @@
                 <ColumnDefinition x:Name="SidebarColumn" Width="190" MinWidth="110" />
                 <ColumnDefinition x:Name="SplitterColumn" Width="4" />
                 <ColumnDefinition x:Name="EditorColumn" Width="*" MinWidth="280" />
-                <ColumnDefinition x:Name="ComSplitterColumn" Width="0" />
-                <ColumnDefinition x:Name="ComColumn" Width="0" />
                 <ColumnDefinition x:Name="AiSplitterColumn" Width="0" />
                 <ColumnDefinition x:Name="AiColumn" Width="0" />
             </Grid.ColumnDefinitions>
@@ -261,21 +259,19 @@
                 </StackPanel>
             </Border>
 
-            <!-- AI の欄 (SPEC 19章)。「AI」で出し入れする。中は会話のタブごとの端末（Views/TerminalView。WebView2 の xterm.js と ConPTY）で、PowerShell の中で Claude Code が動く -->
             <!-- COM のエクスプローラ（2026-11-27。利用者の判断。Excel と Outlook の一覧をタブで切り替える。MainWindow.Excel.cs の ShowComExplorer）。
-                 本文の右に、本文と並べて出す（カレンダー・ランチャーのように本文を覆わない。本文を見ながらメールや表を扱えるように）。高さいっぱいを使う。
-                 本文の左下のつまみ（3つ目）・Alt+X で出し入れする。前はランチャーのファイラーの下の段だった -->
-            <GridSplitter x:Name="ComSplitter" Grid.Column="3" Width="4" Visibility="Collapsed"
-                          HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
-                          DragCompleted="ComSplitter_DragCompleted" />
-            <Border x:Name="ComHost" Grid.Column="4" Visibility="Collapsed"
+                 ランチャーと同じく本文の場所いっぱいに重ねる。カレンダー・ランチャーとはいつもどれか1つだけ（同じ日に、本文の右に並べる形から変えた）。
+                 本文の左下のつまみ（3つ目）・Alt+X で出し入れする。図エディタの上にも重ねられる（ランチャーと同じ） -->
+            <Border x:Name="ComHost" Grid.Column="2" Visibility="Collapsed" Panel.ZIndex="3"
+                    Focusable="True" FocusVisualStyle="{x:Null}"
                     Background="{StaticResource SidebarBackground}" />
 
+            <!-- AI の欄 (SPEC 19章)。「AI」で出し入れする。中は会話のタブごとの端末（Views/TerminalView。WebView2 の xterm.js と ConPTY）で、PowerShell の中で Claude Code が動く -->
             <!-- AI の欄の仕切り（2026-11-27）。GridSplitter だと両隣の列（COM のエクスプローラの列）を変えてしまうので、Thumb で AI の欄の幅だけを変える（本文の列が残りを取る） -->
-            <Thumb x:Name="AiSplitter" Grid.Column="5" Width="4" Visibility="Collapsed" Style="{StaticResource SplitterThumb}"
+            <Thumb x:Name="AiSplitter" Grid.Column="3" Width="4" Visibility="Collapsed" Style="{StaticResource SplitterThumb}"
                    DragDelta="AiSplitter_DragDelta" DragCompleted="AiSplitter_DragCompleted" MouseDoubleClick="AiSplitter_MouseDoubleClick" />
 
-            <Border x:Name="AiPane" Grid.Column="6" Visibility="Collapsed" Background="{StaticResource PageBackground}">
+            <Border x:Name="AiPane" Grid.Column="4" Visibility="Collapsed" Background="{StaticResource PageBackground}">
                 <DockPanel>
                     <!-- 上端の段。本文の検索欄の段と高さ・下の線をそろえる。会話（端末）のタブと「＋」（2026-10-26） -->
                     <Border DockPanel.Dock="Top" Height="32"

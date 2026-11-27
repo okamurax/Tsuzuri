@@ -14,7 +14,8 @@ namespace Tsuzuri
         // カレンダー・ランチャー・COM のエクスプローラのアイコンのボタンを縦に3つ並べた、浮いた小さな板を本文の左下に重ねる。見た目は Mattermost の左のチームの切り替えに寄せる。
         // 経緯（同じ日）: 左端の細い帯の真ん中から 14px 幅のつまみ（アイコンが見えなかった）→ 左下に重ねる面取りのつまみ（形がしっくりこない）→ 今の形。
         // どちらも押すたびに開け閉めし、外を押しても Esc でも閉じない（ランチャーもカレンダーに合わせた）。出しているもののつまみは色を付ける。
-        // カレンダーとランチャーはいつもどちらか一方だけ（2026-11-26。前は別々に開け閉めして重ねていた）。3つ目の COM のエクスプローラ（2026-11-27）は本文の右に並ぶので、どちらとも一緒に出せる。
+        // カレンダー・ランチャー・COM のエクスプローラは、いつもどれか1つだけ（2026-11-26 にカレンダーとランチャー。前は別々に開け閉めして重ねていた。
+        // 3つ目の COM のエクスプローラ（2026-11-27）は初め本文の右に並べていたが、同じ日にほかと同じく本文の場所に重ねる形にそろえた）。
         // つまみの色はそれぞれ自分を出しているかだけで決める。
         // 「見出し」とは呼ばない（文書の見出し・アウトラインの見出しと取り違えるため。レビューの指摘）。
         // 前は、カレンダーは帯の真ん中の持ち手（2026-11-23）、ランチャーは画面のタブの並びの一番右のボタンだった。
@@ -61,19 +62,20 @@ namespace Tsuzuri
         private void PaintSideTabs()
         {
             var launcherOpen = _launcher != null;
+            var comOpen = ComExplorerOpen;
 
             // 図エディタが見えている間は隠す（2026-11-25。利用者の判断。描くのに邪魔なので）。カレンダーは図エディタの間は出せず、ランチャーは Alt+L で出せる。
             // ランチャーを図エディタの上に出したときは、ランチャーを押して閉じられるように出す（ランチャーの左下）。
             // 前は、図エディタの間は窓の左端の下へ移していた（本文の列のままだと、キャンバスの中ほどにかかるため）
-            SideTabs.Visibility = _drawing != null && !launcherOpen ? Visibility.Collapsed : Visibility.Visible;
+            SideTabs.Visibility = _drawing != null && !launcherOpen && !comOpen ? Visibility.Collapsed : Visibility.Visible;   // COM のエクスプローラもランチャーと同じ
             PaintSideTab(CalendarTab, CalendarTabBack, CalendarTabBar, CalendarTabIcon, _calendar != null);
             PaintSideTab(LauncherTab, LauncherTabBack, LauncherTabBar, LauncherTabIcon, launcherOpen);
-            PaintSideTab(ComTab, ComTabBack, ComTabBar, ComTabIcon, ComExplorerOpen);
+            PaintSideTab(ComTab, ComTabBack, ComTabBar, ComTabIcon, comOpen);
 
             CalendarTab.ToolTip = _calendar == null ? "カレンダーを出す（Alt+C）。予定を週の行で下へずっと並べ、ここで直接打つ"
                 : "カレンダーを閉じる（Alt+C）";
             LauncherTab.ToolTip = launcherOpen ? "ランチャーを閉じる（Alt+L）" : "ランチャーを出す（Alt+L）。ランチャーとファイラーを本文の場所に重ねて出す";
-            ComTab.ToolTip = ComExplorerOpen ? "COM のエクスプローラを閉じる（Alt+X）" : "COM のエクスプローラを出す（Alt+X）。開いている Excel と Outlook の一覧を、本文の右に並べて出す";
+            ComTab.ToolTip = comOpen ? "COM のエクスプローラを閉じる（Alt+X）" : "COM のエクスプローラを出す（Alt+X）。開いている Excel と Outlook の一覧を、本文の場所に重ねて出す";
         }
 
         /// <summary>ふだんは地なしで薄い字、載せると地を付けて白、出しているものは青い地（AccentFill）に青いアイコンと左の縁の棒（Mattermost に寄せる）。</summary>

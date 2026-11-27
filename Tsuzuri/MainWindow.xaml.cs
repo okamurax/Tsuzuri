@@ -339,7 +339,6 @@ namespace Tsuzuri
 
             _aiRestorePending = false;
             if (RestoreAiTabs() && AiPane.Visibility != Visibility.Visible) ShowAiPane();
-            if (_settings.ComExplorerOpen) ShowComExplorer();   // 前に出していた COM のエクスプローラ（2026-11-27）
         }
 
         /// <summary>

@@ -67,7 +67,6 @@ namespace Tsuzuri.Views
         /// </summary>
         private static readonly Brush MonthLine = Freeze(Color.FromRgb(0x6A, 0x78, 0x98));
         private const double MonthLineWidth = 2;
-        private const double MonthLineGap = 2;   // 2重線の2本のあいだ（2026-11-27。利用者の希望。1本の太い線はださかった）
         private static readonly Brush TodayEdge = Freeze(Color.FromRgb(0x5D, 0x89, 0xEA));       // 今日のマスの枠と、日の数字の地（AccentText と同じ色）
         private static readonly Brush DropFill = Freeze(Color.FromArgb(0x60, 0x5D, 0x89, 0xEA));    // アウトラインから落とす先の日
         private static readonly Color FlashColor = Color.FromRgb(0x5D, 0x89, 0xEA);
@@ -546,21 +545,15 @@ namespace Tsuzuri.Views
                 var monthBottom = date.AddDays(7).Month != date.Month;
                 if (monthLeft || monthBottom)
                 {
-                    // 2重線: 境の上に1本、そのマスの内側へ隙間を空けてもう1本
-                    var inset = MonthLineWidth + MonthLineGap;
-                    for (var k = 0; k < 2; k++)
+                    var line = new Border
                     {
-                        var line = new Border
-                        {
-                            BorderBrush = MonthLine,
-                            BorderThickness = new Thickness(monthLeft ? MonthLineWidth : 0, 0, 0, monthBottom ? MonthLineWidth : 0),
-                            Margin = k == 0 ? new Thickness(0) : new Thickness(monthLeft ? inset : 0, 0, 0, monthBottom ? inset : 0),
-                            IsHitTestVisible = false,
-                        };
-                        Grid.SetColumn(line, d);
-                        Grid.SetRowSpan(line, rowCount);
-                        row.Children.Add(line);
-                    }
+                        BorderBrush = MonthLine,
+                        BorderThickness = new Thickness(monthLeft ? MonthLineWidth : 0, 0, 0, monthBottom ? MonthLineWidth : 0),
+                        IsHitTestVisible = false,
+                    };
+                    Grid.SetColumn(line, d);
+                    Grid.SetRowSpan(line, rowCount);
+                    row.Children.Add(line);
                 }
                 _cells[date] = cell;
 

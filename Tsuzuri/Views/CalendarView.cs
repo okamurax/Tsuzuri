@@ -490,9 +490,15 @@ namespace Tsuzuri.Views
             var row = new Grid { MinHeight = _weekHeights.TryGetValue(weekStart, out tall) ? Math.Max(_rowHeight, tall) : _rowHeight };
             for (var d = 0; d < 7; d++) row.ColumnDefinitions.Add(new ColumnDefinition());
             row.RowDefinitions.Add(new RowDefinition { Height = new GridLength(DayNumberHeight) });
-            // 段の高さは中身に合わせる（長い名前の予定は折り返すので、その段だけ高くなる。2026-11-27。利用者の希望）
-            for (var i = 0; i < lanes; i++) row.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto, MinHeight = LaneHeight });
+            row.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             row.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star), MinHeight = 6 });
+            // 帯の段は、上に寄せた別の Grid に並べる。段の高さは中身に合わせ、長い名前を折り返した段だけ高くなる（2026-11-27。利用者の希望）。
+            // 週の行の Grid に中身に合わせる段を直に置くと、広げた週の余りの高さが段に配られ、帯が伸びた（2026-11-27）
+            var laneGrid = new Grid { VerticalAlignment = VerticalAlignment.Top };
+            for (var d = 0; d < 7; d++) laneGrid.ColumnDefinitions.Add(new ColumnDefinition());
+            for (var i = 0; i < lanes; i++) laneGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto, MinHeight = LaneHeight });
+            Grid.SetRow(laneGrid, 1);
+            Grid.SetColumnSpan(laneGrid, 7);
             var rowCount = row.RowDefinitions.Count;
 
             for (var d = 0; d < 7; d++)
@@ -569,19 +575,20 @@ namespace Tsuzuri.Views
             foreach (var entry in placed)
             {
                 var bar = BuildBar(entry.Item1, weekStart, weekEnd);
-                Grid.SetRow(bar, entry.Item2 + 1);
+                Grid.SetRow(bar, entry.Item2);
                 Grid.SetColumn(bar, entry.Item3);
                 Grid.SetColumnSpan(bar, entry.Item4 - entry.Item3 + 1);
-                row.Children.Add(bar);
+                laneGrid.Children.Add(bar);
             }
 
             if (newColumn >= 0)
             {
                 var box = NewBox();
-                Grid.SetRow(box, laneEnds.Count + 1);
+                Grid.SetRow(box, laneEnds.Count);
                 Grid.SetColumn(box, newColumn);
-                row.Children.Add(box);
+                laneGrid.Children.Add(box);
             }
+            row.Children.Add(laneGrid);
 
             row.Children.Add(WeekGripFor(row, weekStart, rowCount));
             return row;
@@ -836,14 +843,14 @@ namespace Tsuzuri.Views
             var found = Found(item);
             var text = new TextBlock
             {
-                TextWrapping = TextWrapping.Wrap,   // 長い名前は切らずに折り返す（2026-11-27。利用者の希望）
+                TextWrapping = TextWrapping.Wrap,   // 長い名前は切らずに折り返す（2026-11-27。利用者の希望）。頭の印のあとは改行しない空白にし、印だけが1行目に残らないように
                 VerticalAlignment = VerticalAlignment.Center,
                 Foreground = Resource("TextPrimary"),
                 Opacity = item.Title.Length > 0 && found ? 1 : 0.6,
             };
             // 見出しと結んだ予定は頭にリンクの印、見出しが見つからなければ警告の印（Segoe のアイコン）
             if (item.IsLinked)
-                text.Inlines.Add(new System.Windows.Documents.Run(found ? "\uE71B " : "\uE7BA ")
+                text.Inlines.Add(new System.Windows.Documents.Run(found ? "\uE71B\u00A0" : "\uE7BA\u00A0")
                 {
                     FontFamily = IconFont,
                     FontSize = 11,
@@ -851,7 +858,7 @@ namespace Tsuzuri.Views
                 });
             // 通知のある予定は頭にベル（2026-11-21）
             if (item.Notify.HasValue)
-                text.Inlines.Add(new System.Windows.Documents.Run("\uEA8F ")
+                text.Inlines.Add(new System.Windows.Documents.Run("\uEA8F\u00A0")
                 {
                     FontFamily = IconFont,
                     FontSize = 11,
@@ -859,7 +866,7 @@ namespace Tsuzuri.Views
                 });
             // 繰り返しの予定は頭に繰り返しの印
             if (item.IsRepeat)
-                text.Inlines.Add(new System.Windows.Documents.Run("\uE8EE ")
+                text.Inlines.Add(new System.Windows.Documents.Run("\uE8EE\u00A0")
                 {
                     FontFamily = IconFont,
                     FontSize = 11,

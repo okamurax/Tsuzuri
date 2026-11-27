@@ -60,10 +60,13 @@ namespace Tsuzuri.Views
         /// <summary>1日の予定に載せた・選んだときの地（マスの地は今日・偶数月・選んだ日で違うので、白を薄く重ねる）。</summary>
         private static readonly Brush PlainHover = Freeze(Color.FromArgb(0x1C, 0xFF, 0xFF, 0xFF));
         private static readonly Brush PlainSelected = Freeze(Color.FromArgb(0x2C, 0xFF, 0xFF, 0xFF));
-        // 月の境が分かるよう、奇数月は地（#161E32）より暗く、偶数月は明るくする（2026-11-27。利用者の希望。前は奇数月が地のまま、偶数月が #1A2237 で差が小さかった）
-        private static readonly Brush OddMonthFill = Freeze(Color.FromRgb(0x12, 0x19, 0x2A));
-        private static readonly Brush EvenMonthFill = Freeze(Color.FromRgb(0x1F, 0x29, 0x42));
-        private static readonly Brush TodayFill = Freeze(Color.FromRgb(0x23, 0x3A, 0x68));       // 今日のマス（偶数月の地と見分けが付くように濃く）
+        private static readonly Brush TodayFill = Freeze(Color.FromRgb(0x1F, 0x30, 0x55));       // 今日のマス
+        /// <summary>
+        /// 月の変わり目の線（2026-11-27。利用者の希望）。月ごとに地の色を変えるのをやめ、前の月と次の月の境に、マスの線より明るく太い線を引く
+        /// （1日の左と、次の週が次の月になるマスの下。階段の形になる）。前は偶数月の地を少し変えていた（一度は差を大きくしたが、やりすぎだった）。
+        /// </summary>
+        private static readonly Brush MonthLine = Freeze(Color.FromRgb(0x6A, 0x78, 0x98));
+        private const double MonthLineWidth = 2;
         private static readonly Brush TodayEdge = Freeze(Color.FromRgb(0x5D, 0x89, 0xEA));       // 今日のマスの枠と、日の数字の地（AccentText と同じ色）
         private static readonly Brush DropFill = Freeze(Color.FromArgb(0x60, 0x5D, 0x89, 0xEA));    // アウトラインから落とす先の日
         private static readonly Color FlashColor = Color.FromRgb(0x5D, 0x89, 0xEA);
@@ -536,6 +539,22 @@ namespace Tsuzuri.Views
                 Grid.SetColumn(cell, d);
                 Grid.SetRowSpan(cell, rowCount);
                 row.Children.Add(cell);
+
+                // 月の変わり目の線: 1日の左（週の初めの日曜なら左は窓の端なので引かない）と、7日後が次の月になるマスの下
+                var monthLeft = date.Day == 1 && d != 0;
+                var monthBottom = date.AddDays(7).Month != date.Month;
+                if (monthLeft || monthBottom)
+                {
+                    var line = new Border
+                    {
+                        BorderBrush = MonthLine,
+                        BorderThickness = new Thickness(monthLeft ? MonthLineWidth : 0, 0, 0, monthBottom ? MonthLineWidth : 0),
+                        IsHitTestVisible = false,
+                    };
+                    Grid.SetColumn(line, d);
+                    Grid.SetRowSpan(line, rowCount);
+                    row.Children.Add(line);
+                }
                 _cells[date] = cell;
 
                 // 月の初めの日は「12月1日」と太字で出す（下へ続けて並べるので、どこから次の月かを分かるように）。
@@ -648,7 +667,7 @@ namespace Tsuzuri.Views
 
         private static Brush BaseFill(DateTime date)
         {
-            return date == DateTime.Today ? TodayFill : date.Month % 2 == 0 ? EvenMonthFill : OddMonthFill;
+            return date == DateTime.Today ? TodayFill : Brushes.Transparent;
         }
 
         // ---------------------------------------------------------------

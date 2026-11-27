@@ -462,16 +462,26 @@ namespace Tsuzuri.Views
             var weekEnd = weekStart.AddDays(6);
             var today = DateTime.Today;
 
-            // この週に掛かる回（繰り返しの予定は、この週の分だけ数える）を、段に割り振る（始まりの早い順、同じなら長い順。空いている一番上の段へ）
+            // この週に掛かる回（繰り返しの予定は、この週の分だけ数える）。始まりの早い順、同じなら長い順。
+            // 何日かの予定は、上の段に割り振る（空いている一番上の段へ。名前は1行で、長ければ「…」）。
+            // 1日の予定は、その下に日ごとに詰めて積む（長い名前は折り返す）。段は週の7日にまたがるので、1日の予定まで段に並べると、
+            // ある日の折り返しでほかの日に空きができた（2026-11-27。利用者の指摘）
             var shown = ShownIn(weekStart, weekEnd)
                               .OrderBy(occ => occ.Start).ThenByDescending(occ => occ.Days)
                               .ToList();
             var laneEnds = new List<int>();
             var placed = new List<Tuple<ScheduleOccurrence, int, int, int>>();   // 回・段・始まりの列・終わりの列
+            var singles = new List<ScheduleOccurrence>[7];
+            for (var d = 0; d < 7; d++) singles[d] = new List<ScheduleOccurrence>();
             foreach (var occ in shown)
             {
                 var from = Math.Max(0, (int)(occ.Start - weekStart).TotalDays);
                 var to = Math.Min(6, (int)(occ.End - weekStart).TotalDays);
+                if (occ.Days <= 1)
+                {
+                    singles[from].Add(occ);
+                    continue;
+                }
                 var lane = laneEnds.FindIndex(end => end < from);
                 if (lane < 0)
                 {
@@ -482,9 +492,8 @@ namespace Tsuzuri.Views
                 placed.Add(Tuple.Create(occ, lane, from, to));
             }
 
-            // 名前を打っている日がこの週なら、その日の段の下に打つ欄を出す
+            // 名前を打っている日がこの週なら、その日の1日の予定の下に打つ欄を出す
             var newColumn = _newOn.HasValue && _newOn.Value >= weekStart && _newOn.Value <= weekEnd ? (int)(_newOn.Value - weekStart).TotalDays : -1;
-            var lanes = laneEnds.Count + (newColumn >= 0 ? 1 : 0);
 
             double tall;
             var row = new Grid { MinHeight = _weekHeights.TryGetValue(weekStart, out tall) ? Math.Max(_rowHeight, tall) : _rowHeight };
@@ -492,11 +501,12 @@ namespace Tsuzuri.Views
             row.RowDefinitions.Add(new RowDefinition { Height = new GridLength(DayNumberHeight) });
             row.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             row.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star), MinHeight = 6 });
-            // 帯の段は、上に寄せた別の Grid に並べる。段の高さは中身に合わせ、長い名前を折り返した段だけ高くなる（2026-11-27。利用者の希望）。
-            // 週の行の Grid に中身に合わせる段を直に置くと、広げた週の余りの高さが段に配られ、帯が伸びた（2026-11-27）
+            // 帯は、上に寄せた別の Grid に並べる（週の行の Grid に中身に合わせる段を直に置くと、広げた週の余りの高さが段に配られ、帯が伸びた。2026-11-27）。
+            // 何日かの予定の段（高さは1行）の下に、日ごとの1日の予定の積み（StackPanel）を置く
             var laneGrid = new Grid { VerticalAlignment = VerticalAlignment.Top };
             for (var d = 0; d < 7; d++) laneGrid.ColumnDefinitions.Add(new ColumnDefinition());
-            for (var i = 0; i < lanes; i++) laneGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto, MinHeight = LaneHeight });
+            for (var i = 0; i < laneEnds.Count; i++) laneGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(LaneHeight) });
+            laneGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             Grid.SetRow(laneGrid, 1);
             Grid.SetColumnSpan(laneGrid, 7);
             var rowCount = row.RowDefinitions.Count;
@@ -574,19 +584,22 @@ namespace Tsuzuri.Views
 
             foreach (var entry in placed)
             {
-                var bar = BuildBar(entry.Item1, weekStart, weekEnd);
+                var bar = BuildBar(entry.Item1, weekStart, weekEnd, false);
                 Grid.SetRow(bar, entry.Item2);
                 Grid.SetColumn(bar, entry.Item3);
                 Grid.SetColumnSpan(bar, entry.Item4 - entry.Item3 + 1);
                 laneGrid.Children.Add(bar);
             }
 
-            if (newColumn >= 0)
+            for (var d = 0; d < 7; d++)
             {
-                var box = NewBox();
-                Grid.SetRow(box, laneEnds.Count);
-                Grid.SetColumn(box, newColumn);
-                laneGrid.Children.Add(box);
+                if (singles[d].Count == 0 && d != newColumn) continue;
+                var stack = new StackPanel { VerticalAlignment = VerticalAlignment.Top };
+                foreach (var occ in singles[d]) stack.Children.Add(BuildBar(occ, weekStart, weekEnd, true));
+                if (d == newColumn) stack.Children.Add(NewBox());
+                Grid.SetRow(stack, laneEnds.Count);
+                Grid.SetColumn(stack, d);
+                laneGrid.Children.Add(stack);
             }
             row.Children.Add(laneGrid);
 
@@ -832,7 +845,8 @@ namespace Tsuzuri.Views
             return ReferenceEquals(occ.Item, _selected) && (!occ.IsRepeat || occ.Original == _selectedOriginal);
         }
 
-        private Border BuildBar(ScheduleOccurrence occ, DateTime weekStart, DateTime weekEnd)
+        /// <param name="wrap">長い名前を折り返すか（1日の予定。何日かの予定は段にそろえるので1行で切る）。</param>
+        private Border BuildBar(ScheduleOccurrence occ, DateTime weekStart, DateTime weekEnd, bool wrap)
         {
             var item = occ.Item;
             var startsHere = occ.Start >= weekStart;
@@ -843,7 +857,9 @@ namespace Tsuzuri.Views
             var found = Found(item);
             var text = new TextBlock
             {
-                TextWrapping = TextWrapping.Wrap,   // 長い名前は切らずに折り返す（2026-11-27。利用者の希望）。頭の印のあとは改行しない空白にし、印だけが1行目に残らないように
+                // 1日の予定の長い名前は切らずに折り返す（2026-11-27。利用者の希望）。頭の印のあとは改行しない空白にし、印だけが1行目に残らないように
+                TextWrapping = wrap ? TextWrapping.Wrap : TextWrapping.NoWrap,
+                TextTrimming = wrap ? TextTrimming.None : TextTrimming.CharacterEllipsis,
                 VerticalAlignment = VerticalAlignment.Center,
                 Foreground = Resource("TextPrimary"),
                 Opacity = item.Title.Length > 0 && found ? 1 : 0.6,
@@ -879,9 +895,7 @@ namespace Tsuzuri.Views
                 Child = text,
                 Margin = new Thickness(startsHere ? 3 : 0, 1, endsHere ? 3 : 0, 1),
                 Padding = new Thickness(6, 1, 6, 1),
-                // 段は週の7日にまたがるので、ほかの日の予定が折り返すと段が高くなる。帯は上に寄せ、自分の名前の高さだけにする（2026-11-27。利用者の指摘）
-                VerticalAlignment = VerticalAlignment.Top,
-                MinHeight = LaneHeight - 2,
+                MinHeight = LaneHeight - 2,   // 1日の予定は名前の高さ（折り返せば高くなる）。何日かの予定は段の高さ
                 CornerRadius = new CornerRadius(startsHere ? 3 : 0, endsHere ? 3 : 0, endsHere ? 3 : 0, startsHere ? 3 : 0),
                 Background = FlashFill(item, occ.Days > 1 ? MultiFill : SingleFill),
                 BorderBrush = selected ? Resource("AccentBrush") : Brushes.Transparent,

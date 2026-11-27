@@ -48,7 +48,12 @@ namespace Tsuzuri.Views
 
         private static readonly Brush SundayText = Freeze(Color.FromRgb(0xE0, 0x7A, 0x7A));
         private static readonly Brush SaturdayText = Freeze(Color.FromRgb(0x72, 0xA4, 0xE0));
-        private static readonly Brush MultiFill = Freeze(Color.FromRgb(0x2C, 0x4A, 0x86));
+        /// <summary>
+        /// 何日かの予定の帯の地（光の色を半分ほど透かす。マスの地の色になじむように）と、選んだときの地。始まりの日には左の端に点と同じ色の線を立てる
+        /// （2026-11-27。利用者の希望。1日の予定を点と名前だけにしたので、帯も軽くした。前は濃い青 #2C4A86 で塗りつぶしていた）。
+        /// </summary>
+        private static readonly Brush MultiFill = Freeze(Color.FromArgb(0x4C, 0x5D, 0x89, 0xEA));
+        private static readonly Brush MultiSelected = Freeze(Color.FromArgb(0x80, 0x5D, 0x89, 0xEA));
         /// <summary>1日の予定の地（ふだんは無し。光らせるときに色から消えていく先なので、光の色の透明）と、頭の点の色（2026-11-27。Apple のカレンダーに寄せた）。</summary>
         private static readonly Brush PlainFill = Freeze(Color.FromArgb(0, 0x5D, 0x89, 0xEA));
         private static readonly Brush DotBrush = Freeze(Color.FromRgb(0x5D, 0x89, 0xEA));
@@ -898,14 +903,33 @@ namespace Tsuzuri.Views
                 });
             text.Inlines.Add(new System.Windows.Documents.Run((item.Title.Length > 0 ? item.Title : "（名前なし）") + (item.Memo.Trim().Length > 0 ? "  ≡" : string.Empty)));
 
+            UIElement content = text;
+            if (!wrap && startsHere)
+            {
+                // 何日かの予定は、始まりの日だけ左の端に線（前の週から続く部分には無いので、どこから始まったかが分かる）。帯の余白の中に置き、字の位置は変えない
+                var stripe = new Border
+                {
+                    Width = 3,
+                    Background = DotBrush,
+                    CornerRadius = new CornerRadius(2, 0, 0, 2),
+                    HorizontalAlignment = HorizontalAlignment.Left,
+                    Margin = new Thickness(-6, -1, 0, -1),
+                    IsHitTestVisible = false,
+                };
+                var holder = new Grid();
+                holder.Children.Add(stripe);
+                holder.Children.Add(text);
+                content = holder;
+            }
+
             var bar = new Border
             {
-                Child = text,
+                Child = content,
                 Margin = new Thickness(startsHere ? 3 : 0, 1, endsHere ? 3 : 0, 1),
                 Padding = new Thickness(wrap ? 4 : 6, 1, 6, 1),
                 MinHeight = LaneHeight - 2,   // 1日の予定は名前の高さ（折り返せば高くなる）。何日かの予定は段の高さ
                 CornerRadius = new CornerRadius(startsHere ? 3 : 0, endsHere ? 3 : 0, endsHere ? 3 : 0, startsHere ? 3 : 0),
-                Background = wrap && selected ? PlainSelected : FlashFill(item, wrap ? PlainFill : MultiFill),
+                Background = selected ? (wrap ? PlainSelected : MultiSelected) : FlashFill(item, wrap ? PlainFill : MultiFill),
                 BorderBrush = selected ? Resource("AccentBrush") : Brushes.Transparent,
                 BorderThickness = new Thickness(1),
                 Cursor = Cursors.Hand,

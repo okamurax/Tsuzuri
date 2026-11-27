@@ -48,8 +48,13 @@ namespace Tsuzuri.Views
 
         private static readonly Brush SundayText = Freeze(Color.FromRgb(0xE0, 0x7A, 0x7A));
         private static readonly Brush SaturdayText = Freeze(Color.FromRgb(0x72, 0xA4, 0xE0));
-        private static readonly Brush SingleFill = Freeze(Color.FromRgb(0x24, 0x31, 0x4C));
         private static readonly Brush MultiFill = Freeze(Color.FromRgb(0x2C, 0x4A, 0x86));
+        /// <summary>1日の予定の地（ふだんは無し。光らせるときに色から消えていく先なので、光の色の透明）と、頭の点の色（2026-11-27。Apple のカレンダーに寄せた）。</summary>
+        private static readonly Brush PlainFill = Freeze(Color.FromArgb(0, 0x5D, 0x89, 0xEA));
+        private static readonly Brush DotBrush = Freeze(Color.FromRgb(0x5D, 0x89, 0xEA));
+        /// <summary>1日の予定に載せた・選んだときの地（マスの地は今日・偶数月・選んだ日で違うので、白を薄く重ねる）。</summary>
+        private static readonly Brush PlainHover = Freeze(Color.FromArgb(0x1C, 0xFF, 0xFF, 0xFF));
+        private static readonly Brush PlainSelected = Freeze(Color.FromArgb(0x2C, 0xFF, 0xFF, 0xFF));
         private static readonly Brush EvenMonthFill = Freeze(Color.FromRgb(0x1A, 0x22, 0x37));   // 月の境が分かるよう、偶数月の地を少し変える
         private static readonly Brush TodayFill = Freeze(Color.FromRgb(0x1F, 0x30, 0x55));       // 今日のマス（偶数月の地と見分けが付くように濃く）
         private static readonly Brush TodayEdge = Freeze(Color.FromRgb(0x5D, 0x89, 0xEA));       // 今日のマスの枠と、日の数字の地（AccentText と同じ色）
@@ -845,7 +850,8 @@ namespace Tsuzuri.Views
             return ReferenceEquals(occ.Item, _selected) && (!occ.IsRepeat || occ.Original == _selectedOriginal);
         }
 
-        /// <param name="wrap">長い名前を折り返すか（1日の予定。何日かの予定は段にそろえるので1行で切る）。</param>
+        /// <param name="wrap">1日の予定か。1日の予定は地を付けず、頭の点と名前だけにして、長い名前を折り返す（2026-11-27。利用者の希望。Apple のカレンダーに寄せた。
+        /// 前は全部の予定に地の色があり、箱が並んでうるさかった）。何日かの予定は地の色の帯で、段にそろえるので1行で切る。</param>
         private Border BuildBar(ScheduleOccurrence occ, DateTime weekStart, DateTime weekEnd, bool wrap)
         {
             var item = occ.Item;
@@ -864,6 +870,8 @@ namespace Tsuzuri.Views
                 Foreground = Resource("TextPrimary"),
                 Opacity = item.Title.Length > 0 && found ? 1 : 0.6,
             };
+            if (wrap)
+                text.Inlines.Add(new System.Windows.Documents.Run("\u25CF\u00A0") { FontSize = 9, Foreground = DotBrush });
             // 見出しと結んだ予定は頭にリンクの印、見出しが見つからなければ警告の印（Segoe のアイコン）
             if (item.IsLinked)
                 text.Inlines.Add(new System.Windows.Documents.Run(found ? "\uE71B\u00A0" : "\uE7BA\u00A0")
@@ -894,10 +902,10 @@ namespace Tsuzuri.Views
             {
                 Child = text,
                 Margin = new Thickness(startsHere ? 3 : 0, 1, endsHere ? 3 : 0, 1),
-                Padding = new Thickness(6, 1, 6, 1),
+                Padding = new Thickness(wrap ? 4 : 6, 1, 6, 1),
                 MinHeight = LaneHeight - 2,   // 1日の予定は名前の高さ（折り返せば高くなる）。何日かの予定は段の高さ
                 CornerRadius = new CornerRadius(startsHere ? 3 : 0, endsHere ? 3 : 0, endsHere ? 3 : 0, startsHere ? 3 : 0),
-                Background = FlashFill(item, occ.Days > 1 ? MultiFill : SingleFill),
+                Background = wrap && selected ? PlainSelected : FlashFill(item, wrap ? PlainFill : MultiFill),
                 BorderBrush = selected ? Resource("AccentBrush") : Brushes.Transparent,
                 BorderThickness = new Thickness(1),
                 Cursor = Cursors.Hand,
@@ -912,6 +920,13 @@ namespace Tsuzuri.Views
                 bar.Cursor = EdgeOf(bar, e, startGrip, endsHere) != ScheduleGesture.Move ? Cursors.SizeWE : Cursors.Hand;
             };
             bar.MouseLeftButtonDown += (sender, e) => OnBarDown(occ, bar, e, startGrip, endsHere);
+            if (wrap && !selected)
+            {
+                // 地が無いので、載せたときだけ薄く地を付ける（押せる所だと分かるように）
+                var normal = bar.Background;
+                bar.MouseEnter += delegate { bar.Background = PlainHover; };
+                bar.MouseLeave += delegate { bar.Background = normal; };
+            }
             return bar;
         }
 
@@ -937,7 +952,7 @@ namespace Tsuzuri.Views
 
         private static Color Lerp(Color from, Color to, double t)
         {
-            return Color.FromRgb((byte)(from.R + (to.R - from.R) * t), (byte)(from.G + (to.G - from.G) * t), (byte)(from.B + (to.B - from.B) * t));
+            return Color.FromArgb((byte)(from.A + (to.A - from.A) * t), (byte)(from.R + (to.R - from.R) * t), (byte)(from.G + (to.G - from.G) * t), (byte)(from.B + (to.B - from.B) * t));
         }
 
         private static ScheduleGesture EdgeOf(Border bar, MouseEventArgs e, bool startsHere, bool endsHere)

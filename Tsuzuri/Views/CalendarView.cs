@@ -879,6 +879,9 @@ namespace Tsuzuri.Views
                 Child = text,
                 Margin = new Thickness(startsHere ? 3 : 0, 1, endsHere ? 3 : 0, 1),
                 Padding = new Thickness(6, 1, 6, 1),
+                // 段は週の7日にまたがるので、ほかの日の予定が折り返すと段が高くなる。帯は上に寄せ、自分の名前の高さだけにする（2026-11-27。利用者の指摘）
+                VerticalAlignment = VerticalAlignment.Top,
+                MinHeight = LaneHeight - 2,
                 CornerRadius = new CornerRadius(startsHere ? 3 : 0, endsHere ? 3 : 0, endsHere ? 3 : 0, startsHere ? 3 : 0),
                 Background = FlashFill(item, occ.Days > 1 ? MultiFill : SingleFill),
                 BorderBrush = selected ? Resource("AccentBrush") : Brushes.Transparent,

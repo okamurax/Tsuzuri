@@ -473,8 +473,8 @@ namespace Tsuzuri.Views
 
             // この週に掛かる回（繰り返しの予定は、この週の分だけ数える）。始まりの早い順、同じなら長い順。
             // 何日かの予定は、上の段に割り振る（空いている一番上の段へ。名前は1行で、長ければ「…」）。
-            // 1日の予定は、その下に日ごとに詰めて積む（長い名前は折り返す）。段は週の7日にまたがるので、1日の予定まで段に並べると、
-            // ある日の折り返しでほかの日に空きができた（2026-11-27。利用者の指摘）
+            // 1日の予定は、その日の一番下の帯のすぐ下から、日ごとに詰めて積む（長い名前は折り返す）。段は週の7日にまたがるので、1日の予定まで段に並べると、
+            // ある日の折り返しでほかの日に空きができた（2026-11-27。利用者の指摘）。週の全段の下から積むと、ほかの日だけが使う段の分、空きができた（2026-11-28）
             var shown = ShownIn(weekStart, weekEnd)
                               .OrderBy(occ => occ.Start).ThenByDescending(occ => occ.Days)
                               .ToList();
@@ -511,7 +511,7 @@ namespace Tsuzuri.Views
             row.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             row.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star), MinHeight = 6 });
             // 帯は、上に寄せた別の Grid に並べる（週の行の Grid に中身に合わせる段を直に置くと、広げた週の余りの高さが段に配られ、帯が伸びた。2026-11-27）。
-            // 何日かの予定の段（高さは1行）の下に、日ごとの1日の予定の積み（StackPanel）を置く
+            // 何日かの予定の段（高さは1行）の下に、日ごとの1日の予定の積み（StackPanel）を置く（その日の帯の下から）
             var laneGrid = new Grid { VerticalAlignment = VerticalAlignment.Top };
             for (var d = 0; d < 7; d++) laneGrid.ColumnDefinitions.Add(new ColumnDefinition());
             for (var i = 0; i < laneEnds.Count; i++) laneGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(LaneHeight) });
@@ -600,13 +600,21 @@ namespace Tsuzuri.Views
                 laneGrid.Children.Add(bar);
             }
 
+            // 日ごとに、その日に帯がある一番下の段の次の段（帯が無ければ 0）。積みはそこから置き、最後の Auto の行まで掛ける。
+            // その日の列のそれより下の段には帯が無いので重ならず、足りない高さは Auto の行が受け持つ
+            var used = new int[7];
+            foreach (var entry in placed)
+                for (var c = entry.Item3; c <= entry.Item4; c++)
+                    used[c] = Math.Max(used[c], entry.Item2 + 1);
+
             for (var d = 0; d < 7; d++)
             {
                 if (singles[d].Count == 0 && d != newColumn) continue;
                 var stack = new StackPanel { VerticalAlignment = VerticalAlignment.Top };
                 foreach (var occ in singles[d]) stack.Children.Add(BuildBar(occ, weekStart, weekEnd, true));
                 if (d == newColumn) stack.Children.Add(NewBox());
-                Grid.SetRow(stack, laneEnds.Count);
+                Grid.SetRow(stack, used[d]);
+                Grid.SetRowSpan(stack, laneEnds.Count - used[d] + 1);
                 Grid.SetColumn(stack, d);
                 laneGrid.Children.Add(stack);
             }

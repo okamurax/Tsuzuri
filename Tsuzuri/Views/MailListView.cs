@@ -595,13 +595,15 @@ namespace Tsuzuri.Views
             DockPanel.SetDock(from, Dock.Left);
             content.Children.Add(from);
             // 右に印（返信済み・旗・添付）と、探した結果ならアカウントとフォルダ
-            var marks = (item.Answered ? "↩ " : string.Empty) + (item.Attached ? "📎" : string.Empty);
-            if (place != null || marks.Length > 0)
+            // 右端に印。添付はクリップ、返信済みは返信の矢印（Segoe Fluent Icons で大きめに。2026-11-28。利用者の希望。前は 📎 の字で小さく分かりにくかった）。探した結果ならアカウントとフォルダも
+            if (place != null)
             {
-                var right = new TextBlock { Text = (marks + (place != null ? "  " + place : string.Empty)).Trim(), Foreground = Brush("TextMuted"), Margin = new Thickness(6, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, MaxWidth = 220, TextTrimming = TextTrimming.CharacterEllipsis };
-                DockPanel.SetDock(right, Dock.Right);
-                content.Children.Add(right);
+                var where = new TextBlock { Text = place, Foreground = Brush("TextMuted"), Margin = new Thickness(8, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, MaxWidth = 200, TextTrimming = TextTrimming.CharacterEllipsis };
+                DockPanel.SetDock(where, Dock.Right);
+                content.Children.Add(where);
             }
+            if (item.Attached) content.Children.Add(Mark("\uE723", "添付あり（本文を開くと、上に添付の名前と「開く」「保存」が出る）"));
+            if (item.Answered) content.Children.Add(Mark("\uE97A", "返信済み"));
             content.Children.Add(new TextBlock
             {
                 Text = string.IsNullOrEmpty(item.Subject) ? "（件名なし）" : item.Subject,
@@ -646,6 +648,23 @@ namespace Tsuzuri.Views
             };
             row.ContextMenu = Menu(account, folder, item, section);
             return row;
+        }
+
+        /// <summary>行の右端の印（アイコンの字。右に寄せる）。</summary>
+        private static TextBlock Mark(string glyph, string tip)
+        {
+            var mark = new TextBlock
+            {
+                Text = glyph,
+                FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"),
+                FontSize = 15,
+                Foreground = Brush("SidebarText"),
+                Margin = new Thickness(8, 0, 0, 0),
+                VerticalAlignment = VerticalAlignment.Center,
+                ToolTip = tip,
+            };
+            DockPanel.SetDock(mark, Dock.Right);
+            return mark;
         }
 
         /// <summary>メールの右クリックのメニュー（選んでいるメールがあり、このメールもその中なら、選んでいる全部に効く。MailLink が決める）。</summary>

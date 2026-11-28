@@ -32,7 +32,8 @@ namespace Tsuzuri.Mail
         private readonly Dictionary<string, MailFolderPage> _pages = new Dictionary<string, MailFolderPage>(StringComparer.Ordinal);
         private readonly HashSet<string> _marking = new HashSet<string>(StringComparer.Ordinal);
         /// <summary>選んでいるメール（キー）。</summary>
-        private readonly HashSet<string> _selected = new HashSet<string>(StringComparer.Ordinal);
+        /// <summary>選んでいるメール（キー → 選んだときの UIDVALIDITY。読み直して番号が変わったものは外す）。</summary>
+        private readonly Dictionary<string, uint> _selected = new Dictionary<string, uint>(StringComparer.Ordinal);
         private MailBodyView _body;
         private MimeMessage _bodyMessage;
         private int _bodyRequest;
@@ -256,16 +257,24 @@ namespace Tsuzuri.Mail
         /// <summary>選んでいるメールと開いている本文のうち、今の一覧に無いもの（消えた・番号が振り直された）を外す（古い番号のまま操作しないように）。</summary>
         private void Prune()
         {
-            var live = new HashSet<string>(StringComparer.Ordinal);
+            // キーと UIDVALIDITY の両方が今の一覧と合うものだけを残す（星付き・探した結果も、番号が振り直されたら同じ UID でも別のメール。2026-11-28 の見直し）
+            var live = new Dictionary<string, HashSet<uint>>(StringComparer.Ordinal);
+            Action<string, uint> add = (key, validity) =>
+            {
+                HashSet<uint> set;
+                if (!live.TryGetValue(key, out set)) live[key] = set = new HashSet<uint>();
+                set.Add(validity);
+            };
             foreach (var pair in _pages)
             {
                 var cut = pair.Key.IndexOf('\u0001');
-                foreach (var item in pair.Value.Items) live.Add(MailListView.Key(pair.Key.Substring(0, cut), pair.Key.Substring(cut + 1), item.Uid));
+                foreach (var item in pair.Value.Items) add(MailListView.Key(pair.Key.Substring(0, cut), pair.Key.Substring(cut + 1), item.Uid), item.UidValidity);
             }
-            if (_search != null) foreach (var hit in _search.Hits) live.Add(MailListView.Key(hit.Account, hit.Folder, hit.Item.Uid));
-            foreach (var hit in Starred) live.Add(MailListView.Key(hit.Account, hit.Folder, hit.Item.Uid));
-            _selected.RemoveWhere(key => !live.Contains(key));
-            if (_body != null && !live.Contains(_body.Key))
+            if (_search != null) foreach (var hit in _search.Hits) add(MailListView.Key(hit.Account, hit.Folder, hit.Item.Uid), hit.Item.UidValidity);
+            foreach (var hit in Starred) add(MailListView.Key(hit.Account, hit.Folder, hit.Item.Uid), hit.Item.UidValidity);
+            Func<string, uint, bool> alive = (key, validity) => { HashSet<uint> set; return live.TryGetValue(key, out set) && set.Contains(validity); };
+            foreach (var gone in _selected.Where(pair => !alive(pair.Key, pair.Value)).Select(pair => pair.Key).ToList()) _selected.Remove(gone);
+            if (_body != null && !alive(_body.Key, _body.Validity))
             {
                 _body = null;
                 _bodyMessage = null;
@@ -303,7 +312,7 @@ namespace Tsuzuri.Mail
             if (page.UidValidity != 0 && page.UidValidity != index.UidValidity)
             {
                 var prefix = Key(account, folder) + "\u0001";
-                _selected.RemoveWhere(key => key.StartsWith(prefix, StringComparison.Ordinal));
+                foreach (var gone in _selected.Keys.Where(key => key.StartsWith(prefix, StringComparison.Ordinal)).ToList()) _selected.Remove(gone);
                 if (_body != null && _body.Key.StartsWith(prefix, StringComparison.Ordinal))
                 {
                     _body = null;
@@ -326,7 +335,7 @@ namespace Tsuzuri.Mail
             if (folderKey != null && !_starredView) _pages.TryGetValue(folderKey, out page);
             View.Show(_states, folderKey, page,
                       (account, folder) => _marking.Contains(Key(account, folder)),
-                      key => _selected.Contains(key),
+                      key => _selected.ContainsKey(key),
                       _body, _search);
         }
 
@@ -448,28 +457,30 @@ namespace Tsuzuri.Mail
         // ---------------------------------------------------------------
 
         /// <summary>メールを押した: Ctrl なら選びに足す・外す。そうでなければそれだけを選び、本文を開く（開いていれば閉じる）。</summary>
-        private void ClickMail(string account, string folder, uint uid, bool ctrl)
+        private void ClickMail(MailRequest request)
         {
+            var account = request.Account;
+            var folder = request.Folder;
+            var uid = request.Uid;
             var key = MailListView.Key(account, folder, uid);
-            if (ctrl)
+            if (request.UseSelection)
             {
-                // 選べるのは1つのフォルダの中だけ（別のフォルダのメールを足したら、そちらだけにする）
-                var prefix = Key(account, folder) + "\u0001";
-                if (_selected.Any(item => !item.StartsWith(prefix, StringComparison.Ordinal))) _selected.Clear();
-                if (!_selected.Remove(key)) _selected.Add(key);
+                // Ctrl: 選べるのは1つのフォルダの中だけ（別のフォルダのメールを足したら、そちらだけにする）
+                if (_selected.Keys.Any(item => !SameFolder(item, account, folder))) _selected.Clear();
+                if (!_selected.Remove(key)) _selected[key] = request.Validity;
                 Render();
                 return;
             }
             _selected.Clear();
-            _selected.Add(key);
-            OpenMail(account, folder, uid);
+            _selected[key] = request.Validity;
+            OpenMail(account, folder, uid, request.Validity);
         }
 
-        private void OpenMail(string account, string folder, uint uid)
+        private void OpenMail(string account, string folder, uint uid, uint validity)
         {
             var key = MailListView.Key(account, folder, uid);
             var request = ++_bodyRequest;
-            if (_body != null && _body.Key == key && _body.Loaded)
+            if (_body != null && _body.Key == key && _body.Validity == validity && _body.Loaded)
             {
                 Render();   // 読む欄は1つ。同じメールをもう一度押しても、出したまま
                 return;
@@ -480,8 +491,8 @@ namespace Tsuzuri.Mail
             if (password == null) return;
             var info = FolderInfo(account, folder);
             var known = Item(account, folder, uid);
-            var unread = known != null && !known.Seen;
-            var validity = known != null ? known.UidValidity : 0;
+            var unread = known != null && known.UidValidity == validity && !known.Seen;
+            // UIDVALIDITY は押した行のもの（探し直さない）
             _body = new MailBodyView { Key = key, Text = "本文を読んでいます…", Draft = info != null && info.Role == "drafts", Validity = validity };
             _bodyMessage = null;
             Render();
@@ -616,8 +627,8 @@ namespace Tsuzuri.Mail
             // 選んだメールのうち、今の一覧に出ている同じフォルダのものだけ（探すのをやめた後などに、見えないメールまで消さないように。2026-11-28 のレビュー）
             var single = command == "reply" || command == "replyAll" || command == "forward" || command == "edit";
             var visible = VisibleKeys();
-            var uids = request.UseSelection && !single && _selected.Contains(key)
-                ? _selected.Where(item => visible.Contains(item) && SameFolder(item, account, folder)).Select(UidOf).ToList()
+            var uids = request.UseSelection && !single && _selected.ContainsKey(key)
+                ? _selected.Where(pair => pair.Value == validity && visible.Contains(pair.Key) && SameFolder(pair.Key, account, folder)).Select(pair => UidOf(pair.Key)).ToList()
                 : new List<uint> { uid };
             if (uids.Count == 0) uids.Add(uid);
             switch (command)
@@ -1060,14 +1071,18 @@ namespace Tsuzuri.Mail
         {
             var self = new HashSet<string>(new[] { account.Address, account.User }.Where(text => !string.IsNullOrEmpty(text)), StringComparer.OrdinalIgnoreCase);
             Func<MailboxAddress, bool> mine = box => self.Contains(box.Address ?? string.Empty);
-            var to = (message.ReplyTo.Count > 0 ? message.ReplyTo.Mailboxes : message.From.Mailboxes).Where(box => !mine(box)).ToList();
+            // 自分が送ったメールか（差出人が全部自分）。そうなら元の宛先へ。そうでなければ Reply-To（自分を除く）、それが空なら差出人（自分を除く）へ
+            // （Reply-To が自分だけの他人のメールで、元の宛先＝一斉送信のリストへ返信しないように。2026-11-28 の見直し）
+            var fromSelf = message.From.Mailboxes.Any() && message.From.Mailboxes.All(mine);
+            var to = fromSelf ? new List<MailboxAddress>() : message.ReplyTo.Mailboxes.Where(box => !mine(box)).ToList();
+            if (!fromSelf && to.Count == 0) to = message.From.Mailboxes.Where(box => !mine(box)).ToList();
             var cc = new List<MailboxAddress>();
             Action<IEnumerable<MailboxAddress>, List<MailboxAddress>> addTo = (boxes, into) =>
             {
                 foreach (var box in boxes)
                     if (!mine(box) && !to.Concat(cc).Any(other => string.Equals(other.Address, box.Address, StringComparison.OrdinalIgnoreCase))) into.Add(box);
             };
-            if (to.Count == 0)
+            if (fromSelf)
             {
                 // 自分が送ったメールへの返信: 元の宛先へ（全員に返信なら元の CC も CC へ）
                 addTo(message.To.Mailboxes, to);
@@ -1129,7 +1144,6 @@ namespace Tsuzuri.Mail
                 Entities = CloneParts(message),
                 InReplyTo = message.InReplyTo,
                 References = message.References.ToList(),
-                MessageId = message.MessageId,
                 DraftFolder = folder,
                 DraftUid = uid,
                 DraftValidity = validity,
@@ -1211,8 +1225,13 @@ namespace Tsuzuri.Mail
                     {
                     }
                 }
-                // Message-ID は、この窓で初めに作ったものを使い続ける（送れたか分からず送り直したときに、受け手が同じメールと分かるように）
-                if (!string.IsNullOrEmpty(draft.MessageId))
+                // Message-ID は、中身（宛先・件名・本文・添付）が前に組み立てたときと同じなら前のものを使う（送れたか分からず送り直したときに、受け手が同じメールと分かるように）。
+                // 中身を直したら新しくする（同じ Message-ID だと、受け手の側で直した版が重なりとして捨てられうる。2026-11-28 の見直し）
+                var content = string.Join("\u0001", window.To, window.Cc, window.Bcc, message.Subject, window.Body,
+                                          string.Join("\u0002", window.Entities.Select((entity, index) => MailClient.AttachmentName(entity, index))),
+                                          string.Join("\u0002", window.Paths));
+                var reuse = !string.IsNullOrEmpty(draft.MessageId) && draft.MessageContent == content;
+                if (reuse)
                 {
                     try
                     {
@@ -1220,10 +1239,11 @@ namespace Tsuzuri.Mail
                     }
                     catch (Exception)
                     {
-                        draft.MessageId = message.MessageId;
+                        reuse = false;
                     }
                 }
-                else draft.MessageId = message.MessageId;
+                if (!reuse) draft.MessageId = message.MessageId;
+                draft.MessageContent = content;
                 var builder = new BodyBuilder { TextBody = window.Body.Replace("\r\n", "\n").Replace("\n", "\r\n") };
                 foreach (var entity in window.Entities) builder.Attachments.Add(entity);
                 foreach (var path in window.Paths)
@@ -1305,9 +1325,11 @@ namespace Tsuzuri.Mail
                             ? "送れたかどうか分かりません（" + why + "）。相手に届いているか、送信済みにあるかを確かめてから、送り直してください（送り直しても、同じメールとして見分けられます）"
                             : "送れませんでした: " + Problem(account, authFailed, why);
                         if (window.IsLoaded) window.Fail(text);
-                        else View.Notice(text);
+                        else Notify(text);
                         return;
                     }
+                    // 片付けが済むまで、アプリを終わらせない（書く窓が最後の窓でも、閉じた瞬間に控えの途中で止まらないように。2026-11-28 の見直し）
+                    Hold(true);
                     window.Finish();
                     View.Notice("送りました（" + DateTime.Now.ToString("HH:mm", CultureInfo.InvariantCulture) + "）。送信済みへの控えなどを続けています…");
                     if (draft.ReplyFolder != null && same) SetLocal(account.Name, draft.ReplyFolder, new List<uint> { draft.ReplyUid }, item => item.Answered = true, 0);
@@ -1357,11 +1379,42 @@ namespace Tsuzuri.Mail
                 }
                 dispatcher.BeginInvoke(new Action(() =>
                 {
-                    View.Notice("送りました（" + DateTime.Now.ToString("HH:mm", CultureInfo.InvariantCulture) + "）" + (notes.Count > 0 ? "。" + string.Join("。", notes) : string.Empty));
+                    var text = "送りました（" + DateTime.Now.ToString("HH:mm", CultureInfo.InvariantCulture) + "）" + (notes.Count > 0 ? "。" + string.Join("。", notes) : string.Empty);
+                    if (notes.Count > 0) Notify(text);
+                    else View.Notice(text);
                     if (draft.DraftFolder != null && same && kept && notes.Count == 0) RemoveLocal(account.Name, draft.DraftFolder, new List<uint> { draft.DraftUid });
-                    AfterChange(account.Name);
+                    Hold(false);
+                    if (View.IsVisible) AfterChange(account.Name);
                 }));
             });
+        }
+
+        /// <summary>送ったあとの片付けの途中の数。</summary>
+        private int _holding;
+
+        /// <summary>
+        /// 送ったあとの片付けの間、アプリを終わらせない（終わりは明示にして、片付けが全部済んだら元に戻し、窓が1つも無ければ終える）。
+        /// </summary>
+        private void Hold(bool on)
+        {
+            var application = Application.Current;
+            if (application == null) return;
+            _holding += on ? 1 : -1;
+            if (_holding > 0)
+            {
+                application.ShutdownMode = ShutdownMode.OnExplicitShutdown;
+                return;
+            }
+            _holding = 0;
+            application.ShutdownMode = ShutdownMode.OnLastWindowClose;
+            if (application.Windows.Count == 0) application.Shutdown();
+        }
+
+        /// <summary>知らせる（メールのタブが見えていればその上の段に。本体の画面を閉じていて見えなければ、知らせの窓で）。</summary>
+        private void Notify(string text)
+        {
+            if (View.IsVisible) View.Notice(text);
+            else Tsuzuri.Views.Dialog.Show(text, "メール", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
 
         private void SaveDraft(MailComposeWindow window)
@@ -1434,7 +1487,7 @@ namespace Tsuzuri.Mail
                     {
                         var text = "下書きに保存できませんでした: " + Problem(account, authFailed, why);
                         if (window.IsLoaded) window.Fail(text);
-                        else View.Notice(text);
+                        else Notify(text);
                         return;
                     }
                     window.Finish();

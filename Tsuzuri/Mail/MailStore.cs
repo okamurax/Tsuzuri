@@ -117,7 +117,21 @@ namespace Tsuzuri.Mail
             }
         }
 
-        /// <summary>手元の一覧（無い・読めなければ空の一覧）。</summary>
+        /// <summary>
+        /// 手元の一覧の UIDVALIDITY が validity と同じときだけ write をする（確かめと書き込みを1つずつの中で。裏の合わせが番号の振り直しで手元を作り直す間に、
+        /// 古いメールの写しを新しい番号の場所に置かないように。validity が 0 なら確かめない。2026-11-28 の見直し）。
+        /// </summary>
+        public static void WriteIfSame(string folder, uint validity, Action write)
+        {
+            lock (Lock)
+            {
+                if (validity != 0 && LoadCore(folder).UidValidity != validity) return;
+                Directory.CreateDirectory(folder);
+                write();
+            }
+        }
+
+        /// <summary>手元の一覧（無ければ空。中身が壊れていれば空。読めなければ IOException）。</summary>
         public static MailFolderIndex Load(string folder)
         {
             lock (Lock) return LoadCore(folder);

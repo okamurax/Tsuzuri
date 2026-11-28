@@ -111,8 +111,8 @@ namespace Tsuzuri.Views
         public event Action<string> PasswordRequested;
         /// <summary>フォルダを選んだ（アカウントの名前・フォルダ。「★ 星付き」なら両方 null）。</summary>
         public event Action<string, string> FolderToggled;
-        /// <summary>メールを押した（アカウントの名前・フォルダ・UID・Ctrl を押しながらか）。</summary>
-        public event Action<string, string, uint, bool> MailClicked;
+        /// <summary>メールを押した（UseSelection は Ctrl を押しながら＝選びに足す・外す。Validity はその行を出したときの UIDVALIDITY）。</summary>
+        public event Action<MailRequest> MailClicked;
         /// <summary>メールへの頼み。</summary>
         public event Action<MailRequest> MailCommand;
         /// <summary>添付を開く・保存する（添付の番号・開くか）。</summary>
@@ -685,7 +685,7 @@ namespace Tsuzuri.Views
                 if (_pressedKey != key) return;
                 _pressedKey = null;
                 var clicked = MailClicked;
-                if (clicked != null) clicked(account, folder, item.Uid, (Keyboard.Modifiers & ModifierKeys.Control) != 0);
+                if (clicked != null) clicked(new MailRequest { Account = account, Folder = folder, Uid = item.Uid, Validity = item.UidValidity, UseSelection = (Keyboard.Modifiers & ModifierKeys.Control) != 0 });
             };
             row.MouseMove += (source, e) =>
             {
@@ -712,7 +712,7 @@ namespace Tsuzuri.Views
                 if (next == at) return;
                 var target = _order[next];
                 var clicked = MailClicked;
-                if (clicked != null) clicked(target.Item1, target.Item2, target.Item3, false);
+                if (clicked != null) clicked(new MailRequest { Account = target.Item1, Folder = target.Item2, Uid = target.Item3, Validity = target.Item4 });
             }
             else if (e.Key == System.Windows.Input.Key.Delete)
             {

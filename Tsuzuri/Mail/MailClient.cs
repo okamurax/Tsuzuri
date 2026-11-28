@@ -237,6 +237,8 @@ namespace Tsuzuri.Mail
                     var parent = folder.DirectorySeparator == '\0' ? string.Empty : (folder.FullName.LastIndexOf(folder.DirectorySeparator) < 0 ? string.Empty : folder.FullName.Substring(0, folder.FullName.LastIndexOf(folder.DirectorySeparator)));
                     var top = parent.Length == 0 || string.Equals(parent, inboxName, StringComparison.OrdinalIgnoreCase) || (root.Length > 0 && string.Equals(parent, root, StringComparison.OrdinalIgnoreCase));
                     var rank = RoleRank(folder, account, role, top);
+                    // 名前で当てたものは、一番上の段を、受信トレイ・根の直下より強くする（両方に同じ名前があるとき、利用者が作った INBOX/Trash をごみ箱にしないように）
+                    if (rank == 3 && parent.Length > 0) rank = 4;
                     if (rank < bestRank)
                     {
                         best = folder;
@@ -499,7 +501,15 @@ namespace Tsuzuri.Mail
         /// <summary>手元の一覧を読み、直して書く（無いフォルダなら何もしない）。</summary>
         private static void Update(string store, MailAccount account, string folder, Action<MailFolderIndex> change)
         {
-            MailStore.Change(MailStore.FolderPath(store, account, folder), change);
+            // サーバーの操作は済んでいる。手元の写しを直せなくても（握られているなど）、次に合わせるときに直るので、失敗にはしない
+            // （サーバーでは済んだのに「できなかった」と知らせないように。2026-11-28 の見直し）
+            try
+            {
+                MailStore.Change(MailStore.FolderPath(store, account, folder), change);
+            }
+            catch (Exception)
+            {
+            }
         }
 
         private static IList<UniqueId> Ids(IEnumerable<uint> uids)
@@ -567,11 +577,8 @@ namespace Tsuzuri.Mail
                 {
                     // 一覧と同じ番号の付け方のときだけ、手元に置く（古い一覧のフォルダに、別の番号の付け方のメールを混ぜない）
                     // 書く直前にも確かめる（裏の合わせが、その間に番号の振り直しで手元を作り直していたら、古いメールを新しい番号の場所に置かないように）
-                    if (local == null && (validity == 0 || (index.UidValidity == validity && MailStore.Load(dir).UidValidity == validity)))
-                    {
-                        Directory.CreateDirectory(dir);
-                        SafeFile.Write(eml, stream => message.WriteTo(stream));
-                    }
+                    if (local == null && (validity == 0 || index.UidValidity == validity))
+                        MailStore.WriteIfSame(dir, validity, () => SafeFile.Write(eml, stream => message.WriteTo(stream)));
                 }
                 catch (Exception)
                 {

@@ -17,8 +17,9 @@ namespace Tsuzuri.Views
         public string Account;
         /// <summary>元のメール（返信・下書き）のアカウントのつなぐ先（MailLink.Identity）。今のアカウントと違えば、返信済みの印も下書きの差し替えもしない。</summary>
         public string AccountIdentity;
-        /// <summary>このメールの Message-ID（初めて組み立てたときに決め、送り直し・保存し直しでも同じものを使う）。</summary>
+        /// <summary>このメールの Message-ID と、それを作ったときの中身（宛先・件名・本文・添付。中身が同じ送り直し・保存し直しだけ同じ Message-ID を使う）。</summary>
         public string MessageId;
+        public string MessageContent;
         public string To = string.Empty;
         public string Cc = string.Empty;
         public string Bcc = string.Empty;

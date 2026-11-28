@@ -155,7 +155,9 @@ namespace Tsuzuri.Mail
                 {
                     // 裏で見に行く（パスワードは尋ねない。読んでいる途中・設定が無いなら次の回）
                     if (_busy || _accounts == null) return;
-                    Run(_accounts, OpenFolders(null), true);
+                    // ログインではねられたアカウントは、パスワードを入れ直すまで見に行かない（何度も失敗して締め出されないように）
+                    var reachable = _accounts.Where(account => { var state = State(account.Name); return state == null || !state.AuthFailed; }).ToList();
+                    if (reachable.Count > 0) Run(reachable, OpenFolders(null), true);
                 };
                 _timer.Start();
             }
@@ -221,7 +223,6 @@ namespace Tsuzuri.Mail
                     var arrived = 0;
                     foreach (var state in states)
                     {
-                        if (state.AuthFailed) MailSettings.ForgetPassword(state.Account);
                         var at = _states.FindIndex(item => item.Account.Name == state.Account.Name);
                         // 読めなかったアカウントは、前に読めたフォルダを残す（つながらないだけで一覧が消えないように）
                         if (state.Problem != null && at >= 0 && state.Folders.Count == 0) state.Folders = _states[at].Folders;
@@ -236,9 +237,41 @@ namespace Tsuzuri.Mail
                         var cut = key.IndexOf('\u0001');
                         LoadLocal(key.Substring(0, cut), key.Substring(cut + 1));
                     }
+                    Prune();
                     Render();
                 }));
             });
+        }
+
+        /// <summary>選んでいるメールと開いている本文のうち、今の一覧に無いもの（消えた・番号が振り直された）を外す（古い番号のまま操作しないように）。</summary>
+        private void Prune()
+        {
+            var live = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var pair in _pages)
+            {
+                var cut = pair.Key.IndexOf('\u0001');
+                foreach (var item in pair.Value.Items) live.Add(MailListView.Key(pair.Key.Substring(0, cut), pair.Key.Substring(cut + 1), item.Uid));
+            }
+            if (_search != null) foreach (var hit in _search.Hits) live.Add(MailListView.Key(hit.Account, hit.Folder, hit.Item.Uid));
+            _selected.RemoveWhere(key => !live.Contains(key));
+            if (_body != null && !live.Contains(_body.Key))
+            {
+                _body = null;
+                _bodyMessage = null;
+            }
+        }
+
+        /// <summary>メールの UIDVALIDITY（出している一覧か探した結果から。分からなければ 0）。</summary>
+        private uint Validity(string account, string folder, uint uid)
+        {
+            MailFolderPage page;
+            if (_pages.TryGetValue(Key(account, folder), out page) && page.Items.Any(item => item.Uid == uid)) return page.UidValidity;
+            if (_search != null)
+            {
+                var hit = _search.Hits.FirstOrDefault(entry => entry.Account == account && entry.Folder == folder && entry.Item.Uid == uid);
+                if (hit != null) return hit.UidValidity;
+            }
+            return 0;
         }
 
         /// <summary>受信トレイの未読の数（まだ読んでいなければ -1）。</summary>
@@ -256,7 +289,9 @@ namespace Tsuzuri.Mail
             if (item == null) return;
             MailFolderPage page;
             if (!_pages.TryGetValue(Key(account, folder), out page)) _pages[Key(account, folder)] = page = new MailFolderPage();
-            page.Items = MailStore.Load(MailStore.FolderPath(_store, item, folder)).Messages;
+            var index = MailStore.Load(MailStore.FolderPath(_store, item, folder));
+            page.Items = index.Messages;
+            page.UidValidity = index.UidValidity;
             page.Loading = false;
         }
 
@@ -389,6 +424,9 @@ namespace Tsuzuri.Mail
             var password = Password(target, true);
             if (password == null) return;
             var info = FolderInfo(account, folder);
+            var known = Item(account, folder, uid);
+            var unread = known != null && !known.Seen;
+            var validity = Validity(account, folder, uid);
             _body = new MailBodyView { Key = key, Text = "本文を読んでいます…", Draft = info != null && info.Role == "drafts" };
             _bodyMessage = null;
             Render();
@@ -396,22 +434,35 @@ namespace Tsuzuri.Mail
             var dispatcher = View.Dispatcher;
             Task.Run(() =>
             {
-                bool marked;
-                bool authFailed;
-                string problem;
-                var message = MailClient.Read(target, password, store, folder, uid, true, out marked, out authFailed, out problem);
-                var text = message != null ? MailClient.Describe(message) : null;
-                var names = message != null ? MailClient.AttachmentNames(message) : new List<string>();
+                var marked = false;
+                var authFailed = false;
+                string problem = null;
+                MimeMessage message = null;
+                string text = null;
+                var names = new List<string>();
+                try
+                {
+                    message = MailClient.Read(target, password, store, folder, uid, validity, unread, out marked, out authFailed, out problem);
+                    if (message != null)
+                    {
+                        text = MailClient.Describe(message);
+                        names = MailClient.AttachmentNames(message);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    message = null;
+                    problem = ex.Message;
+                }
                 dispatcher.BeginInvoke(new Action(() =>
                 {
-                    if (authFailed) MailSettings.ForgetPassword(target);
                     if (marked) SetLocal(account, folder, new List<uint> { uid }, item => item.Seen = true, -1);
                     if (request != _bodyRequest || _body == null || _body.Key != key)
                     {
                         Render();
                         return;   // その間に閉じた・別のメールを押した
                     }
-                    if (message == null) _body.Text = "本文を読めませんでした（" + problem + "）。もう一度押すと閉じます";
+                    if (message == null) _body.Text = "本文を読めませんでした（" + Problem(target, authFailed, problem) + "）。もう一度押すと閉じます";
                     else
                     {
                         _body.Text = text;
@@ -485,15 +536,21 @@ namespace Tsuzuri.Mail
                 : new List<uint> { uid };
             var mailAccount = Account(account);
             if (mailAccount == null) return;
+            var validity = Validity(account, folder, uid);
+            if (validity == 0 && command != "reply" && command != "replyAll" && command != "forward")
+            {
+                View.Notice("このメールは今の一覧にありません。「最新にする」で読み直してから、もう一度してください");
+                return;
+            }
             switch (command)
             {
                 case "reply":
                 case "replyAll":
                 case "forward":
                 case "edit":
-                    WithMessage(mailAccount, folder, uid, message => Compose(command == "forward" ? Forward(mailAccount, message)
-                                                                            : command == "edit" ? EditDraft(mailAccount, message, folder, uid)
-                                                                            : Reply(mailAccount, message, command == "replyAll", folder, uid)));
+                    WithMessage(mailAccount, folder, uid, validity, message => Compose(command == "forward" ? Forward(mailAccount, message)
+                                                                                      : command == "edit" ? EditDraft(mailAccount, message, folder, uid, validity)
+                                                                                      : Reply(mailAccount, message, command == "replyAll", folder, uid, validity)));
                     return;
                 case "seen":
                 case "unseen":
@@ -507,7 +564,7 @@ namespace Tsuzuri.Mail
                         {
                             bool authFailed;
                             string problem;
-                            return MailClient.SetSeen(mailAccount, password, store, folder, changing, seen, out authFailed, out problem) ? null : Problem(mailAccount, authFailed, problem);
+                            return MailClient.SetSeen(mailAccount, password, store, folder, changing, validity, seen, out authFailed, out problem) ? null : Problem(mailAccount, authFailed, problem);
                         }, seen ? "既読にできませんでした" : "未読にできませんでした");
                         return;
                     }
@@ -521,21 +578,27 @@ namespace Tsuzuri.Mail
                         {
                             bool authFailed;
                             string problem;
-                            return MailClient.SetFlagged(mailAccount, password, store, folder, uids, flagged, out authFailed, out problem) ? null : Problem(mailAccount, authFailed, problem);
+                            return MailClient.SetFlagged(mailAccount, password, store, folder, uids, validity, flagged, out authFailed, out problem) ? null : Problem(mailAccount, authFailed, problem);
                         }, "旗を変えられませんでした");
                         return;
                     }
                 case "move":
                     if (string.IsNullOrEmpty(target) || target == folder) return;
-                    MoveMails(mailAccount, folder, uids, target, "移せませんでした");
+                    MoveMails(mailAccount, folder, uids, validity, target, "移せませんでした");
                     return;
                 case "delete":
                     {
                         var state = State(account);
-                        var trash = state != null ? state.FolderOf("trash") : null;
+                        if (state == null || state.Folders.Count == 0)
+                        {
+                            // フォルダの一覧を読めていないと、ごみ箱が分からず、完全に削除になってしまう
+                            View.Notice("フォルダの一覧を読めていないので、削除できません。「最新にする」で読んでから、もう一度してください");
+                            return;
+                        }
+                        var trash = state.FolderOf("trash");
                         if (trash != null && trash != folder)
                         {
-                            MoveMails(mailAccount, folder, uids, trash, "ごみ箱へ移せませんでした");
+                            MoveMails(mailAccount, folder, uids, validity, trash, "ごみ箱へ移せませんでした");
                             return;
                         }
                         // ごみ箱の中か、ごみ箱が無い: 確かめてから完全に消す
@@ -551,14 +614,14 @@ namespace Tsuzuri.Mail
                         {
                             bool authFailed;
                             string problem;
-                            return MailClient.Expunge(mailAccount, password, store, folder, uids, out authFailed, out problem) ? null : Problem(mailAccount, authFailed, problem);
+                            return MailClient.Expunge(mailAccount, password, store, folder, uids, validity, out authFailed, out problem) ? null : Problem(mailAccount, authFailed, problem);
                         }, "削除できませんでした");
                         return;
                     }
             }
         }
 
-        private void MoveMails(MailAccount account, string folder, List<uint> uids, string target, string failure)
+        private void MoveMails(MailAccount account, string folder, List<uint> uids, uint validity, string target, string failure)
         {
             var unread = uids.Count(item => { var mail = Item(account.Name, folder, item); return mail != null && !mail.Seen; });
             RemoveLocal(account.Name, folder, uids);
@@ -571,14 +634,17 @@ namespace Tsuzuri.Mail
             {
                 bool authFailed;
                 string problem;
-                return MailClient.Move(account, password, store, folder, uids, target, out authFailed, out problem) ? null : Problem(account, authFailed, problem);
+                return MailClient.Move(account, password, store, folder, uids, validity, target, out authFailed, out problem) ? null : Problem(account, authFailed, problem);
             }, failure);
         }
 
+        /// <summary>
+        /// できなかったわけ。ログインではねられても、覚えているパスワードは消さない（つなぐたびにログインするので、サーバーの回数の制限で一時的に断られることもある。
+        /// 消すと 5 分ごとの読み込みが黙って止まった。2026-11-28 のレビュー）。入れ直すのはアカウントの「パスワードを入れる」から。
+        /// </summary>
         private static string Problem(MailAccount account, bool authFailed, string problem)
         {
-            if (authFailed) MailSettings.ForgetPassword(account);
-            return problem ?? "わけが分かりません";
+            return authFailed ? (problem ?? "ログインできませんでした") + "。アカウントの見出しの「パスワードを入れる」で入れ直せます" : problem ?? "わけが分かりません";
         }
 
         /// <summary>裏でサーバーを変え、終わったら（できなくても）そのアカウントを読み直して合わせる。work はできなければわけを返す。</summary>
@@ -612,7 +678,7 @@ namespace Tsuzuri.Mail
         }
 
         /// <summary>1通のメールを（手元か、サーバーから）読んでから use を呼ぶ（既読にはしない）。</summary>
-        private void WithMessage(MailAccount account, string folder, uint uid, Action<MimeMessage> use)
+        private void WithMessage(MailAccount account, string folder, uint uid, uint validity, Action<MimeMessage> use)
         {
             if (_bodyMessage != null && _body != null && _body.Key == MailListView.Key(account.Name, folder, uid))
             {
@@ -626,9 +692,18 @@ namespace Tsuzuri.Mail
             Task.Run(() =>
             {
                 bool marked;
-                bool authFailed;
+                var authFailed = false;
                 string problem;
-                var message = MailClient.Read(account, password, store, folder, uid, false, out marked, out authFailed, out problem);
+                MimeMessage message;
+                try
+                {
+                    message = MailClient.Read(account, password, store, folder, uid, validity, false, out marked, out authFailed, out problem);
+                }
+                catch (Exception ex)
+                {
+                    message = null;
+                    problem = ex.Message;
+                }
                 dispatcher.BeginInvoke(new Action(() =>
                 {
                     if (message == null) View.Notice("メールを読めませんでした: " + Problem(account, authFailed, problem));
@@ -641,12 +716,41 @@ namespace Tsuzuri.Mail
         // 添付
         // ---------------------------------------------------------------
 
-        /// <summary>開くと動くおそれのある形（開かずに保存だけにする）。</summary>
-        private static readonly HashSet<string> Risky = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        /// <summary>
+        /// 「開く」で開いてよい形（ほかは保存だけ）。危ない形を並べるやり方では、並べ漏れ（.doc・.html・.one など）が残ったので、開いてよい形を並べる（2026-11-28 のレビュー）。
+        /// マクロの入りうる古い Office（.doc・.xls・.ppt）や HTML は入れない。
+        /// </summary>
+        private static readonly HashSet<string> Openable = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
-            ".exe", ".com", ".bat", ".cmd", ".scr", ".pif", ".msi", ".msp", ".msc", ".cpl", ".jar", ".js", ".jse", ".vbs", ".vbe", ".wsf", ".wsh", ".ps1", ".psm1",
-            ".hta", ".lnk", ".url", ".reg", ".inf", ".dll", ".sys", ".scf", ".iso", ".img", ".vhd", ".vhdx", ".appx", ".msix", ".application", ".chm", ".docm", ".xlsm", ".pptm",
+            ".pdf", ".txt", ".csv", ".log", ".md", ".png", ".jpg", ".jpeg", ".gif", ".bmp", ".webp", ".tif", ".tiff", ".heic",
+            ".docx", ".xlsx", ".pptx", ".zip", ".eml", ".mp3", ".m4a", ".wav", ".mp4", ".mov",
         };
+
+        [System.Runtime.InteropServices.DllImport("kernel32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode, SetLastError = true)]
+        private static extern Microsoft.Win32.SafeHandles.SafeFileHandle CreateFileW(string name, uint access, uint share, IntPtr security, uint creation, uint flags, IntPtr template);
+
+        /// <summary>
+        /// 保存した添付に「インターネットから来た」印（Zone.Identifier の ZoneId=3）を付ける。Office の保護ビューや、実行の前の警告が働くように（2026-11-28 のレビュー）。
+        /// .NET Framework の FileStream は「:」の付いた名前を開けないので、CreateFileW で開く。付けられなくても保存は止めない。
+        /// </summary>
+        private static void MarkFromInternet(string path)
+        {
+            try
+            {
+                using (var handle = CreateFileW(path + ":Zone.Identifier", 0x40000000, 0, IntPtr.Zero, 2, 0, IntPtr.Zero))
+                {
+                    if (handle.IsInvalid) return;
+                    using (var stream = new FileStream(handle, FileAccess.Write))
+                    {
+                        var bytes = Encoding.ASCII.GetBytes("[ZoneTransfer]\r\nZoneId=3\r\n");
+                        stream.Write(bytes, 0, bytes.Length);
+                    }
+                }
+            }
+            catch (Exception)
+            {
+            }
+        }
 
         private void Attachment(int index, bool open)
         {
@@ -659,9 +763,9 @@ namespace Tsuzuri.Mail
             {
                 if (open)
                 {
-                    if (Risky.Contains(Path.GetExtension(name)))
+                    if (!Openable.Contains(Path.GetExtension(name)))
                     {
-                        View.Notice("「" + name + "」は開くと動くおそれのある形なので、開きません（「保存」で保存はできます）");
+                        View.Notice("「" + name + "」は、ここからは開かない形です（「保存」で保存してから、確かめて開いてください）");
                         return;
                     }
                     var segments = _body.Key.Split('\u0001');
@@ -671,6 +775,7 @@ namespace Tsuzuri.Mail
                     Directory.CreateDirectory(dir);
                     var path = Path.Combine(dir, name);
                     MailClient.SaveAttachment(part, path);
+                    MarkFromInternet(path);
                     Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
                 }
                 else
@@ -678,6 +783,7 @@ namespace Tsuzuri.Mail
                     var dialog = new Microsoft.Win32.SaveFileDialog { FileName = name, Title = "添付を保存" };
                     if (dialog.ShowDialog(Owner()) != true) return;
                     MailClient.SaveAttachment(part, dialog.FileName);
+                    MarkFromInternet(dialog.FileName);
                     View.Notice("保存しました: " + dialog.FileName);
                 }
             }
@@ -720,9 +826,18 @@ namespace Tsuzuri.Mail
                 var problems = new List<string>();
                 foreach (var entry in work)
                 {
-                    bool authFailed;
+                    var authFailed = false;
                     string problem;
-                    var found = MailClient.Search(entry.Item1, entry.Item2, entry.Item3, text, out authFailed, out problem);
+                    List<MailHit> found;
+                    try
+                    {
+                        found = MailClient.Search(entry.Item1, entry.Item2, entry.Item3, text, out authFailed, out problem);
+                    }
+                    catch (Exception ex)
+                    {
+                        found = null;
+                        problem = ex.Message;
+                    }
                     if (found != null) hits.AddRange(found);
                     else problems.Add(entry.Item1.Name + ": " + problem);
                 }
@@ -763,7 +878,8 @@ namespace Tsuzuri.Mail
 
         private static string Join(IEnumerable<MailboxAddress> boxes)
         {
-            return string.Join(", ", boxes.Select(box => string.IsNullOrEmpty(box.Name) ? box.Address : box.Name + " <" + box.Address + ">"));
+            // 名前は MimeKit に引用符で囲ませる（「Doe, John」や「x@example.com, Boss」のような名前で、宛先が分かれたり増えたりしないように。2026-11-28 のレビュー）
+            return string.Join(", ", boxes.Select(box => box.ToString()));
         }
 
         private static string Prefixed(string subject, string prefix)
@@ -777,7 +893,7 @@ namespace Tsuzuri.Mail
             return message.Date == DateTimeOffset.MinValue ? string.Empty : message.Date.ToLocalTime().ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
         }
 
-        private MailDraft Reply(MailAccount account, MimeMessage message, bool all, string folder, uint uid)
+        private MailDraft Reply(MailAccount account, MimeMessage message, bool all, string folder, uint uid, uint validity)
         {
             var self = new HashSet<string>(new[] { account.Address, account.User }, StringComparer.OrdinalIgnoreCase);
             var to = (message.ReplyTo.Count > 0 ? message.ReplyTo.Mailboxes : message.From.Mailboxes).ToList();
@@ -807,6 +923,7 @@ namespace Tsuzuri.Mail
                 References = references,
                 ReplyFolder = folder,
                 ReplyUid = uid,
+                ReplyValidity = validity,
             };
         }
 
@@ -827,7 +944,7 @@ namespace Tsuzuri.Mail
             };
         }
 
-        private MailDraft EditDraft(MailAccount account, MimeMessage message, string folder, uint uid)
+        private MailDraft EditDraft(MailAccount account, MimeMessage message, string folder, uint uid, uint validity)
         {
             return new MailDraft
             {
@@ -842,6 +959,7 @@ namespace Tsuzuri.Mail
                 References = message.References.ToList(),
                 DraftFolder = folder,
                 DraftUid = uid,
+                DraftValidity = validity,
             };
         }
 
@@ -856,7 +974,9 @@ namespace Tsuzuri.Mail
             {
                 if (field.Item2.Length == 0) continue;
                 InternetAddressList list;
-                if (!InternetAddressList.TryParse(field.Item2.Replace("、", ",").Replace(";", ","), out list) || list.Mailboxes.Any(box => !box.Address.Contains("@")))
+                // そのまま読めなければ、「、」「;」も区切りとして読み直す（引用符の中の「,」は名前の一部）
+                if ((!InternetAddressList.TryParse(field.Item2, out list) || list.Mailboxes.Any(box => !box.Address.Contains("@")))
+                    && (!InternetAddressList.TryParse(field.Item2.Replace("、", ",").Replace(";", ","), out list) || list.Mailboxes.Any(box => !box.Address.Contains("@"))))
                 {
                     problem = field.Item1 + "のアドレスを読めません（「,」で区切る。名前 <address@example.com> の形でもよい）";
                     return null;
@@ -892,8 +1012,12 @@ namespace Tsuzuri.Mail
 
         private void Send(MailComposeWindow window)
         {
-            var account = window.AccountIndex >= 0 && window.AccountIndex < _accounts.Count ? _accounts[window.AccountIndex] : null;
-            if (account == null) return;
+            var account = Account(window.AccountName);
+            if (account == null)
+            {
+                window.Fail("差出人のアカウントが見つかりません（mail.json が変わった）。窓を閉じずに、差出人を選び直してください");
+                return;
+            }
             string problem;
             var message = Build(window, account, true, out problem);
             if (message == null)
@@ -915,26 +1039,40 @@ namespace Tsuzuri.Mail
             var dispatcher = View.Dispatcher;
             Task.Run(() =>
             {
-                bool authFailed;
+                var authFailed = false;
                 string why;
-                var ok = MailClient.Send(account, password, message, sent, out authFailed, out why);
+                bool ok;
+                try
+                {
+                    ok = MailClient.Send(account, password, message, sent, out authFailed, out why);
+                }
+                catch (Exception ex)
+                {
+                    ok = false;
+                    why = ex.Message;
+                }
                 if (ok)
                 {
-                    // 返信なら元のメールに「返信済み」、下書きを送ったなら古い下書きを消す（どちらも、できなくても送ったことは変わらない）
-                    if (draft.ReplyFolder != null && draft.Account == account.Name) MailClient.MarkAnswered(account, password, store, draft.ReplyFolder, draft.ReplyUid);
-                    if (draft.DraftFolder != null && draft.Account == account.Name)
+                    // 返信なら元のメールに「返信済み」、下書きを送ったなら古い下書きを消す（どちらも、できなくても送ったことは変わらない。例外も窓に戻す前に飲む）
+                    try
                     {
-                        bool failedLogin;
-                        string ignored;
-                        MailClient.Expunge(account, password, store, draft.DraftFolder, new List<uint> { draft.DraftUid }, out failedLogin, out ignored);
+                        if (draft.ReplyFolder != null && draft.Account == account.Name) MailClient.MarkAnswered(account, password, store, draft.ReplyFolder, draft.ReplyUid, draft.ReplyValidity);
+                        if (draft.DraftFolder != null && draft.Account == account.Name)
+                        {
+                            bool failedLogin;
+                            string ignored;
+                            MailClient.Expunge(account, password, store, draft.DraftFolder, new List<uint> { draft.DraftUid }, draft.DraftValidity, out failedLogin, out ignored);
+                        }
+                    }
+                    catch (Exception)
+                    {
                     }
                 }
                 dispatcher.BeginInvoke(new Action(() =>
                 {
                     if (!ok)
                     {
-                        if (authFailed) MailSettings.ForgetPassword(account);
-                        window.Fail("送れませんでした: " + why);
+                        window.Fail("送れませんでした: " + Problem(account, authFailed, why));
                         return;
                     }
                     window.Finish();
@@ -948,8 +1086,12 @@ namespace Tsuzuri.Mail
 
         private void SaveDraft(MailComposeWindow window)
         {
-            var account = window.AccountIndex >= 0 && window.AccountIndex < _accounts.Count ? _accounts[window.AccountIndex] : null;
-            if (account == null) return;
+            var account = Account(window.AccountName);
+            if (account == null)
+            {
+                window.Fail("差出人のアカウントが見つかりません（mail.json が変わった）。窓を閉じずに、差出人を選び直してください");
+                return;
+            }
             var state = State(account.Name);
             var drafts = state != null ? state.FolderOf("drafts") : null;
             if (drafts == null)
@@ -976,21 +1118,35 @@ namespace Tsuzuri.Mail
             var dispatcher = View.Dispatcher;
             Task.Run(() =>
             {
-                bool authFailed;
+                var authFailed = false;
                 string why;
-                var ok = MailClient.Append(account, password, drafts, message, MessageFlags.Draft | MessageFlags.Seen, out authFailed, out why);
+                bool ok;
+                try
+                {
+                    ok = MailClient.Append(account, password, drafts, message, MessageFlags.Draft | MessageFlags.Seen, out authFailed, out why);
+                }
+                catch (Exception ex)
+                {
+                    ok = false;
+                    why = ex.Message;
+                }
                 if (ok && draft.DraftFolder != null && draft.Account == account.Name)
                 {
-                    bool failedLogin;
-                    string ignored;
-                    MailClient.Expunge(account, password, store, draft.DraftFolder, new List<uint> { draft.DraftUid }, out failedLogin, out ignored);
+                    try
+                    {
+                        bool failedLogin;
+                        string ignored;
+                        MailClient.Expunge(account, password, store, draft.DraftFolder, new List<uint> { draft.DraftUid }, draft.DraftValidity, out failedLogin, out ignored);
+                    }
+                    catch (Exception)
+                    {
+                    }
                 }
                 dispatcher.BeginInvoke(new Action(() =>
                 {
                     if (!ok)
                     {
-                        if (authFailed) MailSettings.ForgetPassword(account);
-                        window.Fail("下書きに保存できませんでした: " + why);
+                        window.Fail("下書きに保存できませんでした: " + Problem(account, authFailed, why));
                         return;
                     }
                     window.Finish();
@@ -1020,14 +1176,22 @@ namespace Tsuzuri.Mail
             var dispatcher = View.Dispatcher;
             Task.Run(() =>
             {
-                bool authFailed;
+                var authFailed = false;
                 string problem;
-                var count = MailClient.MarkAllSeen(target, password, store, folder, out authFailed, out problem);
+                int count;
+                try
+                {
+                    count = MailClient.MarkAllSeen(target, password, store, folder, out authFailed, out problem);
+                }
+                catch (Exception ex)
+                {
+                    count = -1;
+                    problem = ex.Message;
+                }
                 dispatcher.BeginInvoke(new Action(() =>
                 {
                     _marking.Remove(key);
-                    if (authFailed) MailSettings.ForgetPassword(target);
-                    if (count < 0) View.Notice("既読にできませんでした: " + problem);
+                    if (count < 0) View.Notice("既読にできませんでした: " + Problem(target, authFailed, problem));
                     else
                     {
                         var info = FolderInfo(account, folder);

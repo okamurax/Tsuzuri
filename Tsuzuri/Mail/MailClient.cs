@@ -55,6 +55,8 @@ namespace Tsuzuri.Mail
         public string Account;
         public string Folder;
         public string FolderName;
+        /// <summary>探したときのフォルダの UIDVALIDITY（操作のときに比べる）。</summary>
+        public uint UidValidity;
         public MailItem Item;
     }
 
@@ -79,7 +81,7 @@ namespace Tsuzuri.Mail
             var client = new ImapClient { Timeout = Timeout };
             try
             {
-                client.Connect(account.Host, account.Port, Security(account.Security));
+                client.Connect(account.Host, account.Port, Security(account.Security, account.Port));
                 client.Authenticate(account.User, password);
                 return client;
             }
@@ -90,11 +92,23 @@ namespace Tsuzuri.Mail
             }
         }
 
-        private static SecureSocketOptions Security(string security)
+        /// <summary>
+        /// 暗号のやり方。"auto" は、993・465 なら初めから暗号、ほかは STARTTLS を必ず使う（使えなければつながない）。
+        /// MailKit の Auto は、STARTTLS が使えないと暗号なしで進み、パスワードが平文で流れうる（2026-11-28 のレビュー）。
+        /// </summary>
+        private static SecureSocketOptions Security(string security, int port)
         {
-            return security == "ssl" ? SecureSocketOptions.SslOnConnect
-                   : security == "starttls" ? SecureSocketOptions.StartTls
-                   : SecureSocketOptions.Auto;
+            if (security == "ssl") return SecureSocketOptions.SslOnConnect;
+            if (security == "starttls") return SecureSocketOptions.StartTls;
+            return port == 993 || port == 465 ? SecureSocketOptions.SslOnConnect : SecureSocketOptions.StartTls;
+        }
+
+        private const string Stale = "サーバーでメールの番号が振り直されました。何もしていません。「最新にする」で読み直してから、もう一度してください";
+
+        /// <summary>開いたフォルダの UIDVALIDITY が、一覧を作ったときと同じか確かめる（違えば、同じ番号が別のメールを指すので止める。0 は確かめない）。</summary>
+        private static void Same(IMailFolder folder, uint validity)
+        {
+            if (validity != 0 && folder.UidValidity != validity) throw new InvalidOperationException(Stale);
         }
 
         private static void Close(ImapClient client)
@@ -205,11 +219,33 @@ namespace Tsuzuri.Mail
                 folders = folders.Where(folder => folder.FullName == inboxName
                                                   || (folder.DirectorySeparator != '\0' && folder.FullName.StartsWith(root + folder.DirectorySeparator, StringComparison.OrdinalIgnoreCase))).ToList();
 
+            // 特別なフォルダの役は、役ごとに mail.json の名前 > サーバーの印 > よくある名前（一番上の段だけ）の順に、全部のフォルダから1つ選ぶ
+            // （サーバーの返す順で先のものにすると、mail.json の指定が印に負け、「Archive/2019/Trash」のような深いフォルダもごみ箱になった。2026-11-28 のレビュー）
+            var roles = new Dictionary<IMailFolder, string>();
+            foreach (var role in new[] { "drafts", "sent", "trash", "junk" })
+            {
+                IMailFolder best = null;
+                var bestRank = int.MaxValue;
+                foreach (var folder in folders)
+                {
+                    if (folder.FullName == inboxName || roles.ContainsKey(folder)) continue;
+                    var rank = RoleRank(folder, account, role, parentOf(folder).Length == 0);
+                    if (rank < bestRank)
+                    {
+                        best = folder;
+                        bestRank = rank;
+                    }
+                }
+                if (best != null) roles[best] = role;
+            }
+
             var infos = new Dictionary<IMailFolder, MailFolderInfo>();
             foreach (var folder in folders)
             {
                 var selectable = (folder.Attributes & (FolderAttributes.NoSelect | FolderAttributes.NonExistent)) == 0;
-                var role = folder.FullName == inboxName ? "inbox" : RoleOf(folder, account);
+                string role;
+                if (folder.FullName == inboxName) role = "inbox";
+                else if (!roles.TryGetValue(folder, out role)) role = null;
                 var info = new MailFolderInfo
                 {
                     FullName = folder.FullName,
@@ -232,13 +268,6 @@ namespace Tsuzuri.Mail
                 }
                 infos[folder] = info;
             }
-            // 同じ役のフォルダが2つあれば、初めのほうだけを特別に扱う
-            foreach (var group in infos.Values.Where(item => item.Role != null && item.Role != "inbox").GroupBy(item => item.Role))
-                foreach (var extra in group.Skip(1))
-                {
-                    extra.Role = null;
-                    extra.Name = folders.First(folder => folder.FullName == extra.FullName).Name;
-                }
 
             var children = folders.GroupBy(parentOf).ToDictionary(group => group.Key, group => group.ToList(), StringComparer.Ordinal);
             var listed = new HashSet<string>(folders.Select(folder => folder.FullName), StringComparer.Ordinal);
@@ -273,25 +302,26 @@ namespace Tsuzuri.Mail
             return list;
         }
 
-        /// <summary>特別なフォルダの役。mail.json の名前・サーバーの印（SPECIAL-USE）・よくある名前の順で見る。</summary>
-        private static string RoleOf(IMailFolder folder, MailAccount account)
+        /// <summary>
+        /// フォルダがその役にどれだけ当たるか（小さいほど強い。0 = mail.json の名前、1 = サーバーの印（SPECIAL-USE）、2 = よくある名前（top のときだけ）。当たらなければ int.MaxValue）。
+        /// </summary>
+        private static int RoleRank(IMailFolder folder, MailAccount account, string role, bool top)
         {
-            Func<string, bool> named = name => !string.IsNullOrEmpty(name) && string.Equals(folder.FullName, name, StringComparison.OrdinalIgnoreCase);
-            if (named(account.Drafts)) return "drafts";
-            if (named(account.Sent)) return "sent";
-            if (named(account.Trash)) return "trash";
-            if (named(account.Junk)) return "junk";
-            var attributes = folder.Attributes;
-            if ((attributes & FolderAttributes.Drafts) != 0) return "drafts";
-            if ((attributes & FolderAttributes.Sent) != 0) return "sent";
-            if ((attributes & FolderAttributes.Trash) != 0) return "trash";
-            if ((attributes & FolderAttributes.Junk) != 0) return "junk";
+            var configured = role == "drafts" ? account.Drafts : role == "sent" ? account.Sent : role == "trash" ? account.Trash : account.Junk;
+            if (!string.IsNullOrEmpty(configured)) return string.Equals(folder.FullName, configured, StringComparison.OrdinalIgnoreCase) ? 0 : int.MaxValue;
+            var flag = role == "drafts" ? FolderAttributes.Drafts : role == "sent" ? FolderAttributes.Sent : role == "trash" ? FolderAttributes.Trash : FolderAttributes.Junk;
+            if ((folder.Attributes & flag) != 0) return 1;
+            if (!top) return int.MaxValue;
             var lower = (folder.Name ?? string.Empty).Trim().ToLowerInvariant();
-            if (lower == "drafts" || lower == "draft" || lower == "下書き") return "drafts";
-            if (lower == "sent" || lower == "sent items" || lower == "sent messages" || lower == "sent mail" || lower == "送信済み" || lower == "送信済みアイテム" || lower == "送信済みメール") return "sent";
-            if (lower == "trash" || lower == "deleted items" || lower == "deleted messages" || lower == "ごみ箱" || lower == "ゴミ箱" || lower == "削除済みアイテム") return "trash";
-            if (lower == "junk" || lower == "spam" || lower == "junk e-mail" || lower == "junk email" || lower == "迷惑メール") return "junk";
-            return null;
+            string[] names;
+            switch (role)
+            {
+                case "drafts": names = new[] { "drafts", "draft", "下書き" }; break;
+                case "sent": names = new[] { "sent", "sent items", "sent messages", "sent mail", "送信済み", "送信済みアイテム", "送信済みメール" }; break;
+                case "trash": names = new[] { "trash", "deleted items", "deleted messages", "ごみ箱", "ゴミ箱", "削除済みアイテム" }; break;
+                default: names = new[] { "junk", "spam", "junk e-mail", "junk email", "迷惑メール" }; break;
+            }
+            return names.Contains(lower) ? 2 : int.MaxValue;
         }
 
         private static string RoleName(string role)
@@ -334,7 +364,8 @@ namespace Tsuzuri.Mail
                     MailStore.Clear(dir);
                     index = new MailFolderIndex { UidValidity = folder.UidValidity, Messages = new List<MailItem>() };
                 }
-                var uids = folder.Search(SearchQuery.All);
+                // ほかのメーラーが削除の印（\Deleted）だけを付けて残したメールは出さない
+                var uids = folder.Search(SearchQuery.NotDeleted);
                 var live = new HashSet<uint>(uids.Select(uid => uid.Id));
                 foreach (var gone in index.Messages.Where(item => !live.Contains(item.Uid)).ToList())
                 {
@@ -424,11 +455,7 @@ namespace Tsuzuri.Mail
         /// <summary>手元の一覧を読み、直して書く（無いフォルダなら何もしない）。</summary>
         private static void Update(string store, MailAccount account, string folder, Action<MailFolderIndex> change)
         {
-            var dir = MailStore.FolderPath(store, account, folder);
-            if (!Directory.Exists(dir)) return;
-            var index = MailStore.Load(dir);
-            change(index);
-            MailStore.Save(dir, index);
+            MailStore.Change(MailStore.FolderPath(store, account, folder), change);
         }
 
         private static IList<UniqueId> Ids(IEnumerable<uint> uids)
@@ -442,16 +469,16 @@ namespace Tsuzuri.Mail
 
         /// <summary>
         /// 1通を読む: 手元に .eml があればそれを、無ければサーバーから読んで .eml と .txt（見出しと本文の文字）を置く。
-        /// markSeen で未読なら、サーバーでも既読にする（marked が true）。読めなければ null（problem にわけ）。
+        /// markSeen（画面で未読のメールを開いた）なら、サーバーでも既読にする（marked が true）。読めなければ null（problem にわけ）。
+        /// validity は一覧を作ったときの UIDVALIDITY（違えば、手元の .eml も使わず、サーバーからも読まない）。
         /// </summary>
-        public static MimeMessage Read(MailAccount account, string password, string store, string fullName, uint uid, bool markSeen, out bool marked, out bool authFailed, out string problem)
+        public static MimeMessage Read(MailAccount account, string password, string store, string fullName, uint uid, uint validity, bool markSeen, out bool marked, out bool authFailed, out string problem)
         {
             var dir = MailStore.FolderPath(store, account, fullName);
             var eml = MailStore.EmlPath(dir, uid);
             var index = MailStore.Load(dir);
-            var item = index.Messages.FirstOrDefault(entry => entry.Uid == uid);
             MimeMessage message = null;
-            if (File.Exists(eml))
+            if (File.Exists(eml) && (validity == 0 || index.UidValidity == validity))
             {
                 try
                 {
@@ -462,7 +489,7 @@ namespace Tsuzuri.Mail
                     message = null;   // 壊れていれば読み直す
                 }
             }
-            var unread = markSeen && item != null && !item.Seen;
+            var unread = markSeen;
             var set = false;
             if (message == null || unread)
             {
@@ -471,6 +498,7 @@ namespace Tsuzuri.Mail
                 {
                     var folder = client.GetFolder(fullName);
                     folder.Open(unread ? FolderAccess.ReadWrite : FolderAccess.ReadOnly);
+                    Same(folder, validity);
                     var got = message ?? folder.GetMessage(new UniqueId(uid));
                     if (unread)
                     {
@@ -493,8 +521,12 @@ namespace Tsuzuri.Mail
                 }
                 try
                 {
-                    Directory.CreateDirectory(dir);
-                    if (!File.Exists(eml)) message.WriteTo(eml);
+                    // 一覧と同じ番号の付け方のときだけ、手元に置く（古い一覧のフォルダに、別の番号の付け方のメールを混ぜない）
+                    if (local == null && (validity == 0 || index.UidValidity == validity))
+                    {
+                        Directory.CreateDirectory(dir);
+                        message.WriteTo(eml);
+                    }
                 }
                 catch (Exception)
                 {
@@ -506,14 +538,10 @@ namespace Tsuzuri.Mail
                 problem = null;
             }
             marked = set;
-            if (set)
-            {
-                item.Seen = true;
-                MailStore.Save(dir, index);
-            }
+            if (set) MailStore.Change(dir, changed => { foreach (var entry in changed.Messages.Where(entry => entry.Uid == uid)) entry.Seen = true; });
             try
             {
-                File.WriteAllText(MailStore.TextPath(dir, uid), Describe(message), new UTF8Encoding(false));
+                if (File.Exists(eml)) File.WriteAllText(MailStore.TextPath(dir, uid), Describe(message), new UTF8Encoding(false));
             }
             catch (Exception)
             {
@@ -593,12 +621,13 @@ namespace Tsuzuri.Mail
         // ---------------------------------------------------------------
 
         /// <summary>既読・未読にする（サーバーと手元の一覧）。</summary>
-        public static bool SetSeen(MailAccount account, string password, string store, string fullName, List<uint> uids, bool seen, out bool authFailed, out string problem)
+        public static bool SetSeen(MailAccount account, string password, string store, string fullName, List<uint> uids, uint validity, bool seen, out bool authFailed, out string problem)
         {
             var done = Session(account, password, client =>
             {
                 var folder = client.GetFolder(fullName);
                 folder.Open(FolderAccess.ReadWrite);
+                Same(folder, validity);
                 if (seen) folder.AddFlags(Ids(uids), MessageFlags.Seen, true);
                 else folder.RemoveFlags(Ids(uids), MessageFlags.Seen, true);
                 folder.Close();
@@ -609,12 +638,13 @@ namespace Tsuzuri.Mail
         }
 
         /// <summary>旗を付ける・外す（サーバーと手元の一覧）。</summary>
-        public static bool SetFlagged(MailAccount account, string password, string store, string fullName, List<uint> uids, bool flagged, out bool authFailed, out string problem)
+        public static bool SetFlagged(MailAccount account, string password, string store, string fullName, List<uint> uids, uint validity, bool flagged, out bool authFailed, out string problem)
         {
             var done = Session(account, password, client =>
             {
                 var folder = client.GetFolder(fullName);
                 folder.Open(FolderAccess.ReadWrite);
+                Same(folder, validity);
                 if (flagged) folder.AddFlags(Ids(uids), MessageFlags.Flagged, true);
                 else folder.RemoveFlags(Ids(uids), MessageFlags.Flagged, true);
                 folder.Close();
@@ -641,12 +671,13 @@ namespace Tsuzuri.Mail
         }
 
         /// <summary>別のフォルダへ移す（サーバーで。手元は元のフォルダから消し、移した先は次に合わせるときに読む）。</summary>
-        public static bool Move(MailAccount account, string password, string store, string fullName, List<uint> uids, string target, out bool authFailed, out string problem)
+        public static bool Move(MailAccount account, string password, string store, string fullName, List<uint> uids, uint validity, string target, out bool authFailed, out string problem)
         {
             var done = Session(account, password, client =>
             {
                 var folder = client.GetFolder(fullName);
                 folder.Open(FolderAccess.ReadWrite);
+                Same(folder, validity);
                 folder.MoveTo(Ids(uids), client.GetFolder(target));
                 folder.Close();
                 return true;
@@ -655,17 +686,19 @@ namespace Tsuzuri.Mail
             return done;
         }
 
-        /// <summary>完全に消す（\Deleted を付けて消し去る。ごみ箱の中・ごみ箱が無いとき）。</summary>
-        public static bool Expunge(MailAccount account, string password, string store, string fullName, List<uint> uids, out bool authFailed, out string problem)
+        /// <summary>完全に消す（\Deleted を付けて、そのメールだけを消し去る。ごみ箱の中・下書きの差し替え）。</summary>
+        public static bool Expunge(MailAccount account, string password, string store, string fullName, List<uint> uids, uint validity, out bool authFailed, out string problem)
         {
             var done = Session(account, password, client =>
             {
                 var folder = client.GetFolder(fullName);
                 folder.Open(FolderAccess.ReadWrite);
+                Same(folder, validity);
                 var ids = Ids(uids);
                 folder.AddFlags(ids, MessageFlags.Deleted, true);
-                if (client.Capabilities.HasFlag(ImapCapabilities.UidPlus)) folder.Expunge(ids);
-                else folder.Expunge();
+                // 選んだメールだけを消し去る（UIDPLUS が無いサーバーでも、MailKit がほかの \Deleted を一度外して代える。
+                // フォルダ全部の EXPUNGE は、ほかのメーラーが削除の印だけを付けたメールまで消した。2026-11-28 のレビュー）
+                folder.Expunge(ids);
                 folder.Close();
                 return true;
             }, false, out authFailed, out problem);
@@ -681,7 +714,7 @@ namespace Tsuzuri.Mail
         }
 
         /// <summary>返信したメールに「返信済み」の印を付ける（できなくても送ったことは変わらないので、失敗は黙る）。</summary>
-        public static void MarkAnswered(MailAccount account, string password, string store, string fullName, uint uid)
+        public static void MarkAnswered(MailAccount account, string password, string store, string fullName, uint uid, uint validity)
         {
             bool authFailed;
             string problem;
@@ -689,6 +722,7 @@ namespace Tsuzuri.Mail
             {
                 var folder = client.GetFolder(fullName);
                 folder.Open(FolderAccess.ReadWrite);
+                Same(folder, validity);
                 folder.AddFlags(new UniqueId(uid), MessageFlags.Answered, true);
                 folder.Close();
                 return true;
@@ -715,10 +749,11 @@ namespace Tsuzuri.Mail
                     {
                         var folder = client.GetFolder(info.FullName);
                         folder.Open(FolderAccess.ReadOnly);
-                        var found = folder.Search(query).OrderByDescending(uid => uid.Id).Take(200).ToList();
+                        var validity = folder.UidValidity;
+                        var found = folder.Search(SearchQuery.NotDeleted.And(query)).OrderByDescending(uid => uid.Id).Take(200).ToList();
                         if (found.Count > 0)
                             foreach (var summary in folder.Fetch(found, new FetchRequest(SummaryItems)))
-                                hits.Add(new MailHit { Account = account.Name, Folder = info.FullName, FolderName = info.Name, Item = ItemOf(summary) });
+                                hits.Add(new MailHit { Account = account.Name, Folder = info.FullName, FolderName = info.Name, UidValidity = validity, Item = ItemOf(summary) });
                         folder.Close();
                     }
                     catch (Exception ex) when (!(ex is IOException) && !(ex is AuthenticationException))
@@ -743,14 +778,23 @@ namespace Tsuzuri.Mail
             authFailed = false;
             problem = null;
             Gate.Wait();
+            var sent = false;
             try
             {
                 using (var smtp = new SmtpClient { Timeout = Timeout * 2 })
                 {
-                    smtp.Connect(account.SmtpHost, account.SmtpPort, Security(account.SmtpSecurity));
+                    smtp.Connect(account.SmtpHost, account.SmtpPort, Security(account.SmtpSecurity, account.SmtpPort));
                     smtp.Authenticate(account.User, password);
                     smtp.Send(message);
-                    smtp.Disconnect(true);
+                    sent = true;
+                    // 送れたあとの切り方の失敗は、送れたことにする（「送れなかった」と出て送り直すと、2通届く。2026-11-28 のレビュー）
+                    try
+                    {
+                        smtp.Disconnect(true);
+                    }
+                    catch (Exception)
+                    {
+                    }
                 }
             }
             catch (AuthenticationException)
@@ -761,8 +805,11 @@ namespace Tsuzuri.Mail
             }
             catch (Exception ex)
             {
-                problem = ex.Message;
-                return false;
+                if (!sent)
+                {
+                    problem = ex.Message;
+                    return false;
+                }
             }
             finally
             {

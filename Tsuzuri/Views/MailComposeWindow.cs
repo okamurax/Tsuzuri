@@ -28,9 +28,11 @@ namespace Tsuzuri.Views
         /// <summary>返信なら、元のメールのフォルダと UID（送れたら「返信済み」にする）。</summary>
         public string ReplyFolder;
         public uint ReplyUid;
+        public uint ReplyValidity;
         /// <summary>下書きを編集しているなら、その下書きのフォルダと UID（送る・保存し直したら、古い下書きを消す）。</summary>
         public string DraftFolder;
         public uint DraftUid;
+        public uint DraftValidity;
     }
 
     /// <summary>
@@ -52,6 +54,7 @@ namespace Tsuzuri.Views
         private readonly Button _save = new Button { Content = "下書きに保存", MinWidth = 110, Margin = new Thickness(0, 0, 8, 0), Padding = new Thickness(8, 3, 8, 3) };
         private readonly List<string> _paths = new List<string>();
         private readonly List<MimeEntity> _entities;
+        private readonly List<string> _accountNames;
         private bool _busy;
         private bool _done;
 
@@ -69,6 +72,7 @@ namespace Tsuzuri.Views
             Height = 640;
             WindowStartupLocation = WindowStartupLocation.CenterOwner;
 
+            _accountNames = accounts.Select(account => account.Name).ToList();
             foreach (var account in accounts) _account.Items.Add(account.Name + "（" + account.Address + "）");
             var at = accounts.FindIndex(account => account.Name == draft.Account);
             _account.SelectedIndex = at >= 0 ? at : 0;
@@ -189,9 +193,10 @@ namespace Tsuzuri.Views
             return new TextBox { Padding = new Thickness(3, 2, 3, 2) };
         }
 
-        public int AccountIndex
+        /// <summary>選んだ差出人のアカウントの名前（窓を開いた後に mail.json が変わっても、番号でなく名前で引き直す）。</summary>
+        public string AccountName
         {
-            get { return _account.SelectedIndex; }
+            get { return _account.SelectedIndex >= 0 && _account.SelectedIndex < _accountNames.Count ? _accountNames[_account.SelectedIndex] : null; }
         }
 
         public string To { get { return _to.Text.Trim(); } }

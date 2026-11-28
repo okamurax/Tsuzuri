@@ -18,6 +18,8 @@ namespace Tsuzuri.Views
         public int Shown = MailListView.PageSize;
         public bool Loading;
         public string Problem;
+        /// <summary>手元の一覧の UIDVALIDITY（操作のときにサーバーと比べる）。</summary>
+        public uint UidValidity;
     }
 
     /// <summary>開いている本文（1通だけ）。</summary>
@@ -400,12 +402,16 @@ namespace Tsuzuri.Views
                 row.Background = Brushes.Transparent;
                 var keys = e.Data.GetDataPresent(DragFormat) ? e.Data.GetData(DragFormat) as string : null;
                 if (keys == null) return;
-                var parts = keys.Split('\u0001');
+                // アカウントは初めの区切りまで、UID は最後の区切りから、フォルダはその間（フォルダの名前に区切りの字があっても取り違えないように。MailLink と同じ分け方）
+                var first = keys.IndexOf('\u0001');
+                var last = keys.LastIndexOf('\u0001');
                 uint uid;
-                if (parts.Length < 3 || parts[0] != account || parts[1] == folder.FullName || !uint.TryParse(parts[2], out uid)) return;
+                if (first < 0 || last <= first || !uint.TryParse(keys.Substring(last + 1), out uid)) return;
+                var source = keys.Substring(first + 1, last - first - 1);
+                if (keys.Substring(0, first) != account || source == folder.FullName) return;
                 var target = folder.FullName;
                 // 一覧を作り直すので、ドラッグが終わってから
-                Dispatcher.BeginInvoke(new Action(() => Command("move", parts[0], parts[1], uid, target)));
+                Dispatcher.BeginInvoke(new Action(() => Command("move", account, source, uid, target)));
             };
             return row;
         }

@@ -165,7 +165,7 @@ namespace Tsuzuri.Mail
 
         private static string PasswordPath(MailAccount account)
         {
-            return Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "mail-password-" + MailStore.SafeName(account.Name) + ".dat");
+            return Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "mail-password-" + MailStore.AccountKey(account) + ".dat");
         }
 
         /// <summary>覚えているパスワード（無い・読めなければ null）。</summary>

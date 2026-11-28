@@ -75,19 +75,24 @@ namespace Tsuzuri.Office
                 var session = Session(scope, out problem);
                 if (session == null) return null;
                 var list = new List<Store>();
+                var orderOf = new Dictionary<Store, int>();
                 try
                 {
+                    var order = PaneOrder(scope, session);
                     var storesObject = scope.Get(session, "Stores");
                     var count = ToInt(scope.Get(storesObject, "Count"));
                     for (var i = 1; i <= count; i++)
                     {
                         var store = new Store();
+                        var position = int.MaxValue;
                         using (var inner = new Scope())
                         {
                             try
                             {
                                 var item = inner.Pick(storesObject, "Item", i);
                                 store.Name = Text(inner.Get(item, "DisplayName"));
+                                int found;
+                                if (order.TryGetValue(Text(inner.Get(item, "StoreID")), out found)) position = found;
                                 // パブリック フォルダ（ExchangeStoreType 2）は大きく遅いので回らない
                                 if (ToInt(inner.Get(item, "ExchangeStoreType")) == 2) continue;
                                 var root = inner.Call(item, "GetRootFolder");
@@ -102,8 +107,11 @@ namespace Tsuzuri.Office
                             }
                         }
                         if (string.IsNullOrEmpty(store.Name)) store.Name = "（名前の無いストア）";
+                        orderOf[store] = position;
                         list.Add(store);
                     }
+                    // Outlook のフォルダ ウィンドウの並び（NameSpace.Folders の順）に合わせる。見つからないストアは後ろに、元の順で（2026-11-28。利用者の指摘。Stores の順はプロファイルに足した順で、画面と違った）
+                    list = list.Select((store, index) => new { store, index }).OrderBy(pair => orderOf[pair.store]).ThenBy(pair => pair.index).Select(pair => pair.store).ToList();
                 }
                 catch (Exception ex)
                 {
@@ -112,6 +120,38 @@ namespace Tsuzuri.Office
                 }
                 return list;
             }
+        }
+
+        /// <summary>
+        /// NameSpace.Folders（ストアの根のフォルダ）の順を、StoreID → 順番で返す。読めなければ空（Stores の順のまま）。
+        /// </summary>
+        private static Dictionary<string, int> PaneOrder(Scope scope, object session)
+        {
+            var order = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            try
+            {
+                var roots = scope.Get(session, "Folders");
+                var count = ToInt(scope.Get(roots, "Count"));
+                for (var i = 1; i <= count; i++)
+                {
+                    using (var inner = new Scope())
+                    {
+                        try
+                        {
+                            var id = Text(inner.Get(inner.Pick(roots, "Item", i), "StoreID"));
+                            if (id.Length > 0 && !order.ContainsKey(id)) order[id] = i;
+                        }
+                        catch (Exception ex) when (!IsBusy(ex) && !IsGone(ex))
+                        {
+                            // 開けないストアの根は飛ばす（後ろに回る）
+                        }
+                    }
+                }
+            }
+            catch (Exception ex) when (!IsBusy(ex) && !IsGone(ex))
+            {
+            }
+            return order;
         }
 
         /// <summary>WalkFolders が上限（深さ・数）で切ったか。ListStoresCore の1つのストアの間だけ使う（呼ぶのは Gate を持った1つのスレッドだけ）。</summary>

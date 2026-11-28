@@ -648,9 +648,11 @@ namespace Tsuzuri.Views
             foreach (var child in content.Children)
             {
                 var text = child as TextBlock;
-                if (text == null || ReferenceEquals(text.Tag, UnreadTag)) continue;   // 開閉の矢印（Border）・未読の数は塗り替えない
-                text.FontWeight = ReferenceEquals(text.Tag, UnreadLabelTag) ? FontWeights.Bold : chosen ? FontWeights.SemiBold : FontWeights.Normal;
-                text.Foreground = chosen ? Brush("TextPrimary") : Brush("SidebarText");
+                if (text == null || ReferenceEquals(text.Tag, UnreadTag) || ReferenceEquals(text.Tag, UnreadDotTag)) continue;   // 開閉の矢印（Border）・未読の数・点は塗り替えない
+                // 未読は白の太字（太字だけでは日本語の字で見分けにくかった。2026-11-28。利用者の指摘）
+                var unread = ReferenceEquals(text.Tag, UnreadLabelTag);
+                text.FontWeight = unread ? FontWeights.Bold : chosen ? FontWeights.SemiBold : FontWeights.Normal;
+                text.Foreground = unread ? Brushes.White : chosen ? Brush("TextPrimary") : Brush("SidebarText");
             }
         }
 
@@ -769,6 +771,19 @@ namespace Tsuzuri.Views
                     var star = _owner.Star(mail, row);
                     DockPanel.SetDock(star, Dock.Left);
                     ((DockPanel)row.Child).Children.Insert(0, star);
+                    // 星の右に未読の青い点（既読なら隠す）
+                    var dot = new TextBlock
+                    {
+                        Text = "●",
+                        FontSize = 8,
+                        Foreground = Brush("AccentBrush"),
+                        Margin = new Thickness(0, 0, 5, 0),
+                        VerticalAlignment = VerticalAlignment.Center,
+                        Visibility = Visibility.Hidden,
+                        Tag = UnreadDotTag,
+                    };
+                    DockPanel.SetDock(dot, Dock.Left);
+                    ((DockPanel)row.Child).Children.Insert(1, dot);
                     row.Padding = new Thickness(Math.Max(0, _indent - 18), row.Padding.Top, row.Padding.Right, row.Padding.Bottom);
                     if (mail.Unread) _owner.SetUnread(row, key, true);
                     _mails.Children.Add(row);
@@ -860,6 +875,9 @@ namespace Tsuzuri.Views
         /// <summary>未読の名前（フォルダ・件名）の TextBlock の印（Paint で太字にする）。</summary>
         private static readonly object UnreadLabelTag = new object();
 
+        /// <summary>メールの行の、未読の青い点の印（既読なら隠す。場所は残し、件名の頭をそろえる）。</summary>
+        private static readonly object UnreadDotTag = new object();
+
         /// <summary>行の名前の TextBlock（Row で最初に入れ、ほかは前に差し込むので、いつも最後）。</summary>
         private static TextBlock Label(Border row)
         {
@@ -873,6 +891,11 @@ namespace Tsuzuri.Views
             var label = Label(row);
             if (label == null) return;
             label.Tag = unread ? UnreadLabelTag : null;
+            foreach (var child in ((DockPanel)row.Child).Children)
+            {
+                var dot = child as TextBlock;
+                if (dot != null && ReferenceEquals(dot.Tag, UnreadDotTag)) dot.Visibility = unread ? Visibility.Visible : Visibility.Hidden;
+            }
             Paint(row, _chosen(key));
         }
 

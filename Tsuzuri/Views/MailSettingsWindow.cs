@@ -12,7 +12,7 @@ namespace Tsuzuri.Views
 {
     /// <summary>
     /// 自前のメーラーの設定の窓（2026-11-28。利用者の希望。前は mail.json をメモ帳で書くしかなかった）。
-    /// 見た目は本体と同じ紺（DarkUi）で、VS Code の設定のように、項目ごとに名前・説明・入力欄を縦に並べ、区分（受け取り・送り・差出人・特別なフォルダ・手元）に見出しを付ける。
+    /// 見た目は本体と同じ紺（DarkUi）で、VS Code の設定のように、項目ごとに名前・説明・入力欄を縦に並べ、区分（アカウント・差出人・受け取り・送り・特別なフォルダ・手元）に見出しを付ける。
     /// 左にアカウントの一覧（足す）、右に選んだアカウントの項目と「このアカウントを消す」、下に「やめる」「保存」。
     /// 「保存」で mail.json に書く（空の項目は書かず、既定の値に任せる）。パスワードは入れたときだけ、DPAPI で暗号にして置き直す。
     /// </summary>
@@ -24,7 +24,7 @@ namespace Tsuzuri.Views
         private readonly TextBox _store = new TextBox();
         private readonly Dictionary<string, Control> _fields = new Dictionary<string, Control>();
         private readonly PasswordBox _password = new PasswordBox();
-        private readonly StackPanel _form = new StackPanel { Margin = new Thickness(28, 8, 28, 24), MaxWidth = 620, HorizontalAlignment = HorizontalAlignment.Left };
+        private readonly StackPanel _form = new StackPanel { Margin = new Thickness(24, 4, 24, 20), MaxWidth = 560, HorizontalAlignment = HorizontalAlignment.Left };
         private Dictionary<string, object> _current;
         /// <summary>一覧を作り直している間（選びが変わったことにしない）。</summary>
         private bool _quiet;
@@ -36,8 +36,8 @@ namespace Tsuzuri.Views
         {
             _accounts = accounts.Select(item => new Dictionary<string, object>(item)).ToList();
             Title = "メールの設定";
-            Width = 860;
-            Height = 720;
+            Width = 820;
+            Height = 640;
             MinWidth = 640;
             MinHeight = 420;
             WindowStartupLocation = WindowStartupLocation.CenterOwner;
@@ -55,13 +55,13 @@ namespace Tsuzuri.Views
                 Background = DarkUi.Res("SidebarBackground"),
                 BorderBrush = DarkUi.Res("BorderBrushSoft"),
                 BorderThickness = new Thickness(0, 1, 0, 0),
-                Padding = new Thickness(16, 12, 16, 12),
+                Padding = new Thickness(14, 8, 14, 8),
                 Child = buttons,
             };
             DockPanel.SetDock(foot, Dock.Bottom);
 
             // 左: アカウントの一覧と「＋ アカウントを足す」
-            var add = new TextBlock { Text = "＋ アカウントを足す", Foreground = DarkUi.Res("AccentText"), Cursor = Cursors.Hand, Margin = new Thickness(14, 10, 8, 14) };
+            var add = new TextBlock { Text = "＋ アカウントを足す", Foreground = DarkUi.Res("AccentText"), Cursor = Cursors.Hand, Margin = new Thickness(14, 8, 8, 12) };
             add.MouseLeftButtonDown += (sender, e) =>
             {
                 e.Handled = true;
@@ -76,8 +76,8 @@ namespace Tsuzuri.Views
             };
             _list.BorderThickness = new Thickness(0);
             _list.Background = Brushes.Transparent;
-            _list.Padding = new Thickness(8, 4, 8, 4);
-            var leftHead = new TextBlock { Text = "アカウント", FontSize = 12, FontWeight = FontWeights.SemiBold, Foreground = DarkUi.Res("SidebarHeaderText"), Margin = new Thickness(16, 14, 8, 6) };
+            _list.Padding = new Thickness(6, 0, 6, 0);
+            var leftHead = new TextBlock { Text = "アカウント", FontSize = 12, FontWeight = FontWeights.SemiBold, Foreground = DarkUi.Res("SidebarHeaderText"), Margin = new Thickness(16, 12, 8, 6) };
             var left = new DockPanel();
             DockPanel.SetDock(leftHead, Dock.Top);
             DockPanel.SetDock(add, Dock.Bottom);
@@ -86,7 +86,7 @@ namespace Tsuzuri.Views
             left.Children.Add(_list);
             var sidebar = new Border
             {
-                Width = 210,
+                Width = 196,
                 Background = DarkUi.Res("SidebarBackground"),
                 BorderBrush = DarkUi.Res("BorderBrushSoft"),
                 BorderThickness = new Thickness(0, 0, 1, 0),
@@ -130,8 +130,16 @@ namespace Tsuzuri.Views
             _accountPart = new StackPanel();
             _form.Children.Add(_accountPart);
 
+            // アカウントの名前（一覧の見出し）と差出人の名前（送るメールに出る）は別の項目（2026-11-29。利用者の指摘。前は両方「名前」で、別に付けられると分からなかった）
+            Section("アカウント");
+            Field("name", "アカウントの名前", "左の一覧とメールのタブの見出しに出す名前。送るメールには出ない。空ならユーザー", new TextBox());
+
+            Section("差出人");
+            Field("displayName", "差出人の名前", "送るメールの差出人に出す名前（アカウントの名前とは別）。空なら名前を付けずアドレスだけ", new TextBox());
+            Field("address", "差出人のアドレス", "空ならユーザー", new TextBox());
+            Field("signature", "署名", "書くときに本文の下に付ける", new TextBox { AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MinHeight = 72, VerticalContentAlignment = VerticalAlignment.Top, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
+
             Section("受け取り（IMAP）");
-            Field("name", "名前", "一覧の見出しに出す名前。空ならユーザー", new TextBox());
             Field("host", "受信サーバー", "例: mail.example.com", new TextBox());
             Pair(Field("port", "ポート", "993（SSL）か 143（STARTTLS）。空なら暗号に合わせる", new TextBox(), false),
                  Field("security", "暗号", "ふつうは ssl", Choice("ssl", "starttls", "auto"), false));
@@ -145,17 +153,12 @@ namespace Tsuzuri.Views
                  Field("smtpSecurity", "暗号", "空ならポートに合わせる", Choice("", "ssl", "starttls"), false));
             Field("saveSent", "送ったメールを送信済みに入れる", "サーバーが自分で入れる（Gmail など）なら外す", new CheckBox { Content = "入れる" });
 
-            Section("差出人");
-            Field("displayName", "名前", "送ったメールの差出人に出す名前", new TextBox());
-            Field("address", "アドレス", "空ならユーザー", new TextBox());
-            Field("signature", "署名", "書くときに本文の下に付ける", new TextBox { AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MinHeight = 80, VerticalContentAlignment = VerticalAlignment.Top, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
-
             Section("特別なフォルダ");
             _accountPart.Children.Add(DarkUi.Note("空なら、サーバーの印か、よくある名前（Sent・Trash・送信済み など）から探す。違うフォルダが選ばれたら、フォルダの名前（INBOX.Sent など）を書く"));
             Pair(Field("drafts", "下書き", null, new TextBox(), false), Field("sent", "送信済み", null, new TextBox(), false));
             Pair(Field("trash", "ごみ箱", null, new TextBox(), false), Field("junk", "迷惑メール", null, new TextBox(), false));
 
-            var remove = new TextBlock { Text = "このアカウントを消す", Foreground = new SolidColorBrush(Color.FromRgb(0xE5, 0x6B, 0x6B)), Cursor = Cursors.Hand, Margin = new Thickness(0, 22, 0, 0), HorizontalAlignment = HorizontalAlignment.Left };
+            var remove = new TextBlock { Text = "このアカウントを消す", Foreground = new SolidColorBrush(Color.FromRgb(0xE5, 0x6B, 0x6B)), Cursor = Cursors.Hand, Margin = new Thickness(0, 20, 0, 0), HorizontalAlignment = HorizontalAlignment.Left };
             remove.MouseLeftButtonDown += (sender, e) =>
             {
                 e.Handled = true;
@@ -171,31 +174,37 @@ namespace Tsuzuri.Views
 
             // 全体（アカウントに依らない）
             var whole = new StackPanel();
-            whole.Children.Add(DarkUi.Header("手元"));
-            whole.Children.Add(new TextBlock { Text = "貯める場所", FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 4, 0, 0) });
+            whole.Children.Add(SectionHeader("手元"));
+            whole.Children.Add(new TextBlock { Text = "貯める場所", FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 12, 0, 0) });
             whole.Children.Add(DarkUi.Note("メールを手元に貯めるフォルダ。空なら " + MailSettings.DefaultStore + "（同期の外）"));
-            _store.Margin = new Thickness(0, 6, 0, 0);
-            _store.MinHeight = 30;
+            _store.Margin = new Thickness(0, 5, 0, 0);
+            _store.MinHeight = 28;
             whole.Children.Add(_store);
             _form.Children.Add(whole);
         }
 
         private void Section(string title)
         {
-            var header = DarkUi.Header(title);
-            header.Margin = new Thickness(0, 22, 0, 2);
+            var header = SectionHeader(title);
+            if (_accountPart.Children.Count == 0) header.Margin = new Thickness(0, 14, 0, 0);   // いちばん上は詰める
             _accountPart.Children.Add(header);
-            _accountPart.Children.Add(new Border { Height = 1, Background = DarkUi.Res("BorderBrushSoft"), Margin = new Thickness(0, 4, 0, 4) });
+        }
+
+        /// <summary>区分の見出し（VS Code の設定のように、少し大きい字だけで区切る。線は引かない）。</summary>
+        private static TextBlock SectionHeader(string title)
+        {
+            return new TextBlock { Text = title, FontSize = 15, FontWeight = FontWeights.SemiBold, Foreground = DarkUi.Res("TextPrimary"), Margin = new Thickness(0, 26, 0, 0) };
         }
 
         /// <summary>項目（名前・説明・入力欄を縦に）。add なら右の欄にそのまま足す（false なら Pair で横に並べる）。</summary>
         private FrameworkElement Field(string key, string label, string note, Control field, bool add = true)
         {
-            var panel = new StackPanel { Margin = new Thickness(0, 10, 0, 0) };
+            var panel = new StackPanel { Margin = new Thickness(0, 12, 0, 0) };
             panel.Children.Add(new TextBlock { Text = label, FontWeight = FontWeights.SemiBold });
             if (!string.IsNullOrEmpty(note)) panel.Children.Add(DarkUi.Note(note));
-            field.Margin = new Thickness(0, 6, 0, 0);
-            if (!(field is CheckBox)) field.MinHeight = 30;
+            field.Margin = new Thickness(0, 5, 0, 0);
+            if (!(field is CheckBox)) field.MinHeight = 28;
+            if (field is ComboBox) field.Height = 28;
             panel.Children.Add(field);
             if (key != "password") _fields[key] = field;
             if (key == "name" || key == "user")
@@ -213,7 +222,7 @@ namespace Tsuzuri.Views
         {
             var grid = new Grid();
             grid.ColumnDefinitions.Add(new ColumnDefinition());
-            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(16) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(12) });
             grid.ColumnDefinitions.Add(new ColumnDefinition());
             Grid.SetColumn(second, 2);
             grid.Children.Add(first);

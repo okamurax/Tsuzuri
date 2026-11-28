@@ -47,14 +47,14 @@ namespace Tsuzuri.Views
     public sealed class MailComposeWindow : Window
     {
         public readonly MailDraft Draft;
-        private readonly ComboBox _account = new ComboBox { MinWidth = 260 };
+        private readonly ComboBox _account = new ComboBox { MinWidth = 320 };
         private readonly TextBox _to = Field();
         private readonly TextBox _cc = Field();
         private readonly TextBox _bcc = Field();
         private readonly TextBox _subject = Field();
-        private readonly TextBox _body = new TextBox { AcceptsReturn = true, AcceptsTab = true, TextWrapping = TextWrapping.Wrap, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, FontFamily = new FontFamily("Consolas, Meiryo, Yu Gothic UI"), FontSize = 13, Padding = new Thickness(4) };
-        private readonly WrapPanel _files = new WrapPanel { Margin = new Thickness(0, 4, 0, 4) };
-        private readonly TextBlock _status = new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0) };
+        private readonly TextBox _body = new TextBox { AcceptsReturn = true, AcceptsTab = true, TextWrapping = TextWrapping.Wrap, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, FontFamily = new FontFamily("Consolas, Meiryo, Yu Gothic UI"), FontSize = 13 };
+        private readonly WrapPanel _files = new WrapPanel();
+        private readonly TextBlock _status = new TextBlock { TextWrapping = TextWrapping.Wrap };
         private readonly Button _send = new Button { Content = "送る", Margin = new Thickness(8, 0, 0, 0) };
         private readonly Button _save = new Button { Content = "下書きに保存", Margin = new Thickness(8, 0, 0, 0) };
         private readonly List<string> _paths = new List<string>();
@@ -73,13 +73,14 @@ namespace Tsuzuri.Views
             Draft = draft;
             _entities = draft.Entities.ToList();
             Title = string.IsNullOrEmpty(draft.Subject) ? "新しいメール" : draft.Subject;
-            Width = 760;
-            Height = 640;
+            Width = 720;
+            Height = 620;
             WindowStartupLocation = WindowStartupLocation.CenterScreen;   // 持ち主の窓は付けない（MailLink.Compose）
             DarkUi.Prepare(this);
 
             _accountNames = accounts.Select(account => account.Name).ToList();
-            foreach (var account in accounts) _account.Items.Add(account.Name + "（" + account.Address + "）");
+            // 差出人として出る名前とアドレスを先に、アカウントの名前を後ろに（アカウントの名前は送るメールには出ない）
+            foreach (var account in accounts) _account.Items.Add(FromLabel(account));
             var at = accounts.FindIndex(account => account.Name == draft.Account);
             _account.SelectedIndex = at >= 0 ? at : 0;
             _to.Text = draft.To;
@@ -88,44 +89,45 @@ namespace Tsuzuri.Views
             _subject.Text = draft.Subject;
             _body.Text = draft.Body;
 
-            var grid = new Grid { Margin = new Thickness(16) };
-            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            grid.ColumnDefinitions.Add(new ColumnDefinition());
+            // 見出しの欄（差出人・宛先・CC・BCC・件名）は、枠のない入力を細い線で区切って並べる（Mattermost・Outlook の書く窓のように。2026-11-29 の利用者の指摘。前は枠付きの欄が余白を空けて並び、少し間延びしていた）
+            var head = new StackPanel { Background = DarkUi.Res("PageBackground") };
             var rows = new[] { "差出人", "宛先", "CC", "BCC", "件名" };
-            var fields = new FrameworkElement[] { _account, _to, _cc, _bcc, _subject };
+            var fields = new Control[] { _account, _to, _cc, _bcc, _subject };
             for (var i = 0; i < rows.Length; i++)
             {
-                grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-                var label = new TextBlock { Text = rows[i], VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 3, 12, 3), Foreground = DarkUi.Res("TextMuted") };
-                Grid.SetRow(label, i);
-                grid.Children.Add(label);
-                fields[i].Margin = new Thickness(0, 3, 0, 3);
-                fields[i].MinHeight = 30;
-                Grid.SetRow(fields[i], i);
-                Grid.SetColumn(fields[i], 1);
-                grid.Children.Add(fields[i]);
+                var row = new Grid();
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(64) });
+                row.ColumnDefinitions.Add(new ColumnDefinition());
+                row.Children.Add(new TextBlock { Text = rows[i], VerticalAlignment = VerticalAlignment.Center, Foreground = DarkUi.Res("TextMuted"), FontSize = 12 });
+                var field = fields[i];
+                Grid.SetColumn(field, 1);
+                row.Children.Add(field);
+                head.Children.Add(new Border
+                {
+                    BorderBrush = DarkUi.Res("BorderBrushSoft"),
+                    BorderThickness = new Thickness(0, 0, 0, 1),
+                    Padding = new Thickness(16, field == _account ? 6 : 2, 16, field == _account ? 6 : 2),
+                    Child = row,
+                });
             }
+            _account.Height = 28;
+            _account.HorizontalAlignment = HorizontalAlignment.Left;
+            _subject.FontWeight = FontWeights.SemiBold;
             _to.ToolTip = _cc.ToolTip = _bcc.ToolTip = "アドレスを「,」で区切って並べる（名前 <address@example.com> の形でもよい）";
+            // 添付（無ければ、ドラッグでも添付できることを薄く出す）
+            head.Children.Add(new Border
+            {
+                BorderBrush = DarkUi.Res("BorderBrushSoft"),
+                BorderThickness = new Thickness(0, 0, 0, 1),
+                Padding = new Thickness(16, 6, 16, 4),
+                Child = _files,
+            });
+            DockPanel.SetDock(head, Dock.Top);
 
-            grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            var attach = new Button { Content = "添付する…", Margin = new Thickness(0, 0, 10, 0), VerticalAlignment = VerticalAlignment.Top };
+            // 下の帯: 左に「添付する」と知らせ、右に「閉じる」「下書きに保存」「送る」
+            var attach = new Button { Content = "添付する…", VerticalAlignment = VerticalAlignment.Center };
             attach.Click += delegate { PickFiles(); };
             _attach = attach;
-            var attachRow = new DockPanel { Margin = new Thickness(0, 4, 0, 0) };
-            DockPanel.SetDock(attach, Dock.Left);
-            attachRow.Children.Add(attach);
-            attachRow.Children.Add(_files);
-            Grid.SetRow(attachRow, rows.Length);
-            Grid.SetColumn(attachRow, 1);
-            grid.Children.Add(attachRow);
-
-            grid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-            _body.Margin = new Thickness(0, 6, 0, 0);
-            Grid.SetRow(_body, rows.Length + 1);
-            Grid.SetColumnSpan(_body, 2);
-            grid.Children.Add(_body);
-
-            grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             var close = new Button { Content = "閉じる" };
             close.Click += delegate { Close(); };
             _send.Click += delegate { Request(SendRequested); };
@@ -135,18 +137,39 @@ namespace Tsuzuri.Views
             _send.BorderBrush = DarkUi.Res("AccentBrush");
             _send.Foreground = Brushes.White;
             _send.FontWeight = FontWeights.SemiBold;
-            var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 10, 0, 0) };
+            var buttons = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
             buttons.Children.Add(close);
             buttons.Children.Add(_save);
             buttons.Children.Add(_send);
-            var bottom = new DockPanel();
+            var bar = new DockPanel();
+            DockPanel.SetDock(attach, Dock.Left);
             DockPanel.SetDock(buttons, Dock.Right);
-            bottom.Children.Add(buttons);
-            bottom.Children.Add(_status);
-            Grid.SetRow(bottom, rows.Length + 2);
-            Grid.SetColumnSpan(bottom, 2);
-            grid.Children.Add(bottom);
-            Content = grid;
+            bar.Children.Add(attach);
+            bar.Children.Add(buttons);
+            _status.Margin = new Thickness(12, 0, 12, 0);
+            _status.VerticalAlignment = VerticalAlignment.Center;
+            bar.Children.Add(_status);
+            var foot = new Border
+            {
+                Background = DarkUi.Res("SidebarBackground"),
+                BorderBrush = DarkUi.Res("BorderBrushSoft"),
+                BorderThickness = new Thickness(0, 1, 0, 0),
+                Padding = new Thickness(12, 8, 12, 8),
+                Child = bar,
+            };
+            DockPanel.SetDock(foot, Dock.Bottom);
+
+            // 本文は枠なしで、残りいっぱいに
+            _body.BorderThickness = new Thickness(0);
+            _body.Background = DarkUi.Res("PageBackground");
+            _body.Padding = new Thickness(14, 10, 14, 10);
+            _body.VerticalContentAlignment = VerticalAlignment.Top;
+
+            var root = new DockPanel { Background = DarkUi.Res("PageBackground") };
+            root.Children.Add(foot);
+            root.Children.Add(head);
+            root.Children.Add(_body);
+            Content = root;
 
             // ファイルをどこへ落としても添付にする
             AllowDrop = true;
@@ -204,7 +227,7 @@ namespace Tsuzuri.Views
 
         private static TextBox Field()
         {
-            return new TextBox { Padding = new Thickness(3, 2, 3, 2) };
+            return new TextBox { Padding = new Thickness(2, 6, 2, 6), BorderThickness = new Thickness(0), Background = Brushes.Transparent };
         }
 
         /// <summary>選んだ差出人のアカウントの名前（窓を開いた後に mail.json が変わっても、番号でなく名前で引き直す）。</summary>
@@ -299,21 +322,39 @@ namespace Tsuzuri.Views
                     ShowFiles();
                 }));
             }
-            if (_files.Children.Count == 0) _files.Children.Add(new TextBlock { Text = "（ファイルをこの窓へドラッグしても添付できる）", Opacity = 0.6, VerticalAlignment = VerticalAlignment.Center });
+            if (_files.Children.Count == 0) _files.Children.Add(new TextBlock { Text = "添付なし（ファイルをこの窓へドラッグしても添付できる）", Foreground = DarkUi.Res("TextMuted"), FontSize = 12, Margin = new Thickness(0, 0, 0, 2), VerticalAlignment = VerticalAlignment.Center });
         }
 
         private static UIElement Chip(string name, Action remove)
         {
-            var panel = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 10, 2) };
+            var panel = new StackPanel { Orientation = Orientation.Horizontal };
             panel.Children.Add(new TextBlock { Text = name, VerticalAlignment = VerticalAlignment.Center });
-            var x = new TextBlock { Text = " ×", Cursor = Cursors.Hand, Foreground = Brushes.IndianRed, VerticalAlignment = VerticalAlignment.Center, ToolTip = "添付から外す" };
+            var x = new TextBlock { Text = "×", Cursor = Cursors.Hand, Foreground = DarkUi.Res("TextMuted"), Margin = new Thickness(8, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, ToolTip = "添付から外す" };
+            x.MouseEnter += delegate { x.Foreground = Brushes.IndianRed; };
+            x.MouseLeave += delegate { x.Foreground = DarkUi.Res("TextMuted"); };
             x.MouseLeftButtonDown += (sender, e) =>
             {
                 e.Handled = true;
                 remove();
             };
             panel.Children.Add(x);
-            return panel;
+            return new Border
+            {
+                Background = DarkUi.Res("HoverFill"),
+                BorderBrush = DarkUi.Res("BorderBrushSoft"),
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(4),
+                Padding = new Thickness(8, 2, 8, 2),
+                Margin = new Thickness(0, 0, 6, 2),
+                Child = panel,
+            };
+        }
+
+        /// <summary>差出人の欄に出す字（「差出人の名前 &lt;アドレス&gt;」と、後ろにアカウントの名前。部品でなく字にする。部品を入れると、閉じた欄に何も出ないことがある）。</summary>
+        private static string FromLabel(MailAccount account)
+        {
+            var from = string.IsNullOrEmpty(account.DisplayName) ? account.Address : account.DisplayName + " <" + account.Address + ">";
+            return from + "　·　" + account.Name;
         }
     }
 }

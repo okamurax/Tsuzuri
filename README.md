@@ -223,10 +223,10 @@ COM のエクスプローラの「メール」のタブで、IMAP・SMTP のメ�
 }
 ```
 
-- `name` は見出しの名前（書かなければ `user`）。`security` は `ssl`（993）・`starttls`（143）・`auto`。`store` を空にすると既定の場所に貯める
+- `name` はアカウントの名前（一覧の見出しに出す。送るメールには出ない。書かなければ `user`）。`security` は `ssl`（993）・`starttls`（143）・`auto`。`store` を空にすると既定の場所に貯める
 - `root`: フォルダが全部「INBOX.送信済み」のように受信トレイの下にあるサーバーでは `"INBOX"` などを書くと、その下のフォルダを一番上の段に並べる
 - 送る（SMTP）は、書かなければ受け取りと同じサーバーの 465（SSL）。違うなら `smtpHost`・`smtpPort`・`smtpSecurity`（`ssl`・`starttls`）。ユーザーとパスワードは受け取りと同じ
-- `displayName` は差出人に出す名前、`address` は差出人のアドレス（書かなければ `user`）、`signature` は署名（改行は `\n`）。送ったメールをサーバーが自分で送信済みに入れるなら `"saveSent": false`
+- `displayName` は送るメールの差出人に出す名前（`name` とは別。書かなければアドレスだけ）、`address` は差出人のアドレス（書かなければ `user`）、`signature` は署名（改行は `\n`）。送ったメールをサーバーが自分で送信済みに入れるなら `"saveSent": false`
 - 下書き・送信済み・ごみ箱・迷惑メールのフォルダは、サーバーの印か、よくある名前から探す。見つからなければ `drafts`・`sent`・`trash`・`junk` にフォルダの名前を書く
 
 パスワードは `mail.json` に書かず、初めてつなぐときに尋ねて、exe の隣の `mail-password-<名前>-<印>.dat` に DPAPI で暗号にして置きます（ログインではねられたら消して、尋ね直す）。

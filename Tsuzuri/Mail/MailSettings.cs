@@ -139,17 +139,61 @@ namespace Tsuzuri.Mail
             }
         }
 
-        /// <summary>ひな形を書く（無いときだけ）。利用者がメモ帳で埋める。</summary>
-        public static void WriteTemplate()
+        /// <summary>設定の画面で並べる項目（mail.json のキーの順）。</summary>
+        public static readonly string[] Keys =
         {
-            if (File.Exists(StorePath)) return;
-            var text = "{\r\n"
-                       + "  \"store\": \"\",\r\n"
-                       + "  \"accounts\": [\r\n"
-                       + "    { \"name\": \"mysite\", \"host\": \"mail.example.com\", \"port\": 993, \"security\": \"ssl\", \"user\": \"me@example.com\", \"root\": \"\", \"displayName\": \"\", \"signature\": \"\" }\r\n"
-                       + "  ]\r\n"
-                       + "}\r\n";
-            SafeFile.WriteAllText(StorePath, text, new UTF8Encoding(false));
+            "name", "host", "port", "security", "user", "root",
+            "smtpHost", "smtpPort", "smtpSecurity", "displayName", "address", "signature", "saveSent",
+            "drafts", "sent", "trash", "junk",
+        };
+
+        /// <summary>
+        /// 設定の画面のために、mail.json を書いたままの形で読む（空の項目は空のまま。既定の値で埋めない）。無ければ空の一覧。読めなければ null（problem にわけ）。
+        /// </summary>
+        public static List<Dictionary<string, object>> LoadRaw(out string store, out string problem)
+        {
+            store = string.Empty;
+            problem = null;
+            var list = new List<Dictionary<string, object>>();
+            if (!File.Exists(StorePath)) return list;
+            try
+            {
+                var root = new JavaScriptSerializer().DeserializeObject(File.ReadAllText(StorePath, Encoding.UTF8)) as Dictionary<string, object>;
+                if (root == null) return list;
+                object value;
+                if (root.TryGetValue("store", out value) && value != null) store = Convert.ToString(value);
+                if (root.TryGetValue("accounts", out value) && value is object[])
+                    foreach (var item in (object[])value)
+                        if (item is Dictionary<string, object>) list.Add((Dictionary<string, object>)item);
+                return list;
+            }
+            catch (Exception ex)
+            {
+                problem = "mail.json を読めません（" + ex.Message + "）";
+                return null;
+            }
+        }
+
+        /// <summary>設定の画面から mail.json を書く（人も読めるよう、アカウントごとに1つずつ改行して並べる。空の項目は書かない）。</summary>
+        public static void SaveRaw(string store, List<Dictionary<string, object>> accounts)
+        {
+            var serializer = new JavaScriptSerializer();
+            var text = new StringBuilder();
+            text.Append("{\r\n  \"store\": ").Append(serializer.Serialize(store ?? string.Empty)).Append(",\r\n  \"accounts\": [\r\n");
+            for (var i = 0; i < accounts.Count; i++)
+            {
+                var pairs = new List<string>();
+                foreach (var key in Keys.Concat(accounts[i].Keys.Where(key => !Keys.Contains(key))))
+                {
+                    object value;
+                    if (!accounts[i].TryGetValue(key, out value) || value == null) continue;
+                    if (value is string && ((string)value).Length == 0) continue;
+                    pairs.Add(serializer.Serialize(key) + ": " + serializer.Serialize(value));
+                }
+                text.Append("    { ").Append(string.Join(", ", pairs)).Append(" }").Append(i < accounts.Count - 1 ? "," : string.Empty).Append("\r\n");
+            }
+            text.Append("  ]\r\n}\r\n");
+            SafeFile.WriteAllText(StorePath, text.ToString(), new UTF8Encoding(false));
         }
 
         public static string DefaultStore

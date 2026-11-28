@@ -69,6 +69,7 @@ namespace Tsuzuri.Mail
             };
             View.MarkAllRequested += MarkAll;
             View.SearchRequested += Search;
+            View.EmptyRequested += EmptyFolder;
         }
 
         private static string Key(string account, string folder)
@@ -253,6 +254,7 @@ namespace Tsuzuri.Mail
                 foreach (var item in pair.Value.Items) live.Add(MailListView.Key(pair.Key.Substring(0, cut), pair.Key.Substring(cut + 1), item.Uid));
             }
             if (_search != null) foreach (var hit in _search.Hits) live.Add(MailListView.Key(hit.Account, hit.Folder, hit.Item.Uid));
+            foreach (var hit in Starred) live.Add(MailListView.Key(hit.Account, hit.Folder, hit.Item.Uid));
             _selected.RemoveWhere(key => !live.Contains(key));
             if (_body != null && !live.Contains(_body.Key))
             {
@@ -271,7 +273,8 @@ namespace Tsuzuri.Mail
                 var hit = _search.Hits.FirstOrDefault(entry => entry.Account == account && entry.Folder == folder && entry.Item.Uid == uid);
                 if (hit != null) return hit.UidValidity;
             }
-            return 0;
+            var starred = Starred.FirstOrDefault(entry => entry.Account == account && entry.Folder == folder && entry.Item.Uid == uid);
+            return starred != null ? starred.UidValidity : 0;
         }
 
         /// <summary>受信トレイの未読の数（まだ読んでいなければ -1）。</summary>
@@ -412,7 +415,7 @@ namespace Tsuzuri.Mail
         {
             var key = MailListView.Key(account, folder, uid);
             var request = ++_bodyRequest;
-            if (_body != null && _body.Key == key)
+            if (_body != null && _body.Key == key && _body.Place == View.ClickedPlace)
             {
                 _body = null;
                 _bodyMessage = null;
@@ -427,7 +430,7 @@ namespace Tsuzuri.Mail
             var known = Item(account, folder, uid);
             var unread = known != null && !known.Seen;
             var validity = Validity(account, folder, uid);
-            _body = new MailBodyView { Key = key, Text = "本文を読んでいます…", Draft = info != null && info.Role == "drafts" };
+            _body = new MailBodyView { Key = key, Text = "本文を読んでいます…", Draft = info != null && info.Role == "drafts", Place = View.ClickedPlace };
             _bodyMessage = null;
             Render();
             var store = _store;
@@ -475,6 +478,12 @@ namespace Tsuzuri.Mail
             });
         }
 
+        /// <summary>星の段のメール（全部のアカウント）。</summary>
+        private IEnumerable<MailHit> Starred
+        {
+            get { return _states.SelectMany(state => state.Starred); }
+        }
+
         /// <summary>出している一覧（開いたフォルダと探した結果）のメールを直し、フォルダの未読の数を unreadChange だけ動かす。</summary>
         private void SetLocal(string account, string folder, List<uint> uids, Action<MailItem> change, int unreadChange)
         {
@@ -483,6 +492,7 @@ namespace Tsuzuri.Mail
                 foreach (var item in page.Items.Where(entry => uids.Contains(entry.Uid))) change(item);
             if (_search != null)
                 foreach (var hit in _search.Hits.Where(entry => entry.Account == account && entry.Folder == folder && uids.Contains(entry.Item.Uid))) change(hit.Item);
+            foreach (var hit in Starred.Where(entry => entry.Account == account && entry.Folder == folder && uids.Contains(entry.Item.Uid)).ToList()) change(hit.Item);
             var info = FolderInfo(account, folder);
             if (info != null && unreadChange != 0) info.Unread = Math.Max(0, info.Unread + unreadChange);
         }
@@ -493,6 +503,7 @@ namespace Tsuzuri.Mail
             MailFolderPage page;
             if (_pages.TryGetValue(Key(account, folder), out page)) page.Items = page.Items.Where(item => !uids.Contains(item.Uid)).ToList();
             if (_search != null) _search.Hits.RemoveAll(hit => hit.Account == account && hit.Folder == folder && uids.Contains(hit.Item.Uid));
+            foreach (var state in _states) state.Starred.RemoveAll(hit => hit.Account == account && hit.Folder == folder && uids.Contains(hit.Item.Uid));
             foreach (var uid in uids)
             {
                 var key = MailListView.Key(account, folder, uid);
@@ -519,7 +530,8 @@ namespace Tsuzuri.Mail
                 var hit = _search.Hits.FirstOrDefault(entry => entry.Account == account && entry.Folder == folder && entry.Item.Uid == uid);
                 if (hit != null) return hit.Item;
             }
-            return null;
+            var starred = Starred.FirstOrDefault(entry => entry.Account == account && entry.Folder == folder && entry.Item.Uid == uid);
+            return starred != null ? starred.Item : null;
         }
 
         // ---------------------------------------------------------------
@@ -573,6 +585,16 @@ namespace Tsuzuri.Mail
                     {
                         var flagged = command == "flag";
                         SetLocal(account, folder, uids, item => item.Flagged = flagged, 0);
+                        // 星を付けたら、星の段にも並べる（外したら段から消える。段は Flagged のものだけ出す）
+                        var starState = State(account);
+                        var folderInfo = FolderInfo(account, folder);
+                        if (flagged && starState != null)
+                            foreach (var flaggedUid in uids)
+                            {
+                                var mail = Item(account, folder, flaggedUid);
+                                if (mail != null && !starState.Starred.Any(hit => hit.Folder == folder && hit.Item.Uid == flaggedUid))
+                                    starState.Starred.Add(new MailHit { Account = account, Folder = folder, FolderName = folderInfo != null ? folderInfo.Name : folder, UidValidity = validity, Item = mail });
+                            }
                         Render();
                         Background(mailAccount, (password, store) =>
                         {
@@ -1204,19 +1226,51 @@ namespace Tsuzuri.Mail
             });
         }
 
-        /// <summary>mail.json のひな形を作ってメモ帳で開く。</summary>
+        /// <summary>設定の窓を開く（保存したら読み直す）。</summary>
         private void Setup()
         {
-            try
+            string store;
+            string problem;
+            var accounts = MailSettings.LoadRaw(out store, out problem);
+            if (accounts == null)
             {
-                MailSettings.WriteTemplate();
-                Process.Start(new ProcessStartInfo("notepad.exe", "\"" + MailSettings.StorePath + "\"") { UseShellExecute = true });
-                View.Notice("mail.json を書いて保存したら、「最新にする」を押してください");
+                View.Notice(problem + "。mail.json を直すか消してください");
+                return;
             }
-            catch (Exception ex)
+            var window = new MailSettingsWindow(store, accounts);
+            var owner = Owner();
+            if (owner != null) window.Owner = owner;
+            window.ShowDialog();
+            if (!window.Saved) return;
+            View.Notice(null);
+            if (_busy)
             {
-                View.Notice("mail.json を作れませんでした: " + ex.Message);
+                View.Notice("保存しました。読んでいる途中なので、終わったら「最新にする」を押してください");
+                return;
             }
+            Refresh(true);
+        }
+
+        /// <summary>ごみ箱の「空にする」: 確かめてから、サーバーでごみ箱のメールを全部完全に消す。</summary>
+        private void EmptyFolder(string account, string folder)
+        {
+            var target = Account(account);
+            var info = FolderInfo(account, folder);
+            if (target == null || info == null || info.Role != "trash") return;
+            var answer = MessageBox.Show(Owner(), account + " のごみ箱のメール" + (info.Count > 0 ? " " + info.Count + " 通" : string.Empty) + "を全部、完全に削除します（元に戻せません）。よろしいですか？",
+                                         "メール", MessageBoxButton.OKCancel, MessageBoxImage.Warning);
+            if (answer != MessageBoxResult.OK) return;
+            MailFolderPage page;
+            if (_pages.TryGetValue(Key(account, folder), out page)) RemoveLocal(account, folder, page.Items.Select(item => item.Uid).ToList());
+            info.Unread = 0;
+            info.Count = 0;
+            Render();
+            Background(target, (password, store) =>
+            {
+                bool authFailed;
+                string problem;
+                return MailClient.EmptyFolder(target, password, store, folder, out authFailed, out problem) >= 0 ? null : Problem(target, authFailed, problem);
+            }, "ごみ箱を空にできませんでした");
         }
 
         private Window Owner()

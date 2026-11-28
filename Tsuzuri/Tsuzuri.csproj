@@ -243,6 +243,7 @@
     <Compile Include="Mail\MailLink.cs" />
     <Compile Include="Views\MailListView.cs" />
     <Compile Include="Views\MailComposeWindow.cs" />
+    <Compile Include="Views\MailSettingsWindow.cs" />
     <Compile Include="Views\OutlookListView.cs" />
     <Compile Include="Views\OfficeTabs.cs" />
     <Compile Include="Office\OfficeNotes.cs" />

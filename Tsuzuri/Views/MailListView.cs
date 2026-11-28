@@ -7,6 +7,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using Tsuzuri.Mail;
+using Tsuzuri.Markdown;
 
 namespace Tsuzuri.Views
 {
@@ -32,6 +33,8 @@ namespace Tsuzuri.Views
         public bool Loaded;
         /// <summary>下書きのフォルダのメール（「編集する」を出す）。</summary>
         public bool Draft;
+        /// <summary>どこで押したか（"starred" なら星の段の行の下に、ほかはフォルダの一覧の行の下に開く。同じメールが両方に並ぶため）。</summary>
+        public string Place;
     }
 
     /// <summary>探した結果（null なら探していない）。</summary>
@@ -67,15 +70,17 @@ namespace Tsuzuri.Views
         public event Action RefreshRequested;
         /// <summary>「新規作成」を押した。</summary>
         public event Action ComposeRequested;
-        /// <summary>設定が無い・使えない知らせを押した（mail.json のひな形を作って開く）。</summary>
+        /// <summary>「設定」を押した・設定が無い知らせを押した（設定の窓を開く）。</summary>
         public event Action SetupRequested;
+        /// <summary>ごみ箱の「空にする」を押した。</summary>
+        public event Action<string, string> EmptyRequested;
         /// <summary>アカウントの「パスワードを入れる」を押した。</summary>
         public event Action<string> PasswordRequested;
         /// <summary>フォルダを押した（アカウントの名前・フォルダ）。</summary>
         public event Action<string, string> FolderToggled;
         /// <summary>メールを押した（アカウントの名前・フォルダ・UID・Ctrl を押しながらか）。</summary>
         public event Action<string, string, uint, bool> MailClicked;
-        /// <summary>メールへの頼み（"reply"・"replyAll"・"forward"・"seen"・"unseen"・"flag"・"unflag"・"delete"・"edit"・"move" と、アカウント・フォルダ・UID、移す先）。</summary>
+        /// <summary>メールへの頼み（"reply"・"replyAll"・"forward"・"seen"・"unseen"・"flag"・"unflag"（星）・"delete"・"edit"・"move" と、アカウント・フォルダ・UID、移す先）。</summary>
         public event Action<string, string, string, uint, string> MailCommand;
         /// <summary>添付を開く・保存する（添付の番号・開くか）。</summary>
         public event Action<int, bool> AttachmentRequested;
@@ -120,9 +125,26 @@ namespace Tsuzuri.Views
                 var requested = RefreshRequested;
                 if (requested != null) requested();
             };
+            var settings = new Button
+            {
+                Content = "設定",
+                FontSize = 12,
+                Padding = new Thickness(6, 2, 6, 2),
+                Margin = new Thickness(4, 0, 0, 0),
+                Focusable = false,
+                VerticalAlignment = VerticalAlignment.Center,
+                ToolTip = "アカウント（サーバー・ユーザー・パスワード・フォルダの根・送る先・署名など）を足す・直す",
+            };
+            if (style != null) settings.Style = style;
+            settings.Click += delegate
+            {
+                var requested = SetupRequested;
+                if (requested != null) requested();
+            };
             _buttons = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
             _buttons.Children.Add(compose);
             _buttons.Children.Add(_sync);
+            _buttons.Children.Add(settings);
             DockPanel.SetDock(_buttons, Dock.Right);
             _head = new DockPanel { Margin = new Thickness(12, 0, 6, 0), Height = 28 };
             _head.Children.Add(_buttons);
@@ -130,8 +152,39 @@ namespace Tsuzuri.Views
             DockPanel.SetDock(_head, Dock.Top);
             Children.Add(_head);
 
-            // 探す欄（Enter で探す。Esc か空にして Enter でやめる）
-            _searchBox = new TextBox { Padding = new Thickness(4, 2, 4, 2), VerticalContentAlignment = VerticalAlignment.Center, ToolTip = "件名・差出人・宛先・本文で探す（Enter。全部のアカウントの、ごみ箱と迷惑メールのほかの全部のフォルダ）。Esc でやめる" };
+            // 探す欄（Enter で探す。Esc か × でやめる）。見た目は本文の上の検索の段と同じ（ラベル「検索」・枠の無い欄・下の線。2026-11-28。利用者の指摘）
+            _searchBox = new TextBox
+            {
+                BorderThickness = new Thickness(0),
+                Background = Brushes.Transparent,
+                Foreground = Theme.Text,
+                CaretBrush = Theme.Text,
+                SelectionBrush = Theme.Selection,
+                FontSize = 13,
+                Padding = new Thickness(0),
+                VerticalContentAlignment = VerticalAlignment.Center,
+                ToolTip = "件名・差出人・宛先・本文で探す（Enter。全部のアカウントの、ごみ箱と迷惑メールのほかの全部のフォルダ）。Esc でやめる",
+            };
+            var clear = new Button
+            {
+                Content = "\uE711",
+                ToolTip = "探すのをやめる",
+                FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"),
+                FontSize = 11,
+                Padding = new Thickness(7, 0, 7, 0),
+                Margin = new Thickness(1, 3, 1, 3),
+                MinWidth = 22,
+                Visibility = Visibility.Hidden,
+                Focusable = false,
+            };
+            if (style != null) clear.Style = style;
+            clear.Click += delegate
+            {
+                _searchBox.Text = string.Empty;
+                Search(string.Empty);
+                _searchBox.Focus();
+            };
+            _searchBox.TextChanged += delegate { clear.Visibility = _searchBox.Text.Length > 0 ? Visibility.Visible : Visibility.Hidden; };
             _searchBox.KeyDown += (sender, e) =>
             {
                 if (e.Key == System.Windows.Input.Key.Enter)
@@ -146,13 +199,23 @@ namespace Tsuzuri.Views
                     Search(string.Empty);
                 }
             };
-            var searchLabel = new TextBlock { Text = "探す", Foreground = Brush("TextMuted"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 0) };
-            var searchRow = new DockPanel { Margin = new Thickness(12, 4, 8, 4) };
+            var searchLabel = new TextBlock { Text = "検索", FontSize = 12, Foreground = Theme.Muted, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(4, 0, 10, 0) };
+            var searchRow = new DockPanel { Margin = new Thickness(8, 0, 8, 0) };
             DockPanel.SetDock(searchLabel, Dock.Left);
+            DockPanel.SetDock(clear, Dock.Right);
             searchRow.Children.Add(searchLabel);
+            searchRow.Children.Add(clear);
             searchRow.Children.Add(_searchBox);
-            DockPanel.SetDock(searchRow, Dock.Top);
-            Children.Add(searchRow);
+            var searchArea = new Border
+            {
+                Height = 32,
+                Background = Theme.Background,
+                BorderBrush = Theme.Divider,
+                BorderThickness = new Thickness(0, 0, 0, 1),
+                Child = searchRow,
+            };
+            DockPanel.SetDock(searchArea, Dock.Top);
+            Children.Add(searchArea);
 
             _notice = new TextBlock { Margin = new Thickness(12, 2, 8, 4), Foreground = Brush("TextMuted"), TextWrapping = TextWrapping.Wrap, Visibility = Visibility.Collapsed };
             DockPanel.SetDock(_notice, Dock.Top);
@@ -198,7 +261,7 @@ namespace Tsuzuri.Views
         public void ShowSetup(string problem)
         {
             _list.Children.Clear();
-            var text = Link(problem + "。ここを押すと、exe の隣に mail.json のひな形を作ってメモ帳で開きます（つなぐ先とユーザーを書く。パスワードは初めてつなぐときに尋ねます）", delegate
+            var text = Link(problem + "。ここを押すか、上の「設定」で、アカウント（サーバー・ユーザー・パスワード）を足してください", delegate
             {
                 var requested = SetupRequested;
                 if (requested != null) requested();
@@ -214,6 +277,12 @@ namespace Tsuzuri.Views
 
         private List<MailAccountState> _states = new List<MailAccountState>();
         private Func<string, bool> _selected = key => false;
+        private Func<string, string, bool> _isOpen = (account, folder) => false;
+        private Func<string, string, MailFolderPage> _pageOf = (account, folder) => null;
+        private Func<string, string, bool> _marking = (account, folder) => false;
+
+        /// <summary>最後にメールを押した段（"starred"・"list"・"search"）。MailLink が本文をどこに開くかに使う。</summary>
+        public string ClickedPlace { get; private set; }
 
         /// <summary>
         /// 一覧を出し直す。search があれば探した結果だけを出す。isOpen はフォルダを開いているか、pageOf は開いたフォルダのメール、
@@ -224,12 +293,16 @@ namespace Tsuzuri.Views
         {
             _states = states;
             _selected = selected;
+            _isOpen = isOpen;
+            _pageOf = pageOf;
+            _marking = marking;
             _list.Children.Clear();
             if (search != null)
             {
                 ShowSearch(search, body);
                 return;
             }
+            ShowStarred(states, body);
             foreach (var state in states)
             {
                 var name = state.Account.Name;
@@ -252,13 +325,47 @@ namespace Tsuzuri.Views
                     {
                         var item = page.Items[i];
                         var key = Key(name, folder.FullName, item.Uid);
-                        var isBody = body != null && key == body.Key;
-                        _list.Children.Add(MailRow(name, folder.FullName, null, item, indent, isBody));
+                        var isBody = body != null && key == body.Key && body.Place != "starred";
+                        _list.Children.Add(MailRow(name, folder.FullName, null, item, indent, isBody, "list"));
                         if (isBody) _list.Children.Add(BodyPanel(body, name, folder.FullName, item.Uid, indent));
                     }
                     if (page.Items.Count > count) _list.Children.Add(MoreRow(name, folder.FullName, page.Items.Count - count, indent));
                     else if (page.Items.Count == 0 && page.Problem == null) _list.Children.Add(Note("メールはありません", indent));
                 }
+            }
+        }
+
+        /// <summary>星の段を開いているか（初めは開いている）。</summary>
+        private bool _starredOpen = true;
+
+        /// <summary>
+        /// 一番上の「★ 星（n）」の段（2026-11-28。利用者の希望。Outlook の一覧の星と同じく、星を付けたメールを上にまとめる）。
+        /// 星はサーバーの旗（\Flagged）なので、ほかのメーラーの旗とも同じ。全部のアカウントの、ごみ箱と迷惑メールのほかのフォルダから、日時の新しい順に。
+        /// </summary>
+        private void ShowStarred(List<MailAccountState> states, MailBodyView body)
+        {
+            var hits = states.SelectMany(state => state.Starred).Where(hit => hit.Item.Flagged).OrderByDescending(hit => hit.Item.Date, StringComparer.Ordinal).ToList();
+            if (hits.Count == 0) return;
+            var head = new DockPanel { Margin = new Thickness(10, 6, 8, 2), Background = Brushes.Transparent, Cursor = Cursors.Hand, ToolTip = "押すと開け閉めする" };
+            var arrow = Arrow(_starredOpen, true);
+            DockPanel.SetDock(arrow, Dock.Left);
+            head.Children.Add(arrow);
+            head.Children.Add(new TextBlock { Text = "★ 星（" + hits.Count + "）", FontSize = 14, Foreground = Brush("SidebarText"), VerticalAlignment = VerticalAlignment.Center });
+            head.MouseLeftButtonDown += (sender, e) =>
+            {
+                e.Handled = true;
+                if (e.ClickCount > 1) return;
+                _starredOpen = !_starredOpen;
+                Show(_states, _isOpen, _pageOf, _marking, _selected, body, null);
+            };
+            _list.Children.Add(head);
+            if (!_starredOpen) return;
+            foreach (var hit in hits)
+            {
+                var key = Key(hit.Account, hit.Folder, hit.Item.Uid);
+                var isBody = body != null && key == body.Key && body.Place == "starred";
+                _list.Children.Add(MailRow(hit.Account, hit.Folder, hit.Account + " / " + hit.FolderName, hit.Item, 34, isBody, "starred"));
+                if (isBody) _list.Children.Add(BodyPanel(body, hit.Account, hit.Folder, hit.Item.Uid, 34));
             }
         }
 
@@ -284,7 +391,7 @@ namespace Tsuzuri.Views
             {
                 var key = Key(hit.Account, hit.Folder, hit.Item.Uid);
                 var isBody = body != null && key == body.Key;
-                _list.Children.Add(MailRow(hit.Account, hit.Folder, hit.Account + " / " + hit.FolderName, hit.Item, 16, isBody));
+                _list.Children.Add(MailRow(hit.Account, hit.Folder, hit.Account + " / " + hit.FolderName, hit.Item, 16, isBody, "search"));
                 if (isBody) _list.Children.Add(BodyPanel(body, hit.Account, hit.Folder, hit.Item.Uid, 16));
             }
         }
@@ -349,6 +456,31 @@ namespace Tsuzuri.Views
                 };
             DockPanel.SetDock(mark, Dock.Right);
             content.Children.Add(mark);
+            // ごみ箱は「空にする」（行に載せたときだけ。2026-11-28。利用者の希望）
+            TextBlock empty = null;
+            if (folder.Role == "trash" && folder.Selectable)
+            {
+                empty = new TextBlock
+                {
+                    Text = "空にする",
+                    FontSize = 12,
+                    Foreground = Brush("AccentBrush"),
+                    Margin = new Thickness(8, 0, 0, 0),
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Cursor = Cursors.Hand,
+                    Visibility = Visibility.Collapsed,
+                    ToolTip = "ごみ箱のメールを全部、完全に削除する（確かめてから。元に戻せない）",
+                };
+                empty.MouseLeftButtonDown += (sender, e) =>
+                {
+                    e.Handled = true;
+                    if (e.ClickCount > 1) return;
+                    var requested = EmptyRequested;
+                    if (requested != null) requested(account, folder.FullName);
+                };
+                DockPanel.SetDock(empty, Dock.Right);
+                content.Children.Add(empty);
+            }
             content.Children.Add(new TextBlock
             {
                 Text = folder.Name,
@@ -371,11 +503,13 @@ namespace Tsuzuri.Views
             {
                 row.Background = Brush("HoverFill");
                 if (unread) mark.Visibility = Visibility.Visible;
+                if (empty != null) empty.Visibility = Visibility.Visible;
             };
             row.MouseLeave += delegate
             {
                 row.Background = Brushes.Transparent;
                 if (!marking) mark.Visibility = Visibility.Collapsed;
+                if (empty != null) empty.Visibility = Visibility.Collapsed;
             };
             row.MouseLeftButtonDown += (sender, e) =>
             {
@@ -419,11 +553,30 @@ namespace Tsuzuri.Views
         private Point _pressedAt;
         private string _pressedKey;
 
-        private UIElement MailRow(string account, string folder, string place, MailItem item, double indent, bool open)
+        private UIElement MailRow(string account, string folder, string place, MailItem item, double indent, bool open, string section)
         {
             var key = Key(account, folder, item.Uid);
             var chosen = open || _selected(key);
             var content = new DockPanel();
+            // 頭に星（Outlook の一覧と同じ ☆／★。押すと付ける・外す。付けたメールは一番上の「★ 星」の段に並ぶ。行を押したことにはしない）
+            var star = new TextBlock
+            {
+                Text = item.Flagged ? "★" : "☆",
+                FontSize = 13,
+                Foreground = item.Flagged ? Brushes.Gold : Brush("TextMuted"),
+                Width = 18,
+                VerticalAlignment = VerticalAlignment.Center,
+                Cursor = Cursors.Hand,
+                ToolTip = item.Flagged ? "星を外す" : "星を付ける（一番上の「★ 星」の段に並ぶ。サーバーの旗と同じ）",
+            };
+            star.MouseLeftButtonDown += (sender, e) =>
+            {
+                e.Handled = true;
+                if (e.ClickCount > 1) return;
+                Command(item.Flagged ? "unflag" : "flag", account, folder, item.Uid, null);
+            };
+            DockPanel.SetDock(star, Dock.Left);
+            content.Children.Add(star);
             var dot = new TextBlock { Text = "●", FontSize = 8, Foreground = Brush("AccentBrush"), Margin = new Thickness(0, 0, 5, 0), VerticalAlignment = VerticalAlignment.Center, Visibility = item.Seen ? Visibility.Hidden : Visibility.Visible };
             DockPanel.SetDock(dot, Dock.Left);
             content.Children.Add(dot);
@@ -442,7 +595,7 @@ namespace Tsuzuri.Views
             DockPanel.SetDock(from, Dock.Left);
             content.Children.Add(from);
             // 右に印（返信済み・旗・添付）と、探した結果ならアカウントとフォルダ
-            var marks = (item.Answered ? "↩ " : string.Empty) + (item.Flagged ? "⚑ " : string.Empty) + (item.Attached ? "📎" : string.Empty);
+            var marks = (item.Answered ? "↩ " : string.Empty) + (item.Attached ? "📎" : string.Empty);
             if (place != null || marks.Length > 0)
             {
                 var right = new TextBlock { Text = (marks + (place != null ? "  " + place : string.Empty)).Trim(), Foreground = Brush("TextMuted"), Margin = new Thickness(6, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, MaxWidth = 220, TextTrimming = TextTrimming.CharacterEllipsis };
@@ -460,7 +613,7 @@ namespace Tsuzuri.Views
             var row = new Border
             {
                 Child = content,
-                Padding = new Thickness(indent, 3, 8, 3),
+                Padding = new Thickness(Math.Max(0, indent - 18), 3, 8, 3),
                 Background = chosen ? Brush("SelectionFill") : Brushes.Transparent,
                 Cursor = Cursors.Hand,
                 ToolTip = (item.Subject ?? string.Empty) + "\n" + (item.From ?? string.Empty) + "\n" + (item.Date ?? string.Empty)
@@ -479,6 +632,7 @@ namespace Tsuzuri.Views
                 e.Handled = true;
                 if (_pressedKey != key) return;
                 _pressedKey = null;
+                ClickedPlace = section;
                 var clicked = MailClicked;
                 if (clicked != null) clicked(account, folder, item.Uid, (Keyboard.Modifiers & ModifierKeys.Control) != 0);
             };
@@ -490,18 +644,22 @@ namespace Tsuzuri.Views
                 _pressedKey = null;
                 DragDrop.DoDragDrop(row, new DataObject(DragFormat, key), DragDropEffects.Move);
             };
-            row.ContextMenu = Menu(account, folder, item);
+            row.ContextMenu = Menu(account, folder, item, section);
             return row;
         }
 
         /// <summary>メールの右クリックのメニュー（選んでいるメールがあり、このメールもその中なら、選んでいる全部に効く。MailLink が決める）。</summary>
-        private ContextMenu Menu(string account, string folder, MailItem item)
+        private ContextMenu Menu(string account, string folder, MailItem item, string section)
         {
             var menu = new ContextMenu();
             Action<string, string> add = (header, command) =>
             {
                 var entry = new MenuItem { Header = header };
-                entry.Click += delegate { Command(command, account, folder, item.Uid, null); };
+                entry.Click += delegate
+                {
+                    ClickedPlace = section;
+                    Command(command, account, folder, item.Uid, null);
+                };
                 menu.Items.Add(entry);
             };
             var state = _states.FirstOrDefault(entry => entry.Account.Name == account);
@@ -511,8 +669,9 @@ namespace Tsuzuri.Views
             add("全員に返信", "replyAll");
             add("転送", "forward");
             menu.Items.Add(new Separator());
-            add(item.Seen ? "未読にする" : "既読にする", item.Seen ? "unseen" : "seen");
-            add(item.Flagged ? "旗を外す" : "旗を付ける", item.Flagged ? "unflag" : "flag");
+            // 既読・未読は両方出す（選んだメールが混ざっていても、どちらにもそろえられるように。2026-11-28。利用者の指摘）。星は行の頭の ☆ で付ける
+            add("既読にする", "seen");
+            add("未読にする", "unseen");
             if (state != null)
             {
                 var move = new MenuItem { Header = "移動" };

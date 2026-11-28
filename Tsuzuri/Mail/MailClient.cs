@@ -39,8 +39,10 @@ namespace Tsuzuri.Mail
         public List<MailFolderInfo> Folders = new List<MailFolderInfo>();
         /// <summary>読めなかったわけ（読めたら null）。</summary>
         public string Problem;
-        /// <summary>パスワードではねられた（覚えているパスワードを消して、尋ね直す）。</summary>
+        /// <summary>パスワードではねられた（アカウントの見出しに「パスワードを入れる」を出す）。</summary>
         public bool AuthFailed;
+        /// <summary>星（\Flagged）の付いたメール（ごみ箱と迷惑メールのほかの全部のフォルダから。一覧の一番上の「★ 星」の段に出す）。</summary>
+        public List<MailHit> Starred = new List<MailHit>();
 
         public string FolderOf(string role)
         {
@@ -176,9 +178,11 @@ namespace Tsuzuri.Mail
                 }
                 bool authFailed;
                 string problem;
+                var starred = new List<MailHit>();
                 var folders = Session(account, secret, client =>
                 {
                     var found = Folders(client, account);
+                    starred.AddRange(Starred(client, account, found));
                     HashSet<string> wanted;
                     if (sync != null && sync.TryGetValue(account.Name, out wanted))
                         foreach (var name in wanted)
@@ -190,6 +194,7 @@ namespace Tsuzuri.Mail
                     return found;
                 }, null, out authFailed, out problem);
                 state.AuthFailed = authFailed;
+                state.Starred = starred;
                 if (folders != null) state.Folders = folders;
                 else state.Problem = authFailed ? problem : "つなげませんでした（" + problem + "）";
             }
@@ -300,6 +305,30 @@ namespace Tsuzuri.Mail
             };
             walk(string.Empty, 0);
             return list;
+        }
+
+        /// <summary>星（\Flagged）の付いたメールを、ごみ箱と迷惑メールのほかのフォルダから集める（フォルダごとに新しい 200 通まで。探せないフォルダは飛ばす）。</summary>
+        private static List<MailHit> Starred(ImapClient client, MailAccount account, List<MailFolderInfo> folders)
+        {
+            var hits = new List<MailHit>();
+            foreach (var info in folders.Where(item => item.Selectable && item.Role != "trash" && item.Role != "junk" && item.Count != 0))
+            {
+                try
+                {
+                    var folder = client.GetFolder(info.FullName);
+                    folder.Open(FolderAccess.ReadOnly);
+                    var validity = folder.UidValidity;
+                    var found = folder.Search(SearchQuery.Flagged.And(SearchQuery.NotDeleted)).OrderByDescending(uid => uid.Id).Take(200).ToList();
+                    if (found.Count > 0)
+                        foreach (var summary in folder.Fetch(found, new FetchRequest(SummaryItems)))
+                            hits.Add(new MailHit { Account = account.Name, Folder = info.FullName, FolderName = info.Name, UidValidity = validity, Item = ItemOf(summary) });
+                    folder.Close();
+                }
+                catch (Exception ex) when (!(ex is IOException) && !(ex is AuthenticationException))
+                {
+                }
+            }
+            return hits;
         }
 
         /// <summary>
@@ -652,6 +681,34 @@ namespace Tsuzuri.Mail
             }, false, out authFailed, out problem);
             if (done) Update(store, account, fullName, index => { foreach (var item in index.Messages.Where(entry => uids.Contains(entry.Uid))) item.Flagged = flagged; });
             return done;
+        }
+
+        /// <summary>フォルダのメールを全部、完全に消す（ごみ箱を空にする）。消した数（できなければ -1）。</summary>
+        public static int EmptyFolder(MailAccount account, string password, string store, string fullName, out bool authFailed, out string problem)
+        {
+            var count = Session(account, password, client =>
+            {
+                var folder = client.GetFolder(fullName);
+                folder.Open(FolderAccess.ReadWrite);
+                var all = folder.Search(SearchQuery.All);
+                if (all.Count > 0)
+                {
+                    folder.AddFlags(all, MessageFlags.Deleted, true);
+                    folder.Expunge(all);
+                }
+                folder.Close();
+                return all.Count;
+            }, -1, out authFailed, out problem);
+            if (count >= 0)
+            {
+                var dir = MailStore.FolderPath(store, account, fullName);
+                MailStore.Change(dir, index =>
+                {
+                    foreach (var item in index.Messages) MailStore.DeleteFiles(dir, item.Uid);
+                    index.Messages.Clear();
+                });
+            }
+            return count;
         }
 
         /// <summary>フォルダの未読を全部既読にする（サーバーで）。既読にした数（できなければ -1。problem にわけ）。</summary>

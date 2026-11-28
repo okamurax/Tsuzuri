@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- 自前のメーラーの確かめ（tools/mail-check.sh から動かす。2026-11-29）。本体の Mail/ と SafeFile をそのままコンパイルし、偽の IMAP・SMTP のサーバーと本物の MailKit で動かす -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <NoWarn>CS0162;CS0168;CS0219;CS0649</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../Tsuzuri/Mail/MailAccount.cs" />
+    <Compile Include="../../Tsuzuri/Mail/MailStore.cs" />
+    <Compile Include="../../Tsuzuri/Mail/MailCounts.cs" />
+    <Compile Include="../../Tsuzuri/Mail/MailClient.cs" />
+    <Compile Include="../../Tsuzuri/SafeFile.cs" />
+    <PackageReference Include="MailKit" Version="4.18.2" />
+  </ItemGroup>
+</Project>

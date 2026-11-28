@@ -28,6 +28,10 @@ namespace Tsuzuri.Mail
         public bool Selectable;
         public int Unread;
         public int Count;
+        /// <summary>
+        /// Unread・Count をサーバーで数えた順番（MailClient.Observe。大きいほど新しい）。同じフォルダの数が2か所から届いたら、新しく数えたほうを使う（MailCounts）。
+        /// </summary>
+        public long Observed;
         /// <summary>特別なフォルダの役（"inbox"・"drafts"・"sent"・"junk"・"trash"。ほかは null）。</summary>
         public string Role;
     }
@@ -78,8 +82,24 @@ namespace Tsuzuri.Mail
 
         private const string LoginFailed = "ログインできませんでした（パスワードが違うか、サーバーが受け付けない）";
 
+        /// <summary>試験（tools/mail-check）だけが入れる、偽のサーバーへのつなぎ方（ふだんは null で、本当のサーバーへつなぐ）。</summary>
+        internal static Func<ImapClient> TestImap;
+        internal static Action<SmtpClient> TestSmtp;
+
+        /// <summary>
+        /// サーバーで数を数えた順番の番号（数えたときに1つ進める）。サーバーとのやり取りは Gate で1つずつなので、番号の大小は、サーバーで数えた前後と同じ。
+        /// 未読の数は、足し引きせずに、新しく数えた数を使う（足し引きは、読み直しと既読にする処理の前後次第で、減りすぎたり減らなかったりした。2026-11-29 のレビュー）。
+        /// </summary>
+        private static long _observed;
+
+        public static long Observe()
+        {
+            return Interlocked.Increment(ref _observed);
+        }
+
         private static ImapClient Connect(MailAccount account, string password)
         {
+            if (TestImap != null) return TestImap();
             var client = new ImapClient { Timeout = Timeout };
             try
             {
@@ -273,6 +293,7 @@ namespace Tsuzuri.Mail
                         folder.Status(StatusItems.Unread | StatusItems.Count);
                         info.Unread = folder.Unread;
                         info.Count = folder.Count;
+                        info.Observed = Observe();
                     }
                     catch (Exception ex) when (!(ex is IOException))
                     {
@@ -552,6 +573,18 @@ namespace Tsuzuri.Mail
         /// </summary>
         public static MimeMessage Read(MailAccount account, string password, string store, string fullName, uint uid, uint validity, bool markSeen, out bool marked, out bool authFailed, out string problem)
         {
+            int unreadNow;
+            long observed;
+            return Read(account, password, store, fullName, uid, validity, markSeen, out marked, out unreadNow, out observed, out authFailed, out problem);
+        }
+
+        /// <summary>
+        /// 1通を読む（上と同じ）。既読にしたときは、既読にした直後のそのフォルダの未読の数（unreadNow）と数えた順番（observed）も返す（既読にしなければ -1 と 0）。
+        /// </summary>
+        public static MimeMessage Read(MailAccount account, string password, string store, string fullName, uint uid, uint validity, bool markSeen, out bool marked, out int unreadNow, out long observed, out bool authFailed, out string problem)
+        {
+            var counted = -1;
+            long when = 0;
             var dir = MailStore.FolderPath(store, account, fullName);
             // 写しは UIDVALIDITY ごとの下のフォルダに置く（番号が分からなければ写しは使わず、置かない）
             var eml = validity != 0 ? MailStore.EmlPath(dir, validity, uid) : null;
@@ -582,6 +615,9 @@ namespace Tsuzuri.Mail
                     {
                         folder.AddFlags(new UniqueId(uid), MessageFlags.Seen, true);
                         set = true;
+                        // 既読にした直後に、そのフォルダの未読を数える（削除の印の付いたものは除く。一覧と同じ数え方）
+                        counted = folder.Search(SearchQuery.NotSeen.And(SearchQuery.NotDeleted)).Count;
+                        when = Observe();
                     }
                     folder.Close();
                     return got;
@@ -590,11 +626,15 @@ namespace Tsuzuri.Mail
                 {
                     // 既読にできなかっただけなら、手元の分を出す（既読はサーバーに合わせたときに直る）
                     marked = false;
+                    unreadNow = -1;
+                    observed = 0;
                     message = local;
                 }
                 else if (message == null)
                 {
                     marked = false;
+                    unreadNow = -1;
+                    observed = 0;
                     return null;
                 }
                 try
@@ -612,6 +652,8 @@ namespace Tsuzuri.Mail
                 problem = null;
             }
             marked = set;
+            unreadNow = set ? counted : -1;
+            observed = set ? when : 0;
             if (set) MailStore.Change(dir, changed => { foreach (var entry in changed.Messages.Where(entry => entry.Uid == uid)) entry.Seen = true; });
             try
             {
@@ -924,7 +966,8 @@ namespace Tsuzuri.Mail
             {
                 using (var smtp = new SmtpClient { Timeout = Timeout * 2 })
                 {
-                    smtp.Connect(account.SmtpHost, account.SmtpPort, Security(account.SmtpSecurity, account.SmtpPort));
+                    if (TestSmtp != null) TestSmtp(smtp);
+                    else smtp.Connect(account.SmtpHost, account.SmtpPort, Security(account.SmtpSecurity, account.SmtpPort));
                     smtp.Authenticate(account.User, password);
                     authenticated = true;
                     smtp.Send(message);

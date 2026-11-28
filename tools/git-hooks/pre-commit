@@ -3,13 +3,24 @@
 # WordPress の変換（Tsuzuri/WordPress/・tools/wp-check/）を変えたコミットなら、全記事の確かめ（tools/wp-check.sh）を回し、
 # 食い違いがあればコミットを止める。確かめられない（wordpress.json が無い・つながらない）ときも止める。
 # どうしても今コミットしたいときは git commit --no-verify（あとで必ず回す）。
+# 自前のメーラー（Tsuzuri/Mail/・tools/mail-check/）を変えたコミットなら、偽のサーバーでの確かめ（tools/mail-check.sh）を回し、NG なら止める（2026-11-29）。
 set -uo pipefail
+
+root="$(git rev-parse --show-toplevel)"
+
+if git diff --cached --name-only | grep -qE '^(Tsuzuri/Mail/|Tsuzuri/SafeFile.cs|tools/mail-check)'; then
+    echo "メーラーが変わったので、偽のサーバーで確かめます（tools/mail-check.sh）…"
+    if ! bash "$root/tools/mail-check.sh"; then
+        echo
+        echo "メーラーの確かめが通らなかったので、コミットを止めました。" >&2
+        exit 1
+    fi
+fi
 
 if ! git diff --cached --name-only | grep -qE '^(Tsuzuri/WordPress/|tools/wp-check)'; then
     exit 0
 fi
 
-root="$(git rev-parse --show-toplevel)"
 echo "WordPress の変換が変わったので、全記事で確かめます（tools/wp-check.sh）…"
 if ! bash "$root/tools/wp-check.sh"; then
     echo

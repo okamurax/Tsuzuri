@@ -237,8 +237,10 @@
     <Compile Include="Office\ZipUnpacker.cs" />
     <Compile Include="Office\OutlookInstructions.cs" />
     <Compile Include="Office\OutlookLink.cs" />
+    <Compile Include="Mail\MailAccount.cs" />
     <Compile Include="Mail\MailSettings.cs" />
     <Compile Include="Mail\MailStore.cs" />
+    <Compile Include="Mail\MailCounts.cs" />
     <Compile Include="Mail\MailClient.cs" />
     <Compile Include="Mail\MailLink.cs" />
     <Compile Include="Views\MailListView.cs" />

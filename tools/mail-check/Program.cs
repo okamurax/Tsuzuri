@@ -1,0 +1,320 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using MailKit.Net.Imap;
+using MailKit.Security;
+using MimeKit;
+using Tsuzuri;
+using Tsuzuri.Mail;
+
+// 自前のメーラーの確かめ（tools/mail-check.sh。2026-11-29。SPEC 23章）。
+// 本体の MailClient・MailStore・MailCounts をそのまま、偽の IMAP・SMTP のサーバー（FakeImap.cs・FakeSmtp.cs）と本物の MailKit で動かし、
+// 別のスレッドのレビューで見つかった、メールを消しすぎる・取り違える・数を間違える・送れたか言い違える場合を、もう起きないか確かめる。
+// 画面（MailLink・MailListView）は動かさない。画面の決まりのうち、画面に頼らない所（MailCounts）だけを確かめる。
+public static class Program
+{
+    private static int _failed;
+    private static string _root;
+
+    private static void Check(string name, bool ok, string detail = null)
+    {
+        Console.WriteLine((ok ? "OK  " : "NG  ") + name + (detail != null ? "（" + detail + "）" : string.Empty));
+        if (!ok) _failed++;
+    }
+
+    private static MailAccount Account()
+    {
+        return new MailAccount
+        {
+            Name = "test", Host = "fake", Port = 993, Security = "ssl", User = "me@example.invalid",
+            SmtpHost = "fake", SmtpPort = 465, SmtpSecurity = "ssl", Address = "me@example.invalid",
+        };
+    }
+
+    /// <summary>この偽のサーバーへつなぐようにする（つなぐたびに新しい接続）。</summary>
+    private static void Use(FakeImapServer server)
+    {
+        MailClient.TestImap = () =>
+        {
+            var client = new ImapClient();
+            client.Connect(server.Open(), "fake", 143, SecureSocketOptions.None);
+            client.Authenticate("me@example.invalid", "secret");
+            return client;
+        };
+    }
+
+    private static string Store(string name)
+    {
+        var path = Path.Combine(_root, name);
+        Directory.CreateDirectory(path);
+        return path;
+    }
+
+    private static FakeImapServer Server(bool uidPlus, bool move)
+    {
+        var server = new FakeImapServer { UidPlus = uidPlus, Move = move };
+        server.Box("INBOX");
+        server.Box("Trash");
+        return server;
+    }
+
+    public static int Main()
+    {
+        _root = Path.Combine(Path.GetTempPath(), "tsuzuri-mail-check-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(_root);
+        try
+        {
+            ExpungeOnlyTheChosen();
+            MoveWithoutMove();
+            WrongValidityDoesNothing();
+            EmptyTrashOnlyCounted();
+            UnsolicitedFetch();
+            CacheByValidity();
+            FirstReadCaches();
+            Counts();
+            Smtp();
+            StoreLoad();
+            Names();
+        }
+        finally
+        {
+            MailClient.TestImap = null;
+            MailClient.TestSmtp = null;
+            try
+            {
+                Directory.Delete(_root, true);
+            }
+            catch (Exception)
+            {
+            }
+        }
+        Console.WriteLine(_failed == 0 ? "全部 OK" : "NG: " + _failed);
+        return _failed == 0 ? 0 : 1;
+    }
+
+    /// <summary>完全に削除: UIDPLUS が無ければ消し去らず（印だけ）、あれば選んだメールだけを消し去る。ほかのメーラーが印を付けたメールは消さない。</summary>
+    private static void ExpungeOnlyTheChosen()
+    {
+        foreach (var uidPlus in new[] { false, true })
+        {
+            var server = Server(uidPlus, false);
+            var inbox = server.Box("INBOX");
+            inbox.Add("one");
+            inbox.Add("two");
+            server.OtherClientDeletes = 2;
+            Use(server);
+            bool authFailed;
+            string problem;
+            var done = MailClient.Expunge(Account(), "secret", Store("expunge-" + uidPlus), "INBOX", new List<uint> { 1 }, inbox.Validity, out authFailed, out problem);
+            var name = "完全に削除（UIDPLUS " + (uidPlus ? "あり" : "なし") + "）";
+            Check(name + ": できた", done, problem);
+            Check(name + ": ほかのメーラーが印を付けたメール（UID 2）は残る", inbox.Mails.Any(mail => mail.Uid == 2));
+            if (uidPlus) Check(name + ": 選んだメール（UID 1）は消し去る", inbox.Mails.All(mail => mail.Uid != 1));
+            else
+            {
+                Check(name + ": EXPUNGE・CLOSE を送らない", !server.Sent(" EXPUNGE") && !server.Sent(" CLOSE"), string.Join(" | ", server.Log));
+                Check(name + ": 選んだメール（UID 1）には削除の印", inbox.Mails.Any(mail => mail.Uid == 1 && mail.Flags.Contains("\\Deleted")));
+            }
+        }
+    }
+
+    /// <summary>移す: MOVE が無いサーバーでも、ほかのメーラーが印を付けたメールを消さない。MOVE があれば MOVE。</summary>
+    private static void MoveWithoutMove()
+    {
+        foreach (var setting in new[] { Tuple.Create(false, false), Tuple.Create(true, false), Tuple.Create(false, true), Tuple.Create(true, true) })
+        {
+            var server = Server(setting.Item1, setting.Item2);
+            var inbox = server.Box("INBOX");
+            inbox.Add("one");
+            inbox.Add("two");
+            server.OtherClientDeletes = 2;
+            Use(server);
+            bool authFailed;
+            string problem;
+            var done = MailClient.Move(Account(), "secret", Store("move-" + setting.Item1 + setting.Item2), "INBOX", new List<uint> { 1 }, inbox.Validity, "Trash", out authFailed, out problem);
+            var name = "ごみ箱へ移す（UIDPLUS " + (setting.Item1 ? "あり" : "なし") + "・MOVE " + (setting.Item2 ? "あり" : "なし") + "）";
+            Check(name + ": できた", done, problem);
+            Check(name + ": ごみ箱に入った", server.Box("Trash").Mails.Any(mail => mail.Subject == "one"));
+            Check(name + ": ほかのメーラーが印を付けたメール（UID 2）は残る", inbox.Mails.Any(mail => mail.Uid == 2), string.Join(" | ", server.Log));
+            if (!setting.Item1 && !setting.Item2) Check(name + ": EXPUNGE・CLOSE を送らない", !server.Sent(" EXPUNGE") && !server.Sent(" CLOSE"));
+        }
+    }
+
+    /// <summary>番号が振り直されていたら（UIDVALIDITY が違う）、何もしない。</summary>
+    private static void WrongValidityDoesNothing()
+    {
+        var server = Server(true, true);
+        var inbox = server.Box("INBOX");
+        inbox.Add("one");
+        Use(server);
+        bool authFailed;
+        string problem;
+        var done = MailClient.Expunge(Account(), "secret", Store("validity"), "INBOX", new List<uint> { 1 }, inbox.Validity + 1, out authFailed, out problem);
+        Check("番号の振り直しのあとの完全に削除: しない", !done && inbox.Mails.Count == 1 && !inbox.Mails[0].Flags.Contains("\\Deleted"), problem);
+        var moved = MailClient.Move(Account(), "secret", Store("validity2"), "INBOX", new List<uint> { 1 }, inbox.Validity + 1, "Trash", out authFailed, out problem);
+        Check("番号の振り直しのあとの移す: しない", !moved && inbox.Mails.Count == 1 && server.Box("Trash").Mails.Count == 0, problem);
+    }
+
+    /// <summary>ごみ箱を空にする: 数えたメールだけを消し、そのあとに入ったメールは消さない。</summary>
+    private static void EmptyTrashOnlyCounted()
+    {
+        var server = Server(true, true);
+        var trash = server.Box("Trash");
+        trash.Add("a");
+        trash.Add("b");
+        Use(server);
+        uint validity;
+        bool authFailed;
+        string problem;
+        var uids = MailClient.ListUids(Account(), "secret", "Trash", out validity, out authFailed, out problem);
+        trash.Add("arrived later");
+        var count = MailClient.EmptyFolder(Account(), "secret", Store("empty"), "Trash", validity, uids, out authFailed, out problem);
+        Check("ごみ箱を空にする: 数えた2通だけを消す", count == 2 && trash.Mails.Count == 1 && trash.Mails[0].Subject == "arrived later", problem);
+    }
+
+    /// <summary>サーバーが頼んでいないメールの知らせを混ぜて返しても、一覧・探した結果・星付きに混ぜない。2回目の合わせも止まらない。</summary>
+    private static void UnsolicitedFetch()
+    {
+        var server = Server(true, true);
+        server.Unsolicited = true;
+        var inbox = server.Box("INBOX");
+        inbox.Add("first", "\\Seen");
+        inbox.Add("second flagged", "\\Flagged");
+        inbox.Add("third");
+        Use(server);
+        var store = Store("unsolicited");
+        var account = Account();
+        var sync = new Dictionary<string, HashSet<string>> { { account.Name, new HashSet<string> { "INBOX" } } };
+        var states = MailClient.Refresh(new List<MailAccount> { account }, store, item => "secret", sync);
+        var index = MailStore.Load(MailStore.FolderPath(store, account, "INBOX"));
+        Check("合わせ: 3通が1行ずつ", index.Messages.Count == 3 && index.Messages.Select(item => item.Uid).Distinct().Count() == 3, states[0].Problem);
+        inbox.Add("fourth");
+        states = MailClient.Refresh(new List<MailAccount> { account }, store, item => "secret", sync);
+        index = MailStore.Load(MailStore.FolderPath(store, account, "INBOX"));
+        Check("合わせ（2回目）: 止まらずに4通", states[0].Problem == null && index.Messages.Count == 4, states[0].Problem);
+        Check("星付き: 星のメールだけ、件名つき", states[0].Starred.Count == 1 && states[0].Starred[0].Item.Subject == "second flagged");
+        bool authFailed;
+        string problem;
+        var hits = MailClient.Search(account, "secret", states[0].Folders, "third", out authFailed, out problem);
+        Check("探す: 当たったメールだけ、件名つき", hits != null && hits.Count == 1 && hits[0].Item.Subject == "third", problem);
+        Check("未読の数を数えた順番が付く", states[0].Folders.All(folder => !folder.Selectable || folder.Observed > 0));
+    }
+
+    /// <summary>本文の写しは UIDVALIDITY ごと。番号が振り直されて同じ UID に別のメールが入っても、古い写しを出さない。</summary>
+    private static void CacheByValidity()
+    {
+        var server = Server(true, true);
+        var inbox = server.Box("INBOX");
+        inbox.Add("old mail");
+        Use(server);
+        var store = Store("cache");
+        bool marked, authFailed;
+        string problem;
+        var first = MailClient.Read(Account(), "secret", store, "INBOX", 1, inbox.Validity, false, out marked, out authFailed, out problem);
+        Check("本文: 読める", first != null && first.Subject == "old mail", problem);
+        inbox.Mails.Clear();
+        inbox.Validity++;
+        inbox.NextUid = 1;
+        inbox.Add("new mail");
+        var second = MailClient.Read(Account(), "secret", store, "INBOX", 1, inbox.Validity, false, out marked, out authFailed, out problem);
+        Check("番号の振り直しのあとの本文: 新しいメール", second != null && second.Subject == "new mail", second != null ? second.Subject : problem);
+    }
+
+    /// <summary>一覧をまだ合わせていないフォルダ（探した結果から開く）でも、本文の写しを置く。</summary>
+    private static void FirstReadCaches()
+    {
+        var server = Server(true, true);
+        var inbox = server.Box("INBOX");
+        inbox.Add("searched");
+        Use(server);
+        var store = Store("first");
+        bool marked, authFailed;
+        string problem;
+        var message = MailClient.Read(Account(), "secret", store, "INBOX", 1, inbox.Validity, false, out marked, out authFailed, out problem);
+        var dir = MailStore.FolderPath(store, Account(), "INBOX");
+        Check("初めて開いた本文の写し: .eml・.txt", message != null && File.Exists(MailStore.EmlPath(dir, inbox.Validity, 1)) && File.Exists(MailStore.TextPath(dir, inbox.Validity, 1)), problem);
+    }
+
+    /// <summary>
+    /// 未読の数: 既読にした直後にサーバーで数えた数を返す。読み直しと前後しても、新しく数えたほうを使う
+    /// （読み直しの最中に開いた・開いている最中に読み直した、のどちらでも合う）。
+    /// </summary>
+    private static void Counts()
+    {
+        var server = Server(true, true);
+        var inbox = server.Box("INBOX");
+        inbox.Add("a");
+        inbox.Add("b");
+        inbox.Add("c", "\\Seen");
+        Use(server);
+        var account = Account();
+        var store = Store("counts");
+        // 読み直しの最中に開いた: 読み直しが先に数え（2）、開いて既読にしたあとに数えた（1）
+        var before = MailClient.Refresh(new List<MailAccount> { account }, store, item => "secret", null)[0].Folders.First(folder => folder.Role == "inbox");
+        bool marked, authFailed;
+        int unreadNow;
+        long observed;
+        string problem;
+        MailClient.Read(account, "secret", store, "INBOX", 1, inbox.Validity, true, out marked, out unreadNow, out observed, out authFailed, out problem);
+        Check("既読にした直後の数: 1", marked && unreadNow == 1 && observed > before.Observed, problem ?? unreadNow.ToString());
+        var shown = new MailFolderInfo { FullName = "INBOX", Unread = 2, Observed = 0 };
+        MailCounts.Apply(shown, unreadNow, observed);
+        MailCounts.Merge(new[] { shown }, new[] { before });   // 前に数えた読み直しの結果があとから届いた
+        Check("読み直しの最中に開いた: 画面の数は 1", before.Unread == 1, before.Unread.ToString());
+        // 開いている最中に読み直した: 既読にしたあとに読み直しが数えた（1）。開いた側の古い数（あれば）は使わない
+        var after = MailClient.Refresh(new List<MailAccount> { account }, store, item => "secret", null)[0].Folders.First(folder => folder.Role == "inbox");
+        var stale = new MailFolderInfo { FullName = "INBOX", Unread = after.Unread, Observed = after.Observed };
+        Check("開いている最中に読み直した: 古い数を使わない", !MailCounts.Apply(stale, 2, observed) && stale.Unread == 1, stale.Unread.ToString());
+        Check("サーバーの未読の数と同じ", after.Unread == inbox.Mails.Count(mail => !mail.Flags.Contains("\\Seen")));
+    }
+
+    /// <summary>送る: 送れた・断られた・送れたか分からない、を言い分ける。</summary>
+    private static void Smtp()
+    {
+        var expect = new Dictionary<SmtpCase, Tuple<bool, bool, bool>>
+        {
+            // 送れた・ログインではねられた・分からない
+            { SmtpCase.Success, Tuple.Create(true, false, false) },
+            { SmtpCase.AuthRejected, Tuple.Create(false, true, false) },
+            { SmtpCase.RecipientRejected, Tuple.Create(false, false, false) },
+            { SmtpCase.BodyRejected, Tuple.Create(false, false, false) },
+            { SmtpCase.DropBeforeReply, Tuple.Create(false, false, true) },
+            { SmtpCase.QuitFails, Tuple.Create(true, false, false) },
+        };
+        foreach (var pair in expect)
+        {
+            var which = pair.Key;
+            MailClient.TestSmtp = smtp => smtp.Connect(new FakeSmtpConnection(which), "fake", 25, SecureSocketOptions.None);
+            var message = new MimeMessage();
+            message.From.Add(MailboxAddress.Parse("me@example.invalid"));
+            message.To.Add(MailboxAddress.Parse("you@example.invalid"));
+            message.Subject = "test";
+            message.Body = new TextPart("plain") { Text = "hello" };
+            bool authFailed, unsure;
+            string problem;
+            var ok = MailClient.Send(Account(), "secret", message, out authFailed, out unsure, out problem);
+            Check("送る（" + which + "）", ok == pair.Value.Item1 && authFailed == pair.Value.Item2 && unsure == pair.Value.Item3,
+                  "ok=" + ok + " authFailed=" + authFailed + " unsure=" + unsure + " " + problem);
+        }
+        MailClient.TestSmtp = null;
+    }
+
+    /// <summary>手元の一覧: 同じ UID が2行あっても1行に。読めないファイルは空として扱わない。</summary>
+    private static void StoreLoad()
+    {
+        var dir = Path.Combine(Store("load"), "folder");
+        MailStore.Save(dir, new MailFolderIndex { UidValidity = 7, Messages = new List<MailItem> { new MailItem { Uid = 1, Subject = "a" }, new MailItem { Uid = 1, Subject = "b" }, new MailItem { Uid = 2 } } });
+        var index = MailStore.Load(dir);
+        Check("手元の一覧: 重なりを1行に", index.Messages.Count == 2 && index.Messages.All(item => item.UidValidity == 7));
+    }
+
+    /// <summary>添付の名前: 長い名前を縮めても拡張子が残り、終わりの「.」・空白で拡張子の判定をすり抜けない。</summary>
+    private static void Names()
+    {
+        var longName = MailStore.SafeName(new string('a', 55) + ".exe.pdf");
+        Check("長い名前の拡張子が残る", longName.EndsWith(".pdf", StringComparison.Ordinal) && longName.Length <= 60, longName);
+        var dotted = MailStore.SafeName("run.exe. ");
+        Check("終わりの「.」・空白を除く", dotted == "run.exe", dotted);
+    }
+}

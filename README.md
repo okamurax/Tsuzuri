@@ -325,7 +325,7 @@ Tsuzuri/
 └ ConPty/                AI の欄の端末で使う ConPTY（conpty.dll・OpenConsole.exe）
 TableEditor/             表エディタ（WPF。本体から DLL として読み込む）
 DrawingEditor/           図エディタ（WPF。本体から DLL として読み込む）
-tools/                   Mac でのコンパイル確認、WordPress の変換の確かめ（wp-check）、部分解析の確かめ（parse-fuzz）、アウトラインの操作の確かめ（struct-fuzz）、崩れた文書での読み書きの確かめ（page-fuzz）、AI に渡さない場所の確かめ（ai-guard）、カレンダーの予定の保存先と Google へ送る形の確かめ（schedule-file・schedule-fuzz）、テキストファイルの読み書きの確かめ（text-file）、検索の置換の確かめ（replace-fuzz）、Excel の読み書きの excel.ps1 の確かめ（excel-client-test）と台本の書き方の確かめ（excel-guard-test）、コミット前のフック、アイコンの生成
+tools/                   Mac でのコンパイル確認、WordPress の変換の確かめ（wp-check）、部分解析の確かめ（parse-fuzz）、アウトラインの操作の確かめ（struct-fuzz）、崩れた文書での読み書きの確かめ（page-fuzz）、AI に渡さない場所の確かめ（ai-guard）、カレンダーの予定の保存先と Google へ送る形の確かめ（schedule-file・schedule-fuzz）、テキストファイルの読み書きの確かめ（text-file）、自前のメーラーの確かめ（mail-check。偽の IMAP・SMTP のサーバー）、検索の置換の確かめ（replace-fuzz）、Excel の読み書きの excel.ps1 の確かめ（excel-client-test）と台本の書き方の確かめ（excel-guard-test）、コミット前のフック、アイコンの生成
 sample/                  動作確認用の文書
 ```
 

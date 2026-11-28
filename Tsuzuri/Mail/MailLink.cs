@@ -499,6 +499,8 @@ namespace Tsuzuri.Mail
             var password = Password(target, true);
             if (password == null) return;
             var info = FolderInfo(account, folder);
+            // 開いたときのフォルダの数（読み直しで置き換わったら、その数はサーバーの今の数なので、終わったときに減らさない）
+            var countAtStart = info;
             var known = Item(account, folder, uid);
             var unread = known != null && known.UidValidity == validity && !known.Seen;
             // UIDVALIDITY は押した行のもの（探し直さない）
@@ -536,7 +538,10 @@ namespace Tsuzuri.Mail
                         // 未読の数を減らすのは、まだ未読として出していたときだけ（同じメールを読み込み中に開き直すと、二重に減った。2026-11-28 のレビュー）
                         var shown = Item(account, folder, uid);
                         var wasUnread = shown != null && shown.UidValidity == validity && !shown.Seen;
-                        SetLocal(account, folder, new List<uint> { uid }, validity, item => item.Seen = true, wasUnread ? -1 : 0);
+                        // 開いてから終わるまでに読み直しが入っていたら、数はもうサーバーの今の数（既読にした分も入っている）なので減らさない
+                        // （探した結果の行は読み直しでは変わらず未読のままなので、行だけで決めると二重に減った。2026-11-28 の6回目のレビュー）
+                        var stillSame = countAtStart != null && ReferenceEquals(FolderInfo(account, folder), countAtStart);
+                        SetLocal(account, folder, new List<uint> { uid }, validity, item => item.Seen = true, wasUnread && stillSame ? -1 : 0);
                     }
                     if (request != _bodyRequest || _body == null || _body.Key != key)
                     {

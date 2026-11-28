@@ -49,6 +49,8 @@ namespace Tsuzuri.Office
             public string Name;
             /// <summary>ストアの根の下の深さ（受信トレイなどが 0）。</summary>
             public int Depth;
+            /// <summary>未読の数（Folder.UnReadItemCount。読めなければ 0）。一覧の行に出すだけで、AI には渡さない。</summary>
+            public int Unread;
         }
 
         /// <summary>一覧に出すフォルダの深さの上限と、ストアごとの数の上限（大きなメールボックスで時間がかかりすぎないように）。</summary>
@@ -147,7 +149,16 @@ namespace Tsuzuri.Office
                         var folder = child.Pick(folders, "Item", i);
                         // メールのフォルダだけ（DefaultItemType 0 = olMailItem）。予定表・連絡先などは出さない
                         if (ToInt(child.Get(folder, "DefaultItemType")) != 0) continue;
-                        into.Add(new Folder { Path = Text(child.Get(folder, "FolderPath")), Name = Text(child.Get(folder, "Name")), Depth = depth });
+                        var unread = 0;
+                        try
+                        {
+                            unread = Math.Max(0, ToInt(child.Get(folder, "UnReadItemCount")));
+                        }
+                        catch (Exception ex) when (!IsBusy(ex) && !IsGone(ex))
+                        {
+                            // 数を読めないだけなら、フォルダは出す
+                        }
+                        into.Add(new Folder { Path = Text(child.Get(folder, "FolderPath")), Name = Text(child.Get(folder, "Name")), Depth = depth, Unread = unread });
                         WalkFolders(child, folder, depth + 1, into);
                     }
                     catch (Exception ex) when (!IsBusy(ex) && !IsGone(ex))

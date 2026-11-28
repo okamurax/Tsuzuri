@@ -191,14 +191,17 @@ namespace Tsuzuri.Office
                     var timer = new DispatcherTimer(DispatcherPriority.Background, dispatcher) { Interval = TimeSpan.FromSeconds(SyncRereads[0]) };
                     timer.Tick += delegate
                     {
-                        foreach (var folder in _pages.Keys.ToList()) LoadMails(folder, true);
                         if (++step < SyncRereads.Length)
                         {
+                            foreach (var folder in _pages.Keys.ToList()) LoadMails(folder, true);
                             timer.Interval = TimeSpan.FromSeconds(SyncRereads[step] - SyncRereads[step - 1]);
                             return;
                         }
+                        // 最後はフォルダの一覧から読み直す（フォルダの未読の数も新しくする。開いているフォルダのメールも読み直す）
                         timer.Stop();
                         done();
+                        if (_reading) foreach (var folder in _pages.Keys.ToList()) LoadMails(folder, true);   // 一覧を読んでいる途中なら、メールだけ
+                        else Refresh(true);
                     };
                     timer.Start();
                 }));

@@ -537,6 +537,22 @@ namespace Tsuzuri.Views
             var content = (DockPanel)row.Child;
             DockPanel.SetDock(arrow, Dock.Left);
             content.Children.Insert(0, arrow);
+            // 未読があれば、行の右に数を出す（2026-11-28。利用者の希望。読んだ数は「更新」・送受信のあとに読み直す）
+            if (folder.Unread > 0)
+            {
+                var count = new TextBlock
+                {
+                    Text = folder.Unread.ToString(CultureInfo.InvariantCulture),
+                    FontSize = 12,
+                    FontWeight = FontWeights.SemiBold,
+                    Foreground = Brush("AccentBrush"),
+                    Margin = new Thickness(6, 0, 0, 0),
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Tag = UnreadTag,
+                };
+                DockPanel.SetDock(count, Dock.Right);
+                content.Children.Insert(1, count);
+            }
             row.Padding = new Thickness(Math.Max(0, row.Padding.Left - 18), row.Padding.Top, row.Padding.Right, row.Padding.Bottom);
             return row;
         }
@@ -629,7 +645,7 @@ namespace Tsuzuri.Views
             foreach (var child in content.Children)
             {
                 var text = child as TextBlock;
-                if (text == null) continue;   // 開閉の矢印（Border）は塗り替えない
+                if (text == null || ReferenceEquals(text.Tag, UnreadTag)) continue;   // 開閉の矢印（Border）・未読の数は塗り替えない
                 text.FontWeight = chosen ? FontWeights.SemiBold : FontWeights.Normal;
                 text.Foreground = chosen ? Brush("TextPrimary") : Brush("SidebarText");
             }
@@ -826,6 +842,9 @@ namespace Tsuzuri.Views
                 if (more != null) more(_folder);
             }
         }
+
+        /// <summary>未読の数の TextBlock の印（Paint で名前と一緒に塗り替えないように）。</summary>
+        private static readonly object UnreadTag = new object();
 
         private static Brush Brush(string key)
         {

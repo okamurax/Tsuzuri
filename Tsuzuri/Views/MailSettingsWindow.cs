@@ -141,7 +141,7 @@ namespace Tsuzuri.Views
 
             Section("受け取り（IMAP）");
             Field("host", "受信サーバー", "例: mail.example.com", new TextBox());
-            Pair(Field("port", "ポート", "993（SSL）か 143（STARTTLS）。空なら暗号に合わせる", new TextBox(), false),
+            Pair(Field("port", "ポート", "993（SSL）・143（STARTTLS）。空なら暗号に合わせる", new TextBox(), false),
                  Field("security", "暗号", "ふつうは ssl", Choice("ssl", "starttls", "auto"), false));
             Field("user", "ユーザー", "ログインの名前（たいていメールアドレス）", new TextBox());
             Field("password", "パスワード", "入れたときだけ置き直す（空なら今のまま）。この Windows の利用者だけが読める形で、exe の隣に置く", _password);
@@ -149,7 +149,7 @@ namespace Tsuzuri.Views
 
             Section("送り（SMTP）");
             Field("smtpHost", "送信サーバー", "空なら受信サーバーと同じ", new TextBox());
-            Pair(Field("smtpPort", "ポート", "465（SSL）か 587（STARTTLS）。空なら暗号に合わせる", new TextBox(), false),
+            Pair(Field("smtpPort", "ポート", "465（SSL）・587（STARTTLS）。空なら暗号に合わせる", new TextBox(), false),
                  Field("smtpSecurity", "暗号", "空ならポートに合わせる", Choice("", "ssl", "starttls"), false));
             Field("saveSent", "送ったメールを送信済みに入れる", "サーバーが自分で入れる（Gmail など）なら外す", new CheckBox { Content = "入れる" });
 
@@ -217,16 +217,32 @@ namespace Tsuzuri.Views
             return panel;
         }
 
-        /// <summary>二つの項目を横に並べる（ポートと暗号など）。</summary>
+        /// <summary>
+        /// 二つの項目を横に並べる（ポートと暗号など）。名前・説明・入力欄をそれぞれ同じ行に置き直し、片方の説明が折り返しても入力欄の高さがそろうようにする（2026-11-29。利用者の指摘。前は項目ごとに縦に積んでいて、説明の長いほうだけ入力欄が下にずれた）。
+        /// </summary>
         private void Pair(FrameworkElement first, FrameworkElement second)
         {
-            var grid = new Grid();
+            var grid = new Grid { Margin = new Thickness(0, 12, 0, 0) };
             grid.ColumnDefinitions.Add(new ColumnDefinition());
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(12) });
             grid.ColumnDefinitions.Add(new ColumnDefinition());
-            Grid.SetColumn(second, 2);
-            grid.Children.Add(first);
-            grid.Children.Add(second);
+            for (var row = 0; row < 3; row++) grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            var column = 0;
+            foreach (var part in new[] { (StackPanel)first, (StackPanel)second })
+            {
+                var children = part.Children.Cast<UIElement>().ToList();
+                part.Children.Clear();
+                // 名前は1行目、入力欄は3行目、その間（説明）は2行目
+                for (var i = 0; i < children.Count; i++)
+                {
+                    var row = i == 0 ? 0 : i == children.Count - 1 ? 2 : 1;
+                    Grid.SetRow(children[i], row);
+                    Grid.SetColumn(children[i], column);
+                    if (row == 2) ((FrameworkElement)children[i]).VerticalAlignment = VerticalAlignment.Top;
+                    grid.Children.Add(children[i]);
+                }
+                column = 2;
+            }
             _accountPart.Children.Add(grid);
         }
 

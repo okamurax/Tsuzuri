@@ -703,6 +703,83 @@ namespace Tsuzuri.Office
         }
 
         /// <summary>
+        /// フォルダの未読を全部既読にする（2026-11-28。利用者の希望。画面のフォルダの行の「既読にする」からだけ。下のフォルダは触らない）。
+        /// 未読の行の EntryID を Table で集めてから、1通ずつ開いて UnRead = false・Save（集めながら変えると、絞り込みから抜けて飛ばすため）。
+        /// 既読にした数を返す。始められなければ -1（problem にわけ）。時間切れなら、そこまでで止まる（problem にわけ、数は -1）。
+        /// </summary>
+        public static int MarkFolderRead(string folderPath, int timeout, out string problem)
+        {
+            var marked = -1;
+            string why = null;
+            var outcome = RunSta(() => marked = MarkFolderReadCore(folderPath, out why), timeout, 10000);
+            problem = outcome == Outcome.Done ? why ?? Unknown : outcome == Outcome.Previous ? StillBusy : NotAnswering;
+            return outcome == Outcome.Done ? marked : -1;
+        }
+
+        private static int MarkFolderReadCore(string folderPath, out string problem)
+        {
+            problem = null;
+            using (var scope = new Scope())
+            {
+                var session = Session(scope, out problem);
+                if (session == null) return -1;
+                try
+                {
+                    string storeId;
+                    var folder = FindFolder(scope, session, folderPath, out storeId, out problem);
+                    if (folder == null) return -1;
+                    var ids = new List<string>();
+                    using (var inner = new Scope())
+                    {
+                        var table = inner.Call(folder, "GetTable", "[UnRead] = True", 0);
+                        var columns = inner.Get(table, "Columns");
+                        inner.Call(columns, "RemoveAll");
+                        inner.Release(inner.Call(columns, "Add", "EntryID"));
+                        while (!(inner.Get(table, "EndOfTable") is bool && (bool)inner.Get(table, "EndOfTable")))
+                        {
+                            Check();
+                            using (var rowScope = new Scope())
+                            {
+                                var row = rowScope.Call(table, "GetNextRow");
+                                if (row == null) break;
+                                var id = Text(rowScope.Call(row, "Item", "EntryID"));
+                                if (id.Length > 0) ids.Add(id);
+                            }
+                        }
+                    }
+                    var count = 0;
+                    foreach (var id in ids)
+                    {
+                        Check();
+                        using (var inner = new Scope())
+                        {
+                            try
+                            {
+                                var item = inner.Call(session, "GetItemFromID", id, storeId);
+                                if (inner.Get(item, "UnRead") is bool && (bool)inner.Get(item, "UnRead"))
+                                {
+                                    inner.Set(item, "UnRead", false);
+                                    inner.Call(item, "Save");
+                                    count++;
+                                }
+                            }
+                            catch (Exception ex) when (!IsBusy(ex) && !IsGone(ex))
+                            {
+                                // その1通だけ変えられない（消された・権限が無いなど）。ほかは続ける
+                            }
+                        }
+                    }
+                    return count;
+                }
+                catch (Exception ex)
+                {
+                    problem = Failure(ex);
+                    return -1;
+                }
+            }
+        }
+
+        /// <summary>
         /// Outlook の「すべて送受信」（F9 と同じ。NameSpace.SendAndReceive）を始める（2026-11-27。利用者の判断。画面のボタンからだけで、AI からはしない。送信トレイのメールが実際に送られるため）。
         /// 始めるとすぐ戻り、送受信は Outlook の裏で進む（終わった知らせは無い）。始められなければ false（problem にわけ）。
         /// </summary>

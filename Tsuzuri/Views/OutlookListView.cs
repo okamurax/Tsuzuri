@@ -91,6 +91,38 @@ namespace Tsuzuri.Views
         /// <summary>「最新にする」を押した（Outlook の「すべて送受信」を始め、フォルダとメールを読み直す）。</summary>
         public event Action SendReceiveRequested;
 
+        /// <summary>フォルダの行の「既読にする」を押した（そのフォルダの未読を全部既読にする）。</summary>
+        public event Action<string> MarkFolderReadRequested;
+
+        /// <summary>既読にしている最中のフォルダ（一覧を作り直しても「既読にしています…」を出し続ける）。</summary>
+        private readonly HashSet<string> _marking = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        public bool IsMarking(string path)
+        {
+            return _marking.Contains(path);
+        }
+
+        /// <summary>フォルダを既読にしている最中か（始めたら数を消して「既読にしています…」を出し、終わったら戻す）。</summary>
+        public void SetMarking(string path, bool marking)
+        {
+            if (marking) _marking.Add(path);
+            else _marking.Remove(path);
+            Border row;
+            if (_folderRows.TryGetValue(path, out row)) SetFolderUnread(row, path, marking ? 0 : CountOf(row));
+        }
+
+        /// <summary>フォルダの行が出している未読の数。</summary>
+        private static int CountOf(Border row)
+        {
+            foreach (var child in ((DockPanel)row.Child).Children)
+            {
+                var text = child as TextBlock;
+                int count;
+                if (text != null && ReferenceEquals(text.Tag, UnreadTag) && text.Visibility == Visibility.Visible && int.TryParse(text.Text, out count)) return count;
+            }
+            return 0;
+        }
+
         /// <summary>一番下の「Outlook で AI にいつも伝えること」を押した（メモ帳で開く。OfficeNotes）。</summary>
         public event Action NotesRequested;
 
@@ -536,8 +568,33 @@ namespace Tsuzuri.Views
             };
             DockPanel.SetDock(count, Dock.Right);
             content.Children.Insert(1, count);
+            // 数の左に「既読にする」（行に載せたときだけ。押すとそのフォルダの未読を全部既読にする。2026-11-28。利用者の希望）。既読にしている間は「既読にしています…」を出し続ける
+            var mark = new TextBlock
+            {
+                FontSize = 12,
+                Foreground = Brush("AccentBrush"),
+                Margin = new Thickness(8, 0, 0, 0),
+                VerticalAlignment = VerticalAlignment.Center,
+                Cursor = Cursors.Hand,
+                Visibility = Visibility.Collapsed,
+                Tag = MarkTag,
+                ToolTip = "このフォルダの未読を全部既読にする（Outlook でも既読になる。下のフォルダはそのまま）",
+            };
+            mark.MouseEnter += delegate { if (!_marking.Contains(folder.Path)) mark.TextDecorations = TextDecorations.Underline; };
+            mark.MouseLeave += delegate { mark.TextDecorations = null; };
+            mark.MouseLeftButtonDown += (sender, e) =>
+            {
+                e.Handled = true;   // 行を押したこと（選ぶ）にしない
+                if (e.ClickCount > 1 || _marking.Contains(folder.Path)) return;
+                var requested = MarkFolderReadRequested;
+                if (requested != null) requested(folder.Path);
+            };
+            DockPanel.SetDock(mark, Dock.Right);
+            content.Children.Insert(2, mark);
+            row.MouseEnter += delegate { ShowMark(row, folder.Path, true); };
+            row.MouseLeave += delegate { ShowMark(row, folder.Path, false); };
             _folderRows[folder.Path] = row;
-            SetFolderUnread(row, folder.Path, folder.Unread);
+            SetFolderUnread(row, folder.Path, _marking.Contains(folder.Path) ? 0 : folder.Unread);
             row.Padding = new Thickness(Math.Max(0, row.Padding.Left - 18), row.Padding.Top, row.Padding.Right, row.Padding.Bottom);
             return row;
         }
@@ -630,7 +687,7 @@ namespace Tsuzuri.Views
             foreach (var child in content.Children)
             {
                 var text = child as TextBlock;
-                if (text == null || ReferenceEquals(text.Tag, UnreadTag) || ReferenceEquals(text.Tag, UnreadDotTag)) continue;   // 開閉の矢印（Border）・未読の数・点は塗り替えない
+                if (text == null || ReferenceEquals(text.Tag, UnreadTag) || ReferenceEquals(text.Tag, UnreadDotTag) || ReferenceEquals(text.Tag, MarkTag)) continue;   // 開閉の矢印（Border）・未読の数・点は塗り替えない
                 // 未読は白の太字（太字だけでは日本語の字で見分けにくかった。2026-11-28。利用者の指摘）
                 var unread = ReferenceEquals(text.Tag, UnreadLabelTag);
                 text.FontWeight = unread ? FontWeights.Bold : chosen ? FontWeights.SemiBold : FontWeights.Normal;
@@ -881,6 +938,9 @@ namespace Tsuzuri.Views
             Paint(row, _chosen(key));
         }
 
+        /// <summary>フォルダの行の「既読にする」の印（Paint で塗り替えない）。</summary>
+        private static readonly object MarkTag = new object();
+
         /// <summary>フォルダの行の未読の数と太字を直す（0 なら数を隠す）。</summary>
         private void SetFolderUnread(Border row, string path, int unread)
         {
@@ -892,6 +952,25 @@ namespace Tsuzuri.Views
                 text.Visibility = unread > 0 ? Visibility.Visible : Visibility.Collapsed;
             }
             SetUnread(row, path, unread > 0);
+            ShowMark(row, path, row.IsMouseOver);
+        }
+
+        /// <summary>
+        /// フォルダの行の「既読にする」を出し直す: 既読にしている間は「既読にしています…」を出し続け、それ以外は、行に載せていて未読があるときだけ出す。
+        /// </summary>
+        private void ShowMark(Border row, string path, bool over)
+        {
+            var marking = _marking.Contains(path);
+            var unread = CountOf(row) > 0;
+            foreach (var child in ((DockPanel)row.Child).Children)
+            {
+                var text = child as TextBlock;
+                if (text == null || !ReferenceEquals(text.Tag, MarkTag)) continue;
+                text.Text = marking ? "既読にしています…" : "既読にする";
+                text.Foreground = marking ? Brush("TextMuted") : Brush("AccentBrush");
+                text.Cursor = marking ? null : Cursors.Hand;
+                text.Visibility = marking || (over && unread) ? Visibility.Visible : Visibility.Collapsed;
+            }
         }
 
         /// <summary>

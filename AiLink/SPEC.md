@@ -433,7 +433,7 @@ Tsuzuri と同じファイル（`Tsuzuri/Office/Outlook*.cs`・`Tsuzuri/Views/Ou
 - 下書きのファイルは会話のフォルダの `outlook-draft-tab<n>.txt`（指示の `{outlook-draft}`）。`outlook.ps1` も Codex のルールで確かめなしに動かす（台本はパイプで頼むだけ）
 - メールの頭の星でブックマークでき、一覧の一番上の段に並ぶ（`outlook-bookmarks.json`。Tsuzuri の SPEC 19章「ブックマーク」。2026-11-27）
 - 一覧の上の「最新にする」で Outlook の「すべて送受信」を始め、フォルダの一覧と開いているフォルダのメールをすぐと少しおいて読み直す（画面のボタンからだけ。Tsuzuri の SPEC 19章「最新にする」。2026-11-28。前は「送受信」と「更新」が別のボタンだった）
-- 未読のフォルダとメールは名前を白の太字にし（メールは頭に青い点も）、フォルダは右に未読の数を出す。画面でメールを開くと Outlook でも既読にする（AI が読んでも既読にはしない。Tsuzuri の SPEC 19章。2026-11-28）
+- 未読のフォルダとメールは名前を白の太字にし（メールは頭に青い点も）、フォルダは右に未読の数を出す。画面でメールを開くと Outlook でも既読にする（AI が読んでも既読にはしない。Tsuzuri の SPEC 19章。2026-11-28）。フォルダの行に載せて「既読にする」を押すと、そのフォルダの未読を全部既読にする（下のフォルダは触らない。画面からだけ）
 - 添付は `-Attachment` で AI のフォルダの `outlook-attachments\` に保存し、ZIP は `ZipUnpacker` で展開する（Tsuzuri の SPEC 19章「添付」。2026-11-27）
 - AI への指示の Outlook の段は `OutlookInstructions.ForAiLink()`（Excel と同じ型の文の仕組み）
 

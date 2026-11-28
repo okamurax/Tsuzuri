@@ -106,6 +106,7 @@ namespace Tsuzuri.Office
             _changed = changed;
             View = new OutlookListView();
             View.SendReceiveRequested += SendAndReceive;
+            View.MarkFolderReadRequested += MarkFolderRead;
             View.RowClicked += Choose;
             View.MailClicked += ChooseMail;
             View.BodyClicked += CloseBody;
@@ -487,6 +488,48 @@ namespace Tsuzuri.Office
                     if (text != null) View.ShowBody(key, text, false);
                     else View.ShowBody(key, "本文を読めませんでした（" + UserText(problem) + "）。ここを押すと閉じ、メールをもう一度押すと読み直します", true);
                 }));
+            });
+        }
+
+        /// <summary>
+        /// フォルダの行の「既読にする」（2026-11-28。利用者の希望）: そのフォルダの未読を全部既読にする（下のフォルダは触らない）。
+        /// 押したらすぐ画面の数・太字・青い点を消し、裏で Outlook を変える。終わったら（できなくても）フォルダの一覧と開いているフォルダのメールを読み直して Outlook に合わせる。
+        /// </summary>
+        private void MarkFolderRead(string path)
+        {
+            if (View.IsMarking(path)) return;
+            View.SetMarking(path, true);
+            // 読んだ一覧の数も 0 に（読み直しの前に一覧を作り直しても、数が戻らないように）
+            if (_stores != null)
+                foreach (var folder in _stores.SelectMany(store => store.Folders))
+                    if (string.Equals(folder.Path, path, StringComparison.OrdinalIgnoreCase)) folder.Unread = 0;
+            MailPage page;
+            if (_pages.TryGetValue(path, out page))
+                foreach (var item in page.Mails)
+                    if (item.Unread)
+                    {
+                        item.Unread = false;
+                        View.MarkRead(OutlookListView.MailKey(item.Folder, item.EntryId), path, -1);
+                    }
+            var dispatcher = View.Dispatcher;
+            Action finish = () =>
+            {
+                View.SetMarking(path, false);
+                if (!_reading) Refresh(true);
+            };
+            Enqueue(() =>
+            {
+                string problem;
+                var marked = OutlookBridge.MarkFolderRead(path, 120000, out problem);
+                dispatcher.BeginInvoke(new Action(() =>
+                {
+                    if (marked < 0) View.Notice("既読にできませんでした: " + UserText(problem));
+                    finish();
+                }));
+            }, () =>
+            {
+                View.Notice("既読にできませんでした");
+                finish();
             });
         }
 

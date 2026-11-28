@@ -177,7 +177,7 @@ namespace Tsuzuri.Views
         private UIElement AccountRow(MailAccountState state)
         {
             var panel = new StackPanel { Margin = new Thickness(10, 6, 8, 2) };
-            panel.Children.Add(new TextBlock { Text = state.Account.Name, FontSize = 14, Foreground = Brush("SidebarText"), TextTrimming = TextTrimming.CharacterEllipsis, ToolTip = state.Account.Host });
+            panel.Children.Add(new TextBlock { Text = state.Account.Name, FontSize = 14, Foreground = Brush("SidebarText"), TextTrimming = TextTrimming.CharacterEllipsis, ToolTip = state.Account.User + " @ " + state.Account.Host });
             if (state.Problem != null)
             {
                 panel.Children.Add(new TextBlock { Text = state.Problem, Foreground = Brush("TextMuted"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(14, 2, 0, 0) });

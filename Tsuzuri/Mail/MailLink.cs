@@ -319,7 +319,7 @@ namespace Tsuzuri.Mail
             buttons.Children.Add(ok);
             buttons.Children.Add(cancel);
             var panel = new StackPanel { Margin = new Thickness(16) };
-            panel.Children.Add(new TextBlock { Text = account.User + "（" + account.Host + "）のパスワード", TextWrapping = TextWrapping.Wrap, MaxWidth = 360 });
+            panel.Children.Add(new TextBlock { Text = account.Name + "（" + account.User + " / " + account.Host + "）のパスワード", TextWrapping = TextWrapping.Wrap, MaxWidth = 360 });
             panel.Children.Add(box);
             panel.Children.Add(new TextBlock { Text = "この Windows の利用者だけが読める形（DPAPI）で、exe の隣に覚えます", TextWrapping = TextWrapping.Wrap, MaxWidth = 360, Opacity = 0.7, Margin = new Thickness(0, 0, 0, 12) });
             panel.Children.Add(buttons);

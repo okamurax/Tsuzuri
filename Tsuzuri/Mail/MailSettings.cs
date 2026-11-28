@@ -15,12 +15,8 @@ namespace Tsuzuri.Mail
     /// </summary>
     public sealed class MailAccount
     {
-        /// <summary>画面の見出し・手元の保存先のフォルダ・パスワードのファイルの名前に使う呼び名（ユーザーのまま。2026-11-28。利用者の判断で別の名前は持たない）。</summary>
-        public string Name
-        {
-            get { return User; }
-        }
-
+        /// <summary>画面に出す名前（ほかのアカウントと重ならないこと。手元の保存先のフォルダの名前にも使う）。</summary>
+        public string Name;
         public string Host;
         public int Port;
         /// <summary>"ssl"（初めから暗号。993）・"starttls"（つないでから暗号。143）・"auto"。</summary>
@@ -70,16 +66,18 @@ namespace Tsuzuri.Mail
                         if (entry == null) continue;
                         var account = new MailAccount
                         {
+                            Name = Text(entry, "name"),
                             Host = Text(entry, "host"),
                             Port = Number(entry, "port"),
                             Security = Text(entry, "security").ToLowerInvariant(),
                             User = Text(entry, "user"),
                         };
+                        if (account.Name.Length == 0) account.Name = account.User;
                         // ひな形のまま（example.com・xxxx）や、つなぐ先・ユーザーの無いものは使わない
                         if (account.Host.Length == 0 || account.User.Length == 0 || account.Host.Contains("example.com") || account.User.Contains("example.com")) continue;
                         if (account.Security != "ssl" && account.Security != "starttls") account.Security = "auto";
                         if (account.Port <= 0) account.Port = account.Security == "starttls" ? 143 : 993;
-                        if (list.Any(other => string.Equals(other.User, account.User, StringComparison.OrdinalIgnoreCase))) continue;   // ユーザーが重なるものは前のだけ
+                        if (list.Any(other => string.Equals(other.Name, account.Name, StringComparison.OrdinalIgnoreCase))) continue;   // 名前が重なるものは前のだけ
                         list.Add(account);
                     }
                 }
@@ -104,7 +102,7 @@ namespace Tsuzuri.Mail
             var text = "{\r\n"
                        + "  \"store\": \"\",\r\n"
                        + "  \"accounts\": [\r\n"
-                       + "    { \"host\": \"mail.example.com\", \"port\": 993, \"security\": \"ssl\", \"user\": \"me@example.com\" }\r\n"
+                       + "    { \"name\": \"mysite\", \"host\": \"mail.example.com\", \"port\": 993, \"security\": \"ssl\", \"user\": \"me@example.com\" }\r\n"
                        + "  ]\r\n"
                        + "}\r\n";
             File.WriteAllText(StorePath, text, new UTF8Encoding(false));

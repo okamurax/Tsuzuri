@@ -324,6 +324,12 @@ namespace Tsuzuri.Views
         private List<MailAccountState> _states = new List<MailAccountState>();
         private Func<string, bool> _selected = key => false;
 
+        /// <summary>読む欄に今出しているものの印（同じなら作り直さない）。</summary>
+        private string _readerStamp;
+
+        /// <summary>一覧を、開いた行の所まで動かしたメール（開くメールが変わったときだけ動かす。描き直すたびに動かすと、一覧を自分で動かせなかった）。</summary>
+        private string _scrolledKey;
+
         /// <summary>一覧に並べているメールの順（↑↓で次の・前のメールへ移るため）。</summary>
         private readonly List<Tuple<string, string, uint, uint>> _order = new List<Tuple<string, string, uint, uint>>();
         private string _bodyKey;
@@ -340,6 +346,11 @@ namespace Tsuzuri.Views
             _bodyKey = body != null ? body.Key : null;
             ShowFolders(states, folderKey, marking);
             ShowList(states, folderKey, page, search);
+            // 読む欄は、出すメールと中身が変わったときだけ作り直す（選びや星を変えた・裏で読み直しただけで作り直すと、本文の読んでいた位置と選んだ文字が消えた。2026-11-28 のレビュー）
+            var stamp = body == null ? null : string.Join("\u0001", body.Key, body.Validity, body.Loaded, body.Draft, body.Subject, body.From, body.To, body.Cc, body.Date,
+                                                         (body.Text ?? string.Empty).GetHashCode(), string.Join("\u0002", body.Attachments));
+            if (stamp != null && stamp == _readerStamp) return;
+            _readerStamp = stamp;
             if (body != null) ShowReader(body);
             else ShowReaderEmpty("メールを選ぶと、ここに本文が出ます");
         }
@@ -696,7 +707,11 @@ namespace Tsuzuri.Views
                 DragDrop.DoDragDrop(row, new DataObject(DragFormat, key + "\u0002" + item.UidValidity.ToString(CultureInfo.InvariantCulture)), DragDropEffects.Move);
             };
             row.ContextMenu = Menu(account, folder, item);
-            if (open) line.Loaded += delegate { line.BringIntoView(); };
+            if (open && _scrolledKey != key)
+            {
+                _scrolledKey = key;
+                line.Loaded += delegate { line.BringIntoView(); };
+            }
             return line;
         }
 
@@ -781,6 +796,13 @@ namespace Tsuzuri.Views
         private static string ShortFrom(string from)
         {
             if (string.IsNullOrEmpty(from)) return string.Empty;
+            // アドレスの決まりで読む（「Doe, John」のような名前を「,」で切らないように。2026-11-28 のレビュー）
+            MimeKit.InternetAddressList list;
+            if (MimeKit.InternetAddressList.TryParse(from, out list))
+            {
+                var box = list.Mailboxes.FirstOrDefault();
+                if (box != null) return string.IsNullOrEmpty(box.Name) ? box.Address : box.Name;
+            }
             var first = from.Split(new[] { ", " }, StringSplitOptions.None)[0];
             var cut = first.IndexOf(" <", StringComparison.Ordinal);
             return (cut > 0 ? first.Substring(0, cut) : first).Trim('"');
@@ -790,6 +812,7 @@ namespace Tsuzuri.Views
 
         private void ShowReaderEmpty(string text)
         {
+            if (text != "メールを選ぶと、ここに本文が出ます") _readerStamp = null;
             var panel = new StackPanel { VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center };
             panel.Children.Add(new TextBlock { Text = "", FontFamily = Icons, FontSize = 40, Foreground = Brush("BorderBrushSoft"), HorizontalAlignment = HorizontalAlignment.Center });
             panel.Children.Add(new TextBlock { Text = text, Foreground = Brush("TextMuted"), Margin = new Thickness(0, 12, 0, 0), HorizontalAlignment = HorizontalAlignment.Center, TextWrapping = TextWrapping.Wrap, MaxWidth = 360, TextAlignment = TextAlignment.Center });
@@ -817,12 +840,13 @@ namespace Tsuzuri.Views
             bar.Children.Add(ActionButton("", "全員に返信", () => Command("replyAll", account, folder, uid, body.Validity, null, false)));
             bar.Children.Add(ActionButton("", "転送", () => Command("forward", account, folder, uid, body.Validity, null, false)));
             bar.Children.Add(ActionButton("", "未読にする", () => Command("unseen", account, folder, uid, body.Validity, null, false)));
-            var state = _states.FirstOrDefault(entry => entry.Account.Name == account);
-            if (state != null)
+            if (_states.Any(entry => entry.Account.Name == account))
             {
                 var moveButton = ActionButton("", "移動", null);
                 moveButton.Click += delegate
                 {
+                    var state = _states.FirstOrDefault(entry => entry.Account.Name == account);   // 押したときのフォルダの一覧で
+                    if (state == null) return;
                     var menu = new ContextMenu { PlacementTarget = moveButton, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
                     var move = MoveMenu(state, account, folder, uid, body.Validity, false);
                     foreach (var entry in move.Items.Cast<object>().ToList())
@@ -870,20 +894,18 @@ namespace Tsuzuri.Views
                 for (var i = 0; i < body.Attachments.Count; i++) files.Children.Add(Chip(body.Attachments[i], i));
                 head.Children.Add(files);
             }
-            DockPanel.SetDock(head, Dock.Top);
-            root.Children.Add(head);
-            var rule = new Border { Height = 1, Background = Brush("BorderBrushSoft"), Margin = new Thickness(24, 0, 24, 0) };
-            DockPanel.SetDock(rule, Dock.Top);
-            root.Children.Add(rule);
-
+            // 件名・差出人・宛先・添付・本文を、まとめて1つのスクロールにする（宛先や添付が多いと、上の部分だけで欄を使い切り、本文や添付の下に届かなかった。2026-11-28 のレビュー）。
+            // 操作の段だけは上に残す
+            var flow = new StackPanel();
+            flow.Children.Add(head);
+            flow.Children.Add(new Border { Height = 1, Background = Brush("BorderBrushSoft"), Margin = new Thickness(24, 0, 24, 0) });
             var text = body.Text ?? string.Empty;
             if (text.Length > 60000) text = text.Substring(0, 60000) + "\n…（続きは手元の .txt・.eml で）";
-            root.Children.Add(new TextBox
+            flow.Children.Add(new TextBox
             {
                 Text = text,
                 IsReadOnly = true,
                 TextWrapping = TextWrapping.Wrap,
-                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
                 BorderThickness = new Thickness(0),
                 Background = Brushes.Transparent,
                 Foreground = Brush("TextPrimary"),
@@ -891,6 +913,7 @@ namespace Tsuzuri.Views
                 Padding = new Thickness(24, 16, 24, 24),
                 SelectionBrush = Theme.Selection,
             });
+            root.Children.Add(new ScrollViewer { Content = flow, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Focusable = false });
             _reader.Content = root;
         }
 

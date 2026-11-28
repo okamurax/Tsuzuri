@@ -531,7 +531,13 @@ namespace Tsuzuri.Mail
                 }
                 dispatcher.BeginInvoke(new Action(() =>
                 {
-                    if (marked) SetLocal(account, folder, new List<uint> { uid }, item => item.Seen = true, -1);
+                    if (marked)
+                    {
+                        // 未読の数を減らすのは、まだ未読として出していたときだけ（同じメールを読み込み中に開き直すと、二重に減った。2026-11-28 のレビュー）
+                        var shown = Item(account, folder, uid);
+                        var wasUnread = shown != null && shown.UidValidity == validity && !shown.Seen;
+                        SetLocal(account, folder, new List<uint> { uid }, item => item.Seen = true, wasUnread ? -1 : 0);
+                    }
                     if (request != _bodyRequest || _body == null || _body.Key != key)
                     {
                         Render();
@@ -744,7 +750,8 @@ namespace Tsuzuri.Mail
             if (_search != null)
                 foreach (var hit in _search.Hits) keys.Add(MailListView.Key(hit.Account, hit.Folder, hit.Item.Uid));
             else if (_starredView)
-                foreach (var hit in Starred) keys.Add(MailListView.Key(hit.Account, hit.Folder, hit.Item.Uid));
+                // 画面と同じく、星の付いているものだけ（星を外して見えなくなったメールを、まとめて操作する対象に残さない。2026-11-28 のレビュー）
+                foreach (var hit in Starred.Where(entry => entry.Item.Flagged)) keys.Add(MailListView.Key(hit.Account, hit.Folder, hit.Item.Uid));
             else
                 foreach (var pair in _pages)
                 {
@@ -1631,6 +1638,9 @@ namespace Tsuzuri.Mail
                         if (info != null) info.Unread = 0;
                         MailFolderPage page;
                         if (_pages.TryGetValue(key, out page)) foreach (var item in page.Items) item.Seen = true;
+                        // 探した結果・星付きの同じフォルダの行も既読に（2026-11-28 のレビュー）
+                        if (_search != null) foreach (var hit in _search.Hits.Where(entry => entry.Account == account && entry.Folder == folder)) hit.Item.Seen = true;
+                        foreach (var hit in Starred.Where(entry => entry.Account == account && entry.Folder == folder)) hit.Item.Seen = true;
                     }
                     Render();
                 }));

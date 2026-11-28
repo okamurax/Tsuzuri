@@ -1340,113 +1340,24 @@ namespace Tsuzuri.Markdown
         }
 
         /// <summary>
-        /// 一時ファイルに書いてから置き換える。
+        /// 一時ファイルに書いてから置き換える（SafeFile。2026-11-28。同期のアプリが握っていれば待ってやり直す。中身が同じなら書かない）。
         /// 直接上書きすると、書き込み中に中断されたときに元の内容も失われる。
         /// 置き換える前にディスクまで書き切る。書き切る前に置き換えると、
         /// 電源が落ちたときに中身の無いファイルが残ることがある。
-        /// 一時ファイルの名前が決まっていてよいのは、アプリが1つしか動かないから（App）。
         /// </summary>
         /// <param name="beforeReplace">一時ファイルを書き終えて、元のファイルを置き換える直前に呼ぶ。投げたら一時ファイルを消して置き換えない。</param>
         internal static void WriteAtomically(string path, byte[] data, Action beforeReplace = null)
         {
-            var temp = path + ".saving";
-
-            using (var stream = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None,
-                4096, FileOptions.WriteThrough))
+            SafeFile.Write(path, stream =>
             {
                 stream.Write(data, 0, data.Length);
-                stream.Flush(true);
-            }
+                var file = stream as FileStream;
+                if (file != null) file.Flush(true);
+                else stream.Flush();
 
-            if (beforeReplace != null)
-            {
-                try
-                {
-                    beforeReplace();
-                }
-                catch (Exception)
-                {
-                    TryDelete(temp);
-                    throw;
-                }
-            }
-
-            if (!File.Exists(path))
-            {
-                File.Move(temp, path);
-                return;
-            }
-
-            ReplaceWith(temp, path);
-        }
-
-        /// <summary>
-        /// 書き終えた一時ファイル temp で path を置き換える（どちらもある）。
-        /// \\Mac\ 共有は置き換え（File.Replace）に対応していないので、元を「名前.old-番号」へ名前替えしてから一時ファイルを本来の名前にし、それを消す（2026-11-20）。
-        /// 退避の名前は毎回別にし、もとからあるファイルは消さない（2026-11-27 のレビュー。前は「名前.old」で、利用者の同じ名前のファイルを消していた）。
-        /// 前は上書きのコピーで代えていて、コピーの途中で共有が切れると、元のファイルが途中までの中身で残った。
-        /// 名前替えもできなければ、最後の手として上書きのコピー。それも失敗したら、一時ファイルの場所を添えて投げる（中身の全部はそこに残る）。
-        /// </summary>
-        internal static void ReplaceWith(string temp, string path)
-        {
-            try
-            {
-                File.Replace(temp, path, null);
-                return;
-            }
-            catch (Exception)
-            {
-            }
-
-            var old = path + ".old-" + Guid.NewGuid().ToString("N").Substring(0, 8);
-            var moved = false;
-            try
-            {
-                File.Move(path, old);
-                moved = true;
-                File.Move(temp, path);
-                TryDelete(old);
-                return;
-            }
-            catch (Exception)
-            {
-                // 一時ファイルを本来の名前にできなかった。元を戻してから、上書きのコピーで代える
-                if (moved && !File.Exists(path))
-                {
-                    try
-                    {
-                        File.Move(old, path);
-                    }
-                    catch (Exception)
-                    {
-                        // 戻せなくても、下のコピーで本来の名前に書く（元の中身は .old に残る）
-                    }
-                }
-            }
-
-            try
-            {
-                File.Copy(temp, path, true);
-            }
-            catch (Exception ex)
-            {
-                throw new IOException("置き換えの途中で失敗しました。書こうとした中身の全部は " + temp + " に残っています"
-                                      + (moved && File.Exists(old) ? "（前の中身は " + old + "）" : string.Empty) + "。" + ex.Message, ex);
-            }
-            TryDelete(temp);
-            if (moved) TryDelete(old);   // 自分で退避したものだけ
-        }
-
-        private static void TryDelete(string path)
-        {
-            try
-            {
-                if (File.Exists(path)) File.Delete(path);
-            }
-            catch (Exception)
-            {
-                // 残っても本物には触れない一時ファイル。次の保存で上書きされる。
-            }
+                // SafeFile は、ここから戻ってから置き換える。投げれば一時ファイルを消して、置き換えない
+                if (beforeReplace != null) beforeReplace();
+            });
         }
 
         private static bool HasUtf8Bom(byte[] bytes)

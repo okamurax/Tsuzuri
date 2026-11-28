@@ -310,6 +310,7 @@ Tsuzuri/
 ├ MainWindow.xaml(.cs)   画面の骨格。受け持ちごとに MainWindow.*.cs に分けている
 │                        （Stack: ページの並び／Outline: アウトライン／Overlays: ランチャー／Ai: AI の欄／AiShell: AI の欄の共通ターミナル／Excel: 開いている Excel を読み書きする／WordPress など）
 ├ ScheduleNotifier.cs    カレンダーの予定の通知（Windows の通知）
+├ SafeFile.cs           ファイルを書くときはここを通す（一時ファイルから置き換える・中身が同じなら書かない・握られていたら待つ。Dropbox の中でも競合しにくく。AiLink も同じファイルを使う）
 ├ Markdown/              ページの読み書き（PageDocument）、Markdig による解析、変更の記録（DocumentHistory）、置換（SearchReplace）、カレンダーの予定（Schedule*）
 ├ Views/                 編集面（AvalonEdit の拡張）、ランチャー、ファイラー（git の印・Excel の一覧）、カレンダー、端末
 ├ Office/                開いている Excel を読み書きする・Outlook のメールを探す・読む・下書きに保存する（COM を使うのはここだけ。AiLink も同じファイルを使う）

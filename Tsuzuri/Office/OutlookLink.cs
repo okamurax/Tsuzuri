@@ -310,7 +310,7 @@ namespace Tsuzuri.Office
             try
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(_storeOrderFile));
-                File.WriteAllLines(_storeOrderFile, _storeOrder, new UTF8Encoding(false));
+                SafeFile.WriteAllLines(_storeOrderFile, _storeOrder, new UTF8Encoding(false));
             }
             catch (Exception)
             {
@@ -378,7 +378,7 @@ namespace Tsuzuri.Office
             try
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(_closedStoresFile));
-                File.WriteAllLines(_closedStoresFile, _closedStores.OrderBy(name => name, StringComparer.OrdinalIgnoreCase), new UTF8Encoding(false));
+                SafeFile.WriteAllLines(_closedStoresFile, _closedStores.OrderBy(name => name, StringComparer.OrdinalIgnoreCase), new UTF8Encoding(false));
             }
             catch (Exception)
             {
@@ -757,10 +757,7 @@ namespace Tsuzuri.Office
                     { "messageId", mail.MessageId ?? string.Empty },
                 }).ToList();
                 Directory.CreateDirectory(Path.GetDirectoryName(_bookmarksFile));
-                var temp = _bookmarksFile + ".tmp";
-                File.WriteAllText(temp, new System.Web.Script.Serialization.JavaScriptSerializer().Serialize(items), new UTF8Encoding(false));
-                if (File.Exists(_bookmarksFile)) File.Replace(temp, _bookmarksFile, null);
-                else File.Move(temp, _bookmarksFile);
+                SafeFile.WriteAllText(_bookmarksFile, new System.Web.Script.Serialization.JavaScriptSerializer().Serialize(items), new UTF8Encoding(false));
             }
             catch (Exception)
             {

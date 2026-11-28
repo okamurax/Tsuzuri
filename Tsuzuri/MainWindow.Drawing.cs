@@ -230,7 +230,7 @@ namespace Tsuzuri
                     foreach (var path in new[] { session.JsonPath, session.PngPath })
                     {
                         if (!File.Exists(path)) continue;
-                        File.Delete(path);
+                        SafeFile.Delete(path);
                         any = true;
                     }
                     if (any) Status("保存しなかったので、AI に渡すために書いた図を消しました: " + session.Stem);
@@ -250,17 +250,13 @@ namespace Tsuzuri
                     return true;
                 }
 
-                var temp = session.JsonPath + ".saving";
-                WriteDrawingTemp(temp, session.OriginalJson);
-                ReplaceDrawingFile(temp, session.JsonPath, false);
+                WriteDrawingFile(session.JsonPath, session.OriginalJson, false);
                 RestoreDrawingPng(session);
                 Status("保存しなかったので、図を開く前に戻しました（AI が書き換えた分も）: " + session.Stem);
                 return true;
             }
             catch (Exception ex)
             {
-                TryDeleteDrawingTemp(session.JsonPath + ".saving");
-                TryDeleteDrawingTemp(session.PngPath + ".saving");
                 MessageBox.Show(this, "図を開く前の形に戻せませんでした。ファイルは AI に渡した・AI が書き換えたときのままです。" + Environment.NewLine + Environment.NewLine +
                     session.JsonPath + Environment.NewLine + ex.Message, "図エディタ", MessageBoxButton.OK, MessageBoxImage.Warning);
                 return false;
@@ -318,13 +314,11 @@ namespace Tsuzuri
         {
             if (session.PngExisted)
             {
-                var temp = session.PngPath + ".saving";
-                WriteDrawingTemp(temp, session.OriginalPng);
-                ReplaceDrawingFile(temp, session.PngPath, false);
+                WriteDrawingFile(session.PngPath, session.OriginalPng, false);
             }
             else if (File.Exists(session.PngPath))
             {
-                File.Delete(session.PngPath);
+                SafeFile.Delete(session.PngPath);
             }
         }
 
@@ -357,9 +351,7 @@ namespace Tsuzuri
 
             try
             {
-                var temp = session.JsonPath + ".saving";
-                WriteDrawingTemp(temp, new UTF8Encoding(false).GetBytes(json));
-                ReplaceDrawingFile(temp, session.JsonPath, false);
+                WriteDrawingFile(session.JsonPath, new UTF8Encoding(false).GetBytes(json), false);
                 session.Wrote = true;
                 session.KnownJson = json;
                 session.KnownStamp = LastWriteOf(session.JsonPath);
@@ -367,7 +359,6 @@ namespace Tsuzuri
             }
             catch (Exception ex)
             {
-                TryDeleteDrawingTemp(session.JsonPath + ".saving");
                 Status("図エディタの図を AI に渡すために書けませんでした: " + ex.Message);
                 return File.Exists(session.JsonPath)
                     ? "図エディタの今の図をファイルに書けなかった。図のファイルは、図エディタに見えている図より古い。"
@@ -378,13 +369,11 @@ namespace Tsuzuri
             try
             {
                 var png = session.View.RenderCurrentPng();
-                var temp = session.PngPath + ".saving";
-                WriteDrawingTemp(temp, png);
-                ReplaceDrawingFile(temp, session.PngPath, false);
+                WriteDrawingFile(session.PngPath, png, false);
             }
             catch (Exception)
             {
-                TryDeleteDrawingTemp(session.PngPath + ".saving");
+                // 画像は作れなくてもよい
             }
             return null;
         }

@@ -443,80 +443,35 @@ namespace Tsuzuri
         }
 
         /// <summary>
-        /// 図の .json と .png を、両方の一時ファイルを書いてから置き換える（2026-10-27）。書けたら null、書けなければ、どのファイルで何が起きたかの説明。
+        /// 図の .json と .png を、それぞれ一時ファイルから置き換える（2026-10-27）。書けたら null、書けなければ、どのファイルで何が起きたかの説明。
+        /// 一時ファイルは SafeFile が同期の外に書く（2026-11-28）。1つのファイルで失敗したら、そのファイルは元のまま。
         /// </summary>
         private static string WriteDrawingFiles(string jsonPath, string pngPath, DrawingEditor.DrawingResult result, bool isNew)
         {
-            var jsonTemp = jsonPath + ".saving";
-            var pngTemp = pngPath + ".saving";
-            var failed = jsonPath;
-
-            try
-            {
-                WriteDrawingTemp(jsonTemp, new UTF8Encoding(false).GetBytes(result.Json));
-                failed = pngPath;
-                WriteDrawingTemp(pngTemp, result.Png);
-            }
-            catch (Exception ex)
-            {
-                TryDeleteDrawingTemp(jsonTemp);
-                TryDeleteDrawingTemp(pngTemp);
-                return Path.GetFileName(failed) + " を書けませんでした（.json・.png のどちらも変えていません）。" + Environment.NewLine + ex.Message;
-            }
-
             // 置き換えは .json から。.png だけ失敗したときは、.json は新しい図なので、開き直して保存すれば .png も揃う。
             var jsonReplaced = false;
-            failed = jsonPath;
+            var failed = jsonPath;
             try
             {
-                ReplaceDrawingFile(jsonTemp, jsonPath, isNew);
+                WriteDrawingFile(jsonPath, new UTF8Encoding(false).GetBytes(result.Json), isNew);
                 jsonReplaced = true;
                 failed = pngPath;
-                ReplaceDrawingFile(pngTemp, pngPath, isNew);
+                WriteDrawingFile(pngPath, result.Png, isNew);
                 return null;
             }
             catch (Exception ex)
             {
-                TryDeleteDrawingTemp(jsonTemp);
-                TryDeleteDrawingTemp(pngTemp);
-                return Path.GetFileName(failed) + " を置き換えられませんでした"
+                return Path.GetFileName(failed) + " を書けませんでした"
                     + (jsonReplaced ? "（" + Path.GetFileName(jsonPath) + " は新しい図になりましたが、.png は前のままです）。" : "（.json・.png のどちらも変えていません）。")
                     + Environment.NewLine + ex.Message;
             }
         }
 
-        /// <summary>一時ファイルを書く。ディスクまで書き切る（PageDocument.WriteAtomically と同じ）。</summary>
-        private static void WriteDrawingTemp(string path, byte[] data)
+        /// <summary>図のファイルを一時ファイルから置き換えて書く。ディスクまで書き切る（PageDocument.WriteAtomically）。新しい図（isNew）は、同じ名前が先にできていれば投げる。</summary>
+        private static void WriteDrawingFile(string path, byte[] data, bool isNew)
         {
-            using (var stream = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None, 4096, FileOptions.WriteThrough))
-            {
-                stream.Write(data, 0, data.Length);
-                stream.Flush(true);
-            }
-        }
-
-        /// <summary>一時ファイルで置き換える。新しい図（isNew）か、まだ無ければ名前を変えるだけ（先にできていれば投げる）。</summary>
-        private static void ReplaceDrawingFile(string temp, string path, bool isNew)
-        {
-            if (isNew || !File.Exists(path))
-            {
-                File.Move(temp, path);
-                return;
-            }
-
-            PageDocument.ReplaceWith(temp, path);   // \\Mac\ 共有では名前替えで代える（SPEC 10章）
-        }
-
-        private static void TryDeleteDrawingTemp(string path)
-        {
-            try
-            {
-                if (File.Exists(path)) File.Delete(path);
-            }
-            catch (Exception)
-            {
-                // 残っても本物には触れない一時ファイル。次の保存で上書きされる。
-            }
+            if (isNew && File.Exists(path)) throw new IOException(Path.GetFileName(path) + " がもうあります（上書きしません）。");
+            PageDocument.WriteAtomically(path, data);
         }
 
         /// <summary>
@@ -535,11 +490,11 @@ namespace Tsuzuri
                 try
                 {
                     var jsonPath = Path.Combine(place, name + ".json");
-                    File.WriteAllBytes(jsonPath, new UTF8Encoding(false).GetBytes(result.Json));
+                    SafeFile.WriteAllBytes(jsonPath, new UTF8Encoding(false).GetBytes(result.Json));
 
                     try
                     {
-                        File.WriteAllBytes(Path.Combine(place, name + ".png"), result.Png);
+                        SafeFile.WriteAllBytes(Path.Combine(place, name + ".png"), result.Png);
                     }
                     catch (Exception)
                     {

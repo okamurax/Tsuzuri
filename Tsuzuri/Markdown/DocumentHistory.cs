@@ -209,7 +209,7 @@ namespace Tsuzuri.Markdown
                     try
                     {
                         var lockFile = Path.Combine(gitDir, "index.lock");
-                        if (File.Exists(lockFile)) File.Delete(lockFile);
+                        SafeFile.Delete(lockFile);
                     }
                     catch (Exception)
                     {

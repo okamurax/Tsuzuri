@@ -144,11 +144,7 @@ namespace Tsuzuri.Mail
             lock (Lock)
             {
                 Directory.CreateDirectory(folder);
-                var path = Path.Combine(folder, "index.json");
-                var temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
-                File.WriteAllText(temp, Serializer().Serialize(index), new UTF8Encoding(false));
-                if (File.Exists(path)) File.Replace(temp, path, null);
-                else File.Move(temp, path);
+                SafeFile.WriteAllText(Path.Combine(folder, "index.json"), Serializer().Serialize(index), new UTF8Encoding(false));
             }
         }
 
@@ -169,7 +165,7 @@ namespace Tsuzuri.Mail
             {
                 try
                 {
-                    if (File.Exists(path)) File.Delete(path);
+                    SafeFile.Delete(path);
                 }
                 catch (Exception)
                 {
@@ -183,7 +179,7 @@ namespace Tsuzuri.Mail
             try
             {
                 if (!Directory.Exists(folder)) return;
-                foreach (var path in Directory.GetFiles(folder)) File.Delete(path);
+                foreach (var path in Directory.GetFiles(folder)) SafeFile.Delete(path);
                 var attachments = Path.Combine(folder, "attachments");
                 if (Directory.Exists(attachments)) Directory.Delete(attachments, true);
             }

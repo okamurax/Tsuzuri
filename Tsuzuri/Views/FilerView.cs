@@ -1007,9 +1007,9 @@ namespace Tsuzuri.Views
                 }
                 else
                 {
-                    using (new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None))
-                    {
-                    }
+                    // 空のファイル。同じ名前が先にできていたら作らない（SafeFile は一時ファイルから置く）
+                    if (File.Exists(path)) throw new IOException(Path.GetFileName(path) + " がもうあります。");
+                    SafeFile.WriteAllBytes(path, new byte[0]);
                 }
             }
             catch (Exception ex)
@@ -1194,8 +1194,8 @@ namespace Tsuzuri.Views
 
         private static void Move(string from, string to, bool isFolder)
         {
-            if (isFolder) Directory.Move(from, to);
-            else File.Move(from, to);
+            if (isFolder) SafeFile.Retry(() => Directory.Move(from, to));   // 同期のアプリが握っていたら待ってやり直す
+            else SafeFile.Move(from, to);
         }
 
         /// <summary>

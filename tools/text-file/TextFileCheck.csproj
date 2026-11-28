@@ -17,6 +17,7 @@
     <Compile Include="../../Tsuzuri/Markdown/MarkdownParser.cs" />
     <Compile Include="../../Tsuzuri/Markdown/TableModel.cs" />
     <Compile Include="../../Tsuzuri/Markdown/PageDocument.cs" />
+    <Compile Include="../../Tsuzuri/SafeFile.cs" />
     <!-- テキストファイル（.txt）の読み書きの確かめ（tools/text-file.sh から動かす）。本体の PageDocument をそのままコンパイルする -->
     <PackageReference Include="Markdig" Version="0.33.0" />
   </ItemGroup>

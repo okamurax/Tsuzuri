@@ -17,6 +17,7 @@ trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/tools/text-file" "$work/Tsuzuri/Markdown"
 cp "$root/tools/text-file/"*.cs "$root/tools/text-file/TextFileCheck.csproj" "$work/tools/text-file/"
 cp "$root/Tsuzuri/Markdown/"*.cs "$work/Tsuzuri/Markdown/"
+cp "$root/Tsuzuri/SafeFile.cs" "$work/Tsuzuri/"   # PageDocument の保存が使う（2026-11-28）
 
 export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1
 "$dotnet" build "$work/tools/text-file/TextFileCheck.csproj" -c Release -nologo -v q -clp:ErrorsOnly

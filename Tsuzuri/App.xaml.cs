@@ -75,7 +75,7 @@ namespace Tsuzuri
                 }
                 try
                 {
-                    File.Move(AppSettings.StorePath, aside);
+                    SafeFile.Move(AppSettings.StorePath, aside);
                 }
                 catch (Exception moveError)
                 {
@@ -144,10 +144,11 @@ namespace Tsuzuri
             try
             {
                 var path = CrashLogPath;
-                if (File.Exists(path) && new FileInfo(path).Length > 1024 * 1024) File.Delete(path);
-                File.AppendAllText(path, DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + " " + where + Environment.NewLine
-                                         + (ex == null ? "（例外の中身なし）" : ex.ToString()) + Environment.NewLine + Environment.NewLine,
-                    new UTF8Encoding(false));
+                if (File.Exists(path) && new FileInfo(path).Length > 1024 * 1024) SafeFile.Delete(path);
+                var text = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + " " + where + Environment.NewLine
+                           + (ex == null ? "（例外の中身なし）" : ex.ToString()) + Environment.NewLine + Environment.NewLine;
+                // exe の隣（同期のフォルダの中）なので、同期のアプリが握っていたら待ってやり直す
+                SafeFile.Retry(() => File.AppendAllText(path, text, new UTF8Encoding(false)));
             }
             catch (Exception)
             {

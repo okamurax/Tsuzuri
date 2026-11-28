@@ -707,7 +707,8 @@ namespace Tsuzuri.Export
         // 保存
         // =====================================================================
 
-        public void Save(string path)
+        /// <summary>docx を output に書く（読み書きできる stream。DocxExporter は MemoryStream に書いてから SafeFile で置く）。</summary>
+        public void Save(Stream output)
         {
             if (_lastWasTable) Paragraph(null, new Piece[0]);
 
@@ -734,7 +735,7 @@ namespace Tsuzuri.Export
             _xml.WriteEndDocument();
             _xml.Flush();
 
-            using (var package = Package.Open(path, FileMode.Create, FileAccess.ReadWrite))
+            using (var package = Package.Open(output, FileMode.Create, FileAccess.ReadWrite))
             {
                 var main = AddPart(package, "/word/document.xml", ContentTypeBase + "document.main+xml",
                     _stream.ToArray());

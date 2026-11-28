@@ -725,11 +725,11 @@ namespace Tsuzuri
                 name = "貼り付け " + DateTime.Now.ToString("yyyy-MM-dd HHmmss") + ".png";
                 if (File.Exists(Path.Combine(folder, name))) name = UniqueName(folder, name);
 
-                // CreateNew: 万一同じ名前が先にできていても上書きしない。
-                using (var file = new FileStream(Path.Combine(folder, name), FileMode.CreateNew))
-                {
-                    file.Write(png, 0, png.Length);
-                }
+                // 万一同じ名前が先にできていても上書きしない。一時ファイルから置く（SafeFile）
+                var path = Path.Combine(folder, name);
+                if (!Directory.Exists(folder)) throw new DirectoryNotFoundException("添付フォルダがありません: " + folder);
+                if (File.Exists(path)) throw new IOException(name + " がもうあります。");
+                SafeFile.WriteAllBytes(path, png);
             }
             catch (Exception ex)
             {
@@ -782,16 +782,28 @@ namespace Tsuzuri
 
             if (!File.Exists(destination))
             {
-                File.Copy(source, destination);
+                ImportCopy(source, destination);
             }
             else if (!SameContent(destination, source))
             {
                 // 同じ名前で中身が違うものは、別名で取り込む。
                 name = UniqueName(folder, name);
-                File.Copy(source, Path.Combine(folder, name));
+                ImportCopy(source, Path.Combine(folder, name));
             }
 
             return name;
+        }
+
+        /// <summary>
+        /// 添付フォルダに写す（SafeFile。一時ファイルから置く）。File.Copy と同じく、更新時刻は元のものにする（SameContent は大きさと更新時刻で同じものとみなす）。
+        /// フォルダは作らない（無ければ投げる）。
+        /// </summary>
+        private static void ImportCopy(string source, string destination)
+        {
+            var folder = Path.GetDirectoryName(destination);
+            if (!Directory.Exists(folder)) throw new DirectoryNotFoundException("添付フォルダがありません: " + folder);
+            SafeFile.Copy(source, destination);
+            SafeFile.Retry(() => File.SetLastWriteTimeUtc(destination, File.GetLastWriteTimeUtc(source)));
         }
 
         /// <summary>同じものとみなせるか。大きさと更新時刻で足りる。</summary>

@@ -91,17 +91,7 @@ namespace AiLink
                 }
                 var path = Path.Combine(AiFolder, ExcelSheetsPrefix + mark + ".txt");
                 if (File.Exists(path)) return path;
-                Directory.CreateDirectory(AiFolder);
-                var temp = path + ".saving";
-                try
-                {
-                    File.WriteAllText(temp, content, new UTF8Encoding(false));
-                    File.Move(temp, path);
-                }
-                finally
-                {
-                    if (File.Exists(temp)) File.Delete(temp);
-                }
+                Tsuzuri.SafeFile.WriteAllText(path, content);   // 一時ファイルから置き換える（途中のファイルを読ませない）
                 return path;
             }
             catch (Exception)

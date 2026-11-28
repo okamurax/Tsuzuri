@@ -17,6 +17,7 @@ trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/tools/replace-fuzz" "$work/Tsuzuri/Markdown"
 cp "$root/tools/replace-fuzz/"*.cs "$root/tools/replace-fuzz/ReplaceFuzz.csproj" "$work/tools/replace-fuzz/"
 cp "$root/Tsuzuri/Markdown/"*.cs "$work/Tsuzuri/Markdown/"
+cp "$root/Tsuzuri/SafeFile.cs" "$work/Tsuzuri/"   # PageDocument の保存が使う（2026-11-28）
 
 export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1
 "$dotnet" build "$work/tools/replace-fuzz/ReplaceFuzz.csproj" -c Release -nologo -v q -clp:ErrorsOnly

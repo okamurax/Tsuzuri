@@ -839,7 +839,7 @@ namespace Tsuzuri.Export
                 {
                     // 前回の書き出しと同じ場所から書き出し直した場合、元と先が同じファイルになる。
                     if (!SameName(FullPath(entry.Key), FullPath(destination)))
-                        File.Copy(entry.Key, destination, true);
+                        SafeFile.Copy(entry.Key, destination);
 
                     _report.AttachmentCount++;
                 }
@@ -1297,32 +1297,19 @@ namespace Tsuzuri.Export
         // =====================================================================
 
         /// <summary>
-        /// 一時ファイルに書いてから置き換える。
-        /// Word で開いたままならコピーの前に失敗し、前の docx はそのまま残る。
+        /// 一時ファイルに書いてから置き換える（SafeFile。2026-11-28。docx は手元のメモリで作り、一時ファイルは同期の外に書く）。
+        /// Word で開いたままなら置き換えに失敗し、前の docx はそのまま残る（入れ替えられないときの上書きのコピーも、開いたままなら失敗する）。
         /// コピーの途中で失敗すると前の docx も壊れるが、普通の上書き保存と同じとして受け入れている（SPEC 13章）。
         /// </summary>
         private void SaveAtomically(string path)
         {
-            var temp = path + ".exporting";
-
-            try
+            byte[] data;
+            using (var buffer = new MemoryStream())
             {
-                _docx.Save(temp);
-                File.Copy(temp, path, true);
+                _docx.Save(buffer);
+                data = buffer.ToArray();
             }
-            finally
-            {
-                try
-                {
-                    if (File.Exists(temp)) File.Delete(temp);
-                }
-                catch (IOException)
-                {
-                }
-                catch (UnauthorizedAccessException)
-                {
-                }
-            }
+            SafeFile.WriteAllBytes(path, data);
         }
 
         // =====================================================================

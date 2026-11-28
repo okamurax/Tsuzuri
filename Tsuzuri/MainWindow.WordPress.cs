@@ -1090,7 +1090,7 @@ namespace Tsuzuri
             try
             {
                 var markdown = "# " + HtmlToMarkdown.EscapeLine(saved.Title) + "\n\n" + HtmlToMarkdown.Convert(saved.Content) + "\n";
-                File.WriteAllText(document.FilePath, markdown, new UTF8Encoding(false));
+                SafeFile.WriteAllText(document.FilePath, markdown, new UTF8Encoding(false));
                 document.Reload();
             }
             catch (Exception ex)
@@ -1171,7 +1171,7 @@ namespace Tsuzuri
 
             try
             {
-                File.WriteAllText(dialog.FileName, view.Owner.ComposeText(), new UTF8Encoding(false));
+                SafeFile.WriteAllText(dialog.FileName, view.Owner.ComposeText(), new UTF8Encoding(false));
                 Status("手元に保存しました（WordPress とは結び付きません）: " + dialog.FileName);
             }
             catch (Exception ex)

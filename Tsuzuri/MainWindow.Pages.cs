@@ -641,10 +641,9 @@ namespace Tsuzuri
                 // 新規は LF（SPEC 10章）。Environment.NewLine だと CRLF が混ざる。
                 var data = new UTF8Encoding(false).GetBytes("# " + title + "\n\n");
 
-                using (var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None))
-                {
-                    stream.Write(data, 0, data.Length);
-                }
+                // 一時ファイルから置く（SafeFile）。置く前にできていたら、置かずに投げる（下で true）
+                if (File.Exists(path)) return true;
+                SafeFile.WriteAllBytes(path, data);
 
                 return true;
             }

@@ -877,22 +877,12 @@ namespace AiLink
                 // 読めなければ書く
             }
 
-            var temp = path + "." + AiProcessId + ".saving";
-            File.WriteAllText(temp, text, new UTF8Encoding(false));
             try
             {
-                if (File.Exists(path)) File.Replace(temp, path, null);
-                else File.Move(temp, path);
+                Tsuzuri.SafeFile.WriteAllText(path, text);
             }
             catch (Exception)
             {
-                try
-                {
-                    File.Delete(temp);
-                }
-                catch (Exception)
-                {
-                }
                 if (!File.Exists(path)) throw;
             }
         }

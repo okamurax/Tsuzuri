@@ -525,7 +525,7 @@ namespace Tsuzuri.Mail
                     if (local == null && (validity == 0 || index.UidValidity == validity))
                     {
                         Directory.CreateDirectory(dir);
-                        message.WriteTo(eml);
+                        SafeFile.Write(eml, stream => message.WriteTo(stream));
                     }
                 }
                 catch (Exception)
@@ -541,7 +541,7 @@ namespace Tsuzuri.Mail
             if (set) MailStore.Change(dir, changed => { foreach (var entry in changed.Messages.Where(entry => entry.Uid == uid)) entry.Seen = true; });
             try
             {
-                if (File.Exists(eml)) File.WriteAllText(MailStore.TextPath(dir, uid), Describe(message), new UTF8Encoding(false));
+                if (File.Exists(eml)) SafeFile.WriteAllText(MailStore.TextPath(dir, uid), Describe(message), new UTF8Encoding(false));
             }
             catch (Exception)
             {
@@ -592,16 +592,16 @@ namespace Tsuzuri.Mail
             return Attachments(message).Select((part, index) => AttachmentName(part, index)).ToList();
         }
 
-        /// <summary>添付を1つファイルに書く。</summary>
+        /// <summary>添付を1つファイルに書く（一時ファイルから置き換える）。</summary>
         public static void SaveAttachment(MimeEntity part, string path)
         {
-            using (var stream = File.Create(path))
+            SafeFile.Write(path, stream =>
             {
                 var mime = part as MimePart;
                 if (mime != null) mime.Content.DecodeTo(stream);
                 else if (part is MessagePart) ((MessagePart)part).Message.WriteTo(stream);
                 else part.WriteTo(stream);
-            }
+            });
         }
 
         private static string HtmlToText(string html)

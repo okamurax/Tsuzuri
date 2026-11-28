@@ -78,7 +78,7 @@ namespace Tsuzuri.Sync
                 "  \"clientId\": \"xxxx.apps.googleusercontent.com\",\n" +
                 "  \"clientSecret\": \"xxxx\"\n" +
                 "}\n";
-            File.WriteAllText(StorePath, template, new UTF8Encoding(false));
+            SafeFile.WriteAllText(StorePath, template, new UTF8Encoding(false));
             return true;
         }
     }
@@ -814,7 +814,7 @@ namespace Tsuzuri.Sync
                 using (var stream = new MemoryStream())
                 {
                     new DataContractJsonSerializer(typeof(CalendarState)).WriteObject(stream, this);
-                    File.WriteAllBytes(StorePath, stream.ToArray());
+                    SafeFile.WriteAllBytes(StorePath, stream.ToArray());
                 }
             }
         }
@@ -848,7 +848,7 @@ namespace Tsuzuri.Sync
                 using (var stream = new MemoryStream())
                 {
                     new DataContractJsonSerializer(typeof(TokenState)).WriteObject(stream, this);
-                    File.WriteAllBytes(TokenPath, ProtectedData.Protect(stream.ToArray(), Entropy, DataProtectionScope.CurrentUser));
+                    SafeFile.WriteAllBytes(TokenPath, ProtectedData.Protect(stream.ToArray(), Entropy, DataProtectionScope.CurrentUser));
                 }
             }
         }

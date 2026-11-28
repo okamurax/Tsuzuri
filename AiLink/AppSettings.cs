@@ -98,11 +98,8 @@ namespace AiLink
                     new DataContractJsonSerializer(typeof(AppSettings)).WriteObject(buffer, this);
                     data = buffer.ToArray();
                 }
-                // 一時ファイルに書いてから置き換える（書き込み中に止まっても、元の設定を失わない）
-                var temp = StorePath + ".tmp";
-                File.WriteAllBytes(temp, data);
-                if (File.Exists(StorePath)) File.Replace(temp, StorePath, null);
-                else File.Move(temp, StorePath);
+                // 一時ファイルに書いてから置き換える（書き込み中に止まっても、元の設定を失わない。SafeFile）
+                Tsuzuri.SafeFile.WriteAllBytes(StorePath, data);
             }
             catch (Exception)
             {

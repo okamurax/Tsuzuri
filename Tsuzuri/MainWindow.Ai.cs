@@ -1571,17 +1571,13 @@ namespace Tsuzuri
                 // 読めなければ書く
             }
 
-            var temp = path + "." + Process.GetCurrentProcess().Id + ".saving";
-            File.WriteAllText(temp, text, new UTF8Encoding(false));
             try
             {
-                if (File.Exists(path)) File.Replace(temp, path, null);
-                else File.Move(temp, path);
+                SafeFile.WriteAllText(path, text);
             }
             catch (Exception)
             {
                 // ほかのエディタが同時に書いた（中身は同じ）。あればそれを使う
-                TryDeleteDrawingTemp(temp);
                 if (!File.Exists(path)) throw;
             }
         }
@@ -1730,16 +1726,13 @@ namespace Tsuzuri
             broken = png == null;
             if (png == null) return Path.GetFileName(jsonPath) + ": " + error + " .json を直して書き直してください。";
 
-            var temp = pngPath + ".saving";
             try
             {
-                WriteDrawingTemp(temp, png);
-                ReplaceDrawingFile(temp, pngPath, false);
+                WriteDrawingFile(pngPath, png, false);
                 return null;
             }
             catch (Exception ex)
             {
-                TryDeleteDrawingTemp(temp);
                 return Path.GetFileName(pngPath) + " を書けませんでした（図の誤りではない。.json は直さなくてよい）: " + ex.Message;
             }
         }
@@ -2064,7 +2057,7 @@ namespace Tsuzuri
             try
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(path));
-                if (!File.Exists(path)) File.WriteAllText(path, string.Empty, new UTF8Encoding(false));
+                if (!File.Exists(path)) SafeFile.WriteAllText(path, string.Empty);
                 return true;
             }
             catch (Exception ex)

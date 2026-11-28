@@ -191,7 +191,7 @@ $ExecutionContext.SessionState.LanguageMode   # FullLanguage でなければ、�
 2. NuGet パッケージを復元する（PackageReference 方式）
 3. ビルドする（`AiLink\bin\Release\AiLink.exe` ができる。台本 `Ai\`・端末の `Terminal\`・`ConPty\` も隣に写る）
 
-Excel を扱う部分は Tsuzuri と同じファイルを、写しを作らずリンクして使います（2026-11-26）: `Tsuzuri/Office/ExcelBridge.cs`・`ExcelBridge.Overview.cs`・`ExcelInstructions.cs`、`Tsuzuri/Views/ExcelListView.cs`・`FileIcon.cs`、`Tsuzuri/Ai/excel.ps1`・`excel-guard.ps1`。Excel の COM・左の一覧・`excel.ps1`・AI への指示の Excel の段・台本の書き方の確かめです。直すときは Tsuzuri の側を直し、両方をビルドして確かめます。
+Excel を扱う部分は Tsuzuri と同じファイルを、写しを作らずリンクして使います（2026-11-26）: `Tsuzuri/Office/ExcelBridge.cs`・`ExcelBridge.Overview.cs`・`ExcelInstructions.cs`、`Tsuzuri/Views/ExcelListView.cs`・`FileIcon.cs`、`Tsuzuri/Ai/excel.ps1`・`excel-guard.ps1`。Excel の COM・左の一覧・`excel.ps1`・AI への指示の Excel の段・台本の書き方の確かめです。ファイルを書くとき（設定・作業のフォルダの指示など）に通す `Tsuzuri/SafeFile.cs`（一時ファイルから置き換える。Dropbox の中でも競合しにくく）も同じファイルを使います。直すときは Tsuzuri の側を直し、両方をビルドして確かめます。
 `ConPty\` の `conpty.dll`・`OpenConsole.exe` は `Tsuzuri\ConPty\` と同じもの（NuGet の Microsoft.Windows.Console.ConPTY 1.24.261001001）です。
 
 Mac では、XAML を除いた C# のコンパイルだけを `bash tools/check-build-ailink.sh` で確かめられます（.NET SDK が要ります）。`AiLink.csproj` は古い形で、コンパイルするファイルを1つずつ並べているので、並べ忘れもここで見つけます。XAML は Windows のビルドでしか確かめられません。

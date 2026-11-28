@@ -351,7 +351,7 @@ namespace Tsuzuri.Mail
             try
             {
                 Directory.CreateDirectory(_store);
-                File.WriteAllLines(OpenFoldersFile, _open.Select(key => key.Replace('\u0001', '\t')), new UTF8Encoding(false));
+                SafeFile.WriteAllLines(OpenFoldersFile, _open.Select(key => key.Replace('\u0001', '\t')), new UTF8Encoding(false));
             }
             catch (Exception)
             {

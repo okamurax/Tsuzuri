@@ -100,15 +100,10 @@ namespace Tsuzuri.Views
                 _status("予定を読めていないので、保存しません");   // 読めないまま書くと、読めなかった予定が消える
                 return false;
             }
-            var temp = _path + ".saving";
             try
             {
-                var folder = Path.GetDirectoryName(_path);
-                if (!string.IsNullOrEmpty(folder)) Directory.CreateDirectory(folder);
                 var text = _book.Serialize();
-                File.WriteAllText(temp, text, new UTF8Encoding(false));
-                if (File.Exists(_path)) PageDocument.ReplaceWith(temp, _path);
-                else File.Move(temp, _path);
+                SafeFile.WriteAllText(_path, text, new UTF8Encoding(false));   // 一時ファイルから置き換える（フォルダが無ければ作る）
                 _loadedText = text;
                 _loadedStamp = Stamp();
                 _saveFailed = false;

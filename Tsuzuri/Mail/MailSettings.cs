@@ -149,7 +149,7 @@ namespace Tsuzuri.Mail
                        + "    { \"name\": \"mysite\", \"host\": \"mail.example.com\", \"port\": 993, \"security\": \"ssl\", \"user\": \"me@example.com\", \"root\": \"\", \"displayName\": \"\", \"signature\": \"\" }\r\n"
                        + "  ]\r\n"
                        + "}\r\n";
-            File.WriteAllText(StorePath, text, new UTF8Encoding(false));
+            SafeFile.WriteAllText(StorePath, text, new UTF8Encoding(false));
         }
 
         public static string DefaultStore
@@ -185,7 +185,7 @@ namespace Tsuzuri.Mail
 
         public static void SavePassword(MailAccount account, string password)
         {
-            File.WriteAllBytes(PasswordPath(account), ProtectedData.Protect(Encoding.UTF8.GetBytes(password), Entropy, DataProtectionScope.CurrentUser));
+            SafeFile.WriteAllBytes(PasswordPath(account), ProtectedData.Protect(Encoding.UTF8.GetBytes(password), Entropy, DataProtectionScope.CurrentUser));
         }
 
         /// <summary>覚えているパスワードを消す（つなげなかったとき。次に尋ね直す）。</summary>
@@ -193,8 +193,7 @@ namespace Tsuzuri.Mail
         {
             try
             {
-                var path = PasswordPath(account);
-                if (File.Exists(path)) File.Delete(path);
+                SafeFile.Delete(PasswordPath(account));
             }
             catch (Exception)
             {

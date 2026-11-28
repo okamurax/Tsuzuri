@@ -801,7 +801,7 @@ namespace Tsuzuri.Office
                 if (session == null) return false;
                 try
                 {
-                    scope.Call(session, "SendAndReceive", false);   // false = 進み具合の画面を出さない
+                    scope.Call(session, "SendAndReceive", true);   // true = Outlook の「送受信の進捗状況」の画面を出す（2026-11-28。利用者の判断で試す。進み具合と、つながらない・パスワードのエラーが見える）
                     return true;
                 }
                 catch (Exception ex)

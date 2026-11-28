@@ -1243,9 +1243,33 @@ namespace Tsuzuri.Mail
                 }
                 // Message-ID は、中身（宛先・件名・本文・添付）が前に組み立てたときと同じなら前のものを使う（送れたか分からず送り直したときに、受け手が同じメールと分かるように）。
                 // 中身を直したら新しくする（同じ Message-ID だと、受け手の側で直した版が重なりとして捨てられうる。2026-11-28 の見直し）
+                // 添付のファイルは1回だけ読み、その同じ中身からハッシュと添付を作る（2回読むと、その間に書き換わったとき、比べた中身と送る中身が食い違った。2026-11-28 の3回目のレビュー）
+                var files = new List<Tuple<string, byte[]>>();
+                foreach (var path in window.Paths)
+                {
+                    try
+                    {
+                        byte[] bytes = null;
+                        SafeFile.Retry(() =>
+                        {
+                            using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                            using (var memory = new MemoryStream())
+                            {
+                                stream.CopyTo(memory);
+                                bytes = memory.ToArray();
+                            }
+                        });
+                        files.Add(Tuple.Create(path, bytes));
+                    }
+                    catch (Exception ex)
+                    {
+                        problem = "添付を読めません（" + Path.GetFileName(path) + "。" + ex.Message + "）";
+                        return null;
+                    }
+                }
                 var content = string.Join("\u0001", SendIdentity(account), window.To, window.Cc, window.Bcc, message.Subject, window.Body,
                                           string.Join("\u0002", window.Entities.Select((entity, index) => MailClient.AttachmentName(entity, index))),
-                                          string.Join("\u0002", window.Paths.Select(FileStamp)));
+                                          string.Join("\u0002", files.Select(file => file.Item1 + "|" + Hash(file.Item2))));
                 var reuse = !string.IsNullOrEmpty(draft.MessageId) && draft.MessageContent == content;
                 if (reuse)
                 {
@@ -1262,18 +1286,7 @@ namespace Tsuzuri.Mail
                 draft.MessageContent = content;
                 var builder = new BodyBuilder { TextBody = window.Body.Replace("\r\n", "\n").Replace("\n", "\r\n") };
                 foreach (var entity in window.Entities) builder.Attachments.Add(entity);
-                foreach (var path in window.Paths)
-                {
-                    try
-                    {
-                        builder.Attachments.Add(path);
-                    }
-                    catch (Exception ex)
-                    {
-                        problem = "添付を読めません（" + Path.GetFileName(path) + "。" + ex.Message + "）";
-                        return null;
-                    }
-                }
+                foreach (var file in files) builder.Attachments.Add(Path.GetFileName(file.Item1), file.Item2);
                 message.Body = builder.ToMessageBody();
                 return message;
             }
@@ -1461,20 +1474,11 @@ namespace Tsuzuri.Mail
             });
         }
 
-        /// <summary>添付のファイルの印（パスと中身のハッシュ。同じパスの中身を直したら、別のメールとして Message-ID を新しくする）。</summary>
-        private static string FileStamp(string path)
+        /// <summary>添付の中身のハッシュ（同じ中身のときだけ Message-ID を使い回す）。</summary>
+        private static string Hash(byte[] bytes)
         {
-            // 中身のハッシュで比べる（大きさと更新時刻だけでは、時刻を保ったまま中身を直したときに同じとみなした。2026-11-28 の2回目のレビュー）
-            try
-            {
-                using (var sha = System.Security.Cryptography.SHA256.Create())
-                using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
-                    return path + "|" + BitConverter.ToString(sha.ComputeHash(stream));
-            }
-            catch (Exception)
-            {
-                return path + "|?" + Guid.NewGuid().ToString("N");   // 読めなければ、いつも違うものとみなす（新しい Message-ID にする）
-            }
+            using (var sha = System.Security.Cryptography.SHA256.Create())
+                return BitConverter.ToString(sha.ComputeHash(bytes));
         }
 
         /// <summary>送ったあとの片付けの途中の数（アプリ全体で1つ。画面ごとのメーラーが別々に数えると、片方が済んだだけで終われるように戻した。2026-11-28 のレビュー）。</summary>

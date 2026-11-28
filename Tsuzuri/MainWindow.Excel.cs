@@ -756,14 +756,22 @@ namespace Tsuzuri
             // 一番下の「〜で AI にいつも伝えること」を、本文の左下のつまみの板（幅 42・左の空き 8）にかからないよう右へずらす
             _excelList.IndentNotes(60);
             Outlook.View.IndentNotes(60);
-            _officeTabs = new OfficeTabs(_excelList, Outlook.View);
-            _officeTabs.Switched += index => { if (index == 1) Outlook.Refresh(false); };
+            Mail = new Tsuzuri.Mail.MailLink(() => this);
+            _officeTabs = new OfficeTabs(_excelList, Outlook.View, "メール", Mail.View, Mail.View.DetachHead());
+            _officeTabs.Switched += index =>
+            {
+                if (index == 1) Outlook.Refresh(false);
+                if (index == 2) Mail.Refresh(false);   // 自前のメーラー（SPEC 23章）。初めて出したときに読む
+            };
             ComHost.Child = _officeTabs;
         }
 
         private ExcelListView _excelList;
 
-        /// <summary>Excel と Outlook の一覧を切り替えるタブ（2026-11-26）。</summary>
+        /// <summary>自前のメーラー（2026-11-28。SPEC 23章。COM のエクスプローラの「メール」のタブ）。初めて COM のエクスプローラを出したときに作る。</summary>
+        private Tsuzuri.Mail.MailLink Mail;
+
+        /// <summary>Excel・Outlook・「メール」の一覧を切り替えるタブ（2026-11-26。「メール」は 2026-11-28）。</summary>
         private OfficeTabs _officeTabs;
         private bool _excelListing;
         private bool _excelListPending;

@@ -1,0 +1,174 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Security.Cryptography;
+using System.Text;
+using System.Web.Script.Serialization;
+
+namespace Tsuzuri.Mail
+{
+    /// <summary>
+    /// 自前のメーラーの設定（2026-11-28。利用者の判断。SPEC 23章）。exe の隣の mail.json に、つなぐ先（IMAP のサーバー・ポート・暗号・ユーザー）を書く。
+    /// パスワードは mail.json には書かず、初めてつなぐときに尋ねて、exe の隣の mail-password-*.dat に Windows の DPAPI で暗号にして置く（この Windows の利用者だけが読める）。
+    /// mail.json・mail-password-*.dat はリポジトリに入れない（.gitignore）。
+    /// </summary>
+    public sealed class MailAccount
+    {
+        /// <summary>画面に出す名前（ほかのアカウントと重ならないこと。手元の保存先のフォルダの名前にも使う）。</summary>
+        public string Name;
+        public string Host;
+        public int Port;
+        /// <summary>"ssl"（初めから暗号。993）・"starttls"（つないでから暗号。143）・"auto"。</summary>
+        public string Security;
+        public string User;
+    }
+
+    public static class MailSettings
+    {
+        public static string StorePath
+        {
+            get { return Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "mail.json"); }
+        }
+
+        /// <summary>
+        /// mail.json を読む。無ければ null（problem に「無い」）。読めない・使えるアカウントが無ければ null（problem にわけ）。
+        /// store は手元に貯める場所（書いていなければ %LOCALAPPDATA%\Tsuzuri\mail）。
+        /// </summary>
+        public static List<MailAccount> Load(out string store, out bool missing, out string problem)
+        {
+            store = DefaultStore;
+            missing = false;
+            problem = null;
+            if (!File.Exists(StorePath))
+            {
+                missing = true;
+                problem = "メールの設定（mail.json）がありません";
+                return null;
+            }
+            try
+            {
+                var root = new JavaScriptSerializer().DeserializeObject(File.ReadAllText(StorePath, Encoding.UTF8)) as Dictionary<string, object>;
+                if (root == null)
+                {
+                    problem = "mail.json の形が違います";
+                    return null;
+                }
+                object value;
+                if (root.TryGetValue("store", out value) && value is string && ((string)value).Trim().Length > 0)
+                    store = Environment.ExpandEnvironmentVariables(((string)value).Trim());
+                var list = new List<MailAccount>();
+                if (root.TryGetValue("accounts", out value) && value is object[])
+                {
+                    foreach (var item in (object[])value)
+                    {
+                        var entry = item as Dictionary<string, object>;
+                        if (entry == null) continue;
+                        var account = new MailAccount
+                        {
+                            Name = Text(entry, "name"),
+                            Host = Text(entry, "host"),
+                            Port = Number(entry, "port"),
+                            Security = Text(entry, "security").ToLowerInvariant(),
+                            User = Text(entry, "user"),
+                        };
+                        if (account.Name.Length == 0) account.Name = account.User;
+                        // ひな形のまま（example.com・xxxx）や、つなぐ先・ユーザーの無いものは使わない
+                        if (account.Host.Length == 0 || account.User.Length == 0 || account.Host.Contains("example.com") || account.User.Contains("example.com")) continue;
+                        if (account.Security != "ssl" && account.Security != "starttls") account.Security = "auto";
+                        if (account.Port <= 0) account.Port = account.Security == "starttls" ? 143 : 993;
+                        if (list.Any(other => string.Equals(other.Name, account.Name, StringComparison.OrdinalIgnoreCase))) continue;   // 名前が重なるものは前のだけ
+                        list.Add(account);
+                    }
+                }
+                if (list.Count == 0)
+                {
+                    problem = "mail.json に使えるアカウントがありません（ひな形のまま等）";
+                    return null;
+                }
+                return list;
+            }
+            catch (Exception ex)
+            {
+                problem = "mail.json を読めません（" + ex.Message + "）";
+                return null;
+            }
+        }
+
+        /// <summary>ひな形を書く（無いときだけ）。利用者がメモ帳で埋める。</summary>
+        public static void WriteTemplate()
+        {
+            if (File.Exists(StorePath)) return;
+            var text = "{\r\n"
+                       + "  \"store\": \"\",\r\n"
+                       + "  \"accounts\": [\r\n"
+                       + "    { \"name\": \"mysite\", \"host\": \"mail.example.com\", \"port\": 993, \"security\": \"ssl\", \"user\": \"me@example.com\" }\r\n"
+                       + "  ]\r\n"
+                       + "}\r\n";
+            File.WriteAllText(StorePath, text, new UTF8Encoding(false));
+        }
+
+        public static string DefaultStore
+        {
+            get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Tsuzuri", "mail"); }
+        }
+
+        // ---------------------------------------------------------------
+        // パスワード（DPAPI で暗号にして exe の隣に置く）
+        // ---------------------------------------------------------------
+
+        private static readonly byte[] Entropy = Encoding.UTF8.GetBytes("Tsuzuri.Mail.Password");
+
+        private static string PasswordPath(MailAccount account)
+        {
+            return Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "mail-password-" + MailStore.SafeName(account.Name) + ".dat");
+        }
+
+        /// <summary>覚えているパスワード（無い・読めなければ null）。</summary>
+        public static string Password(MailAccount account)
+        {
+            try
+            {
+                var path = PasswordPath(account);
+                if (!File.Exists(path)) return null;
+                return Encoding.UTF8.GetString(ProtectedData.Unprotect(File.ReadAllBytes(path), Entropy, DataProtectionScope.CurrentUser));
+            }
+            catch (Exception)
+            {
+                return null;   // ほかの Windows の利用者が書いたものなど。尋ね直す
+            }
+        }
+
+        public static void SavePassword(MailAccount account, string password)
+        {
+            File.WriteAllBytes(PasswordPath(account), ProtectedData.Protect(Encoding.UTF8.GetBytes(password), Entropy, DataProtectionScope.CurrentUser));
+        }
+
+        /// <summary>覚えているパスワードを消す（つなげなかったとき。次に尋ね直す）。</summary>
+        public static void ForgetPassword(MailAccount account)
+        {
+            try
+            {
+                var path = PasswordPath(account);
+                if (File.Exists(path)) File.Delete(path);
+            }
+            catch (Exception)
+            {
+            }
+        }
+
+        private static string Text(Dictionary<string, object> entry, string key)
+        {
+            object value;
+            return entry.TryGetValue(key, out value) && value != null ? Convert.ToString(value).Trim() : string.Empty;
+        }
+
+        private static int Number(Dictionary<string, object> entry, string key)
+        {
+            object value;
+            if (!entry.TryGetValue(key, out value) || value == null) return 0;
+            int number;
+            return int.TryParse(Convert.ToString(value), out number) ? number : 0;
+        }
+    }
+}

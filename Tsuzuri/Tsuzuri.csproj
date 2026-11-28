@@ -62,6 +62,9 @@
     </PackageReference>
   </ItemGroup>
   <ItemGroup>
+    <PackageReference Include="MailKit">
+      <Version>4.18.2</Version>
+    </PackageReference>
     <PackageReference Include="Markdig">
       <Version>0.33.0</Version>
     </PackageReference>
@@ -234,6 +237,11 @@
     <Compile Include="Office\ZipUnpacker.cs" />
     <Compile Include="Office\OutlookInstructions.cs" />
     <Compile Include="Office\OutlookLink.cs" />
+    <Compile Include="Mail\MailSettings.cs" />
+    <Compile Include="Mail\MailStore.cs" />
+    <Compile Include="Mail\MailClient.cs" />
+    <Compile Include="Mail\MailLink.cs" />
+    <Compile Include="Views\MailListView.cs" />
     <Compile Include="Views\OutlookListView.cs" />
     <Compile Include="Views\OfficeTabs.cs" />
     <Compile Include="Office\OfficeNotes.cs" />

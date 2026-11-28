@@ -18,14 +18,19 @@ namespace Tsuzuri.Views
         private readonly TextBlock[] _tabs;
         private int _current = -1;
 
-        /// <summary>タブを切り替えた（0 = Excel、1 = Outlook）。</summary>
+        /// <summary>タブを切り替えた（0 = Excel、1 = Outlook、2 = メール）。</summary>
         public event Action<int> Switched;
 
-        public OfficeTabs(ExcelListView excel, OutlookListView outlook)
+        /// <summary>
+        /// extra を渡せば、Outlook の隣に3つめのタブを足す（Tsuzuri の自前のメーラーの「メール」。2026-11-28。SPEC 23章。AiLink には無いので、型はここでは決めない）。
+        /// extraHead はタブの段の右に置くボタンの並び。
+        /// </summary>
+        public OfficeTabs(ExcelListView excel, OutlookListView outlook, string extraLabel = null, UIElement extra = null, FrameworkElement extraHead = null)
         {
-            _views = new UIElement[] { excel, outlook };
-            _refresh = new FrameworkElement[] { excel.DetachHead(), outlook.DetachHead() };
-            _tabs = new[] { Tab("Excel", 0), Tab("Outlook", 1) };
+            var more = extra != null && extraHead != null;
+            _views = more ? new UIElement[] { excel, outlook, extra } : new UIElement[] { excel, outlook };
+            _refresh = more ? new FrameworkElement[] { excel.DetachHead(), outlook.DetachHead(), extraHead } : new FrameworkElement[] { excel.DetachHead(), outlook.DetachHead() };
+            _tabs = more ? new[] { Tab("Excel", 0), Tab("Outlook", 1), Tab(extraLabel ?? "?", 2) } : new[] { Tab("Excel", 0), Tab("Outlook", 1) };
 
             var strip = new DockPanel { Margin = new Thickness(6, 0, 6, 0), Height = 30 };
             foreach (var button in _refresh)
@@ -41,14 +46,13 @@ namespace Tsuzuri.Views
             Children.Add(line);
 
             var body = new Grid();
-            body.Children.Add(excel);
-            body.Children.Add(outlook);
+            foreach (var view in _views) body.Children.Add(view);
             Children.Add(body);
 
             Select(0);
         }
 
-        /// <summary>今出しているタブ（0 = Excel、1 = Outlook）。</summary>
+        /// <summary>今出しているタブ（0 = Excel、1 = Outlook、2 = メール）。</summary>
         public int Current
         {
             get { return _current; }

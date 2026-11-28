@@ -9,7 +9,7 @@
 # - Dropbox の上でビルドすると、obj/ を Windows の Visual Studio と取り合うので、作業用のフォルダにコピーしてからビルドする
 # - Windows 向けの部品（WPF）を参照するので EnableWindowsTargeting を付ける
 # - .NET SDK は ~/.dotnet に入れたもの（dotnet-install.sh。2026-10-17）
-# - 本体の NuGet の版（AvalonEdit・Markdig・WebView2）は Tsuzuri.csproj と揃える
+# - 本体の NuGet の版（AvalonEdit・Markdig・WebView2・MailKit）は Tsuzuri.csproj と揃える
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -86,6 +86,7 @@ cat > "$work/main/Main.csproj" <<'EOF'
   <ItemGroup>
     <PackageReference Include="AvalonEdit" Version="6.3.1.120" />
     <PackageReference Include="Markdig" Version="0.33.0" />
+    <PackageReference Include="MailKit" Version="4.18.2" />
     <Reference Include="Microsoft.VisualBasic" />
     <Reference Include="System.Runtime.Serialization" />
     <Reference Include="System.Web.Extensions" />

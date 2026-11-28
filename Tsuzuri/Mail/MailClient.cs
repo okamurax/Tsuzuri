@@ -220,9 +220,7 @@ namespace Tsuzuri.Mail
                 var parent = cut < 0 ? string.Empty : folder.FullName.Substring(0, cut);
                 return root.Length > 0 && string.Equals(parent, root, StringComparison.OrdinalIgnoreCase) ? string.Empty : parent;
             };
-            if (root.Length > 0)
-                folders = folders.Where(folder => folder.FullName == inboxName
-                                                  || (folder.DirectorySeparator != '\0' && folder.FullName.StartsWith(root + folder.DirectorySeparator, StringComparison.OrdinalIgnoreCase))).ToList();
+            var all = folders.ToList();
 
             // 特別なフォルダの役は、役ごとに mail.json の名前 > サーバーの印 > よくある名前（一番上の段だけ）の順に、全部のフォルダから1つ選ぶ
             // （サーバーの返す順で先のものにすると、mail.json の指定が印に負け、「Archive/2019/Trash」のような深いフォルダもごみ箱になった。2026-11-28 のレビュー）
@@ -231,10 +229,14 @@ namespace Tsuzuri.Mail
             {
                 IMailFolder best = null;
                 var bestRank = int.MaxValue;
-                foreach (var folder in folders)
+                // 役は根で絞る前の全部のフォルダから選ぶ（mail.json の名前が根の外でも当たるように）。名前で当てるのは一番上の段と、受信トレイ・根の直下だけ
+                // （「INBOX.Trash」のように全部が受信トレイの下にあるサーバーで、根を書いていなくても見つかるように。2026-11-28 のレビュー）
+                foreach (var folder in all)
                 {
                     if (folder.FullName == inboxName || roles.ContainsKey(folder)) continue;
-                    var rank = RoleRank(folder, account, role, parentOf(folder).Length == 0);
+                    var parent = folder.DirectorySeparator == '\0' ? string.Empty : (folder.FullName.LastIndexOf(folder.DirectorySeparator) < 0 ? string.Empty : folder.FullName.Substring(0, folder.FullName.LastIndexOf(folder.DirectorySeparator)));
+                    var top = parent.Length == 0 || string.Equals(parent, inboxName, StringComparison.OrdinalIgnoreCase) || (root.Length > 0 && string.Equals(parent, root, StringComparison.OrdinalIgnoreCase));
+                    var rank = RoleRank(folder, account, role, top);
                     if (rank < bestRank)
                     {
                         best = folder;
@@ -243,6 +245,10 @@ namespace Tsuzuri.Mail
                 }
                 if (best != null) roles[best] = role;
             }
+
+            if (root.Length > 0)
+                folders = folders.Where(folder => folder.FullName == inboxName || roles.ContainsKey(folder)
+                                                  || (folder.DirectorySeparator != '\0' && folder.FullName.StartsWith(root + folder.DirectorySeparator, StringComparison.OrdinalIgnoreCase))).ToList();
 
             var infos = new Dictionary<IMailFolder, MailFolderInfo>();
             foreach (var folder in folders)
@@ -321,7 +327,7 @@ namespace Tsuzuri.Mail
                     var found = folder.Search(SearchQuery.Flagged.And(SearchQuery.NotDeleted)).OrderByDescending(uid => uid.Id).Take(200).ToList();
                     if (found.Count > 0)
                         foreach (var summary in folder.Fetch(found, new FetchRequest(SummaryItems)))
-                            hits.Add(new MailHit { Account = account.Name, Folder = info.FullName, FolderName = info.Name, UidValidity = validity, Item = ItemOf(summary) });
+                            hits.Add(Hit(account, info, validity, summary));
                     folder.Close();
                 }
                 catch (Exception ex) when (!(ex is IOException) && !(ex is AuthenticationException))
@@ -331,15 +337,24 @@ namespace Tsuzuri.Mail
             return hits;
         }
 
+        private static MailHit Hit(MailAccount account, MailFolderInfo info, uint validity, IMessageSummary summary)
+        {
+            var item = ItemOf(summary);
+            item.UidValidity = validity;
+            return new MailHit { Account = account.Name, Folder = info.FullName, FolderName = info.Name, UidValidity = validity, Item = item };
+        }
+
         /// <summary>
         /// フォルダがその役にどれだけ当たるか（小さいほど強い。0 = mail.json の名前、1 = サーバーの印（SPECIAL-USE）、2 = よくある名前（top のときだけ）。当たらなければ int.MaxValue）。
         /// </summary>
         private static int RoleRank(IMailFolder folder, MailAccount account, string role, bool top)
         {
             var configured = role == "drafts" ? account.Drafts : role == "sent" ? account.Sent : role == "trash" ? account.Trash : account.Junk;
-            if (!string.IsNullOrEmpty(configured)) return string.Equals(folder.FullName, configured, StringComparison.OrdinalIgnoreCase) ? 0 : int.MaxValue;
+            if (!string.IsNullOrEmpty(configured))
+                return string.Equals(folder.FullName, configured, StringComparison.Ordinal) ? 0
+                       : string.Equals(folder.FullName, configured, StringComparison.OrdinalIgnoreCase) ? 1 : int.MaxValue;
             var flag = role == "drafts" ? FolderAttributes.Drafts : role == "sent" ? FolderAttributes.Sent : role == "trash" ? FolderAttributes.Trash : FolderAttributes.Junk;
-            if ((folder.Attributes & flag) != 0) return 1;
+            if ((folder.Attributes & flag) != 0) return 2;
             if (!top) return int.MaxValue;
             var lower = (folder.Name ?? string.Empty).Trim().ToLowerInvariant();
             string[] names;
@@ -350,7 +365,7 @@ namespace Tsuzuri.Mail
                 case "trash": names = new[] { "trash", "deleted items", "deleted messages", "ごみ箱", "ゴミ箱", "削除済みアイテム" }; break;
                 default: names = new[] { "junk", "spam", "junk e-mail", "junk email", "迷惑メール" }; break;
             }
-            return names.Contains(lower) ? 2 : int.MaxValue;
+            return names.Contains(lower) ? 3 : int.MaxValue;
         }
 
         private static string RoleName(string role)
@@ -551,7 +566,8 @@ namespace Tsuzuri.Mail
                 try
                 {
                     // 一覧と同じ番号の付け方のときだけ、手元に置く（古い一覧のフォルダに、別の番号の付け方のメールを混ぜない）
-                    if (local == null && (validity == 0 || index.UidValidity == validity))
+                    // 書く直前にも確かめる（裏の合わせが、その間に番号の振り直しで手元を作り直していたら、古いメールを新しい番号の場所に置かないように）
+                    if (local == null && (validity == 0 || (index.UidValidity == validity && MailStore.Load(dir).UidValidity == validity)))
                     {
                         Directory.CreateDirectory(dir);
                         SafeFile.Write(eml, stream => message.WriteTo(stream));
@@ -683,31 +699,44 @@ namespace Tsuzuri.Mail
             return done;
         }
 
-        /// <summary>フォルダのメールを全部、完全に消す（ごみ箱を空にする）。消した数（できなければ -1）。</summary>
-        public static int EmptyFolder(MailAccount account, string password, string store, string fullName, out bool authFailed, out string problem)
+        /// <summary>フォルダの今のメールの UID と UIDVALIDITY（ごみ箱を空にする前に、何通を消すかを確かめるため）。読めなければ null。</summary>
+        public static List<uint> ListUids(MailAccount account, string password, string fullName, out uint validity, out bool authFailed, out string problem)
+        {
+            uint found = 0;
+            var uids = Session(account, password, client =>
+            {
+                var folder = client.GetFolder(fullName);
+                folder.Open(FolderAccess.ReadOnly);
+                found = folder.UidValidity;
+                var all = folder.Search(SearchQuery.All).Select(uid => uid.Id).ToList();
+                folder.Close();
+                return all;
+            }, null, out authFailed, out problem);
+            validity = found;
+            return uids;
+        }
+
+        /// <summary>
+        /// ごみ箱を空にする: 確かめたときに数えたメール（uids）だけを完全に消す（確かめたあとに入ったメールは消さない。番号が振り直されていれば何もしない。2026-11-28 のレビュー）。
+        /// 消した数（できなければ -1）。
+        /// </summary>
+        public static int EmptyFolder(MailAccount account, string password, string store, string fullName, uint validity, List<uint> uids, out bool authFailed, out string problem)
         {
             var count = Session(account, password, client =>
             {
                 var folder = client.GetFolder(fullName);
                 folder.Open(FolderAccess.ReadWrite);
-                var all = folder.Search(SearchQuery.All);
-                if (all.Count > 0)
+                Same(folder, validity);
+                var ids = Ids(uids);
+                if (ids.Count > 0)
                 {
-                    folder.AddFlags(all, MessageFlags.Deleted, true);
-                    folder.Expunge(all);
+                    folder.AddFlags(ids, MessageFlags.Deleted, true);
+                    folder.Expunge(ids);
                 }
                 folder.Close();
-                return all.Count;
+                return ids.Count;
             }, -1, out authFailed, out problem);
-            if (count >= 0)
-            {
-                var dir = MailStore.FolderPath(store, account, fullName);
-                MailStore.Change(dir, index =>
-                {
-                    foreach (var item in index.Messages) MailStore.DeleteFiles(dir, item.Uid);
-                    index.Messages.Clear();
-                });
-            }
+            if (count >= 0) Forget(store, account, fullName, uids);
             return count;
         }
 
@@ -810,7 +839,7 @@ namespace Tsuzuri.Mail
                         var found = folder.Search(SearchQuery.NotDeleted.And(query)).OrderByDescending(uid => uid.Id).Take(200).ToList();
                         if (found.Count > 0)
                             foreach (var summary in folder.Fetch(found, new FetchRequest(SummaryItems)))
-                                hits.Add(new MailHit { Account = account.Name, Folder = info.FullName, FolderName = info.Name, UidValidity = validity, Item = ItemOf(summary) });
+                                hits.Add(Hit(account, info, validity, summary));
                         folder.Close();
                     }
                     catch (Exception ex) when (!(ex is IOException) && !(ex is AuthenticationException))
@@ -827,24 +856,28 @@ namespace Tsuzuri.Mail
         // ---------------------------------------------------------------
 
         /// <summary>
-        /// SMTP で送り、送信済みに入れる（account.SaveSent で、送信済みのフォルダがあれば）。送れなければ false（problem にわけ）。
-        /// 送れたが送信済みに入れられなかったときは true で、problem にそのことを書く。
+        /// SMTP で送る（送信済みに入れるのは呼んだ側が、送れたあとにする）。送れたら true。
+        /// 送れなかったら false で、unsure は「送れたかどうか分からない」（ログインのあと、送っている途中で切れた・待ちきれなかった。サーバーは受け取っているかもしれない）。
+        /// サーバーが断った（SmtpCommandException。宛先を断られたなど）ときは、何も送られていないので unsure にしない（2026-11-28 のレビュー。前は分からないときも「送れなかった」と言い切り、送り直すと2通届いた）。
         /// </summary>
-        public static bool Send(MailAccount account, string password, MimeMessage message, string sentFolder, out bool authFailed, out string problem)
+        public static bool Send(MailAccount account, string password, MimeMessage message, out bool authFailed, out bool unsure, out string problem)
         {
             authFailed = false;
+            unsure = false;
             problem = null;
             Gate.Wait();
             var sent = false;
+            var authenticated = false;
             try
             {
                 using (var smtp = new SmtpClient { Timeout = Timeout * 2 })
                 {
                     smtp.Connect(account.SmtpHost, account.SmtpPort, Security(account.SmtpSecurity, account.SmtpPort));
                     smtp.Authenticate(account.User, password);
+                    authenticated = true;
                     smtp.Send(message);
                     sent = true;
-                    // 送れたあとの切り方の失敗は、送れたことにする（「送れなかった」と出て送り直すと、2通届く。2026-11-28 のレビュー）
+                    // 送れたあとの切り方の失敗は、送れたことにする（「送れなかった」と出て送り直すと、2通届く）
                     try
                     {
                         smtp.Disconnect(true);
@@ -864,6 +897,7 @@ namespace Tsuzuri.Mail
             {
                 if (!sent)
                 {
+                    unsure = authenticated && !(ex is SmtpCommandException);
                     problem = ex.Message;
                     return false;
                 }
@@ -871,13 +905,6 @@ namespace Tsuzuri.Mail
             finally
             {
                 Gate.Release();
-            }
-            if (account.SaveSent && !string.IsNullOrEmpty(sentFolder))
-            {
-                bool failedLogin;
-                string why;
-                if (!Append(account, password, sentFolder, message, MessageFlags.Seen, out failedLogin, out why))
-                    problem = "送りましたが、送信済みに入れられませんでした（" + why + "）";
             }
             return true;
         }
@@ -887,6 +914,8 @@ namespace Tsuzuri.Mail
         {
             return Session(account, password, client =>
             {
+                // 日本語の本文などを 7bit に整えてから入れる（整えずに入れると、8bit のまま入り、受け付けないサーバーがある）
+                message.Prepare(EncodingConstraint.SevenBit);
                 var folder = client.GetFolder(fullName);
                 folder.Append(new AppendRequest(message, flags));
                 return true;

@@ -24,6 +24,13 @@ namespace Tsuzuri.Mail
         public bool Flagged { get; set; }
         /// <summary>添付があるらしい（本文の作りに添付の部品がある）。</summary>
         public bool Attached { get; set; }
+
+        /// <summary>
+        /// この UID が属するフォルダの UIDVALIDITY（一覧に出すときに付ける。index.json には書かない）。操作のときはこの値をサーバーと比べ、違えば何もしない
+        /// （出したあとに番号が振り直されて、同じ UID が別のメールを指していても、それを消さないように。2026-11-28 のレビュー）。
+        /// </summary>
+        [ScriptIgnore]
+        public uint UidValidity { get; set; }
         public string MessageId { get; set; }
         public long Size { get; set; }
     }
@@ -116,25 +123,32 @@ namespace Tsuzuri.Mail
             lock (Lock) return LoadCore(folder);
         }
 
+        /// <summary>
+        /// 手元の一覧を読む。無ければ空。中身が壊れていれば空（サーバーから読み直す）。読めない（ほかが握っている・ディスクの失敗）ときは IOException を投げる
+        /// （空として扱うと、合わせるときに手元の写しを全部消し、直したあとの書き戻しで一覧を空にしてしまうため。2026-11-28 のレビュー）。
+        /// </summary>
         private static MailFolderIndex LoadCore(string folder)
         {
+            var path = Path.Combine(folder, "index.json");
+            if (!File.Exists(path)) return Empty();
+            string text = null;
+            SafeFile.Retry(() => text = File.ReadAllText(path, Encoding.UTF8));
             try
             {
-                var path = Path.Combine(folder, "index.json");
-                if (File.Exists(path))
-                {
-                    var index = Serializer().Deserialize<MailFolderIndex>(File.ReadAllText(path, Encoding.UTF8));
-                    if (index != null)
-                    {
-                        if (index.Messages == null) index.Messages = new List<MailItem>();
-                        return index;
-                    }
-                }
+                var index = Serializer().Deserialize<MailFolderIndex>(text);
+                if (index == null) return Empty();
+                if (index.Messages == null) index.Messages = new List<MailItem>();
+                foreach (var item in index.Messages) item.UidValidity = index.UidValidity;
+                return index;
             }
             catch (Exception)
             {
-                // 壊れていれば読み直す（サーバーが元）
+                return Empty();   // 中身が壊れている。サーバーから読み直す
             }
+        }
+
+        private static MailFolderIndex Empty()
+        {
             return new MailFolderIndex { Messages = new List<MailItem>() };
         }
 
@@ -179,9 +193,8 @@ namespace Tsuzuri.Mail
             try
             {
                 if (!Directory.Exists(folder)) return;
+                // 一覧と本文の写し（.eml・.txt）だけを消す。「開く」で開いた添付（attachments）は、開いた先で直したかもしれないので残す
                 foreach (var path in Directory.GetFiles(folder)) SafeFile.Delete(path);
-                var attachments = Path.Combine(folder, "attachments");
-                if (Directory.Exists(attachments)) Directory.Delete(attachments, true);
             }
             catch (Exception)
             {

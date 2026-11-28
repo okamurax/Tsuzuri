@@ -39,6 +39,25 @@ namespace Tsuzuri.Views
         public List<string> Attachments = new List<string>();
         /// <summary>下書きのフォルダのメール（「編集する」を出す）。</summary>
         public bool Draft;
+        /// <summary>開いたときの UIDVALIDITY（読む欄のボタンの頼みに付ける）。</summary>
+        public uint Validity;
+    }
+
+    /// <summary>
+    /// メールへの頼み（2026-11-28 のレビュー）。Validity は、その行・読む欄を出したときの UIDVALIDITY（MailLink はこの値でサーバーと比べ、探し直した値は使わない）。
+    /// UseSelection は、選んでいるメールにまとめて効かせてよいか（右クリック・Delete キーは true、読む欄のボタンは開いている1通だけなので false）。
+    /// </summary>
+    public sealed class MailRequest
+    {
+        /// <summary>"reply"・"replyAll"・"forward"・"seen"・"unseen"・"flag"・"unflag"（星）・"delete"・"edit"・"move"。</summary>
+        public string Command;
+        public string Account;
+        public string Folder;
+        public uint Uid;
+        public uint Validity;
+        /// <summary>移す先（"move" のとき）。</summary>
+        public string Target;
+        public bool UseSelection;
     }
 
     /// <summary>探した結果（null なら探していない）。</summary>
@@ -94,8 +113,8 @@ namespace Tsuzuri.Views
         public event Action<string, string> FolderToggled;
         /// <summary>メールを押した（アカウントの名前・フォルダ・UID・Ctrl を押しながらか）。</summary>
         public event Action<string, string, uint, bool> MailClicked;
-        /// <summary>メールへの頼み（"reply"・"replyAll"・"forward"・"seen"・"unseen"・"flag"・"unflag"（星）・"delete"・"edit"・"move" と、アカウント・フォルダ・UID、移す先）。</summary>
-        public event Action<string, string, string, uint, string> MailCommand;
+        /// <summary>メールへの頼み。</summary>
+        public event Action<MailRequest> MailCommand;
         /// <summary>添付を開く・保存する（添付の番号・開くか）。</summary>
         public event Action<int, bool> AttachmentRequested;
         /// <summary>「さらに出す」を押した。</summary>
@@ -306,7 +325,7 @@ namespace Tsuzuri.Views
         private Func<string, bool> _selected = key => false;
 
         /// <summary>一覧に並べているメールの順（↑↓で次の・前のメールへ移るため）。</summary>
-        private readonly List<Tuple<string, string, uint>> _order = new List<Tuple<string, string, uint>>();
+        private readonly List<Tuple<string, string, uint, uint>> _order = new List<Tuple<string, string, uint, uint>>();
         private string _bodyKey;
 
         /// <summary>
@@ -480,9 +499,13 @@ namespace Tsuzuri.Views
             {
                 e.Handled = true;
                 row.Background = chosen ? Brush("SelectionFill") : Brushes.Transparent;
-                var keys = e.Data.GetDataPresent(DragFormat) ? e.Data.GetData(DragFormat) as string : null;
-                if (keys == null) return;
-                // アカウントは初めの区切りまで、UID は最後の区切りから、フォルダはその間（MailLink と同じ分け方）
+                var data = e.Data.GetDataPresent(DragFormat) ? e.Data.GetData(DragFormat) as string : null;
+                if (data == null) return;
+                // 後ろに UIDVALIDITY（\u0002 のあと）。キーは、アカウントは初めの区切りまで、UID は最後の区切りから、フォルダはその間（MailLink と同じ分け方）
+                var mark = data.LastIndexOf('\u0002');
+                uint validity;
+                if (mark < 0 || !uint.TryParse(data.Substring(mark + 1), out validity)) return;
+                var keys = data.Substring(0, mark);
                 var first = keys.IndexOf('\u0001');
                 var last = keys.LastIndexOf('\u0001');
                 uint uid;
@@ -490,7 +513,7 @@ namespace Tsuzuri.Views
                 var source = keys.Substring(first + 1, last - first - 1);
                 if (keys.Substring(0, first) != account || source == folder.FullName) return;
                 var target = folder.FullName;
-                Dispatcher.BeginInvoke(new Action(() => Command("move", account, source, uid, target)));
+                Dispatcher.BeginInvoke(new Action(() => Command("move", account, source, uid, validity, target, true)));
             };
             return row;
         }
@@ -564,9 +587,10 @@ namespace Tsuzuri.Views
         private UIElement MailRow(string account, string folder, string place, MailItem item)
         {
             var key = Key(account, folder, item.Uid);
-            _order.Add(Tuple.Create(account, folder, item.Uid));
+            _order.Add(Tuple.Create(account, folder, item.Uid, item.UidValidity));
             var open = key == _bodyKey;
-            var chosen = open || _selected(key);
+            // 選んだ色は選びに入っているメールだけ（開いているが選びから外したメールは薄い色。Delete で消えるものと色を合わせる。2026-11-28 のレビュー）
+            var chosen = _selected(key);
             var unread = !item.Seen;
 
             var star = new TextBlock
@@ -585,7 +609,7 @@ namespace Tsuzuri.Views
             {
                 e.Handled = true;
                 if (e.ClickCount > 1) return;
-                Command(item.Flagged ? "unflag" : "flag", account, folder, item.Uid, null);
+                Command(item.Flagged ? "unflag" : "flag", account, folder, item.Uid, item.UidValidity, null, false);
             };
 
             var when = DateTime.MinValue;
@@ -640,14 +664,14 @@ namespace Tsuzuri.Views
                 Padding = new Thickness(13, 8, 12, 8),
                 BorderBrush = unread ? Brush("AccentBrush") : Brushes.Transparent,
                 BorderThickness = new Thickness(3, 0, 0, 0),
-                Background = chosen ? Brush("SelectionFill") : Brushes.Transparent,
+                Background = chosen ? Brush("SelectionFill") : open ? Brush("CenterHover") : Brushes.Transparent,
                 Cursor = Cursors.Hand,
                 ToolTip = (item.Subject ?? string.Empty) + "\n" + (item.From ?? string.Empty) + "\n" + (item.Date ?? string.Empty)
                           + "\n押すと右に本文を出す（未読ならサーバーでも既読にする）。Ctrl を押しながらで選びに足す・外す。↑↓で前後のメール、Delete で削除。右クリックで返信・移動・削除など。フォルダへドラッグすると移す",
             };
             var line = new Border { Child = row, BorderBrush = Brush("BorderBrushSoft"), BorderThickness = new Thickness(0, 0, 0, 1) };
             row.MouseEnter += delegate { if (!chosen) row.Background = Brush("HoverFill"); };
-            row.MouseLeave += delegate { if (!chosen) row.Background = Brushes.Transparent; };
+            row.MouseLeave += delegate { if (!chosen) row.Background = open ? Brush("CenterHover") : Brushes.Transparent; };
             row.MouseLeftButtonDown += (source, e) =>
             {
                 e.Handled = true;
@@ -669,7 +693,7 @@ namespace Tsuzuri.Views
                 var moved = e.GetPosition(row) - _pressedAt;
                 if (Math.Abs(moved.X) < SystemParameters.MinimumHorizontalDragDistance && Math.Abs(moved.Y) < SystemParameters.MinimumVerticalDragDistance) return;
                 _pressedKey = null;
-                DragDrop.DoDragDrop(row, new DataObject(DragFormat, key), DragDropEffects.Move);
+                DragDrop.DoDragDrop(row, new DataObject(DragFormat, key + "\u0002" + item.UidValidity.ToString(CultureInfo.InvariantCulture)), DragDropEffects.Move);
             };
             row.ContextMenu = Menu(account, folder, item);
             if (open) line.Loaded += delegate { line.BringIntoView(); };
@@ -690,11 +714,14 @@ namespace Tsuzuri.Views
                 var clicked = MailClicked;
                 if (clicked != null) clicked(target.Item1, target.Item2, target.Item3, false);
             }
-            else if (e.Key == System.Windows.Input.Key.Delete && at >= 0)
+            else if (e.Key == System.Windows.Input.Key.Delete)
             {
+                // 選んでいるメールがあれば選んだ全部に、無ければ開いている1通に効かせる（色の付いた行と、消えるものを合わせる）
                 e.Handled = true;
-                var target = _order[at];
-                Command("delete", target.Item1, target.Item2, target.Item3, null);
+                if (e.IsRepeat) return;   // 押し続けで、次に開いたメールまで消さないように
+                var chosen = _order.FirstOrDefault(item => _selected(Key(item.Item1, item.Item2, item.Item3)));
+                if (chosen != null) Command("delete", chosen.Item1, chosen.Item2, chosen.Item3, chosen.Item4, null, true);
+                else if (at >= 0) Command("delete", _order[at].Item1, _order[at].Item2, _order[at].Item3, _order[at].Item4, null, false);
             }
         }
 
@@ -713,7 +740,7 @@ namespace Tsuzuri.Views
             Action<string, string> add = (header, command) =>
             {
                 var entry = new MenuItem { Header = header };
-                entry.Click += delegate { Command(command, account, folder, item.Uid, null); };
+                entry.Click += delegate { Command(command, account, folder, item.Uid, item.UidValidity, null, true); };
                 menu.Items.Add(entry);
             };
             var state = _states.FirstOrDefault(entry => entry.Account.Name == account);
@@ -725,29 +752,29 @@ namespace Tsuzuri.Views
             menu.Items.Add(new Separator());
             add("既読にする", "seen");
             add("未読にする", "unseen");
-            if (state != null) menu.Items.Add(MoveMenu(state, account, folder, item.Uid));
+            if (state != null) menu.Items.Add(MoveMenu(state, account, folder, item.Uid, item.UidValidity, true));
             menu.Items.Add(new Separator());
             add(info != null && info.Role == "trash" ? "完全に削除" : "削除", "delete");
             return menu;
         }
 
-        private MenuItem MoveMenu(MailAccountState state, string account, string folder, uint uid)
+        private MenuItem MoveMenu(MailAccountState state, string account, string folder, uint uid, uint validity, bool useSelection)
         {
             var move = new MenuItem { Header = "移動" };
             foreach (var target in state.Folders.Where(entry => entry.Selectable && entry.FullName != folder))
             {
                 var entry = new MenuItem { Header = new string(' ', target.Depth * 2) + target.Name };
                 var name = target.FullName;
-                entry.Click += delegate { Command("move", account, folder, uid, name); };
+                entry.Click += delegate { Command("move", account, folder, uid, validity, name, useSelection); };
                 move.Items.Add(entry);
             }
             return move;
         }
 
-        private void Command(string command, string account, string folder, uint uid, string target)
+        private void Command(string command, string account, string folder, uint uid, uint validity, string target, bool useSelection)
         {
             var handler = MailCommand;
-            if (handler != null) handler(command, account, folder, uid, target);
+            if (handler != null) handler(new MailRequest { Command = command, Account = account, Folder = folder, Uid = uid, Validity = validity, Target = target, UseSelection = useSelection });
         }
 
         /// <summary>差出人の名前だけ（無ければアドレス）。</summary>
@@ -785,11 +812,11 @@ namespace Tsuzuri.Views
 
             // 操作の段
             var bar = new WrapPanel { Margin = new Thickness(16, 10, 16, 2) };
-            if (body.Draft) bar.Children.Add(ActionButton("", "編集する", () => Command("edit", account, folder, uid, null)));
-            bar.Children.Add(ActionButton("", "返信", () => Command("reply", account, folder, uid, null)));
-            bar.Children.Add(ActionButton("", "全員に返信", () => Command("replyAll", account, folder, uid, null)));
-            bar.Children.Add(ActionButton("", "転送", () => Command("forward", account, folder, uid, null)));
-            bar.Children.Add(ActionButton("", "未読にする", () => Command("unseen", account, folder, uid, null)));
+            if (body.Draft) bar.Children.Add(ActionButton("", "編集する", () => Command("edit", account, folder, uid, body.Validity, null, false)));
+            bar.Children.Add(ActionButton("", "返信", () => Command("reply", account, folder, uid, body.Validity, null, false)));
+            bar.Children.Add(ActionButton("", "全員に返信", () => Command("replyAll", account, folder, uid, body.Validity, null, false)));
+            bar.Children.Add(ActionButton("", "転送", () => Command("forward", account, folder, uid, body.Validity, null, false)));
+            bar.Children.Add(ActionButton("", "未読にする", () => Command("unseen", account, folder, uid, body.Validity, null, false)));
             var state = _states.FirstOrDefault(entry => entry.Account.Name == account);
             if (state != null)
             {
@@ -797,7 +824,7 @@ namespace Tsuzuri.Views
                 moveButton.Click += delegate
                 {
                     var menu = new ContextMenu { PlacementTarget = moveButton, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
-                    var move = MoveMenu(state, account, folder, uid);
+                    var move = MoveMenu(state, account, folder, uid, body.Validity, false);
                     foreach (var entry in move.Items.Cast<object>().ToList())
                     {
                         move.Items.Remove(entry);
@@ -807,7 +834,7 @@ namespace Tsuzuri.Views
                 };
                 bar.Children.Add(moveButton);
             }
-            bar.Children.Add(ActionButton("", "削除", () => Command("delete", account, folder, uid, null)));
+            bar.Children.Add(ActionButton("", "削除", () => Command("delete", account, folder, uid, body.Validity, null, false)));
             DockPanel.SetDock(bar, Dock.Top);
             root.Children.Add(bar);
 

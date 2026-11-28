@@ -15,6 +15,10 @@ namespace Tsuzuri.Views
     public sealed class MailDraft
     {
         public string Account;
+        /// <summary>元のメール（返信・下書き）のアカウントのつなぐ先（MailLink.Identity）。今のアカウントと違えば、返信済みの印も下書きの差し替えもしない。</summary>
+        public string AccountIdentity;
+        /// <summary>このメールの Message-ID（初めて組み立てたときに決め、送り直し・保存し直しでも同じものを使う）。</summary>
+        public string MessageId;
         public string To = string.Empty;
         public string Cc = string.Empty;
         public string Bcc = string.Empty;
@@ -70,7 +74,7 @@ namespace Tsuzuri.Views
             Title = string.IsNullOrEmpty(draft.Subject) ? "新しいメール" : draft.Subject;
             Width = 760;
             Height = 640;
-            WindowStartupLocation = WindowStartupLocation.CenterOwner;
+            WindowStartupLocation = WindowStartupLocation.CenterScreen;   // 持ち主の窓は付けない（MailLink.Compose）
             DarkUi.Prepare(this);
 
             _accountNames = accounts.Select(account => account.Name).ToList();
@@ -179,7 +183,8 @@ namespace Tsuzuri.Views
                     e.Cancel = _busy;
                     return;
                 }
-                if (_body.Text == draft.Body && _to.Text == draft.To && _subject.Text == draft.Subject && _paths.Count == 0) return;
+                if (_body.Text == draft.Body && _to.Text == draft.To && _cc.Text == draft.Cc && _bcc.Text == draft.Bcc && _subject.Text == draft.Subject
+                    && _paths.Count == 0 && _entities.Count == draft.Entities.Count && AccountName == draft.Account) return;
                 var answer = Tsuzuri.Views.Dialog.Show(this, "書いたメールを捨てて閉じますか？（残すなら「いいえ」で戻り、「下書きに保存」を押す）", "メール", MessageBoxButton.YesNo, MessageBoxImage.Question);
                 if (answer != MessageBoxResult.Yes) e.Cancel = true;
             };

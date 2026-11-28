@@ -536,7 +536,7 @@ namespace Tsuzuri.Mail
                         // 未読の数を減らすのは、まだ未読として出していたときだけ（同じメールを読み込み中に開き直すと、二重に減った。2026-11-28 のレビュー）
                         var shown = Item(account, folder, uid);
                         var wasUnread = shown != null && shown.UidValidity == validity && !shown.Seen;
-                        SetLocal(account, folder, new List<uint> { uid }, item => item.Seen = true, wasUnread ? -1 : 0);
+                        SetLocal(account, folder, new List<uint> { uid }, validity, item => item.Seen = true, wasUnread ? -1 : 0);
                     }
                     if (request != _bodyRequest || _body == null || _body.Key != key)
                     {
@@ -568,30 +568,37 @@ namespace Tsuzuri.Mail
         }
 
         /// <summary>出している一覧（開いたフォルダと探した結果）のメールを直し、フォルダの未読の数を unreadChange だけ動かす。</summary>
-        private void SetLocal(string account, string folder, List<uint> uids, Action<MailItem> change, int unreadChange)
+        /// <remarks>
+        /// 直すのは UIDVALIDITY が validity と同じメールだけ（番号が振り直されたあとに古い頼みが終わって、同じ UID の別のメールの表示を変えないように。2026-11-28 の5回目のレビュー）。
+        /// </remarks>
+        private void SetLocal(string account, string folder, List<uint> uids, uint validity, Action<MailItem> change, int unreadChange)
         {
+            Func<MailItem, bool> match = item => item.UidValidity == validity && uids.Contains(item.Uid);
             MailFolderPage page;
             if (_pages.TryGetValue(Key(account, folder), out page))
-                foreach (var item in page.Items.Where(entry => uids.Contains(entry.Uid))) change(item);
+                foreach (var item in page.Items.Where(match)) change(item);
             if (_search != null)
-                foreach (var hit in _search.Hits.Where(entry => entry.Account == account && entry.Folder == folder && uids.Contains(entry.Item.Uid))) change(hit.Item);
-            foreach (var hit in Starred.Where(entry => entry.Account == account && entry.Folder == folder && uids.Contains(entry.Item.Uid)).ToList()) change(hit.Item);
+                foreach (var hit in _search.Hits.Where(entry => entry.Account == account && entry.Folder == folder && match(entry.Item))) change(hit.Item);
+            foreach (var hit in Starred.Where(entry => entry.Account == account && entry.Folder == folder && match(entry.Item)).ToList()) change(hit.Item);
             var info = FolderInfo(account, folder);
             if (info != null && unreadChange != 0) info.Unread = Math.Max(0, info.Unread + unreadChange);
         }
 
         /// <summary>出している一覧から消す（移した・消した）。</summary>
-        private void RemoveLocal(string account, string folder, List<uint> uids)
+        /// <remarks>消すのは UIDVALIDITY が validity と同じメールだけ（SetLocal と同じわけ）。</remarks>
+        private void RemoveLocal(string account, string folder, List<uint> uids, uint validity)
         {
+            Func<MailItem, bool> match = item => item.UidValidity == validity && uids.Contains(item.Uid);
             MailFolderPage page;
-            if (_pages.TryGetValue(Key(account, folder), out page)) page.Items = page.Items.Where(item => !uids.Contains(item.Uid)).ToList();
-            if (_search != null) _search.Hits.RemoveAll(hit => hit.Account == account && hit.Folder == folder && uids.Contains(hit.Item.Uid));
-            foreach (var state in _states) state.Starred.RemoveAll(hit => hit.Account == account && hit.Folder == folder && uids.Contains(hit.Item.Uid));
+            if (_pages.TryGetValue(Key(account, folder), out page)) page.Items = page.Items.Where(item => !match(item)).ToList();
+            if (_search != null) _search.Hits.RemoveAll(hit => hit.Account == account && hit.Folder == folder && match(hit.Item));
+            foreach (var state in _states) state.Starred.RemoveAll(hit => hit.Account == account && hit.Folder == folder && match(hit.Item));
             foreach (var uid in uids)
             {
                 var key = MailListView.Key(account, folder, uid);
-                _selected.Remove(key);
-                if (_body != null && _body.Key == key)
+                uint chosen;
+                if (_selected.TryGetValue(key, out chosen) && chosen == validity) _selected.Remove(key);
+                if (_body != null && _body.Key == key && _body.Validity == validity)
                 {
                     _body = null;
                     _bodyMessage = null;
@@ -660,9 +667,10 @@ namespace Tsuzuri.Mail
                 case "unseen":
                     {
                         var seen = command == "seen";
-                        var changing = uids.Where(item => { var mail = Item(account, folder, item); return mail == null || mail.Seen != seen; }).ToList();
+                        var changing = uids.Where(item => { var mail = Item(account, folder, item); return mail == null || mail.UidValidity != validity || mail.Seen != seen; }).ToList();
                         if (changing.Count == 0) return;
-                        SetLocal(account, folder, changing, item => item.Seen = seen, seen ? -changing.Count : changing.Count);
+                        var counted = changing.Count(item => { var mail = Item(account, folder, item); return mail != null && mail.UidValidity == validity; });   // 数を動かすのは、出している同じ世代の行の分だけ
+                        SetLocal(account, folder, changing, validity, item => item.Seen = seen, seen ? -counted : counted);
                         Render();
                         Background(mailAccount, (password, store) =>
                         {
@@ -676,7 +684,7 @@ namespace Tsuzuri.Mail
                 case "unflag":
                     {
                         var flagged = command == "flag";
-                        SetLocal(account, folder, uids, item => item.Flagged = flagged, 0);
+                        SetLocal(account, folder, uids, validity, item => item.Flagged = flagged, 0);
                         // 星を付けたら、星の段にも並べる（外したら段から消える。段は Flagged のものだけ出す）
                         var starState = State(account);
                         var folderInfo = FolderInfo(account, folder);
@@ -727,8 +735,8 @@ namespace Tsuzuri.Mail
                         var answer = Tsuzuri.Views.Dialog.Show(Owner(), uids.Count + " 通を完全に削除します（元に戻せません）。よろしいですか？" + (trash == null ? "\n（ごみ箱のフォルダが見つかりません。設定でごみ箱のフォルダを書くと、そこへ移すようになります）" : string.Empty),
                                                      "メール", MessageBoxButton.OKCancel, MessageBoxImage.Warning, MessageBoxResult.Cancel);
                         if (answer != MessageBoxResult.OK) return;
-                        var unread = uids.Count(item => { var mail = Item(account, folder, item); return mail != null && !mail.Seen; });
-                        RemoveLocal(account, folder, uids);
+                        var unread = uids.Count(item => { var mail = Item(account, folder, item); return mail != null && mail.UidValidity == validity && !mail.Seen; });
+                        RemoveLocal(account, folder, uids, validity);
                         var info = FolderInfo(account, folder);
                         if (info != null) info.Unread = Math.Max(0, info.Unread - unread);
                         Render();
@@ -776,8 +784,8 @@ namespace Tsuzuri.Mail
 
         private void MoveMails(MailAccount account, string folder, List<uint> uids, uint validity, string target, string failure)
         {
-            var unread = uids.Count(item => { var mail = Item(account.Name, folder, item); return mail != null && !mail.Seen; });
-            RemoveLocal(account.Name, folder, uids);
+            var unread = uids.Count(item => { var mail = Item(account.Name, folder, item); return mail != null && mail.UidValidity == validity && !mail.Seen; });
+            RemoveLocal(account.Name, folder, uids, validity);
             var from = FolderInfo(account.Name, folder);
             if (from != null) from.Unread = Math.Max(0, from.Unread - unread);
             var to = FolderInfo(account.Name, target);
@@ -1403,7 +1411,7 @@ namespace Tsuzuri.Mail
                     Hold(true);
                     window.Finish();
                     View.Notice("送りました（" + DateTime.Now.ToString("HH:mm", CultureInfo.InvariantCulture) + "）。送信済みへの控えなどを続けています…");
-                    if (draft.ReplyFolder != null && same) SetLocal(account.Name, draft.ReplyFolder, new List<uint> { draft.ReplyUid }, item => item.Answered = true, 0);
+                    if (draft.ReplyFolder != null && same) SetLocal(account.Name, draft.ReplyFolder, new List<uint> { draft.ReplyUid }, draft.ReplyValidity, item => item.Answered = true, 0);
                     AfterSend(account, password, store, message, sent, draft, same, copy);
                 }));
             });
@@ -1470,7 +1478,7 @@ namespace Tsuzuri.Mail
                         var text = "送りました（" + DateTime.Now.ToString("HH:mm", CultureInfo.InvariantCulture) + "）" + (notes.Count > 0 ? "。" + string.Join("。", notes) : string.Empty);
                         if (notes.Count > 0) Notify(text);
                         else View.Notice(text);
-                        if (draft.DraftFolder != null && same && kept && notes.Count == 0) RemoveLocal(account.Name, draft.DraftFolder, new List<uint> { draft.DraftUid });
+                        if (draft.DraftFolder != null && same && kept && notes.Count == 0) RemoveLocal(account.Name, draft.DraftFolder, new List<uint> { draft.DraftUid }, draft.DraftValidity);
                     }
                     finally
                     {
@@ -1591,7 +1599,7 @@ namespace Tsuzuri.Mail
                     }
                     window.Finish();
                     View.Notice("下書きに保存しました" + (note != null ? "。" + note : string.Empty));
-                    if (draft.DraftFolder != null && same && note == null) RemoveLocal(account.Name, draft.DraftFolder, new List<uint> { draft.DraftUid });
+                    if (draft.DraftFolder != null && same && note == null) RemoveLocal(account.Name, draft.DraftFolder, new List<uint> { draft.DraftUid }, draft.DraftValidity);
                     AfterChange(account.Name);
                 }));
             });
@@ -1715,7 +1723,7 @@ namespace Tsuzuri.Mail
                     var answer = Tsuzuri.Views.Dialog.Show(Owner(), account + " のごみ箱のメール " + uids.Count + " 通を、全部完全に削除します（元に戻せません）。よろしいですか？",
                                                            "メール", MessageBoxButton.OKCancel, MessageBoxImage.Warning, MessageBoxResult.Cancel);
                     if (answer != MessageBoxResult.OK) return;
-                    RemoveLocal(account, folder, uids);
+                    RemoveLocal(account, folder, uids, validity);
                     info.Unread = 0;
                     info.Count = Math.Max(0, info.Count - uids.Count);
                     Render();

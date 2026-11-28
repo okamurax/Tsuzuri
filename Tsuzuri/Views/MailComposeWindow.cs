@@ -110,6 +110,7 @@ namespace Tsuzuri.Views
             grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             var attach = new Button { Content = "添付する…", Margin = new Thickness(0, 0, 10, 0), VerticalAlignment = VerticalAlignment.Top };
             attach.Click += delegate { PickFiles(); };
+            _attach = attach;
             var attachRow = new DockPanel { Margin = new Thickness(0, 4, 0, 0) };
             DockPanel.SetDock(attach, Dock.Left);
             attachRow.Children.Add(attach);
@@ -157,7 +158,7 @@ namespace Tsuzuri.Views
             Drop += (sender, e) =>
             {
                 var dropped = e.Data.GetData(DataFormats.FileDrop) as string[];
-                if (dropped == null) return;
+                if (dropped == null || _busy) return;
                 e.Handled = true;
                 foreach (var path in dropped) if (File.Exists(path)) _paths.Add(path);
                 ShowFiles();
@@ -171,7 +172,7 @@ namespace Tsuzuri.Views
             _body.PreviewDrop += (sender, e) =>
             {
                 var dropped = e.Data.GetData(DataFormats.FileDrop) as string[];
-                if (dropped == null) return;
+                if (dropped == null || _busy) return;
                 e.Handled = true;
                 foreach (var path in dropped) if (File.Exists(path)) _paths.Add(path);
                 ShowFiles();
@@ -226,10 +227,26 @@ namespace Tsuzuri.Views
             handler(this);
         }
 
+        /// <summary>添付するボタン（送っている間は押せなくする）。</summary>
+        private Button _attach;
+
+        /// <summary>
+        /// 送っている・保存している間は、書く所も直せなくする（送るのは押した時点の中身なので、その間に書き足すと、送れたときに書き足した分が黙って消えた。2026-11-28 のレビュー）。
+        /// </summary>
+        private void Lock(bool locked)
+        {
+            foreach (var box in new[] { _to, _cc, _bcc, _subject, _body }) box.IsReadOnly = locked;
+            _account.IsEnabled = !locked;
+            if (_attach != null) _attach.IsEnabled = !locked;
+            _files.IsEnabled = !locked;
+            AllowDrop = !locked;
+        }
+
         /// <summary>送っている・保存している間（押せなくし、知らせを出す）。</summary>
         public void Busy(string text)
         {
             _busy = true;
+            Lock(true);
             _send.IsEnabled = _save.IsEnabled = false;
             _status.Foreground = MailListView.Brush("TextMuted");
             _status.Text = text;
@@ -239,6 +256,7 @@ namespace Tsuzuri.Views
         public void Fail(string text)
         {
             _busy = false;
+            Lock(false);
             _send.IsEnabled = _save.IsEnabled = true;
             _status.Foreground = Brushes.IndianRed;
             _status.Text = text;

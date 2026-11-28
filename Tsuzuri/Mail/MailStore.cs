@@ -117,20 +117,6 @@ namespace Tsuzuri.Mail
             }
         }
 
-        /// <summary>
-        /// 手元の一覧の UIDVALIDITY が validity と同じときだけ write をする（確かめと書き込みを1つずつの中で。裏の合わせが番号の振り直しで手元を作り直す間に、
-        /// 古いメールの写しを新しい番号の場所に置かないように。validity が 0 なら確かめない。2026-11-28 の見直し）。
-        /// </summary>
-        public static void WriteIfSame(string folder, uint validity, Action write)
-        {
-            lock (Lock)
-            {
-                if (validity != 0 && LoadCore(folder).UidValidity != validity) return;
-                Directory.CreateDirectory(folder);
-                write();
-            }
-        }
-
         /// <summary>手元の一覧（無ければ空。中身が壊れていれば空。読めなければ IOException）。</summary>
         public static MailFolderIndex Load(string folder)
         {
@@ -152,6 +138,8 @@ namespace Tsuzuri.Mail
                 var index = Serializer().Deserialize<MailFolderIndex>(text);
                 if (index == null) return Empty();
                 if (index.Messages == null) index.Messages = new List<MailItem>();
+                // 同じ UID が2行あれば初めの1行だけ（前の版が、頼んでいないメールの知らせまで足して重ねたことがある。重なると合わせが止まった。2026-11-28 のレビュー）
+                index.Messages = index.Messages.Where(item => item != null).GroupBy(item => item.Uid).Select(group => group.First()).ToList();
                 foreach (var item in index.Messages) item.UidValidity = index.UidValidity;
                 return index;
             }
@@ -176,20 +164,29 @@ namespace Tsuzuri.Mail
             }
         }
 
-        public static string EmlPath(string folder, uint uid)
+        /// <summary>
+        /// 本文の写しの置き場所（UIDVALIDITY ごとの下のフォルダ v&lt;番号&gt;。番号が振り直されたあとに古い写しが消し損ねて残っても、新しい番号のメールの本文として使わないように。
+        /// 2026-11-28 のレビュー。前はフォルダの直下に置き、消し損ねると別のメールの本文が出た）。
+        /// </summary>
+        public static string CacheFolder(string folder, uint validity)
         {
-            return Path.Combine(folder, uid.ToString(System.Globalization.CultureInfo.InvariantCulture) + ".eml");
+            return Path.Combine(folder, "v" + validity.ToString(System.Globalization.CultureInfo.InvariantCulture));
         }
 
-        public static string TextPath(string folder, uint uid)
+        public static string EmlPath(string folder, uint validity, uint uid)
         {
-            return Path.Combine(folder, uid.ToString(System.Globalization.CultureInfo.InvariantCulture) + ".txt");
+            return Path.Combine(CacheFolder(folder, validity), uid.ToString(System.Globalization.CultureInfo.InvariantCulture) + ".eml");
         }
 
-        /// <summary>消えたメールの手元のファイルを消す（無ければ何もしない）。</summary>
-        public static void DeleteFiles(string folder, uint uid)
+        public static string TextPath(string folder, uint validity, uint uid)
         {
-            foreach (var path in new[] { EmlPath(folder, uid), TextPath(folder, uid) })
+            return Path.Combine(CacheFolder(folder, validity), uid.ToString(System.Globalization.CultureInfo.InvariantCulture) + ".txt");
+        }
+
+        /// <summary>消えたメールの手元の写しを消す（その UIDVALIDITY の分。無ければ何もしない）。</summary>
+        public static void DeleteFiles(string folder, uint validity, uint uid)
+        {
+            foreach (var path in new[] { EmlPath(folder, validity, uid), TextPath(folder, validity, uid) })
             {
                 try
                 {
@@ -207,8 +204,19 @@ namespace Tsuzuri.Mail
             try
             {
                 if (!Directory.Exists(folder)) return;
-                // 一覧と本文の写し（.eml・.txt）だけを消す。「開く」で開いた添付（attachments）は、開いた先で直したかもしれないので残す
+                // 一覧と、前の番号の本文の写し（v<番号>）を消す。消し損ねても、写しは番号ごとに分けてあるので取り違えない。
+                // 「開く」で開いた添付（attachments）は、開いた先で直したかもしれないので残す
                 foreach (var path in Directory.GetFiles(folder)) SafeFile.Delete(path);
+                foreach (var cache in Directory.GetDirectories(folder, "v*"))
+                {
+                    try
+                    {
+                        Directory.Delete(cache, true);
+                    }
+                    catch (Exception)
+                    {
+                    }
+                }
             }
             catch (Exception)
             {

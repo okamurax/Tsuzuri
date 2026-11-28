@@ -415,16 +415,23 @@ namespace Tsuzuri.Mail
                 var live = new HashSet<uint>(uids.Select(uid => uid.Id));
                 foreach (var gone in index.Messages.Where(item => !live.Contains(item.Uid)).ToList())
                 {
-                    MailStore.DeleteFiles(dir, gone.Uid);
+                    MailStore.DeleteFiles(dir, index.UidValidity, gone.Uid);
                     index.Messages.Remove(gone);
                 }
-                var known = index.Messages.ToDictionary(item => item.Uid);
+                var known = index.Messages.GroupBy(item => item.Uid).ToDictionary(group => group.Key, group => group.First());
                 var added = uids.Where(uid => !known.ContainsKey(uid.Id)).ToList();
                 for (var i = 0; i < added.Count; i += Batch)
                 {
                     var part = added.Skip(i).Take(Batch).ToList();
+                    var asked = new HashSet<uint>(part.Select(uid => uid.Id));
                     foreach (var summary in folder.Fetch(part, new FetchRequest(SummaryItems)))
-                        index.Messages.Add(ItemOf(summary));
+                    {
+                        // 頼んだメールで、まだ無いものだけを足す（サーバーは、ほかで印の変わったメールの知らせを混ぜて返すことがある。2026-11-28 のレビュー）
+                        if (summary.UniqueId.Id == 0 || !asked.Contains(summary.UniqueId.Id) || known.ContainsKey(summary.UniqueId.Id) || summary.Envelope == null) continue;
+                        var item = ItemOf(summary);
+                        index.Messages.Add(item);
+                        known[item.Uid] = item;
+                    }
                 }
                 // 前から知っているメールは、印（既読・返信済み・旗）だけ合わせる
                 var old = uids.Where(uid => known.ContainsKey(uid.Id)).ToList();
@@ -529,10 +536,10 @@ namespace Tsuzuri.Mail
         public static MimeMessage Read(MailAccount account, string password, string store, string fullName, uint uid, uint validity, bool markSeen, out bool marked, out bool authFailed, out string problem)
         {
             var dir = MailStore.FolderPath(store, account, fullName);
-            var eml = MailStore.EmlPath(dir, uid);
-            var index = MailStore.Load(dir);
+            // 写しは UIDVALIDITY ごとの下のフォルダに置く（番号が分からなければ写しは使わず、置かない）
+            var eml = validity != 0 ? MailStore.EmlPath(dir, validity, uid) : null;
             MimeMessage message = null;
-            if (File.Exists(eml) && (validity == 0 || index.UidValidity == validity))
+            if (eml != null && File.Exists(eml))
             {
                 try
                 {
@@ -575,10 +582,8 @@ namespace Tsuzuri.Mail
                 }
                 try
                 {
-                    // 一覧と同じ番号の付け方のときだけ、手元に置く（古い一覧のフォルダに、別の番号の付け方のメールを混ぜない）
-                    // 書く直前にも確かめる（裏の合わせが、その間に番号の振り直しで手元を作り直していたら、古いメールを新しい番号の場所に置かないように）
-                    if (local == null && (validity == 0 || index.UidValidity == validity))
-                        MailStore.WriteIfSame(dir, validity, () => SafeFile.Write(eml, stream => message.WriteTo(stream)));
+                    // サーバーで UIDVALIDITY を確かめて読んだメールを、その番号の下のフォルダに置く（一覧をまだ合わせていないフォルダでも。探した結果・星付きから開いたとき）
+                    if (local == null && eml != null) SafeFile.Write(eml, stream => message.WriteTo(stream));
                 }
                 catch (Exception)
                 {
@@ -593,7 +598,7 @@ namespace Tsuzuri.Mail
             if (set) MailStore.Change(dir, changed => { foreach (var entry in changed.Messages.Where(entry => entry.Uid == uid)) entry.Seen = true; });
             try
             {
-                if (File.Exists(eml)) SafeFile.WriteAllText(MailStore.TextPath(dir, uid), Describe(message), new UTF8Encoding(false));
+                if (eml != null && File.Exists(eml)) SafeFile.WriteAllText(MailStore.TextPath(dir, validity, uid), Describe(message), new UTF8Encoding(false));
             }
             catch (Exception)
             {
@@ -738,7 +743,7 @@ namespace Tsuzuri.Mail
                 if (ids.Count > 0)
                 {
                     folder.AddFlags(ids, MessageFlags.Deleted, true);
-                    folder.Expunge(ids);
+                    ExpungeOnly(client, folder, ids);
                 }
                 folder.Close();
                 return ids.Count;
@@ -789,9 +794,7 @@ namespace Tsuzuri.Mail
                 Same(folder, validity);
                 var ids = Ids(uids);
                 folder.AddFlags(ids, MessageFlags.Deleted, true);
-                // 選んだメールだけを消し去る（UIDPLUS が無いサーバーでも、MailKit がほかの \Deleted を一度外して代える。
-                // フォルダ全部の EXPUNGE は、ほかのメーラーが削除の印だけを付けたメールまで消した。2026-11-28 のレビュー）
-                folder.Expunge(ids);
+                ExpungeOnly(client, folder, ids);
                 folder.Close();
                 return true;
             }, false, out authFailed, out problem);
@@ -799,10 +802,28 @@ namespace Tsuzuri.Mail
             return done;
         }
 
+        /// <summary>
+        /// 選んだメールだけを消し去る。UIDPLUS（UID EXPUNGE）のあるサーバーだけ。無いサーバーでは消し去らず、削除の印（\Deleted）を付けたままにする
+        /// （無いときの MailKit の代わり（ほかの \Deleted を一度外して EXPUNGE し、付け直す）は、その間にほかのメーラーが付けた印のメールまで消しえた。2026-11-28 のレビュー）。
+        /// 印の付いたメールは Tsuzuri の一覧には出ないので、利用者からは消えて見える。消し去るのは、サーバーかほかのメーラーの片付けのとき。
+        /// </summary>
+        private static void ExpungeOnly(ImapClient client, IMailFolder folder, IList<UniqueId> ids)
+        {
+            if ((client.Capabilities & ImapCapabilities.UidPlus) != 0) folder.Expunge(ids);
+        }
+
         private static void Forget(string store, MailAccount account, string fullName, List<uint> uids)
         {
             var dir = MailStore.FolderPath(store, account, fullName);
-            foreach (var uid in uids) MailStore.DeleteFiles(dir, uid);
+            uint validity = 0;
+            try
+            {
+                validity = MailStore.Load(dir).UidValidity;
+            }
+            catch (Exception)
+            {
+            }
+            foreach (var uid in uids) MailStore.DeleteFiles(dir, validity, uid);
             Update(store, account, fullName, index => index.Messages.RemoveAll(item => uids.Contains(item.Uid)));
         }
 

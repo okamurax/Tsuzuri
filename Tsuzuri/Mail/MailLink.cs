@@ -164,6 +164,14 @@ namespace Tsuzuri.Mail
                     if (reachable.Count > 0) Run(reachable, OpenFolders(null), true);
                 };
                 _timer.Start();
+                // 本体の画面を閉じたら止める（止めないと、タイマーがこの画面を持ち続け、閉じた画面のメーラーが受け取りを続けた。2026-11-28 のレビュー）
+                var owner = _owner();
+                if (owner != null)
+                    owner.Closed += delegate
+                    {
+                        if (_timer != null) _timer.Stop();
+                        _timer = null;
+                    };
             }
         }
 
@@ -444,7 +452,8 @@ namespace Tsuzuri.Mail
             }
             if (_busy)
             {
-                Render();   // 読んでいる途中なら、手元の分だけ出す（終われば合わせ直す）
+                _again = true;   // 読んでいる途中なら、手元の分だけ出し、読み終えてから選んだフォルダも合わせる（2026-11-28 のレビュー）
+                Render();
                 return;
             }
             var target = Account(account);
@@ -905,14 +914,21 @@ namespace Tsuzuri.Mail
                         View.Notice("「" + name + "」は、ここからは開かない形です（「保存」で保存してから、確かめて開いてください）");
                         return;
                     }
-                    var segments = _body.Key.Split('\u0001');
-                    var account = Account(segments[0]);
-                    if (account == null) return;
-                    var dir = Path.Combine(MailStore.FolderPath(_store, account, segments[1]), "attachments", segments[2]);
+                    var first = _body.Key.IndexOf('\u0001');
+                    var last = _body.Key.LastIndexOf('\u0001');
+                    var account = Account(_body.Key.Substring(0, first));
+                    if (account == null || _body.Validity == 0) return;
+                    // 置き場所は、UIDVALIDITY・UID・添付の番号ごとに分ける（同じ名前の添付・名前を縮めて重なった添付・番号の振り直しのあとの別のメールの添付を取り違えないように）。
+                    // もう置いてあれば書き直さずにそれを開く（開いた先で直して保存したものを、開き直しで元に戻さないように。2026-11-28 のレビュー）
+                    var dir = Path.Combine(MailStore.FolderPath(_store, account, _body.Key.Substring(first + 1, last - first - 1)), "attachments",
+                                           "v" + _body.Validity.ToString(CultureInfo.InvariantCulture), _body.Key.Substring(last + 1), index.ToString(CultureInfo.InvariantCulture));
                     Directory.CreateDirectory(dir);
                     var path = Path.Combine(dir, name);
-                    MailClient.SaveAttachment(part, path);
-                    MarkFromInternet(path);
+                    if (!File.Exists(path))
+                    {
+                        MailClient.SaveAttachment(part, path);
+                        MarkFromInternet(path);
+                    }
                     Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
                 }
                 else
@@ -1229,7 +1245,7 @@ namespace Tsuzuri.Mail
                 // 中身を直したら新しくする（同じ Message-ID だと、受け手の側で直した版が重なりとして捨てられうる。2026-11-28 の見直し）
                 var content = string.Join("\u0001", SendIdentity(account), window.To, window.Cc, window.Bcc, message.Subject, window.Body,
                                           string.Join("\u0002", window.Entities.Select((entity, index) => MailClient.AttachmentName(entity, index))),
-                                          string.Join("\u0002", window.Paths));
+                                          string.Join("\u0002", window.Paths.Select(FileStamp)));
                 var reuse = !string.IsNullOrEmpty(draft.MessageId) && draft.MessageContent == content;
                 if (reuse)
                 {
@@ -1301,12 +1317,24 @@ namespace Tsuzuri.Mail
             var store = _store;
             window.Busy("送っています…");
             var dispatcher = View.Dispatcher;
+            // 送る前に、送るメールの全部を手元に控える（送信済みに入れられなかったときも、送った中身と添付を取り戻せるように。2026-11-28 のレビュー）。
+            // 送信済みに入ったら消し、入れられなければ残して場所を知らせる
+            var copy = Path.Combine(MailStore.AccountFolder(store, account), "sent-local",
+                                    DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture) + "-" + MailStore.SafeName(message.Subject ?? "mail") + ".eml");
             Task.Run(() =>
             {
                 var authFailed = false;
                 var unsure = false;
                 string why;
                 bool ok;
+                try
+                {
+                    SafeFile.Write(copy, stream => message.WriteTo(stream));
+                }
+                catch (Exception)
+                {
+                    copy = null;   // 控えを置けなくても送る（送信済みには入れにいく）
+                }
                 try
                 {
                     ok = MailClient.Send(account, password, message, out authFailed, out unsure, out why);
@@ -1316,6 +1344,17 @@ namespace Tsuzuri.Mail
                     ok = false;
                     unsure = true;
                     why = ex.Message;
+                }
+                // 送れなかった（言い切れる）ときは、窓に中身が残るので控えは消す
+                if (!ok && !unsure && copy != null)
+                {
+                    try
+                    {
+                        SafeFile.Delete(copy);
+                    }
+                    catch (Exception)
+                    {
+                    }
                 }
                 dispatcher.BeginInvoke(new Action(() =>
                 {
@@ -1333,13 +1372,13 @@ namespace Tsuzuri.Mail
                     window.Finish();
                     View.Notice("送りました（" + DateTime.Now.ToString("HH:mm", CultureInfo.InvariantCulture) + "）。送信済みへの控えなどを続けています…");
                     if (draft.ReplyFolder != null && same) SetLocal(account.Name, draft.ReplyFolder, new List<uint> { draft.ReplyUid }, item => item.Answered = true, 0);
-                    AfterSend(account, password, store, message, sent, draft, same);
+                    AfterSend(account, password, store, message, sent, draft, same, copy);
                 }));
             });
         }
 
         /// <summary>送れたあとの残り（送信済みへの控え・返信済みの印・古い下書きを消す）。結果を上の段に知らせる。</summary>
-        private void AfterSend(MailAccount account, string password, string store, MimeMessage message, string sent, MailDraft draft, bool same)
+        private void AfterSend(MailAccount account, string password, string store, MimeMessage message, string sent, MailDraft draft, bool same, string copy)
         {
             var dispatcher = View.Dispatcher;
             Task.Run(() =>
@@ -1377,6 +1416,21 @@ namespace Tsuzuri.Mail
                 {
                     notes.Add("送ったあとの片付けで失敗しました（" + ex.Message + "）");
                 }
+                // 手元の控え: 送信済みに入った（か、入れない設定）なら消す。入れられなければ残して場所を知らせる
+                if (copy != null)
+                {
+                    if (kept)
+                    {
+                        try
+                        {
+                            SafeFile.Delete(copy);
+                        }
+                        catch (Exception)
+                        {
+                        }
+                    }
+                    else notes.Add("送ったメールの控えを " + copy + " に残しました");
+                }
                 dispatcher.BeginInvoke(new Action(() =>
                 {
                     try
@@ -1395,8 +1449,22 @@ namespace Tsuzuri.Mail
             });
         }
 
-        /// <summary>送ったあとの片付けの途中の数。</summary>
-        private int _holding;
+        /// <summary>添付のファイルの印（パス・大きさ・更新時刻。同じパスの中身を直したら、別のメールとして Message-ID を新しくする）。</summary>
+        private static string FileStamp(string path)
+        {
+            try
+            {
+                var info = new FileInfo(path);
+                return path + "|" + info.Length.ToString(CultureInfo.InvariantCulture) + "|" + info.LastWriteTimeUtc.Ticks.ToString(CultureInfo.InvariantCulture);
+            }
+            catch (Exception)
+            {
+                return path + "|?";
+            }
+        }
+
+        /// <summary>送ったあとの片付けの途中の数（アプリ全体で1つ。画面ごとのメーラーが別々に数えると、片方が済んだだけで終われるように戻した。2026-11-28 のレビュー）。</summary>
+        private static int _holding;
 
         /// <summary>
         /// 送ったあとの片付けの間、アプリを終わらせない（終わりは明示にして、片付けが全部済んだら元に戻し、窓が1つも無ければ終える）。

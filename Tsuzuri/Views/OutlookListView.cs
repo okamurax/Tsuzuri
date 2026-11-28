@@ -91,6 +91,16 @@ namespace Tsuzuri.Views
         /// <summary>「最新にする」を押した（Outlook の「すべて送受信」を始め、フォルダとメールを読み直す）。</summary>
         public event Action SendReceiveRequested;
 
+        /// <summary>ストアの見出しをドラッグして離した（動かすストア・離した所のストア・その後ろか）。</summary>
+        public event Action<string, string, bool> StoreMoveRequested;
+
+        /// <summary>ストアの見出しのドラッグで渡す形の名前（ほかから来たものは受けない）。</summary>
+        private const string StoreDragFormat = "TsuzuriOutlookStore";
+
+        /// <summary>ストアの見出しで押し始めた名前と位置（動かさずに離したら開閉、少し動かしたらドラッグ）。</summary>
+        private string _pressedStore;
+        private Point _pressedAt;
+
         /// <summary>フォルダの行の「既読にする」を押した（そのフォルダの未読を全部既読にする）。</summary>
         public event Action<string> MarkFolderReadRequested;
 
@@ -524,16 +534,72 @@ namespace Tsuzuri.Views
                 Background = Brushes.Transparent,
                 Cursor = Cursors.Hand,
                 ToolTip = store.Name + (string.IsNullOrEmpty(store.Problem) ? string.Empty : "\n" + store.Problem)
-                          + (closed ? "\n押すと、このメールボックスのフォルダを出す" : "\n押すと、このメールボックスのフォルダを隠す（中で選んでいたフォルダ・メールは外れる）"),
+                          + (closed ? "\n押すと、このメールボックスのフォルダを出す" : "\n押すと、このメールボックスのフォルダを隠す（中で選んでいたフォルダ・メールは外れる）")
+                          + "\nドラッグすると、メールボックスの並びを変えられる",
             };
             row.MouseEnter += delegate { row.Background = Brush("HoverFill"); };
             row.MouseLeave += delegate { row.Background = Brushes.Transparent; };
+            // 押して離したら開閉。押したまま動かしたら、見出しをドラッグして並べ替える（2026-11-28。利用者の判断。Outlook の並びは COM で読めないため）
             row.MouseLeftButtonDown += (sender, e) =>
             {
                 e.Handled = true;   // 何もない所を押したこと（全部外す）にしない
-                if (e.ClickCount > 1) return;
+                _pressedStore = e.ClickCount > 1 ? null : store.Name;
+                _pressedAt = e.GetPosition(row);
+            };
+            row.MouseLeftButtonUp += (sender, e) =>
+            {
+                e.Handled = true;
+                var pressed = _pressedStore;
+                _pressedStore = null;
+                if (pressed != store.Name) return;
                 var toggle = StoreToggleRequested;
                 if (toggle != null) toggle(store.Name);
+            };
+            row.MouseMove += (sender, e) =>
+            {
+                if (_pressedStore != store.Name || e.LeftButton != MouseButtonState.Pressed) return;
+                var moved = e.GetPosition(row) - _pressedAt;
+                if (Math.Abs(moved.X) < SystemParameters.MinimumHorizontalDragDistance && Math.Abs(moved.Y) < SystemParameters.MinimumVerticalDragDistance) return;
+                _pressedStore = null;   // 離しても開閉しない
+                DragDrop.DoDragDrop(row, new DataObject(StoreDragFormat, store.Name), DragDropEffects.Move);
+            };
+            row.AllowDrop = true;
+            Action clearMark = () =>
+            {
+                row.BorderThickness = new Thickness(0);
+                row.Padding = new Thickness(6, 3, 8, 3);
+            };
+            DragEventHandler over = (sender, e) =>
+            {
+                e.Handled = true;
+                var from = e.Data.GetDataPresent(StoreDragFormat) ? e.Data.GetData(StoreDragFormat) as string : null;
+                if (from == null || from == store.Name)
+                {
+                    e.Effects = DragDropEffects.None;
+                    clearMark();
+                    return;
+                }
+                e.Effects = DragDropEffects.Move;
+                // 離す所に線（上半分なら上、下半分なら下）。線の分だけ余白を減らし、文字は動かさない
+                var after = e.GetPosition(row).Y > row.ActualHeight / 2;
+                row.BorderBrush = Brush("AccentBrush");
+                row.BorderThickness = after ? new Thickness(0, 0, 0, 2) : new Thickness(0, 2, 0, 0);
+                row.Padding = after ? new Thickness(6, 3, 8, 1) : new Thickness(6, 1, 8, 3);
+            };
+            row.DragEnter += over;
+            row.DragOver += over;
+            row.DragLeave += (sender, e) => clearMark();
+            row.Drop += (sender, e) =>
+            {
+                e.Handled = true;
+                clearMark();
+                var from = e.Data.GetDataPresent(StoreDragFormat) ? e.Data.GetData(StoreDragFormat) as string : null;
+                if (from == null || from == store.Name) return;
+                var after = e.GetPosition(row).Y > row.ActualHeight / 2;
+                var target = store.Name;
+                var requested = StoreMoveRequested;
+                // 一覧を作り直すので、ドラッグが終わってから
+                if (requested != null) Dispatcher.BeginInvoke(new Action(() => requested(from, target, after)));
             };
             return row;
         }

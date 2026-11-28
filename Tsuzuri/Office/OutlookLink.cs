@@ -99,6 +99,8 @@ namespace Tsuzuri.Office
         {
             _closedStoresFile = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), appFolder, "outlook-closed-stores.txt");
             LoadClosedStores();
+            _storeOrderFile = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), appFolder, "outlook-store-order.txt");
+            LoadStoreOrder();
             _bookmarksFile = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), appFolder, "outlook-bookmarks.json");
             LoadBookmarks();
             _aiFolder = aiFolder;
@@ -115,6 +117,7 @@ namespace Tsuzuri.Office
             View.SetBookmarks(_bookmarks);
             View.ToggleRequested += Toggle;
             View.StoreToggleRequested += ToggleStore;
+            View.StoreMoveRequested += MoveStore;
             View.MoreRequested += folder => LoadMails(folder, false);
             View.EmptyClicked += () => SetChoices(new string[0], new OutlookBridge.Mail[0]);
         }
@@ -248,7 +251,7 @@ namespace Tsuzuri.Office
             // 本文を開いていたメールのフォルダを閉じた（ストアを閉じた・フォルダが無くなった）なら、本文も閉じる（開き直したときに古い本文が出ないように）
             if (_bodyKey != null && !_pages.ContainsKey(_bodyKey.Substring(0, Math.Max(0, _bodyKey.IndexOf('\u0001'))))) CloseBody();
             // 一覧に出す知らせは利用者向けに（台本への答えは AI 向けの言い方なので、「開いてもらう」を言い換える）
-            View.Show(_stores, Chosen(), path => _pages.ContainsKey(path), path => { MailPage page; return _pages.TryGetValue(path, out page) ? page : null; },
+            View.Show(Ordered(_stores), Chosen(), path => _pages.ContainsKey(path), path => { MailPage page; return _pages.TryGetValue(path, out page) ? page : null; },
                       name => _closedStores.Contains(name),
                       _stores == null && problem != null ? problem.Replace("開いてもらう", "開いてください") : null);
         }
@@ -259,6 +262,88 @@ namespace Tsuzuri.Office
             var chosen = new HashSet<string>(_choices, StringComparer.OrdinalIgnoreCase);
             foreach (var mail in _mailChoices) chosen.Add(OutlookListView.MailKey(mail.Folder, mail.EntryId));
             return key => chosen.Contains(key);
+        }
+
+        // ---------------------------------------------------------------
+        // ストアの並び（2026-11-28。利用者の判断。Outlook のフォルダ ウィンドウの並びは COM で読めないので、見出しをドラッグして並べ、アプリの側に覚える）
+        // ---------------------------------------------------------------
+
+        /// <summary>覚えているストアの名前の並び（画面のスレッドだけで使う）。今は無いストアの名前も残す（一時的に消えたストアが戻ったら、元の場所に出るように）。</summary>
+        private readonly List<string> _storeOrder = new List<string>();
+
+        /// <summary>ストアの並びを覚えるファイル（1行に1つ。UTF-8）。</summary>
+        private readonly string _storeOrderFile;
+
+        /// <summary>覚えるストアの名前の数の上限（消えたストアの名前がたまり続けないように）。</summary>
+        private const int MaxStoreOrder = 200;
+
+        private void LoadStoreOrder()
+        {
+            try
+            {
+                if (!File.Exists(_storeOrderFile)) return;
+                foreach (var line in File.ReadAllLines(_storeOrderFile, Encoding.UTF8))
+                {
+                    var name = line.Trim();
+                    if (name.Length > 0 && !_storeOrder.Contains(name, StringComparer.OrdinalIgnoreCase)) _storeOrder.Add(name);
+                }
+            }
+            catch (Exception)
+            {
+                // 読めなければ Outlook の順で始める（一覧は使える）
+                _storeOrder.Clear();
+            }
+        }
+
+        private void SaveStoreOrder()
+        {
+            try
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(_storeOrderFile));
+                File.WriteAllLines(_storeOrderFile, _storeOrder, new UTF8Encoding(false));
+            }
+            catch (Exception)
+            {
+                // 書けなくても今の並びは効いている（次に起動したときに覚えていないだけ）
+            }
+        }
+
+        /// <summary>
+        /// 覚えた並びに並べ替えた写し（元の一覧は変えない）。覚えていないストア（新しく足した）は後ろに Outlook の順で。覚えているが今は無いストアは飛ばす。
+        /// </summary>
+        private List<OutlookBridge.Store> Ordered(List<OutlookBridge.Store> stores)
+        {
+            if (stores == null) return null;
+            Func<OutlookBridge.Store, int> rank = store =>
+            {
+                var index = _storeOrder.FindIndex(name => string.Equals(name, store.Name, StringComparison.OrdinalIgnoreCase));
+                return index < 0 ? int.MaxValue : index;
+            };
+            return stores.Select((store, index) => new { store, index }).OrderBy(pair => rank(pair.store)).ThenBy(pair => pair.index).Select(pair => pair.store).ToList();
+        }
+
+        /// <summary>
+        /// ストアの見出しをドラッグした: from を target の前（after なら後ろ）へ動かし、今の並びを覚える。
+        /// どちらかが今の一覧に無ければ（読み直して消えた）何もしない。今は無いストアの名前は、今の並びの後ろに残す。
+        /// </summary>
+        private void MoveStore(string from, string target, bool after)
+        {
+            var current = Ordered(_stores);
+            if (current == null) return;
+            var names = current.Select(store => store.Name).ToList();
+            var fromIndex = names.FindIndex(name => string.Equals(name, from, StringComparison.OrdinalIgnoreCase));
+            if (fromIndex < 0 || names.FindIndex(name => string.Equals(name, target, StringComparison.OrdinalIgnoreCase)) < 0 || string.Equals(from, target, StringComparison.OrdinalIgnoreCase)) return;
+            var moving = names[fromIndex];
+            names.RemoveAt(fromIndex);
+            var targetIndex = names.FindIndex(name => string.Equals(name, target, StringComparison.OrdinalIgnoreCase));
+            names.Insert(after ? targetIndex + 1 : targetIndex, moving);
+            var gone = _storeOrder.Where(name => !names.Contains(name, StringComparer.OrdinalIgnoreCase)).ToList();
+            _storeOrder.Clear();
+            foreach (var name in names.Concat(gone))
+                if (!_storeOrder.Contains(name, StringComparer.OrdinalIgnoreCase)) _storeOrder.Add(name);
+            if (_storeOrder.Count > MaxStoreOrder) _storeOrder.RemoveRange(MaxStoreOrder, _storeOrder.Count - MaxStoreOrder);
+            SaveStoreOrder();
+            Show(null);
         }
 
         /// <summary>閉じたストアの名前を覚えるファイル（1行に1つ。UTF-8）。</summary>

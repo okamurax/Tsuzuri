@@ -1320,30 +1320,42 @@ namespace Tsuzuri.Mail
             // 送る前に、送るメールの全部を手元に控える（送信済みに入れられなかったときも、送った中身と添付を取り戻せるように。2026-11-28 のレビュー）。
             // 送信済みに入ったら消し、入れられなければ残して場所を知らせる
             var copy = Path.Combine(MailStore.AccountFolder(store, account), "sent-local",
-                                    DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture) + "-" + MailStore.SafeName(message.Subject ?? "mail") + ".eml");
+                                    DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture) + "-" + Guid.NewGuid().ToString("N").Substring(0, 8) + "-" + MailStore.SafeName(message.Subject ?? "mail") + ".eml");
+            // 名前に送るたびに違う印を足す（同じ秒・同じ件名で別の窓から送ると、控えが上書きされた。2026-11-28 の2回目のレビュー）
             Task.Run(() =>
             {
                 var authFailed = false;
                 var unsure = false;
                 string why;
                 bool ok;
+                string copyProblem = null;
                 try
                 {
                     SafeFile.Write(copy, stream => message.WriteTo(stream));
                 }
-                catch (Exception)
-                {
-                    copy = null;   // 控えを置けなくても送る（送信済みには入れにいく）
-                }
-                try
-                {
-                    ok = MailClient.Send(account, password, message, out authFailed, out unsure, out why);
-                }
                 catch (Exception ex)
                 {
+                    copyProblem = ex.Message;
+                }
+                if (copyProblem != null)
+                {
+                    // 控えを置けなければ送らない（送信済みにも入れられなかったとき、送った中身がどこにも残らなくなるため。2026-11-28 の2回目のレビュー）
                     ok = false;
-                    unsure = true;
-                    why = ex.Message;
+                    copy = null;
+                    why = "送る前の控えを手元に置けないので、送りませんでした（" + copyProblem + "）";
+                }
+                else
+                {
+                    try
+                    {
+                        ok = MailClient.Send(account, password, message, out authFailed, out unsure, out why);
+                    }
+                    catch (Exception ex)
+                    {
+                        ok = false;
+                        unsure = true;
+                        why = ex.Message;
+                    }
                 }
                 // 送れなかった（言い切れる）ときは、窓に中身が残るので控えは消す
                 if (!ok && !unsure && copy != null)
@@ -1449,17 +1461,19 @@ namespace Tsuzuri.Mail
             });
         }
 
-        /// <summary>添付のファイルの印（パス・大きさ・更新時刻。同じパスの中身を直したら、別のメールとして Message-ID を新しくする）。</summary>
+        /// <summary>添付のファイルの印（パスと中身のハッシュ。同じパスの中身を直したら、別のメールとして Message-ID を新しくする）。</summary>
         private static string FileStamp(string path)
         {
+            // 中身のハッシュで比べる（大きさと更新時刻だけでは、時刻を保ったまま中身を直したときに同じとみなした。2026-11-28 の2回目のレビュー）
             try
             {
-                var info = new FileInfo(path);
-                return path + "|" + info.Length.ToString(CultureInfo.InvariantCulture) + "|" + info.LastWriteTimeUtc.Ticks.ToString(CultureInfo.InvariantCulture);
+                using (var sha = System.Security.Cryptography.SHA256.Create())
+                using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                    return path + "|" + BitConverter.ToString(sha.ComputeHash(stream));
             }
             catch (Exception)
             {
-                return path + "|?";
+                return path + "|?" + Guid.NewGuid().ToString("N");   // 読めなければ、いつも違うものとみなす（新しい Message-ID にする）
             }
         }
 

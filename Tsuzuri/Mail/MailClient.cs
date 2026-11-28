@@ -776,7 +776,16 @@ namespace Tsuzuri.Mail
                 var folder = client.GetFolder(fullName);
                 folder.Open(FolderAccess.ReadWrite);
                 Same(folder, validity);
-                folder.MoveTo(Ids(uids), client.GetFolder(target));
+                var ids = Ids(uids);
+                if ((client.Capabilities & ImapCapabilities.Move) != 0) folder.MoveTo(ids, client.GetFolder(target));
+                else
+                {
+                    // MOVE の無いサーバー: 写してから削除の印を付け、消し去るのは UIDPLUS で選んだメールだけ（ExpungeOnly）。
+                    // MailKit の MoveTo の代わりは、UIDPLUS も無いとフォルダ全部を EXPUNGE し、ほかのメーラーが印を付けたメールまで消した（2026-11-28 の2回目のレビュー）
+                    folder.CopyTo(ids, client.GetFolder(target));
+                    folder.AddFlags(ids, MessageFlags.Deleted, true);
+                    ExpungeOnly(client, folder, ids);
+                }
                 folder.Close();
                 return true;
             }, false, out authFailed, out problem);

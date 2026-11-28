@@ -226,12 +226,12 @@ namespace Tsuzuri.Views
 
         private const string SyncTip = "Outlook の「すべて送受信」（F9 と同じ。送信トレイのメールも送られる）を始め、フォルダの一覧（作った・名前を変えたフォルダ、未読の数）と開いているフォルダのメールを読み直す。\n送受信は Outlook の裏で進むので、少しおいてもう一度読み直す";
 
-        /// <summary>最新にしている最中か（ボタンを押せなくし、そのことを出す）。</summary>
+        /// <summary>送受信を頼んでいる最中か（Outlook から戻るまでボタンを押せなくし、そのことを出す）。</summary>
         public void SetSyncing(bool syncing)
         {
             _sync.IsEnabled = !syncing;
-            _sync.Content = syncing ? "読み直し中…" : SyncLabel;
-            _sync.ToolTip = syncing ? "送受信を始め、読み直しています。少しおいて、もう一度読み直します" : SyncTip;
+            _sync.Content = syncing ? "送受信を始めています…" : SyncLabel;
+            _sync.ToolTip = syncing ? "Outlook に送受信を頼んでいます" : SyncTip;
         }
 
         private TextBlock _notes;

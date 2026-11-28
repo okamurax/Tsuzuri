@@ -161,19 +161,28 @@ namespace Tsuzuri.Office
         /// <summary>送受信を始めてから、もう一度読み直すまでの間（秒）。終わった知らせが無いので、すぐのほかに2回読み直す。</summary>
         private static readonly int[] SyncRereads = { 8, 25 };
 
+        /// <summary>送受信を始めている間（Outlook に頼んで戻るまで。ボタンを押せなくする）。</summary>
         private bool _syncing;
+
+        /// <summary>送受信のあとの読み直しのタイマー（もう一度押したら、前のは止めて数え直す）。</summary>
+        private DispatcherTimer _syncTimer;
 
         /// <summary>
         /// 「最新にする」（2026-11-28。利用者の判断。前は「送受信」と「更新」が別のボタンだった）: Outlook の「すべて送受信」を始め、
         /// すぐにフォルダの一覧（Outlook で作った・名前を変えたフォルダ・未読の数）と開いているフォルダのメールを読み直す。送受信は裏で進むので、
         /// 8 秒後に開いているフォルダのメールを、25 秒後にフォルダの一覧からもう一度読み直す。送受信を始められなくても、読み直しはする。画面からだけ。
-        /// 読み直すあいだはボタンを押せなくする（何度も押して読み直しを重ねないように）。
+        /// ボタンを押せなくするのは、送受信を頼んで戻るまでだけ（進み具合は Outlook の画面に出るので、読み直しを待つ間は押せてよい。2026-11-28。利用者の指摘）。
         /// </summary>
         private void SendAndReceive()
         {
             if (_syncing) return;
             _syncing = true;
             View.SetSyncing(true);
+            if (_syncTimer != null)
+            {
+                _syncTimer.Stop();
+                _syncTimer = null;
+            }
             var dispatcher = View.Dispatcher;
             Action done = () =>
             {
@@ -186,16 +195,17 @@ namespace Tsuzuri.Office
                 var started = OutlookBridge.SendAndReceive(15000, out problem);
                 dispatcher.BeginInvoke(new Action(() =>
                 {
+                    done();
                     // 送受信の結果を待たずに、今の Outlook の状態を読み直す（フォルダの一覧と、開いているフォルダのメール）
                     if (!_reading) Refresh(true);
                     if (!started)
                     {
-                        done();
                         View.Notice("送受信を始められませんでした: " + UserText(problem));
                         return;
                     }
                     var step = 0;
                     var timer = new DispatcherTimer(DispatcherPriority.Background, dispatcher) { Interval = TimeSpan.FromSeconds(SyncRereads[0]) };
+                    _syncTimer = timer;
                     timer.Tick += delegate
                     {
                         if (++step < SyncRereads.Length)
@@ -206,7 +216,7 @@ namespace Tsuzuri.Office
                         }
                         // 最後はフォルダの一覧から読み直す（フォルダの未読の数も新しくする。開いているフォルダのメールも読み直す）
                         timer.Stop();
-                        done();
+                        if (_syncTimer == timer) _syncTimer = null;
                         if (_reading) foreach (var folder in _pages.Keys.ToList()) LoadMails(folder, true);   // 一覧を読んでいる途中なら、メールだけ
                         else Refresh(true);
                     };

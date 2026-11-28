@@ -105,7 +105,6 @@ namespace Tsuzuri.Office
             _listName = listName;
             _changed = changed;
             View = new OutlookListView();
-            View.RefreshRequested += () => Refresh(true);
             View.SendReceiveRequested += SendAndReceive;
             View.RowClicked += Choose;
             View.MailClicked += ChooseMail;
@@ -121,8 +120,8 @@ namespace Tsuzuri.Office
 
         /// <summary>
         /// 一覧を裏で読み直す（画面のスレッドから）。force でなければ、まだ一度も読んでいないときだけ読む
-        /// （フォルダの多いメールボックスでは時間がかかり、AI の頼みとぶつかるので、窓に戻るたびには読まない。あとは「更新」と -Folders のとき。2026-11-26 のレビュー）。
-        /// 「更新」では、開いているフォルダのメールも、読んでいた数まで読み直す。
+        /// （フォルダの多いメールボックスでは時間がかかり、AI の頼みとぶつかるので、窓に戻るたびには読まない。あとは「最新にする」と -Folders のとき。2026-11-26 のレビュー）。
+        /// force では、開いているフォルダのメールも、読んでいた数まで読み直す。
         /// </summary>
         public void Refresh(bool force)
         {
@@ -155,13 +154,15 @@ namespace Tsuzuri.Office
             });
         }
 
-        /// <summary>送受信を始めてから、開いているフォルダのメールを読み直すまでの間（秒）。終わった知らせが無いので、2回読み直す。</summary>
+        /// <summary>送受信を始めてから、もう一度読み直すまでの間（秒）。終わった知らせが無いので、すぐのほかに2回読み直す。</summary>
         private static readonly int[] SyncRereads = { 8, 25 };
 
         private bool _syncing;
 
         /// <summary>
-        /// 「送受信」: Outlook の「すべて送受信」を始め、少しおいて開いているフォルダのメールを読み直す（2026-11-27。利用者の判断。画面からだけ）。
+        /// 「最新にする」（2026-11-28。利用者の判断。前は「送受信」と「更新」が別のボタンだった）: Outlook の「すべて送受信」を始め、
+        /// すぐにフォルダの一覧（Outlook で作った・名前を変えたフォルダ・未読の数）と開いているフォルダのメールを読み直す。送受信は裏で進むので、
+        /// 8 秒後に開いているフォルダのメールを、25 秒後にフォルダの一覧からもう一度読み直す。送受信を始められなくても、読み直しはする。画面からだけ。
         /// 読み直すあいだはボタンを押せなくする（何度も押して読み直しを重ねないように）。
         /// </summary>
         private void SendAndReceive()
@@ -181,6 +182,8 @@ namespace Tsuzuri.Office
                 var started = OutlookBridge.SendAndReceive(15000, out problem);
                 dispatcher.BeginInvoke(new Action(() =>
                 {
+                    // 送受信の結果を待たずに、今の Outlook の状態を読み直す（フォルダの一覧と、開いているフォルダのメール）
+                    if (!_reading) Refresh(true);
                     if (!started)
                     {
                         done();
@@ -209,6 +212,7 @@ namespace Tsuzuri.Office
             {
                 done();
                 View.Notice("送受信を始められませんでした");
+                if (!_reading) Refresh(true);
             });
         }
 

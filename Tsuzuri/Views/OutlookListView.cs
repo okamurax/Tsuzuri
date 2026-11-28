@@ -88,10 +88,7 @@ namespace Tsuzuri.Views
         /// <summary>一覧の何もない所を押した（選んでいるものを全部外す）。</summary>
         public event Action EmptyClicked;
 
-        /// <summary>「更新」を押した。</summary>
-        public event Action RefreshRequested;
-
-        /// <summary>「送受信」を押した（Outlook の「すべて送受信」を始める）。</summary>
+        /// <summary>「最新にする」を押した（Outlook の「すべて送受信」を始め、フォルダとメールを読み直す）。</summary>
         public event Action SendReceiveRequested;
 
         /// <summary>一番下の「Outlook で AI にいつも伝えること」を押した（メモ帳で開く。OfficeNotes）。</summary>
@@ -107,27 +104,11 @@ namespace Tsuzuri.Views
                 Foreground = Brush("SidebarText"),
                 VerticalAlignment = VerticalAlignment.Center,
             };
-            var refresh = new Button
-            {
-                Content = "",
-                FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"),
-                FontSize = 12,
-                Padding = new Thickness(6, 2, 6, 2),
-                Focusable = false,
-                VerticalAlignment = VerticalAlignment.Center,
-                ToolTip = "Outlook のフォルダの一覧を読み直す（開いているフォルダのメールも）",
-            };
             var style = Application.Current != null ? Application.Current.TryFindResource("ToolButton") as Style : null;
-            if (style != null) refresh.Style = style;
-            refresh.Click += delegate
-            {
-                var requested = RefreshRequested;
-                if (requested != null) requested();
-            };
-            // 「送受信」（2026-11-27。利用者の判断）。「更新」と同じ矢印の形の字だと見分けにくいので、字で書く
+            // 「最新にする」（2026-11-28。利用者の判断。前は「送受信」と「更新」の2つのボタンだった）: 送受信を始め、フォルダの一覧と開いているフォルダのメールを読み直す
             var sync = new Button
             {
-                Content = "送受信",
+                Content = SyncLabel,
                 FontSize = 12,
                 Padding = new Thickness(6, 2, 6, 2),
                 Margin = new Thickness(0, 0, 2, 0),
@@ -145,7 +126,6 @@ namespace Tsuzuri.Views
 
             var buttons = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
             buttons.Children.Add(sync);
-            buttons.Children.Add(refresh);
             DockPanel.SetDock(buttons, Dock.Right);
 
             var head = new DockPanel { Margin = new Thickness(12, 0, 6, 0), Height = 28 };
@@ -193,21 +173,23 @@ namespace Tsuzuri.Views
             };
             Children.Add(_scroll);
 
-            ShowNote("押すと読みます（「更新」）");
+            ShowNote("押すと読みます（「最新にする」）");
         }
 
         private DockPanel _head;
         private StackPanel _refresh;
         private Button _sync;
 
-        private const string SyncTip = "Outlook の「すべて送受信」（F9 と同じ）。送信トレイのメールも送られる。\n送受信は Outlook の裏で進むので、少しおいて開いているフォルダのメールを読み直す";
+        private const string SyncLabel = "最新にする";
 
-        /// <summary>送受信の最中か（ボタンを押せなくし、そのことを出す）。</summary>
+        private const string SyncTip = "Outlook の「すべて送受信」（F9 と同じ。送信トレイのメールも送られる）を始め、フォルダの一覧（作った・名前を変えたフォルダ、未読の数）と開いているフォルダのメールを読み直す。\n送受信は Outlook の裏で進むので、少しおいてもう一度読み直す";
+
+        /// <summary>最新にしている最中か（ボタンを押せなくし、そのことを出す）。</summary>
         public void SetSyncing(bool syncing)
         {
             _sync.IsEnabled = !syncing;
-            _sync.Content = syncing ? "送受信中…" : "送受信";
-            _sync.ToolTip = syncing ? "送受信を始めました。少しおいて、開いているフォルダのメールを読み直します" : SyncTip;
+            _sync.Content = syncing ? "読み直し中…" : SyncLabel;
+            _sync.ToolTip = syncing ? "送受信を始め、読み直しています。少しおいて、もう一度読み直します" : SyncTip;
         }
 
         private TextBlock _notes;
@@ -220,7 +202,7 @@ namespace Tsuzuri.Views
         }
 
         /// <summary>
-        /// 見出しの段（題と「送受信」「更新」）を外し、「送受信」「更新」のボタンの並びを返す（OfficeTabs がタブの段に置く。2026-11-26。Excel と Outlook をタブで切り替えるため）。
+        /// 見出しの段（題と「最新にする」）を外し、「最新にする」のボタンの並びを返す（OfficeTabs がタブの段に置く。2026-11-26。Excel と Outlook をタブで切り替えるため）。
         /// </summary>
         public FrameworkElement DetachHead()
         {
@@ -542,7 +524,7 @@ namespace Tsuzuri.Views
             var content = (DockPanel)row.Child;
             DockPanel.SetDock(arrow, Dock.Left);
             content.Children.Insert(0, arrow);
-            // 未読があれば、名前を太字にし、行の右に数を出す（2026-11-28。利用者の希望。数は「更新」・送受信のあとに読み直し、画面でメールを開いて既読にしたら減らす）
+            // 未読があれば、名前を太字にし、行の右に数を出す（2026-11-28。利用者の希望。数は「最新にする」で読み直し、画面でメールを開いて既読にしたら減らす）
             var count = new TextBlock
             {
                 FontSize = 12,

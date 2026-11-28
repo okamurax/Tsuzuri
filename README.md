@@ -212,12 +212,12 @@ COM のエクスプローラの「メール」のタブで、IMAP のメール�
 {
   "store": "",
   "accounts": [
-    { "name": "mysite", "host": "mail.example.com", "port": 993, "security": "ssl", "user": "me@example.com" }
+    { "host": "mail.example.com", "port": 993, "security": "ssl", "user": "me@example.com" }
   ]
 }
 ```
 
-`security` は `ssl`（993）・`starttls`（143）・`auto`。`store` を空にすると既定の場所に貯めます。パスワードは `mail.json` に書かず、初めてつなぐときに尋ねて、exe の隣の `mail-password-<名前>.dat` に DPAPI で暗号にして置きます（ログインではねられたら消して、尋ね直す）。
+`security` は `ssl`（993）・`starttls`（143）・`auto`。`store` を空にすると既定の場所に貯めます。アカウントの見出しには `user` をそのまま出します。パスワードは `mail.json` に書かず、初めてつなぐときに尋ねて、exe の隣の `mail-password-<ユーザー>.dat` に DPAPI で暗号にして置きます（ログインではねられたら消して、尋ね直す）。
 **`mail.json`・`mail-password-*.dat` は人に渡したりリポジトリに入れたりしないでください**（`.gitignore` で除いてあります）。
 
 ---
@@ -286,7 +286,7 @@ Windows で `powershell -NoProfile -ExecutionPolicy Bypass -File tools\excel-gua
 | `google-token.dat` | Google のログインの更新用の鍵（DPAPI で暗号）。初めて送ったときに作る |
 | `google-calendar.json` | Google に作った「Tsuzuri」カレンダーの ID と、最後に送った日。初めて送ったときに作る |
 | `mail.json` | 自前のメーラーのつなぐ先（IMAP のサーバー・ポート・暗号・ユーザー）と貯める場所。使うときだけ自分で書く |
-| `mail-password-<名前>.dat` | 自前のメーラーのパスワード（DPAPI で暗号）。初めてつなぐときに尋ねて作る |
+| `mail-password-<ユーザー>.dat` | 自前のメーラーのパスワード（DPAPI で暗号）。初めてつなぐときに尋ねて作る |
 | `ssh/` | AI の欄から SSH でつなぐ接続先の一覧 `config.txt` と鍵。使うときだけ自分で置く（Tsuzuri が `%LOCALAPPDATA%\Tsuzuri\ssh` に写して使う） |
 
 利用者ごとのもの: `%LOCALAPPDATA%\Tsuzuri\excel-notes.txt`・`outlook-notes.txt` は、Excel・Outlook の一覧の一番下の「Excel で AI にいつも伝えること」「Outlook で AI にいつも伝えること」で書くメモです（利用者ごとの前提なので exe の隣ではなくここに置き、アプリのフォルダを写し替えても残ります）。同じ所の `outlook-closed-stores.txt` は、Outlook の一覧で閉じたメールボックスの名前を、`outlook-store-order.txt` はメールボックスの見出しをドラッグして変えた並びを、`outlook-bookmarks.json` は星を付けたメールを覚えておくファイルです。

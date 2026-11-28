@@ -451,28 +451,57 @@ namespace Tsuzuri
                 {
                     _cloakWatch.Stop();
                     _cloakWatch = null;
+                    Microsoft.Win32.SystemEvents.DisplaySettingsChanged -= DisplayChanged;
                     return;
                 }
-
-                var fixedCount = 0;
-                foreach (var window in OpenWindows.ToList())
-                {
-                    if (!window._cloaked || !window.IsVisible) continue;
-
-                    var handle = new WindowInteropHelper(window).Handle;
-                    int cloaked;
-                    if (handle == IntPtr.Zero || DwmGetWindowAttribute(handle, DwmaCloaked, out cloaked, sizeof(int)) != 0) continue;
-                    if (cloaked != 0) continue;
-
-                    window.SetCloaked(true);
-                    fixedCount++;
-                }
-
-                if (fixedCount == 0) return;
-                var front = FrontWindow();
-                if (front != null) front.Status("隠していた画面が " + fixedCount + " つ見えていたので、隠し直しました");
+                RecheckCloaks();
             };
             _cloakWatch.Start();
+            // 画面の構成が変わったら（Parallels のコヒーレンスと窓の表示の切り替え・解像度・つなぐ画面）、2 秒を待たずに確かめる（外れる原因の候補の一つ）
+            Microsoft.Win32.SystemEvents.DisplaySettingsChanged += DisplayChanged;
+        }
+
+        private static void DisplayChanged(object sender, EventArgs e)
+        {
+            // 知らせは別のスレッドから来ることがあるので、画面のスレッドで確かめる
+            var application = Application.Current;
+            if (application != null) application.Dispatcher.BeginInvoke(new Action(RecheckCloaks), DispatcherPriority.Background);
+        }
+
+        /// <summary>
+        /// 前に出ている画面のほかは、隠れているべき（2026-11-28。11-17 と同じく、Windows の側で別々の位置の画面が4つ見えていた。利用者の報告）。
+        /// 前の版は「隠しているつもり」（_cloaked）の画面だけを確かめていたので、Tsuzuri が見せたつもりのまま残った画面（ダイアログを出していた間に切り替えた画面など）は、
+        /// 誰も隠し直さなかった。今は、前の画面とダイアログを出している画面のほかの、出ている画面を全部確かめ、
+        /// 見せたつもりで残っていた（Tsuzuri の側の隠し忘れ）か、隠したのに見えている（Windows の側で外れた）なら隠し直し、下端に知らせる（どちらかも書く。いつ起きるかを突き止めるため）。
+        /// 前の画面が分からない（どれも見えていない）ときは何もしない（全部を隠さないように）。
+        /// </summary>
+        private static void RecheckCloaks()
+        {
+            var front = FrontWindow();
+            if (front == null) return;
+            var stale = 0;
+            var lost = 0;
+            foreach (var window in OpenWindows.ToList())
+            {
+                if (ReferenceEquals(window, front) || !window.IsVisible || window.IsShowingDialog()) continue;
+                if (!window._cloaked)
+                {
+                    window.SetCloaked(true);
+                    stale++;
+                    continue;
+                }
+                var handle = new WindowInteropHelper(window).Handle;
+                int cloaked;
+                if (handle == IntPtr.Zero || DwmGetWindowAttribute(handle, DwmaCloaked, out cloaked, sizeof(int)) != 0) continue;
+                if (cloaked != 0) continue;
+                window.SetCloaked(true);
+                lost++;
+            }
+            if (stale + lost == 0) return;
+            front.Status("隠していた画面が " + (stale + lost) + " つ見えていたので、隠し直しました（"
+                         + (lost > 0 ? "Windows の側で外れていた " + lost : string.Empty)
+                         + (lost > 0 && stale > 0 ? "・" : string.Empty)
+                         + (stale > 0 ? "見せたまま残っていた " + stale : string.Empty) + "）");
         }
 
         private static DispatcherTimer _cloakWatch;

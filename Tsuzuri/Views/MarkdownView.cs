@@ -1740,7 +1740,7 @@ namespace Tsuzuri.Views
 
             if (TableModel.InContainer(Document.GetText(start)))
             {
-                MessageBox.Show(window, "リストや引用の中の表は、表エディタでは開けません（書き戻すとリストや引用から外れるため）。" + Environment.NewLine +
+                Tsuzuri.Views.Dialog.Show(window, "リストや引用の中の表は、表エディタでは開けません（書き戻すとリストや引用から外れるため）。" + Environment.NewLine +
                     "行番号を押して、生の Markdown で直してください。", "表エディタ", MessageBoxButton.OK, MessageBoxImage.Information);
                 return;
             }
@@ -1751,7 +1751,7 @@ namespace Tsuzuri.Views
             // 見出し行より多いセルがある行は、表エディタに渡すとはみ出した分が消える。開く前に知らせて選ばせる（2026-10-27）。
             if (model.ExtraCellRows > 0)
             {
-                var answer = MessageBox.Show(window,
+                var answer = Tsuzuri.Views.Dialog.Show(window,
                     "この表には、見出し行より多いセルがある行が " + model.ExtraCellRows + " 行あります（はみ出したセルは表として表示されていません）。" + Environment.NewLine +
                     "表エディタで開いて保存すると、はみ出したセルは消えます。" + Environment.NewLine + Environment.NewLine +
                     "残したいときは「いいえ」を押し、行番号を押して生の Markdown で見出し行に列を足してください。" + Environment.NewLine + Environment.NewLine +
@@ -1767,7 +1767,7 @@ namespace Tsuzuri.Views
             }
             catch (Exception ex)
             {
-                MessageBox.Show(window, "表エディタでエラーが起きました。表は変えていません。" + Environment.NewLine + Environment.NewLine + ex,
+                Tsuzuri.Views.Dialog.Show(window, "表エディタでエラーが起きました。表は変えていません。" + Environment.NewLine + Environment.NewLine + ex,
                     "表エディタ", MessageBoxButton.OK, MessageBoxImage.Warning);
                 return;
             }
@@ -1789,7 +1789,7 @@ namespace Tsuzuri.Views
 
             var markdown = model.Serialize(NewLine);
             try { Clipboard.SetText(markdown); } catch (Exception) { }
-            MessageBox.Show(window, "表エディタを開いている間に、表が変わっていたため、反映しませんでした。" + Environment.NewLine +
+            Tsuzuri.Views.Dialog.Show(window, "表エディタを開いている間に、表が変わっていたため、反映しませんでした。" + Environment.NewLine +
                 "編集した表はクリップボードに入れたので、貼り付けて使えます。", "表エディタ",
                 MessageBoxButton.OK, MessageBoxImage.Warning);
         }
@@ -3495,7 +3495,7 @@ namespace Tsuzuri.Views
             text.Append("ほかのページへ移ると、Ctrl+Z では戻せなくなります。").AppendLine();
             text.Append("置き換えますか？");
 
-            var answer = MessageBox.Show(Window.GetWindow(this), text.ToString(), "置換",
+            var answer = Tsuzuri.Views.Dialog.Show(Window.GetWindow(this), text.ToString(), "置換",
                 MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No);
             return answer == MessageBoxResult.Yes;
         }

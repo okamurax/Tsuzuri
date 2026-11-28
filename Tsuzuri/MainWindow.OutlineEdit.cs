@@ -77,7 +77,7 @@ namespace Tsuzuri
             MessageBoxResult answer;
             try
             {
-                answer = MessageBox.Show(this,
+                answer = Tsuzuri.Views.Dialog.Show(this,
                     "「" + node.Text + "」を削除しますか？" + Environment.NewLine + Environment.NewLine +
                     "見出しと、その中身（小見出しも含む）が本文から消えます。" + Environment.NewLine +
                     "消した直後なら、エディタの元に戻す（Ctrl+Z）で戻せます。",
@@ -95,7 +95,7 @@ namespace Tsuzuri
                 || !string.Equals(view.PageId ?? string.Empty, pageId, StringComparison.Ordinal)
                 || !string.Equals(view.Text, before, StringComparison.Ordinal))
             {
-                MessageBox.Show(this,
+                Tsuzuri.Views.Dialog.Show(this,
                     "確かめている間に本文が変わった（外での書き換えの読み直しなど）ため、「" + node.Text + "」は削除しませんでした。" + Environment.NewLine +
                     "アウトラインで見出しを確かめてから、もう一度やり直してください。",
                     "見出しの削除", MessageBoxButton.OK, MessageBoxImage.Information);

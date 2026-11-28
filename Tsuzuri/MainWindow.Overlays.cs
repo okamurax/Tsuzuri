@@ -204,7 +204,7 @@ namespace Tsuzuri
             {
             }
 
-            MessageBox.Show(this,
+            Tsuzuri.Views.Dialog.Show(this,
                 "このページはファイルから消えています（元に戻す・やり直すなどで）。" + Environment.NewLine +
                 "これ以上は打てません。画面の内容は保存されないので、" +
                 (path != null

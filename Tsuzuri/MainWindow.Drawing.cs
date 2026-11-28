@@ -99,7 +99,7 @@ namespace Tsuzuri
             var view = DrawingEditor.DrawingEditorView.Create(json, out refusal);
             if (view == null)
             {
-                MessageBox.Show(this, refusal, "図エディタ", MessageBoxButton.OK, MessageBoxImage.Warning);
+                Tsuzuri.Views.Dialog.Show(this, refusal, "図エディタ", MessageBoxButton.OK, MessageBoxImage.Warning);
                 return;
             }
 
@@ -115,7 +115,7 @@ namespace Tsuzuri
                 }
                 catch (Exception ex)
                 {
-                    MessageBox.Show(this, "図のファイルを読めませんでした。図は変えていません。" + Environment.NewLine + Environment.NewLine + ex.Message,
+                    Tsuzuri.Views.Dialog.Show(this, "図のファイルを読めませんでした。図は変えていません。" + Environment.NewLine + Environment.NewLine + ex.Message,
                         "図エディタ", MessageBoxButton.OK, MessageBoxImage.Warning);
                     return;
                 }
@@ -157,7 +157,7 @@ namespace Tsuzuri
             if (session != _drawing) return false;
             if (ReloadDrawingIfChanged())
             {
-                MessageBox.Show(this,
+                Tsuzuri.Views.Dialog.Show(this,
                     "保存する前に、この図のファイルがほかで（AI など）書き換わっていたので、図エディタに読み込みました。" + Environment.NewLine +
                     "読み込む前の図には Ctrl+Z で戻せます。確かめてから、もう一度保存してください。",
                     "図エディタ", MessageBoxButton.OK, MessageBoxImage.Information);
@@ -167,7 +167,7 @@ namespace Tsuzuri
             if (DrawingFileUnreadable(session) && !(session.IsNew && session.KnownStamp == DateTime.MinValue))
             {
                 var stamp = session.UnreadableStamp;
-                if (MessageBox.Show(this,
+                if (Tsuzuri.Views.Dialog.Show(this,
                         "この図のファイルは、ほかで（AI など）書き換わっていて、図エディタに読み込めません（" + session.UnreadableReason + "）。" + Environment.NewLine +
                         "図エディタの図で上書きすると、その書き換えは消えます。上書きして保存しますか？",
                         "図エディタ", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes)
@@ -239,7 +239,7 @@ namespace Tsuzuri
 
                 if (!session.Wrote && LastWriteOf(session.JsonPath) == session.OriginalStamp) return false;   // 開いてから誰も書いていない
                 if (DrawingFileUnreadable(session)
-                    && MessageBox.Show(this,
+                    && Tsuzuri.Views.Dialog.Show(this,
                         "この図のファイルは、ほかで（AI など）書き換わっていて、図エディタに読み込めません（" + session.UnreadableReason + "）。" + Environment.NewLine +
                         "保存せずに閉じるので図を開く前に戻しますか？ 戻すと、その書き換えは消えます（「いいえ」なら .json は書き換わったまま残し、画像だけ開く前に戻します）。",
                         "図エディタ", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes)
@@ -257,7 +257,7 @@ namespace Tsuzuri
             }
             catch (Exception ex)
             {
-                MessageBox.Show(this, "図を開く前の形に戻せませんでした。ファイルは AI に渡した・AI が書き換えたときのままです。" + Environment.NewLine + Environment.NewLine +
+                Tsuzuri.Views.Dialog.Show(this, "図を開く前の形に戻せませんでした。ファイルは AI に渡した・AI が書き換えたときのままです。" + Environment.NewLine + Environment.NewLine +
                     session.JsonPath + Environment.NewLine + ex.Message, "図エディタ", MessageBoxButton.OK, MessageBoxImage.Warning);
                 return false;
             }

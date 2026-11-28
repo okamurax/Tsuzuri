@@ -50,8 +50,8 @@ namespace Tsuzuri.Views
         private readonly TextBox _body = new TextBox { AcceptsReturn = true, AcceptsTab = true, TextWrapping = TextWrapping.Wrap, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, FontFamily = new FontFamily("Consolas, Meiryo, Yu Gothic UI"), FontSize = 13, Padding = new Thickness(4) };
         private readonly WrapPanel _files = new WrapPanel { Margin = new Thickness(0, 4, 0, 4) };
         private readonly TextBlock _status = new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0) };
-        private readonly Button _send = new Button { Content = "送る", MinWidth = 90, Margin = new Thickness(0, 0, 8, 0), Padding = new Thickness(8, 3, 8, 3) };
-        private readonly Button _save = new Button { Content = "下書きに保存", MinWidth = 110, Margin = new Thickness(0, 0, 8, 0), Padding = new Thickness(8, 3, 8, 3) };
+        private readonly Button _send = new Button { Content = "送る", Margin = new Thickness(8, 0, 0, 0) };
+        private readonly Button _save = new Button { Content = "下書きに保存", Margin = new Thickness(8, 0, 0, 0) };
         private readonly List<string> _paths = new List<string>();
         private readonly List<MimeEntity> _entities;
         private readonly List<string> _accountNames;
@@ -71,6 +71,7 @@ namespace Tsuzuri.Views
             Width = 760;
             Height = 640;
             WindowStartupLocation = WindowStartupLocation.CenterOwner;
+            DarkUi.Prepare(this);
 
             _accountNames = accounts.Select(account => account.Name).ToList();
             foreach (var account in accounts) _account.Items.Add(account.Name + "（" + account.Address + "）");
@@ -82,7 +83,7 @@ namespace Tsuzuri.Views
             _subject.Text = draft.Subject;
             _body.Text = draft.Body;
 
-            var grid = new Grid { Margin = new Thickness(12) };
+            var grid = new Grid { Margin = new Thickness(16) };
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             grid.ColumnDefinitions.Add(new ColumnDefinition());
             var rows = new[] { "差出人", "宛先", "CC", "BCC", "件名" };
@@ -90,10 +91,11 @@ namespace Tsuzuri.Views
             for (var i = 0; i < rows.Length; i++)
             {
                 grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-                var label = new TextBlock { Text = rows[i], VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 2, 10, 2) };
+                var label = new TextBlock { Text = rows[i], VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 3, 12, 3), Foreground = DarkUi.Res("TextMuted") };
                 Grid.SetRow(label, i);
                 grid.Children.Add(label);
-                fields[i].Margin = new Thickness(0, 2, 0, 2);
+                fields[i].Margin = new Thickness(0, 3, 0, 3);
+                fields[i].MinHeight = 30;
                 Grid.SetRow(fields[i], i);
                 Grid.SetColumn(fields[i], 1);
                 grid.Children.Add(fields[i]);
@@ -101,7 +103,7 @@ namespace Tsuzuri.Views
             _to.ToolTip = _cc.ToolTip = _bcc.ToolTip = "アドレスを「,」で区切って並べる（名前 <address@example.com> の形でもよい）";
 
             grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            var attach = new Button { Content = "添付する…", Padding = new Thickness(8, 2, 8, 2), Margin = new Thickness(0, 0, 8, 0), VerticalAlignment = VerticalAlignment.Top };
+            var attach = new Button { Content = "添付する…", Margin = new Thickness(0, 0, 10, 0), VerticalAlignment = VerticalAlignment.Top };
             attach.Click += delegate { PickFiles(); };
             var attachRow = new DockPanel { Margin = new Thickness(0, 4, 0, 0) };
             DockPanel.SetDock(attach, Dock.Left);
@@ -118,14 +120,19 @@ namespace Tsuzuri.Views
             grid.Children.Add(_body);
 
             grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            var close = new Button { Content = "閉じる", MinWidth = 80, Padding = new Thickness(8, 3, 8, 3) };
+            var close = new Button { Content = "閉じる" };
             close.Click += delegate { Close(); };
             _send.Click += delegate { Request(SendRequested); };
             _save.Click += delegate { Request(SaveRequested); };
-            var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 8, 0, 0) };
-            buttons.Children.Add(_send);
-            buttons.Children.Add(_save);
+            // 「送る」だけ青くする（Enter で送らないよう、IsDefault にはしない）
+            _send.Background = DarkUi.Res("AccentBrush");
+            _send.BorderBrush = DarkUi.Res("AccentBrush");
+            _send.Foreground = Brushes.White;
+            _send.FontWeight = FontWeights.SemiBold;
+            var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 10, 0, 0) };
             buttons.Children.Add(close);
+            buttons.Children.Add(_save);
+            buttons.Children.Add(_send);
             var bottom = new DockPanel();
             DockPanel.SetDock(buttons, Dock.Right);
             bottom.Children.Add(buttons);
@@ -173,7 +180,7 @@ namespace Tsuzuri.Views
                     return;
                 }
                 if (_body.Text == draft.Body && _to.Text == draft.To && _subject.Text == draft.Subject && _paths.Count == 0) return;
-                var answer = MessageBox.Show(this, "書いたメールを捨てて閉じますか？（残すなら「いいえ」で戻り、「下書きに保存」を押す）", "メール", MessageBoxButton.YesNo, MessageBoxImage.Question);
+                var answer = Tsuzuri.Views.Dialog.Show(this, "書いたメールを捨てて閉じますか？（残すなら「いいえ」で戻り、「下書きに保存」を押す）", "メール", MessageBoxButton.YesNo, MessageBoxImage.Question);
                 if (answer != MessageBoxResult.Yes) e.Cancel = true;
             };
             Loaded += delegate

@@ -299,7 +299,7 @@ namespace Tsuzuri
                 list.Append(page.Id).Append("　").Append(PageName(page.Text)).Append(Environment.NewLine);
             }
 
-            var answer = MessageBox.Show(this,
+            var answer = Tsuzuri.Views.Dialog.Show(this,
                 "ファイルからリンクされていないページが " + pages.Count + " 件あります。" + Environment.NewLine +
                 Environment.NewLine + list +
                 Environment.NewLine + "残す場合は、ファイルから辿れるページに [名前](#p1) の形でリンクを書いてください。" +
@@ -307,7 +307,7 @@ namespace Tsuzuri
                 "孤立ページ", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No);
             if (answer != MessageBoxResult.Yes) return;
 
-            answer = MessageBox.Show(this,
+            answer = Tsuzuri.Views.Dialog.Show(this,
                 "孤立ページ " + pages.Count + " 件を削除します。" + Environment.NewLine +
                 "元に戻す（Ctrl+Z）では戻せません。保存しないで閉じれば戻ります。" + Environment.NewLine +
                 Environment.NewLine + "本当に削除しますか？",
@@ -374,7 +374,7 @@ namespace Tsuzuri
 
             var permanent = FilerView.IsNetworkPath(folder);
 
-            var answer = MessageBox.Show(this,
+            var answer = Tsuzuri.Views.Dialog.Show(this,
                 "本文から参照されていない添付が " + files.Count + " 件あります（" + Path.GetFileName(folder) + " フォルダ）。" + Environment.NewLine +
                 Environment.NewLine + list +
                 Environment.NewLine + "残す場合は、本文にリンクを書いてください。" +
@@ -385,7 +385,7 @@ namespace Tsuzuri
 
             if (permanent)
             {
-                answer = MessageBox.Show(this,
+                answer = Tsuzuri.Views.Dialog.Show(this,
                     "添付 " + files.Count + " 件を削除します。" + Environment.NewLine +
                     "ネットワーク上の場所のため、ごみ箱に入らず、元に戻せません。" + Environment.NewLine +
                     Environment.NewLine + "本当に削除しますか？",
@@ -407,7 +407,7 @@ namespace Tsuzuri
 
                 if (document.IsChangedOnDisk)
                 {
-                    MessageBox.Show(this,
+                    Tsuzuri.Views.Dialog.Show(this,
                         "確かめている間に、ファイルが外部で書き換えられました。新しい本文から添付が参照されているかもしれないので、削除をやめました。" + Environment.NewLine +
                         "保存または読み直してから、もう一度やり直してください。",
                         "未参照の添付", MessageBoxButton.OK, MessageBoxImage.Information);
@@ -427,7 +427,7 @@ namespace Tsuzuri
             {
                 files = files.Where(file => still.Contains(file, StringComparer.OrdinalIgnoreCase)).ToList();
 
-                MessageBox.Show(this,
+                Tsuzuri.Views.Dialog.Show(this,
                     "確かめている間に、次のファイルは本文から参照されるようになったため、削除しません。" + Environment.NewLine +
                     Environment.NewLine + string.Join(Environment.NewLine, skipped.Take(Shown).Select(file => Path.GetFileName(file)).ToArray()) +
                     (skipped.Count > Shown ? Environment.NewLine + "ほか " + (skipped.Count - Shown) + " 件" : string.Empty) +
@@ -461,7 +461,7 @@ namespace Tsuzuri
 
             if (failed.Count > 0)
             {
-                MessageBox.Show(this,
+                Tsuzuri.Views.Dialog.Show(this,
                     removed + " 件を" + (permanent ? "削除" : "ごみ箱に移") + "しましたが、次のファイルはできませんでした。" + Environment.NewLine +
                     Environment.NewLine + string.Join(Environment.NewLine, failed),
                     "未参照の添付", MessageBoxButton.OK, MessageBoxImage.Warning);
@@ -491,7 +491,7 @@ namespace Tsuzuri
                 var changed = confirmed.Where(page => !pages.Contains(page))
                     .Select(page => "・" + page.Id + "　" + PageName(page.Text ?? string.Empty)).ToArray();
 
-                MessageBox.Show(this,
+                Tsuzuri.Views.Dialog.Show(this,
                     "確かめている間に、次のページはリンクされた・読み直しで入れ替わったため、削除しません。" + Environment.NewLine +
                     Environment.NewLine + string.Join(Environment.NewLine, changed) +
                     (pages.Count > 0 ? Environment.NewLine + Environment.NewLine + "残りの " + pages.Count + " 件は削除します。" : string.Empty),
@@ -538,7 +538,7 @@ namespace Tsuzuri
             var remaining = StillOrphaned(document, pages);
             if (remaining.Count < pages.Count)
             {
-                MessageBox.Show(this,
+                Tsuzuri.Views.Dialog.Show(this,
                     "ページを閉じている間に、削除しようとしたページの一部がリンクされた・読み直しで入れ替わったため、そのページは削除しません。",
                     "孤立ページの削除", MessageBoxButton.OK, MessageBoxImage.Information);
 
@@ -653,7 +653,7 @@ namespace Tsuzuri
             }
             catch (Exception ex)
             {
-                MessageBox.Show(this, "作成できませんでした。" + Environment.NewLine + ex.Message,
+                Tsuzuri.Views.Dialog.Show(this, "作成できませんでした。" + Environment.NewLine + ex.Message,
                     "エラー", MessageBoxButton.OK, MessageBoxImage.Warning);
                 return false;
             }
@@ -745,7 +745,7 @@ namespace Tsuzuri
                 var sizes = "ディスク " + (disk >= 0 ? disk.ToString("N0") + " 文字" : "（読めません）") +
                             " → 画面 " + document.TextLength.ToString("N0") + " 文字";
 
-                var answer = MessageBox.Show(this,
+                var answer = Tsuzuri.Views.Dialog.Show(this,
                     "「" + Path.GetFileName(document.FilePath) + "」は、開いたあとに外部（AI など）で変更されています。" + Environment.NewLine +
                     Environment.NewLine + sizes + Environment.NewLine +
                     Environment.NewLine + "上書きすると、外部での変更は失われます。上書き保存しますか？" + Environment.NewLine +
@@ -785,7 +785,7 @@ namespace Tsuzuri
         /// </summary>
         private void OfferRecoveryCopy(PageDocument document, string reason)
         {
-            var answer = MessageBox.Show(this,
+            var answer = Tsuzuri.Views.Dialog.Show(this,
                 reason + Environment.NewLine + Environment.NewLine +
                 "今の画面の内容を、別名（" + Path.GetFileNameWithoutExtension(document.FilePath) + ".recovered-日時.md）で書き出しておきますか？" + Environment.NewLine +
                 "元のファイルは書き換えません。編集は画面に残ります。",
@@ -804,12 +804,12 @@ namespace Tsuzuri
 
             if (path == null)
             {
-                MessageBox.Show(this, "別名でも書き出せませんでした。編集は画面に残っています。", "別名で書き出す",
+                Tsuzuri.Views.Dialog.Show(this, "別名でも書き出せませんでした。編集は画面に残っています。", "別名で書き出す",
                     MessageBoxButton.OK, MessageBoxImage.Warning);
                 return;
             }
 
-            MessageBox.Show(this, "画面の内容を書き出しました。" + Environment.NewLine + Environment.NewLine + path,
+            Tsuzuri.Views.Dialog.Show(this, "画面の内容を書き出しました。" + Environment.NewLine + Environment.NewLine + path,
                 "別名で書き出す", MessageBoxButton.OK, MessageBoxImage.Information);
         }
 
@@ -843,7 +843,7 @@ namespace Tsuzuri
 
             var names = string.Join(Environment.NewLine, leaving.Select(document => "・" + Path.GetFileName(document.FilePath)).ToArray());
             ShowBeforeAsking();
-            var answer = MessageBox.Show(this,
+            var answer = Tsuzuri.Views.Dialog.Show(this,
                 "次のファイルに、保存していない変更があります。" + Environment.NewLine + Environment.NewLine + names +
                 Environment.NewLine + Environment.NewLine + "保存しますか？",
                 "保存していない変更", MessageBoxButton.YesNoCancel, MessageBoxImage.Question, MessageBoxResult.Yes);

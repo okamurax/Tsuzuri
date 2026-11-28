@@ -221,7 +221,7 @@ namespace Tsuzuri
             }
             catch (Exception ex)
             {
-                MessageBox.Show(this, "開けませんでした。" + Environment.NewLine + path + Environment.NewLine + ex.Message,
+                Tsuzuri.Views.Dialog.Show(this, "開けませんでした。" + Environment.NewLine + path + Environment.NewLine + ex.Message,
                     "エラー", MessageBoxButton.OK, MessageBoxImage.Warning);
                 return false;
             }
@@ -229,7 +229,7 @@ namespace Tsuzuri
             var folder = Attachments.FolderOf(path);
             if (!Directory.Exists(folder) && !Attachments.IsBare(path))   // AI の欄から開いた文書は作らない（2026-11-08）
             {
-                var answer = MessageBox.Show(this,
+                var answer = Tsuzuri.Views.Dialog.Show(this,
                     "このファイルの " + Path.GetFileName(folder) + " フォルダがありません。" + Environment.NewLine +
                     "添付・カーソルの位置・見出しのブックマークを置くフォルダです。作らなければ、このファイルは開きません。" +
                     Environment.NewLine + Environment.NewLine + "作成して開きますか？" + Environment.NewLine + path,
@@ -243,7 +243,7 @@ namespace Tsuzuri
                 }
                 catch (Exception ex)
                 {
-                    MessageBox.Show(this, "フォルダを作成できなかったため、開きませんでした。" + Environment.NewLine + ex.Message,
+                    Tsuzuri.Views.Dialog.Show(this, "フォルダを作成できなかったため、開きませんでした。" + Environment.NewLine + ex.Message,
                         "エラー", MessageBoxButton.OK, MessageBoxImage.Warning);
                     return false;
                 }
@@ -339,7 +339,7 @@ namespace Tsuzuri
             catch (Exception ex)
             {
                 state = null;
-                MessageBox.Show(this,
+                Tsuzuri.Views.Dialog.Show(this,
                     "状態のファイル（state.json）を読めないため、開きませんでした。直すか消してから開いてください。" + Environment.NewLine +
                     DocumentState.PathOf(path) + Environment.NewLine + ex.Message,
                     "エラー", MessageBoxButton.OK, MessageBoxImage.Warning);

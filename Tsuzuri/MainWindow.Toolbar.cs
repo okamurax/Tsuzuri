@@ -437,7 +437,7 @@ namespace Tsuzuri
             }
             message.Append("図エディタは開いたままです。直してから、もう一度保存してください。");
 
-            MessageBox.Show(this, message.ToString(), "図エディタ", MessageBoxButton.OK, MessageBoxImage.Warning);
+            Tsuzuri.Views.Dialog.Show(this, message.ToString(), "図エディタ", MessageBoxButton.OK, MessageBoxImage.Warning);
             if (recovered != null) Status("図を保存できませんでした。控え: " + recovered);
             return false;
         }
@@ -746,7 +746,7 @@ namespace Tsuzuri
 
             if (!string.Equals(Path.GetExtension(target), ".docx", StringComparison.OrdinalIgnoreCase))
             {
-                MessageBox.Show(this,
+                Tsuzuri.Views.Dialog.Show(this,
                     "書き出し先には .docx のファイルを指定してください。" + Environment.NewLine +
                     "開いている Markdown ファイルには書き出せません。",
                     "書き出し", MessageBoxButton.OK, MessageBoxImage.Warning);
@@ -768,7 +768,7 @@ namespace Tsuzuri
                     ? Environment.NewLine + "書き出し先のファイルを Word で開いたままになっていませんか？"
                     : string.Empty;
 
-                MessageBox.Show(this, "書き出せませんでした。" + Environment.NewLine + ex.Message + hint,
+                Tsuzuri.Views.Dialog.Show(this, "書き出せませんでした。" + Environment.NewLine + ex.Message + hint,
                     "書き出し", MessageBoxButton.OK, MessageBoxImage.Warning);
                 return;
             }
@@ -779,7 +779,7 @@ namespace Tsuzuri
 
             Status("書き出しました: " + report.DocxPath);
 
-            var answer = MessageBox.Show(this, DescribeExport(report) + Environment.NewLine + "Word で開きますか？",
+            var answer = Tsuzuri.Views.Dialog.Show(this, DescribeExport(report) + Environment.NewLine + "Word で開きますか？",
                 "書き出し", MessageBoxButton.YesNo,
                 report.Problems.Count > 0 ? MessageBoxImage.Warning : MessageBoxImage.Information);
 

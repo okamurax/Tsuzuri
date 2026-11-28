@@ -102,7 +102,7 @@ namespace Tsuzuri
                 }
 
                 // リンク切れはソフトで管理しない方針なので、その場で作るかだけ尋ねる。
-                var answer = MessageBox.Show(this,
+                var answer = Tsuzuri.Views.Dialog.Show(this,
                     "リンク先のファイルがありません。作成しますか？" + Environment.NewLine + path,
                     "新しいファイル", MessageBoxButton.YesNo, MessageBoxImage.Question);
 

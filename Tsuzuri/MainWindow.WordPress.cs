@@ -224,7 +224,7 @@ namespace Tsuzuri
             }).ToArray());
 
             ShowBeforeAsking();
-            var answer = MessageBox.Show(this,
+            var answer = Tsuzuri.Views.Dialog.Show(this,
                 "次の WordPress の記事に、アップロードしていない変更があります。" + Environment.NewLine + Environment.NewLine + names +
                 Environment.NewLine + Environment.NewLine + "このまま閉じると、変更は捨てます（手元には残りません）。" + Environment.NewLine +
                 "アップロードするなら「キャンセル」で戻り、「WordPress」→「アップロード」を押してください。",
@@ -253,7 +253,7 @@ namespace Tsuzuri
             }
             catch (Exception ex)
             {
-                MessageBox.Show(this, "wordpress.json を読めませんでした。書き方を確かめてください。" + Environment.NewLine +
+                Tsuzuri.Views.Dialog.Show(this, "wordpress.json を読めませんでした。書き方を確かめてください。" + Environment.NewLine +
                     WordPressSettings.StorePath + Environment.NewLine + ex.Message, "WordPress", MessageBoxButton.OK, MessageBoxImage.Warning);
                 return;
             }
@@ -276,12 +276,12 @@ namespace Tsuzuri
             }
             catch (Exception ex)
             {
-                MessageBox.Show(this, "wordpress.json を作れませんでした。" + Environment.NewLine + ex.Message, "WordPress",
+                Tsuzuri.Views.Dialog.Show(this, "wordpress.json を作れませんでした。" + Environment.NewLine + ex.Message, "WordPress",
                     MessageBoxButton.OK, MessageBoxImage.Warning);
                 return;
             }
 
-            var answer = MessageBox.Show(this,
+            var answer = Tsuzuri.Views.Dialog.Show(this,
                 (missing ? "WordPress の接続先がまだありません。ひな形を作りました。" : "wordpress.json に、使える接続先がありません（ひな形のまま等）。") +
                 Environment.NewLine + Environment.NewLine +
                 "url・user・appPassword を書いてください。appPassword は WordPress の「ユーザー → プロフィール → アプリケーションパスワード」で作るものです（ログインのパスワードではありません）。" +
@@ -780,7 +780,7 @@ namespace Tsuzuri
                 if (!OpenWindows.Contains(this)) return;   // 読み込んでいる間に画面を閉じた
 
                 ShowBeforeAsking();
-                MessageBox.Show(this, "WordPress から読み込めませんでした。" + Environment.NewLine + ex.Message, "WordPress",
+                Tsuzuri.Views.Dialog.Show(this, "WordPress から読み込めませんでした。" + Environment.NewLine + ex.Message, "WordPress",
                     MessageBoxButton.OK, MessageBoxImage.Warning);
                 Status("読み込めませんでした。");
                 return;
@@ -818,7 +818,7 @@ namespace Tsuzuri
             var unclosed = source.Owner.UnclosedFence();
             if (unclosed != null)
             {
-                MessageBox.Show(this, "WordPress の記事にできませんでした。" + Environment.NewLine + Environment.NewLine + unclosed, "WordPress",
+                Tsuzuri.Views.Dialog.Show(this, "WordPress の記事にできませんでした。" + Environment.NewLine + Environment.NewLine + unclosed, "WordPress",
                     MessageBoxButton.OK, MessageBoxImage.Warning);
                 return;
             }
@@ -890,7 +890,7 @@ namespace Tsuzuri
             }
             catch (Exception ex)
             {
-                MessageBox.Show(this, "一時ファイルを作れませんでした。" + Environment.NewLine + ex.Message, "WordPress",
+                Tsuzuri.Views.Dialog.Show(this, "一時ファイルを作れませんでした。" + Environment.NewLine + ex.Message, "WordPress",
                     MessageBoxButton.OK, MessageBoxImage.Warning);
                 return false;
             }
@@ -949,7 +949,7 @@ namespace Tsuzuri
                     if (!string.IsNullOrEmpty(link.Modified) && !string.Equals(modified, link.Modified, StringComparison.Ordinal))
                     {
                         Mouse.OverrideCursor = null;
-                        var answer = MessageBox.Show(this,
+                        var answer = Tsuzuri.Views.Dialog.Show(this,
                             "この記事は、読み込んだあとに WordPress 側で更新されています（" + DateLabel(modified) + "）。" + Environment.NewLine +
                             Environment.NewLine + "上書きすると、WordPress 側での変更は失われます。上書きしますか？" + Environment.NewLine +
                             "「いいえ」ならアップロードしません（編集は画面に残ります）。",
@@ -981,7 +981,7 @@ namespace Tsuzuri
             catch (Exception ex)
             {
                 Mouse.OverrideCursor = null;
-                MessageBox.Show(this, "WordPress に反映できませんでした。" + Environment.NewLine + ex.Message + Environment.NewLine + Environment.NewLine +
+                Tsuzuri.Views.Dialog.Show(this, "WordPress に反映できませんでした。" + Environment.NewLine + ex.Message + Environment.NewLine + Environment.NewLine +
                     "編集は画面に残っています。もう一度アップロードしてください。", "WordPress",
                     MessageBoxButton.OK, MessageBoxImage.Warning);
                 return false;
@@ -1162,7 +1162,7 @@ namespace Tsuzuri
             var unclosed = view.Owner.UnclosedFence();   // 書いたファイルを開き直せるように、保存と同じく断る（2026-11-22）
             if (unclosed != null)
             {
-                MessageBox.Show(this, "手元に保存できませんでした。" + Environment.NewLine + Environment.NewLine + unclosed, "WordPress",
+                Tsuzuri.Views.Dialog.Show(this, "手元に保存できませんでした。" + Environment.NewLine + Environment.NewLine + unclosed, "WordPress",
                     MessageBoxButton.OK, MessageBoxImage.Warning);
                 return;
             }
@@ -1176,7 +1176,7 @@ namespace Tsuzuri
             }
             catch (Exception ex)
             {
-                MessageBox.Show(this, "保存できませんでした。" + Environment.NewLine + ex.Message, "WordPress",
+                Tsuzuri.Views.Dialog.Show(this, "保存できませんでした。" + Environment.NewLine + ex.Message, "WordPress",
                     MessageBoxButton.OK, MessageBoxImage.Warning);
             }
         }

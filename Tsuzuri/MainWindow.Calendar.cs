@@ -222,7 +222,7 @@ namespace Tsuzuri
             }
             catch (Exception ex)
             {
-                MessageBox.Show(this, "google.json を読めませんでした。書き方を確かめてください。" + Environment.NewLine + ex.Message, "Google へ送る",
+                Tsuzuri.Views.Dialog.Show(this, "google.json を読めませんでした。書き方を確かめてください。" + Environment.NewLine + ex.Message, "Google へ送る",
                                 MessageBoxButton.OK, MessageBoxImage.Warning);
                 return;
             }
@@ -241,13 +241,13 @@ namespace Tsuzuri
             }
             catch (Exception ex)
             {
-                MessageBox.Show(this, "予定のファイルを読めませんでした。" + Environment.NewLine + ex.Message, "Google へ送る", MessageBoxButton.OK, MessageBoxImage.Warning);
+                Tsuzuri.Views.Dialog.Show(this, "予定のファイルを読めませんでした。" + Environment.NewLine + ex.Message, "Google へ送る", MessageBoxButton.OK, MessageBoxImage.Warning);
                 return;
             }
             var today = DateTime.Today;
 
             // 押し間違えで送らないように、送る前に尋ねる（2026-11-24 利用者の希望）。ログインの前・送る前
-            if (MessageBox.Show(this,
+            if (Tsuzuri.Views.Dialog.Show(this,
                     "今日以降（前に送った日がそれより前なら、その日以降）に掛かる予定を、Google の「Tsuzuri」カレンダーへ送ります。" + Environment.NewLine +
                     "そのカレンダーの同じ範囲の予定は、送った予定に入れ替わります。送りますか？",
                     "Google へ送る", MessageBoxButton.OKCancel, MessageBoxImage.Question, MessageBoxResult.Cancel) != MessageBoxResult.OK)
@@ -262,7 +262,7 @@ namespace Tsuzuri
             {
                 Action<string> progress = message => Dispatcher.BeginInvoke(new Action(() => Status(message)));
                 Func<int, bool> confirmEmpty = count => (bool)Dispatcher.Invoke(new Func<bool>(() =>
-                    MessageBox.Show(this, "送る予定がありません（今日以降（前に送った日がそれより前なら、その日以降）に掛かる予定が無い）。" + Environment.NewLine +
+                    Tsuzuri.Views.Dialog.Show(this, "送る予定がありません（今日以降（前に送った日がそれより前なら、その日以降）に掛かる予定が無い）。" + Environment.NewLine +
                                     "Google の「Tsuzuri」カレンダーにある同じ範囲の予定 " + count + " 件を、全部消してよいですか？",
                                     "Google へ送る", MessageBoxButton.OKCancel, MessageBoxImage.Question, MessageBoxResult.Cancel) == MessageBoxResult.OK));
                 // ブラウザでのログインを待つ間は、URL を貼る窓を出す（ブラウザが Mac 側で開くと 127.0.0.1 へ戻れないため）
@@ -286,12 +286,12 @@ namespace Tsuzuri
             catch (GoogleException ex)
             {
                 Status("Google へ送れませんでした");
-                MessageBox.Show(this, ex.Message, "Google へ送る", MessageBoxButton.OK, MessageBoxImage.Warning);
+                Tsuzuri.Views.Dialog.Show(this, ex.Message, "Google へ送る", MessageBoxButton.OK, MessageBoxImage.Warning);
             }
             catch (Exception ex)
             {
                 Status("Google へ送れませんでした");
-                MessageBox.Show(this, "Google へ送れませんでした。" + Environment.NewLine + ex.Message, "Google へ送る", MessageBoxButton.OK, MessageBoxImage.Warning);
+                Tsuzuri.Views.Dialog.Show(this, "Google へ送れませんでした。" + Environment.NewLine + ex.Message, "Google へ送る", MessageBoxButton.OK, MessageBoxImage.Warning);
             }
             finally
             {
@@ -313,13 +313,13 @@ namespace Tsuzuri
         /// </summary>
         private Window ShowGooglePaste(GoogleCalendarClient client)
         {
-            var box = new TextBox { Margin = new Thickness(0, 8, 0, 8), MinWidth = 420 };
-            var ok = new Button { Content = "続ける", IsDefault = true, MinWidth = 80, Margin = new Thickness(0, 0, 8, 0) };
-            var cancel = new Button { Content = "やめる", IsCancel = true, MinWidth = 80 };
+            var box = new TextBox { Margin = new Thickness(0, 10, 0, 10), MinWidth = 420, MinHeight = 30 };
+            var ok = new Button { Content = "続ける", IsDefault = true, Margin = new Thickness(8, 0, 0, 0) };
+            var cancel = new Button { Content = "やめる", IsCancel = true };
             var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
-            buttons.Children.Add(ok);
             buttons.Children.Add(cancel);
-            var panel = new StackPanel { Margin = new Thickness(16) };
+            buttons.Children.Add(ok);
+            var panel = new StackPanel { Margin = new Thickness(22, 18, 22, 16) };
             panel.Children.Add(new TextBlock
             {
                 TextWrapping = TextWrapping.Wrap,
@@ -340,6 +340,7 @@ namespace Tsuzuri
                 WindowStartupLocation = WindowStartupLocation.CenterOwner,
                 ShowInTaskbar = false,
             };
+            Views.DarkUi.Prepare(window);   // 本体と同じ紺の見た目（2026-11-28）
             ok.Click += delegate
             {
                 if (string.IsNullOrWhiteSpace(box.Text)) return;
@@ -362,11 +363,11 @@ namespace Tsuzuri
             }
             catch (Exception ex)
             {
-                MessageBox.Show(this, "google.json を作れませんでした。" + Environment.NewLine + ex.Message, "Google へ送る", MessageBoxButton.OK, MessageBoxImage.Warning);
+                Tsuzuri.Views.Dialog.Show(this, "google.json を作れませんでした。" + Environment.NewLine + ex.Message, "Google へ送る", MessageBoxButton.OK, MessageBoxImage.Warning);
                 return;
             }
 
-            MessageBox.Show(this,
+            Tsuzuri.Views.Dialog.Show(this,
                 (missing ? "Google へ送る設定がまだありません。ひな形の google.json を作りました。" : "google.json の clientId・clientSecret が埋まっていません（ひな形のまま等）。") +
                 Environment.NewLine + Environment.NewLine +
                 "Google Cloud のプロジェクトで Google Calendar API を有効にし、OAuth クライアント（種類は「デスクトップ アプリ」）を作って、" +

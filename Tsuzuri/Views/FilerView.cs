@@ -1221,7 +1221,7 @@ namespace Tsuzuri.Views
                     ? "ネットワーク上の場所のため、ごみ箱に入らず完全に消えます。元に戻せません。"
                     : "ごみ箱に送ります。");
 
-            var answer = MessageBox.Show(Window.GetWindow(this), message, "削除",
+            var answer = Tsuzuri.Views.Dialog.Show(Window.GetWindow(this), message, "削除",
                 MessageBoxButton.YesNo, permanent ? MessageBoxImage.Warning : MessageBoxImage.Question, MessageBoxResult.No);
             if (answer != MessageBoxResult.Yes) return;
 

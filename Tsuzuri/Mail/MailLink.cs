@@ -624,7 +624,7 @@ namespace Tsuzuri.Mail
                             return;
                         }
                         // ごみ箱の中か、ごみ箱が無い: 確かめてから完全に消す
-                        var answer = MessageBox.Show(Owner(), uids.Count + " 通を完全に削除します（元に戻せません）。よろしいですか？" + (trash == null ? "\n（ごみ箱のフォルダが見つかりません。mail.json の trash に書くと、そこへ移すようになります）" : string.Empty),
+                        var answer = Tsuzuri.Views.Dialog.Show(Owner(), uids.Count + " 通を完全に削除します（元に戻せません）。よろしいですか？" + (trash == null ? "\n（ごみ箱のフォルダが見つかりません。mail.json の trash に書くと、そこへ移すようになります）" : string.Empty),
                                                      "メール", MessageBoxButton.OKCancel, MessageBoxImage.Warning);
                         if (answer != MessageBoxResult.OK) return;
                         var unread = uids.Count(item => { var mail = Item(account, folder, item); return mail != null && !mail.Seen; });
@@ -1257,7 +1257,7 @@ namespace Tsuzuri.Mail
             var target = Account(account);
             var info = FolderInfo(account, folder);
             if (target == null || info == null || info.Role != "trash") return;
-            var answer = MessageBox.Show(Owner(), account + " のごみ箱のメール" + (info.Count > 0 ? " " + info.Count + " 通" : string.Empty) + "を全部、完全に削除します（元に戻せません）。よろしいですか？",
+            var answer = Tsuzuri.Views.Dialog.Show(Owner(), account + " のごみ箱のメール" + (info.Count > 0 ? " " + info.Count + " 通" : string.Empty) + "を全部、完全に削除します（元に戻せません）。よろしいですか？",
                                          "メール", MessageBoxButton.OKCancel, MessageBoxImage.Warning);
             if (answer != MessageBoxResult.OK) return;
             MailFolderPage page;
@@ -1282,16 +1282,19 @@ namespace Tsuzuri.Mail
         /// <summary>パスワードを尋ねて覚える。入れたら true。</summary>
         private bool AskPassword(MailAccount account)
         {
-            var box = new PasswordBox { Margin = new Thickness(0, 8, 0, 12), MinWidth = 280 };
-            var ok = new Button { Content = "覚える", IsDefault = true, MinWidth = 80, Margin = new Thickness(0, 0, 8, 0) };
-            var cancel = new Button { Content = "やめる", IsCancel = true, MinWidth = 80 };
-            var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
-            buttons.Children.Add(ok);
+            var box = new PasswordBox { Margin = new Thickness(0, 10, 0, 6), MinWidth = 320, MinHeight = 30 };
+            var ok = new Button { Content = "覚える", IsDefault = true, Margin = new Thickness(8, 0, 0, 0) };
+            var cancel = new Button { Content = "やめる", IsCancel = true };
+            var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 6, 0, 0) };
             buttons.Children.Add(cancel);
-            var panel = new StackPanel { Margin = new Thickness(16) };
+            buttons.Children.Add(ok);
+            var panel = new StackPanel { Margin = new Thickness(22, 18, 22, 16) };
             panel.Children.Add(new TextBlock { Text = account.Name + "（" + account.User + " / " + account.Host + "）のパスワード", TextWrapping = TextWrapping.Wrap, MaxWidth = 360 });
             panel.Children.Add(box);
-            panel.Children.Add(new TextBlock { Text = "この Windows の利用者だけが読める形（DPAPI）で、exe の隣に覚えます", TextWrapping = TextWrapping.Wrap, MaxWidth = 360, Opacity = 0.7, Margin = new Thickness(0, 0, 0, 12) });
+            var note = DarkUi.Note("この Windows の利用者だけが読める形（DPAPI）で、exe の隣に覚えます");
+            note.MaxWidth = 360;
+            note.Margin = new Thickness(0, 0, 0, 12);
+            panel.Children.Add(note);
             panel.Children.Add(buttons);
             var window = new Window
             {
@@ -1302,6 +1305,7 @@ namespace Tsuzuri.Mail
                 WindowStartupLocation = WindowStartupLocation.CenterOwner,
                 ShowInTaskbar = false,
             };
+            DarkUi.Prepare(window);
             var owner = Owner();
             if (owner != null) window.Owner = owner;
             ok.Click += delegate { window.DialogResult = true; };

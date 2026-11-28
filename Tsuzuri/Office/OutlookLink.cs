@@ -446,10 +446,11 @@ namespace Tsuzuri.Office
             {
                 string text = null;
                 string problem;
+                var marked = false;
                 OutlookBridge.Mail moved = null;
                 try
                 {
-                    text = OutlookBridge.ReadBody(mail.Folder, mail.EntryId, 8000, out problem);
+                    text = OutlookBridge.ReadBody(mail.Folder, mail.EntryId, 8000, out marked, out problem);
                     // ブックマークしたメールが見つからなければ（移された）、メッセージ ID で探し直して読む
                     if (text == null && !string.IsNullOrEmpty(mail.MessageId) && problem != null && (problem.Contains("は無い") || problem.Contains("メールではない")))
                     {
@@ -458,7 +459,7 @@ namespace Tsuzuri.Office
                         if (moved != null)
                         {
                             moved.MessageId = mail.MessageId;
-                            text = OutlookBridge.ReadBody(moved.Folder, moved.EntryId, 8000, out problem);
+                            text = OutlookBridge.ReadBody(moved.Folder, moved.EntryId, 8000, out marked, out problem);
                         }
                         else problem = why;
                     }
@@ -469,6 +470,8 @@ namespace Tsuzuri.Office
                 }
                 dispatcher.BeginInvoke(new Action(() =>
                 {
+                    // 既読にしたなら、閉じた・別のメールを押した後でも、画面の太字と未読の数を直す
+                    if (marked) MarkedRead(moved ?? mail);
                     if (request != _bodyRequest || key != _bodyKey) return;   // その間に閉じた・別のメールを押した
                     if (moved != null)
                     {
@@ -481,6 +484,28 @@ namespace Tsuzuri.Office
                     else View.ShowBody(key, "本文を読めませんでした（" + UserText(problem) + "）。ここを押すと閉じ、メールをもう一度押すと読み直します", true);
                 }));
             });
+        }
+
+        /// <summary>
+        /// 本文を開いて Outlook で既読にしたメール: 読んだ一覧のそのメールを既読にし、フォルダの未読の数を1つ減らして、画面の太字と数を直す（2026-11-28）。
+        /// 数は次に一覧を読み直したときに Outlook の数に合う。
+        /// </summary>
+        private void MarkedRead(OutlookBridge.Mail mail)
+        {
+            mail.Unread = false;
+            MailPage page;
+            if (_pages.TryGetValue(mail.Folder, out page))
+                foreach (var item in page.Mails)
+                    if (item.EntryId == mail.EntryId) item.Unread = false;
+            var unread = -1;
+            if (_stores != null)
+                foreach (var folder in _stores.SelectMany(store => store.Folders))
+                    if (string.Equals(folder.Path, mail.Folder, StringComparison.OrdinalIgnoreCase))
+                    {
+                        folder.Unread = Math.Max(0, folder.Unread - 1);
+                        unread = folder.Unread;
+                    }
+            View.MarkRead(OutlookListView.MailKey(mail.Folder, mail.EntryId), mail.Folder, unread);
         }
 
         // ---------------------------------------------------------------

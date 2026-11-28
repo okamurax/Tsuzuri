@@ -32,6 +32,9 @@ namespace Tsuzuri.Views
         /// <summary>選べる行（フォルダとメール）。キーはフォルダならパス、メールなら MailKey。色を塗り直すのに使う。</summary>
         private readonly List<KeyValuePair<string, Border>> _rows = new List<KeyValuePair<string, Border>>();
 
+        /// <summary>フォルダの行（パス → 行）。未読の数を直すときに使う。</summary>
+        private readonly Dictionary<string, Border> _folderRows = new Dictionary<string, Border>(StringComparer.OrdinalIgnoreCase);
+
         /// <summary>開いているフォルダの箱（パス → 箱）。</summary>
         private readonly Dictionary<string, MailBox> _boxes = new Dictionary<string, MailBox>(StringComparer.OrdinalIgnoreCase);
 
@@ -242,6 +245,7 @@ namespace Tsuzuri.Views
             _chosen = chosen ?? (key => false);
             _list.Children.Clear();
             _rows.Clear();
+            _folderRows.Clear();
             _boxes.Clear();
             _stars.Clear();
             _bookmarkBox = null;
@@ -468,6 +472,7 @@ namespace Tsuzuri.Views
         {
             _list.Children.Clear();
             _rows.Clear();
+            _folderRows.Clear();
             _boxes.Clear();
             _stars.Clear();
             _bookmarkBox = null;
@@ -537,22 +542,20 @@ namespace Tsuzuri.Views
             var content = (DockPanel)row.Child;
             DockPanel.SetDock(arrow, Dock.Left);
             content.Children.Insert(0, arrow);
-            // 未読があれば、行の右に数を出す（2026-11-28。利用者の希望。読んだ数は「更新」・送受信のあとに読み直す）
-            if (folder.Unread > 0)
+            // 未読があれば、名前を太字にし、行の右に数を出す（2026-11-28。利用者の希望。数は「更新」・送受信のあとに読み直し、画面でメールを開いて既読にしたら減らす）
+            var count = new TextBlock
             {
-                var count = new TextBlock
-                {
-                    Text = folder.Unread.ToString(CultureInfo.InvariantCulture),
-                    FontSize = 12,
-                    FontWeight = FontWeights.SemiBold,
-                    Foreground = Brush("AccentBrush"),
-                    Margin = new Thickness(6, 0, 0, 0),
-                    VerticalAlignment = VerticalAlignment.Center,
-                    Tag = UnreadTag,
-                };
-                DockPanel.SetDock(count, Dock.Right);
-                content.Children.Insert(1, count);
-            }
+                FontSize = 12,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = Brush("AccentBrush"),
+                Margin = new Thickness(6, 0, 0, 0),
+                VerticalAlignment = VerticalAlignment.Center,
+                Tag = UnreadTag,
+            };
+            DockPanel.SetDock(count, Dock.Right);
+            content.Children.Insert(1, count);
+            _folderRows[folder.Path] = row;
+            SetFolderUnread(row, folder.Path, folder.Unread);
             row.Padding = new Thickness(Math.Max(0, row.Padding.Left - 18), row.Padding.Top, row.Padding.Right, row.Padding.Bottom);
             return row;
         }
@@ -646,7 +649,7 @@ namespace Tsuzuri.Views
             {
                 var text = child as TextBlock;
                 if (text == null || ReferenceEquals(text.Tag, UnreadTag)) continue;   // 開閉の矢印（Border）・未読の数は塗り替えない
-                text.FontWeight = chosen ? FontWeights.SemiBold : FontWeights.Normal;
+                text.FontWeight = ReferenceEquals(text.Tag, UnreadLabelTag) ? FontWeights.Bold : chosen ? FontWeights.SemiBold : FontWeights.Normal;
                 text.Foreground = chosen ? Brush("TextPrimary") : Brush("SidebarText");
             }
         }
@@ -748,7 +751,14 @@ namespace Tsuzuri.Views
                 if (page.Mails.Count > 0) _first = page.Mails[0].EntryId;
                 foreach (var mail in page.Mails)
                 {
-                    if (!_shown.Add(mail.EntryId)) continue;
+                    if (!_shown.Add(mail.EntryId))
+                    {
+                        // 出している行は、読み直した未読の印に合わせる（Outlook で読んだ・未読に戻したなど。ブックマークは未読を覚えないので触らない）
+                        Border shownRow;
+                        var shownKey = MailKey(mail.Folder, mail.EntryId);
+                        if (!Bookmarks && _mailRows.TryGetValue(shownKey, out shownRow)) _owner.SetUnread(shownRow, shownKey, mail.Unread);
+                        continue;
+                    }
                     var when = mail.Received == DateTime.MinValue ? string.Empty : mail.Received.ToString("M/d HH:mm", CultureInfo.InvariantCulture) + "  ";
                     var subject = mail.Subject.Length == 0 ? "（件名なし）" : mail.Subject;
                     var key = MailKey(mail.Folder, mail.EntryId);
@@ -760,6 +770,7 @@ namespace Tsuzuri.Views
                     DockPanel.SetDock(star, Dock.Left);
                     ((DockPanel)row.Child).Children.Insert(0, star);
                     row.Padding = new Thickness(Math.Max(0, _indent - 18), row.Padding.Top, row.Padding.Right, row.Padding.Bottom);
+                    if (mail.Unread) _owner.SetUnread(row, key, true);
                     _mails.Children.Add(row);
                     _mailRows[key] = row;
                     if (key == _owner._bodyKey && (_owner._bodyPanel == null || _owner._bodyPanel.Parent == null))
@@ -845,6 +856,49 @@ namespace Tsuzuri.Views
 
         /// <summary>未読の数の TextBlock の印（Paint で名前と一緒に塗り替えないように）。</summary>
         private static readonly object UnreadTag = new object();
+
+        /// <summary>未読の名前（フォルダ・件名）の TextBlock の印（Paint で太字にする）。</summary>
+        private static readonly object UnreadLabelTag = new object();
+
+        /// <summary>行の名前の TextBlock（Row で最初に入れ、ほかは前に差し込むので、いつも最後）。</summary>
+        private static TextBlock Label(Border row)
+        {
+            var content = row.Child as DockPanel;
+            return content != null && content.Children.Count > 0 ? content.Children[content.Children.Count - 1] as TextBlock : null;
+        }
+
+        /// <summary>行の名前を、未読なら太字に、そうでなければ戻す。</summary>
+        private void SetUnread(Border row, string key, bool unread)
+        {
+            var label = Label(row);
+            if (label == null) return;
+            label.Tag = unread ? UnreadLabelTag : null;
+            Paint(row, _chosen(key));
+        }
+
+        /// <summary>フォルダの行の未読の数と太字を直す（0 なら数を隠す）。</summary>
+        private void SetFolderUnread(Border row, string path, int unread)
+        {
+            foreach (var child in ((DockPanel)row.Child).Children)
+            {
+                var text = child as TextBlock;
+                if (text == null || !ReferenceEquals(text.Tag, UnreadTag)) continue;
+                text.Text = unread.ToString(CultureInfo.InvariantCulture);
+                text.Visibility = unread > 0 ? Visibility.Visible : Visibility.Collapsed;
+            }
+            SetUnread(row, path, unread > 0);
+        }
+
+        /// <summary>
+        /// メールを既読にした: そのメールの行（開いたフォルダの箱・ブックマーク）の太字を戻し、フォルダの未読の数を folderUnread にする（負なら数は触らない）。
+        /// </summary>
+        public void MarkRead(string mailKey, string folderPath, int folderUnread)
+        {
+            foreach (var row in _rows)
+                if (row.Key == mailKey) SetUnread(row.Value, mailKey, false);
+            Border folderRow;
+            if (folderUnread >= 0 && _folderRows.TryGetValue(folderPath, out folderRow)) SetFolderUnread(folderRow, folderPath, folderUnread);
+        }
 
         private static Brush Brush(string key)
         {

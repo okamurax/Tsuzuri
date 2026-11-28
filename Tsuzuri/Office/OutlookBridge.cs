@@ -188,6 +188,8 @@ namespace Tsuzuri.Office
             /// ブックマークしたメールが移されて EntryID が変わったとき、これで探し直す（2026-11-27）。
             /// </summary>
             public string MessageId;
+            /// <summary>未読か（一覧で読んだときの UnRead。画面で太字にするだけで、AI には渡さない。ブックマークでは覚えない）。</summary>
+            public bool Unread;
         }
 
         /// <summary>一覧で読む件数の上限（スクロールで読み足していっても、ここまで）。</summary>
@@ -261,7 +263,7 @@ namespace Tsuzuri.Office
                 var table = scope.Call(folder, "GetTable", "@SQL=\"http://schemas.microsoft.com/mapi/proptag/0x001A001F\" like 'IPM.Note%'", 0);
                 var columns = scope.Get(table, "Columns");
                 scope.Call(columns, "RemoveAll");
-                foreach (var name in new[] { "EntryID", "Subject", "ReceivedTime" }) scope.Release(scope.Call(columns, "Add", name));
+                foreach (var name in new[] { "EntryID", "Subject", "ReceivedTime", "UnRead" }) scope.Release(scope.Call(columns, "Add", name));
                 if (messageId) scope.Release(scope.Call(columns, "Add", MessageIdProperty));
                 scope.Call(table, "Sort", "[ReceivedTime]", true);
                 total = ToInt(scope.Call(table, "GetRowCount"));
@@ -281,7 +283,8 @@ namespace Tsuzuri.Office
                         EntryId = Text(values.GetValue(r, c0)),
                         Subject = Line(Text(values.GetValue(r, c0 + 1))),
                         Received = received is DateTime && ((DateTime)received).Year < 4500 ? (DateTime)received : DateTime.MinValue,
-                        MessageId = messageId && values.GetLength(1) > 3 ? NullIfEmpty(Text(values.GetValue(r, c0 + 3))) : null,
+                        Unread = values.GetValue(r, c0 + 3) is bool && (bool)values.GetValue(r, c0 + 3),
+                        MessageId = messageId && values.GetLength(1) > 4 ? NullIfEmpty(Text(values.GetValue(r, c0 + 4))) : null,
                     });
                 }
                 return list;
@@ -644,18 +647,22 @@ namespace Tsuzuri.Office
         /// <summary>
         /// 一覧でメールを押したときに出す、差出人の名前と本文（2026-11-27。利用者の考え）。利用者が見るためだけで、AI には渡さない。
         /// 読めなければ null（problem にわけ）。画面の読み込みなので、Outlook が空くのは短くだけ待つ。
+        /// 読めたメールが未読なら、Outlook でも既読にする（2026-11-28。利用者の希望。画面で開いたときだけ。AI の読み込みでは変えない）。既読にしたら marked が true。
         /// </summary>
-        public static string ReadBody(string folderPath, string entryId, int timeout, out string problem)
+        public static string ReadBody(string folderPath, string entryId, int timeout, out bool marked, out string problem)
         {
             string text = null;
             string why = null;
-            var outcome = RunSta(() => text = ReadBodyCore(folderPath, entryId, out why), timeout, 2000);
+            var read = false;
+            var outcome = RunSta(() => text = ReadBodyCore(folderPath, entryId, out read, out why), timeout, 2000);
             problem = outcome == Outcome.Done ? why ?? Unknown : outcome == Outcome.Previous ? StillBusy : NotAnsweringGuard;
+            marked = outcome == Outcome.Done && text != null && read;
             return outcome == Outcome.Done ? text : null;
         }
 
-        private static string ReadBodyCore(string folderPath, string entryId, out string problem)
+        private static string ReadBodyCore(string folderPath, string entryId, out bool marked, out string problem)
         {
+            marked = false;
             problem = null;
             using (var scope = new Scope())
             {
@@ -672,6 +679,19 @@ namespace Tsuzuri.Office
                     var attached = AttachmentList(scope, mail);
                     var head = (sender.Length > 0 ? "差出人: " + sender + "\n" : string.Empty)
                                + (attached.Count > 0 ? "添付: " + string.Join("、", attached.Select(item => item.Name + "（" + SizeText(item.Size) + "）")) + "\n" : string.Empty);
+                    // 未読なら既読にする（できなくても本文は出す）
+                    try
+                    {
+                        if (scope.Get(mail, "UnRead") is bool && (bool)scope.Get(mail, "UnRead"))
+                        {
+                            scope.Set(mail, "UnRead", false);
+                            scope.Call(mail, "Save");
+                            marked = true;
+                        }
+                    }
+                    catch (Exception ex) when (!IsBusy(ex) && !IsGone(ex))
+                    {
+                    }
                     return (head.Length > 0 ? head + "\n" : string.Empty) + body;
                 }
                 catch (Exception ex)

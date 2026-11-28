@@ -22,6 +22,33 @@ namespace Tsuzuri.Mail
         /// <summary>"ssl"（初めから暗号。993）・"starttls"（つないでから暗号。143）・"auto"。</summary>
         public string Security;
         public string User;
+
+        /// <summary>
+        /// フォルダの根（2026-11-28。利用者の指摘）。サーバーによっては、フォルダが全部「INBOX.送信済み」のように受信トレイの下にある。
+        /// "INBOX" などを書くと、その下のフォルダを一番上の段に並べる（受信トレイそのものも出す）。空なら名前空間のとおり。
+        /// </summary>
+        public string Root;
+
+        /// <summary>特別なフォルダの名前（FullName。空なら、サーバーの印（SPECIAL-USE）か、よくある名前から探す）。</summary>
+        public string Sent;
+        public string Drafts;
+        public string Trash;
+        public string Junk;
+
+        /// <summary>送るときの SMTP（空ならつなぐ先と同じ。ポートは ssl なら 465、starttls なら 587）。ユーザーとパスワードは受け取りと同じ。</summary>
+        public string SmtpHost;
+        public int SmtpPort;
+        public string SmtpSecurity;
+
+        /// <summary>送るときの名前（差出人に出す。空ならアドレスだけ）と、差出人のアドレス（空なら user）。</summary>
+        public string DisplayName;
+        public string Address;
+
+        /// <summary>書くときに本文の下に付ける署名（空なら付けない。改行は \n）。</summary>
+        public string Signature;
+
+        /// <summary>送ったメールを、サーバーの送信済みに入れるか（Gmail などサーバーが自分で入れるなら false）。</summary>
+        public bool SaveSent = true;
     }
 
     public static class MailSettings
@@ -73,6 +100,23 @@ namespace Tsuzuri.Mail
                             User = Text(entry, "user"),
                         };
                         if (account.Name.Length == 0) account.Name = account.User;
+                        account.Root = Text(entry, "root").TrimEnd('/', '.', '\\');
+                        account.Sent = Text(entry, "sent");
+                        account.Drafts = Text(entry, "drafts");
+                        account.Trash = Text(entry, "trash");
+                        account.Junk = Text(entry, "junk");
+                        account.SmtpHost = Text(entry, "smtpHost");
+                        account.SmtpPort = Number(entry, "smtpPort");
+                        account.SmtpSecurity = Text(entry, "smtpSecurity").ToLowerInvariant();
+                        account.DisplayName = Text(entry, "displayName");
+                        account.Address = Text(entry, "address");
+                        account.Signature = Text(entry, "signature");
+                        object saveSent;
+                        if (entry.TryGetValue("saveSent", out saveSent) && saveSent is bool) account.SaveSent = (bool)saveSent;
+                        if (account.SmtpHost.Length == 0) account.SmtpHost = account.Host;
+                        if (account.SmtpSecurity != "ssl" && account.SmtpSecurity != "starttls") account.SmtpSecurity = account.SmtpPort == 587 || account.SmtpPort == 25 ? "starttls" : "ssl";
+                        if (account.SmtpPort <= 0) account.SmtpPort = account.SmtpSecurity == "starttls" ? 587 : 465;
+                        if (account.Address.Length == 0) account.Address = account.User;
                         // ひな形のまま（example.com・xxxx）や、つなぐ先・ユーザーの無いものは使わない
                         if (account.Host.Length == 0 || account.User.Length == 0 || account.Host.Contains("example.com") || account.User.Contains("example.com")) continue;
                         if (account.Security != "ssl" && account.Security != "starttls") account.Security = "auto";
@@ -102,7 +146,7 @@ namespace Tsuzuri.Mail
             var text = "{\r\n"
                        + "  \"store\": \"\",\r\n"
                        + "  \"accounts\": [\r\n"
-                       + "    { \"name\": \"mysite\", \"host\": \"mail.example.com\", \"port\": 993, \"security\": \"ssl\", \"user\": \"me@example.com\" }\r\n"
+                       + "    { \"name\": \"mysite\", \"host\": \"mail.example.com\", \"port\": 993, \"security\": \"ssl\", \"user\": \"me@example.com\", \"root\": \"\", \"displayName\": \"\", \"signature\": \"\" }\r\n"
                        + "  ]\r\n"
                        + "}\r\n";
             File.WriteAllText(StorePath, text, new UTF8Encoding(false));

@@ -1,17 +1,23 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Globalization;
+using System.IO;
 using System.Linq;
+using System.Text;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Threading;
+using MailKit;
+using MimeKit;
 using Tsuzuri.Views;
 
 namespace Tsuzuri.Mail
 {
     /// <summary>
     /// 自前のメーラーの画面とサーバーの間を取り持つ（2026-11-28。利用者の判断。SPEC 23章）。画面のスレッドで使い、サーバーとのやり取りは裏で（MailClient）。
-    /// 最初の版は画面だけで、AI には渡さない（手元のファイルは AI も読める形で置く）。
+    /// 受け取る（5 分ごとにも）・読む・既読と未読・旗・移す・消す・探す・添付・書く（新規・返信・全員に返信・転送・下書き）。AI には渡さない（手元のファイルは AI も読める形で置く）。
     /// </summary>
     public sealed class MailLink
     {
@@ -25,24 +31,35 @@ namespace Tsuzuri.Mail
         private readonly HashSet<string> _open = new HashSet<string>(StringComparer.Ordinal);
         private readonly Dictionary<string, MailFolderPage> _pages = new Dictionary<string, MailFolderPage>(StringComparer.Ordinal);
         private readonly HashSet<string> _marking = new HashSet<string>(StringComparer.Ordinal);
-        private string _bodyKey;
-        private string _bodyText;
+        /// <summary>選んでいるメール（キー）。</summary>
+        private readonly HashSet<string> _selected = new HashSet<string>(StringComparer.Ordinal);
+        private MailBodyView _body;
+        private MimeMessage _bodyMessage;
         private int _bodyRequest;
+        private MailSearchView _search;
+        private int _searchRequest;
         private bool _busy;
         private bool _loaded;
+        private DispatcherTimer _timer;
+
+        /// <summary>裏で新しいメールを見に行く間（分）。</summary>
+        private const int CheckMinutes = 5;
 
         public MailLink(Func<Window> owner)
         {
             _owner = owner;
             View.RefreshRequested += () => Refresh(true);
+            View.ComposeRequested += () => Compose(new MailDraft { Account = CurrentAccount() });
             View.SetupRequested += Setup;
             View.PasswordRequested += name =>
             {
-                var account = _accounts != null ? _accounts.FirstOrDefault(item => item.Name == name) : null;
+                var account = Account(name);
                 if (account != null && AskPassword(account)) Refresh(true);
             };
             View.FolderToggled += ToggleFolder;
-            View.MailClicked += OpenMail;
+            View.MailClicked += ClickMail;
+            View.MailCommand += Command;
+            View.AttachmentRequested += Attachment;
             View.MoreRequested += (account, folder) =>
             {
                 MailFolderPage page;
@@ -51,12 +68,50 @@ namespace Tsuzuri.Mail
                 Render();
             };
             View.MarkAllRequested += MarkAll;
+            View.SearchRequested += Search;
         }
 
         private static string Key(string account, string folder)
         {
             return account + "\u0001" + folder;
         }
+
+        private MailAccount Account(string name)
+        {
+            return _accounts != null ? _accounts.FirstOrDefault(item => item.Name == name) : null;
+        }
+
+        private MailAccountState State(string name)
+        {
+            return _states.FirstOrDefault(item => item.Account.Name == name);
+        }
+
+        private MailFolderInfo FolderInfo(string account, string folder)
+        {
+            var state = State(account);
+            return state != null ? state.Folders.FirstOrDefault(item => item.FullName == folder) : null;
+        }
+
+        /// <summary>新規作成の差出人（開いている本文か、開いているフォルダのアカウント。無ければ初めのアカウント）。</summary>
+        private string CurrentAccount()
+        {
+            if (_body != null) return _body.Key.Substring(0, _body.Key.IndexOf('\u0001'));
+            var open = _open.FirstOrDefault();
+            if (open != null) return open.Substring(0, open.IndexOf('\u0001'));
+            return _accounts != null && _accounts.Count > 0 ? _accounts[0].Name : null;
+        }
+
+        /// <summary>覚えているパスワード。無ければ ask のときだけ尋ねる。</summary>
+        private string Password(MailAccount account, bool ask)
+        {
+            var password = MailSettings.Password(account);
+            if (password == null && ask && AskPassword(account)) password = MailSettings.Password(account);
+            return password;
+        }
+
+        // ---------------------------------------------------------------
+        // 読み直す
+        // ---------------------------------------------------------------
 
         /// <summary>
         /// 設定を読み、フォルダの一覧と未読の数をサーバーから読み直し、開いているフォルダの手元の一覧をサーバーに合わせる。
@@ -75,20 +130,40 @@ namespace Tsuzuri.Mail
                 View.ShowSetup(problem);
                 return;
             }
-            // アカウントが変わった（mail.json を直した）なら、開いていたフォルダと本文を閉じる
-            if (_accounts == null || _store != store || !accounts.Select(item => item.Name + "\u0001" + item.Host + "\u0001" + item.User).SequenceEqual(_accounts.Select(item => item.Name + "\u0001" + item.Host + "\u0001" + item.User)))
+            // アカウントが変わった（mail.json を直した）なら、開いていたフォルダと本文を閉じ、覚えている開いたフォルダを読み直す
+            if (_accounts == null || _store != store || !accounts.Select(Identity).SequenceEqual(_accounts.Select(Identity)))
             {
                 _open.Clear();
                 _pages.Clear();
-                _bodyKey = null;
+                _selected.Clear();
+                _body = null;
+                _search = null;
                 _states = accounts.Select(item => new MailAccountState { Account = item }).ToList();
+                _accounts = accounts;
+                _store = store;
+                LoadOpenFolders();
             }
             _accounts = accounts;
             _store = store;
             _loaded = true;
-            foreach (var account in accounts)
-                if (MailSettings.Password(account) == null) AskPassword(account);
-            Run(accounts, OpenFolders(null));
+            foreach (var account in accounts) Password(account, true);
+            Run(accounts, OpenFolders(null), false);
+            if (_timer == null)
+            {
+                _timer = new DispatcherTimer(DispatcherPriority.Background, View.Dispatcher) { Interval = TimeSpan.FromMinutes(CheckMinutes) };
+                _timer.Tick += delegate
+                {
+                    // 裏で見に行く（パスワードは尋ねない。読んでいる途中・設定が無いなら次の回）
+                    if (_busy || _accounts == null) return;
+                    Run(_accounts, OpenFolders(null), true);
+                };
+                _timer.Start();
+            }
+        }
+
+        private static string Identity(MailAccount account)
+        {
+            return account.Name + "\u0001" + account.Host + "\u0001" + account.User + "\u0001" + account.Root;
         }
 
         /// <summary>開いているフォルダ（account を指せば、そのアカウントの分だけ）。</summary>
@@ -107,15 +182,19 @@ namespace Tsuzuri.Mail
             return sync;
         }
 
-        /// <summary>裏でサーバーを読み、終わったら結果を入れ替えて出し直す（読んだアカウントの分だけ入れ替える）。</summary>
-        private void Run(List<MailAccount> accounts, Dictionary<string, HashSet<string>> sync)
+        /// <summary>
+        /// 裏でサーバーを読み、終わったら結果を入れ替えて出し直す（読んだアカウントの分だけ入れ替える）。
+        /// quiet（5 分ごと）なら知らせを消さず、受信トレイの未読が増えたときだけ知らせる。
+        /// </summary>
+        private void Run(List<MailAccount> accounts, Dictionary<string, HashSet<string>> sync, bool quiet)
         {
             _busy = true;
             View.SetBusy(true);
-            View.Notice(null);
+            if (!quiet) View.Notice(null);
             Render();
             var store = _store;
             var dispatcher = View.Dispatcher;
+            var before = accounts.ToDictionary(account => account.Name, account => InboxUnread(account.Name));
             Task.Run(() =>
             {
                 List<MailAccountState> states = null;
@@ -134,11 +213,12 @@ namespace Tsuzuri.Mail
                     View.SetBusy(false);
                     if (states == null)
                     {
-                        View.Notice("メールを読めませんでした: " + failure);
+                        if (!quiet) View.Notice("メールを読めませんでした: " + failure);
                         Render();
                         return;
                     }
                     if (store != _store) return;   // その間に設定が変わった
+                    var arrived = 0;
                     foreach (var state in states)
                     {
                         if (state.AuthFailed) MailSettings.ForgetPassword(state.Account);
@@ -146,7 +226,10 @@ namespace Tsuzuri.Mail
                         // 読めなかったアカウントは、前に読めたフォルダを残す（つながらないだけで一覧が消えないように）
                         if (state.Problem != null && at >= 0 && state.Folders.Count == 0) state.Folders = _states[at].Folders;
                         if (at >= 0) _states[at] = state;
+                        int old;
+                        if (state.Problem == null && before.TryGetValue(state.Account.Name, out old) && old >= 0) arrived += Math.Max(0, InboxUnread(state.Account.Name) - old);
                     }
+                    if (quiet && arrived > 0) View.Notice("新しいメールが " + arrived + " 通あります（" + DateTime.Now.ToString("HH:mm", CultureInfo.InvariantCulture) + "）");
                     // 開いているフォルダは全部、手元の一覧から出し直す（読んでいる途中に開いたフォルダの「読んでいます」も、ここで外れる）
                     foreach (var key in _open.ToList())
                     {
@@ -158,10 +241,18 @@ namespace Tsuzuri.Mail
             });
         }
 
+        /// <summary>受信トレイの未読の数（まだ読んでいなければ -1）。</summary>
+        private int InboxUnread(string account)
+        {
+            var state = State(account);
+            var inbox = state != null ? state.Folders.FirstOrDefault(item => item.Role == "inbox") : null;
+            return inbox != null ? inbox.Unread : -1;
+        }
+
         /// <summary>開いたフォルダのメールを、手元の一覧から読む（出している数はそのまま）。</summary>
         private void LoadLocal(string account, string folder)
         {
-            var item = _accounts != null ? _accounts.FirstOrDefault(entry => entry.Name == account) : null;
+            var item = Account(account);
             if (item == null) return;
             MailFolderPage page;
             if (!_pages.TryGetValue(Key(account, folder), out page)) _pages[Key(account, folder)] = page = new MailFolderPage();
@@ -175,52 +266,131 @@ namespace Tsuzuri.Mail
                       (account, folder) => _open.Contains(Key(account, folder)),
                       (account, folder) => { MailFolderPage page; return _pages.TryGetValue(Key(account, folder), out page) ? page : null; },
                       (account, folder) => _marking.Contains(Key(account, folder)),
-                      _bodyKey, _bodyText);
+                      key => _selected.Contains(key),
+                      _body, _search);
         }
 
-        /// <summary>フォルダの矢印: 閉じていれば開いて、まず手元の一覧を出し、サーバーに合わせる。開いていれば閉じる。</summary>
+        /// <summary>操作のあと、そのアカウントのフォルダの数と開いているフォルダを読み直す（読んでいる途中なら、手元の分だけ出し直す）。</summary>
+        private void AfterChange(string account)
+        {
+            var target = Account(account);
+            if (target == null) return;
+            if (_busy)
+            {
+                Render();
+                return;
+            }
+            Run(new List<MailAccount> { target }, OpenFolders(account), true);
+        }
+
+        // ---------------------------------------------------------------
+        // 開いたフォルダを覚える
+        // ---------------------------------------------------------------
+
+        private string OpenFoldersFile
+        {
+            get { return Path.Combine(_store, "open-folders.txt"); }
+        }
+
+        private void LoadOpenFolders()
+        {
+            try
+            {
+                if (!File.Exists(OpenFoldersFile)) return;
+                foreach (var line in File.ReadAllLines(OpenFoldersFile, Encoding.UTF8))
+                {
+                    var cut = line.IndexOf('\t');
+                    if (cut <= 0 || Account(line.Substring(0, cut)) == null) continue;
+                    _open.Add(Key(line.Substring(0, cut), line.Substring(cut + 1)));
+                    LoadLocal(line.Substring(0, cut), line.Substring(cut + 1));
+                }
+            }
+            catch (Exception)
+            {
+                // 読めなければ全部閉じた形で始める
+            }
+        }
+
+        private void SaveOpenFolders()
+        {
+            try
+            {
+                Directory.CreateDirectory(_store);
+                File.WriteAllLines(OpenFoldersFile, _open.Select(key => key.Replace('\u0001', '\t')), new UTF8Encoding(false));
+            }
+            catch (Exception)
+            {
+            }
+        }
+
+        /// <summary>フォルダを押した: 閉じていれば開いて、まず手元の一覧を出し、サーバーに合わせる。開いていれば閉じる。</summary>
         private void ToggleFolder(string account, string folder)
         {
             var key = Key(account, folder);
             if (_open.Remove(key))
             {
                 _pages.Remove(key);
-                if (_bodyKey != null && _bodyKey.StartsWith(key + "\u0001", StringComparison.Ordinal)) _bodyKey = null;
+                if (_body != null && _body.Key.StartsWith(key + "\u0001", StringComparison.Ordinal)) _body = null;
+                _selected.RemoveWhere(item => item.StartsWith(key + "\u0001", StringComparison.Ordinal));
+                SaveOpenFolders();
                 Render();
                 return;
             }
             _open.Add(key);
+            SaveOpenFolders();
             LoadLocal(account, folder);
             MailFolderPage page;
             if (_pages.TryGetValue(key, out page)) page.Loading = true;
             if (_busy)
             {
-                Render();   // 読んでいる途中なら、手元の分だけ出す（次の「最新にする」で合わせる）
+                Render();   // 読んでいる途中なら、手元の分だけ出す（終われば合わせ直す）
                 return;
             }
-            var target = _accounts.FirstOrDefault(item => item.Name == account);
+            var target = Account(account);
             if (target == null) return;
-            Run(new List<MailAccount> { target }, new Dictionary<string, HashSet<string>> { { account, new HashSet<string> { folder } } });
+            Run(new List<MailAccount> { target }, new Dictionary<string, HashSet<string>> { { account, new HashSet<string> { folder } } }, true);
         }
 
-        /// <summary>メールを押した: 本文を開く（開いていれば閉じる）。未読ならサーバーでも既読にする。</summary>
+        // ---------------------------------------------------------------
+        // 読む・選ぶ
+        // ---------------------------------------------------------------
+
+        /// <summary>メールを押した: Ctrl なら選びに足す・外す。そうでなければそれだけを選び、本文を開く（開いていれば閉じる）。</summary>
+        private void ClickMail(string account, string folder, uint uid, bool ctrl)
+        {
+            var key = MailListView.Key(account, folder, uid);
+            if (ctrl)
+            {
+                // 選べるのは1つのフォルダの中だけ（別のフォルダのメールを足したら、そちらだけにする）
+                var prefix = Key(account, folder) + "\u0001";
+                if (_selected.Any(item => !item.StartsWith(prefix, StringComparison.Ordinal))) _selected.Clear();
+                if (!_selected.Remove(key)) _selected.Add(key);
+                Render();
+                return;
+            }
+            _selected.Clear();
+            _selected.Add(key);
+            OpenMail(account, folder, uid);
+        }
+
         private void OpenMail(string account, string folder, uint uid)
         {
             var key = MailListView.Key(account, folder, uid);
             var request = ++_bodyRequest;
-            if (_bodyKey == key)
+            if (_body != null && _body.Key == key)
             {
-                _bodyKey = null;
+                _body = null;
+                _bodyMessage = null;
                 Render();
                 return;
             }
-            var target = _accounts != null ? _accounts.FirstOrDefault(item => item.Name == account) : null;
+            var target = Account(account);
             if (target == null) return;
-            var password = MailSettings.Password(target);
-            if (password == null && AskPassword(target)) password = MailSettings.Password(target);
+            var password = Password(target, true);
             if (password == null) return;
-            _bodyKey = key;
-            _bodyText = "本文を読んでいます…";
+            var info = FolderInfo(account, folder);
+            _body = new MailBodyView { Key = key, Text = "本文を読んでいます…", Draft = info != null && info.Role == "drafts" };
+            _bodyMessage = null;
             Render();
             var store = _store;
             var dispatcher = View.Dispatcher;
@@ -229,44 +399,620 @@ namespace Tsuzuri.Mail
                 bool marked;
                 bool authFailed;
                 string problem;
-                var text = MailClient.Read(target, password, store, folder, uid, out marked, out authFailed, out problem);
+                var message = MailClient.Read(target, password, store, folder, uid, true, out marked, out authFailed, out problem);
+                var text = message != null ? MailClient.Describe(message) : null;
+                var names = message != null ? MailClient.AttachmentNames(message) : new List<string>();
                 dispatcher.BeginInvoke(new Action(() =>
                 {
                     if (authFailed) MailSettings.ForgetPassword(target);
-                    if (marked) MarkedSeen(account, folder, uid);
-                    if (request != _bodyRequest || _bodyKey != key) return;   // その間に閉じた・別のメールを押した
-                    _bodyText = text ?? "本文を読めませんでした（" + problem + "）。もう一度押すと閉じます";
+                    if (marked) SetLocal(account, folder, new List<uint> { uid }, item => item.Seen = true, -1);
+                    if (request != _bodyRequest || _body == null || _body.Key != key)
+                    {
+                        Render();
+                        return;   // その間に閉じた・別のメールを押した
+                    }
+                    if (message == null) _body.Text = "本文を読めませんでした（" + problem + "）。もう一度押すと閉じます";
+                    else
+                    {
+                        _body.Text = text;
+                        _body.Attachments = names;
+                        _body.Loaded = true;
+                        _bodyMessage = message;
+                    }
                     Render();
                 }));
             });
         }
 
-        /// <summary>1通を既読にした: 出している一覧とフォルダの未読の数を直す。</summary>
-        private void MarkedSeen(string account, string folder, uint uid)
+        /// <summary>出している一覧（開いたフォルダと探した結果）のメールを直し、フォルダの未読の数を unreadChange だけ動かす。</summary>
+        private void SetLocal(string account, string folder, List<uint> uids, Action<MailItem> change, int unreadChange)
         {
             MailFolderPage page;
             if (_pages.TryGetValue(Key(account, folder), out page))
-                foreach (var item in page.Items)
-                    if (item.Uid == uid) item.Seen = true;
+                foreach (var item in page.Items.Where(entry => uids.Contains(entry.Uid))) change(item);
+            if (_search != null)
+                foreach (var hit in _search.Hits.Where(entry => entry.Account == account && entry.Folder == folder && uids.Contains(entry.Item.Uid))) change(hit.Item);
             var info = FolderInfo(account, folder);
-            if (info != null) info.Unread = Math.Max(0, info.Unread - 1);
-            Render();
+            if (info != null && unreadChange != 0) info.Unread = Math.Max(0, info.Unread + unreadChange);
         }
 
-        private MailFolderInfo FolderInfo(string account, string folder)
+        /// <summary>出している一覧から消す（移した・消した）。</summary>
+        private void RemoveLocal(string account, string folder, List<uint> uids)
         {
-            var state = _states.FirstOrDefault(item => item.Account.Name == account);
-            return state != null ? state.Folders.FirstOrDefault(item => item.FullName == folder) : null;
+            MailFolderPage page;
+            if (_pages.TryGetValue(Key(account, folder), out page)) page.Items = page.Items.Where(item => !uids.Contains(item.Uid)).ToList();
+            if (_search != null) _search.Hits.RemoveAll(hit => hit.Account == account && hit.Folder == folder && uids.Contains(hit.Item.Uid));
+            foreach (var uid in uids)
+            {
+                var key = MailListView.Key(account, folder, uid);
+                _selected.Remove(key);
+                if (_body != null && _body.Key == key)
+                {
+                    _body = null;
+                    _bodyMessage = null;
+                }
+            }
         }
+
+        /// <summary>メールの状態（出している一覧から。無ければ null）。</summary>
+        private MailItem Item(string account, string folder, uint uid)
+        {
+            MailFolderPage page;
+            if (_pages.TryGetValue(Key(account, folder), out page))
+            {
+                var item = page.Items.FirstOrDefault(entry => entry.Uid == uid);
+                if (item != null) return item;
+            }
+            if (_search != null)
+            {
+                var hit = _search.Hits.FirstOrDefault(entry => entry.Account == account && entry.Folder == folder && entry.Item.Uid == uid);
+                if (hit != null) return hit.Item;
+            }
+            return null;
+        }
+
+        // ---------------------------------------------------------------
+        // メールへの頼み（右クリック・本文の上のボタン・ドラッグ）
+        // ---------------------------------------------------------------
+
+        private void Command(string command, string account, string folder, uint uid, string target)
+        {
+            var key = MailListView.Key(account, folder, uid);
+            // 選んでいるメールの中のメールなら、選んでいる全部に効かせる（返信・転送・編集は押したメールだけ）
+            var uids = _selected.Contains(key) && command != "reply" && command != "replyAll" && command != "forward" && command != "edit"
+                ? _selected.Where(item => item.StartsWith(Key(account, folder) + "\u0001", StringComparison.Ordinal))
+                           .Select(item => uint.Parse(item.Substring(item.LastIndexOf('\u0001') + 1), CultureInfo.InvariantCulture)).ToList()
+                : new List<uint> { uid };
+            var mailAccount = Account(account);
+            if (mailAccount == null) return;
+            switch (command)
+            {
+                case "reply":
+                case "replyAll":
+                case "forward":
+                case "edit":
+                    WithMessage(mailAccount, folder, uid, message => Compose(command == "forward" ? Forward(mailAccount, message)
+                                                                            : command == "edit" ? EditDraft(mailAccount, message, folder, uid)
+                                                                            : Reply(mailAccount, message, command == "replyAll", folder, uid)));
+                    return;
+                case "seen":
+                case "unseen":
+                    {
+                        var seen = command == "seen";
+                        var changing = uids.Where(item => { var mail = Item(account, folder, item); return mail == null || mail.Seen != seen; }).ToList();
+                        if (changing.Count == 0) return;
+                        SetLocal(account, folder, changing, item => item.Seen = seen, seen ? -changing.Count : changing.Count);
+                        Render();
+                        Background(mailAccount, (password, store) =>
+                        {
+                            bool authFailed;
+                            string problem;
+                            return MailClient.SetSeen(mailAccount, password, store, folder, changing, seen, out authFailed, out problem) ? null : Problem(mailAccount, authFailed, problem);
+                        }, seen ? "既読にできませんでした" : "未読にできませんでした");
+                        return;
+                    }
+                case "flag":
+                case "unflag":
+                    {
+                        var flagged = command == "flag";
+                        SetLocal(account, folder, uids, item => item.Flagged = flagged, 0);
+                        Render();
+                        Background(mailAccount, (password, store) =>
+                        {
+                            bool authFailed;
+                            string problem;
+                            return MailClient.SetFlagged(mailAccount, password, store, folder, uids, flagged, out authFailed, out problem) ? null : Problem(mailAccount, authFailed, problem);
+                        }, "旗を変えられませんでした");
+                        return;
+                    }
+                case "move":
+                    if (string.IsNullOrEmpty(target) || target == folder) return;
+                    MoveMails(mailAccount, folder, uids, target, "移せませんでした");
+                    return;
+                case "delete":
+                    {
+                        var state = State(account);
+                        var trash = state != null ? state.FolderOf("trash") : null;
+                        if (trash != null && trash != folder)
+                        {
+                            MoveMails(mailAccount, folder, uids, trash, "ごみ箱へ移せませんでした");
+                            return;
+                        }
+                        // ごみ箱の中か、ごみ箱が無い: 確かめてから完全に消す
+                        var answer = MessageBox.Show(Owner(), uids.Count + " 通を完全に削除します（元に戻せません）。よろしいですか？" + (trash == null ? "\n（ごみ箱のフォルダが見つかりません。mail.json の trash に書くと、そこへ移すようになります）" : string.Empty),
+                                                     "メール", MessageBoxButton.OKCancel, MessageBoxImage.Warning);
+                        if (answer != MessageBoxResult.OK) return;
+                        var unread = uids.Count(item => { var mail = Item(account, folder, item); return mail != null && !mail.Seen; });
+                        RemoveLocal(account, folder, uids);
+                        var info = FolderInfo(account, folder);
+                        if (info != null) info.Unread = Math.Max(0, info.Unread - unread);
+                        Render();
+                        Background(mailAccount, (password, store) =>
+                        {
+                            bool authFailed;
+                            string problem;
+                            return MailClient.Expunge(mailAccount, password, store, folder, uids, out authFailed, out problem) ? null : Problem(mailAccount, authFailed, problem);
+                        }, "削除できませんでした");
+                        return;
+                    }
+            }
+        }
+
+        private void MoveMails(MailAccount account, string folder, List<uint> uids, string target, string failure)
+        {
+            var unread = uids.Count(item => { var mail = Item(account.Name, folder, item); return mail != null && !mail.Seen; });
+            RemoveLocal(account.Name, folder, uids);
+            var from = FolderInfo(account.Name, folder);
+            if (from != null) from.Unread = Math.Max(0, from.Unread - unread);
+            var to = FolderInfo(account.Name, target);
+            if (to != null) to.Unread += unread;
+            Render();
+            Background(account, (password, store) =>
+            {
+                bool authFailed;
+                string problem;
+                return MailClient.Move(account, password, store, folder, uids, target, out authFailed, out problem) ? null : Problem(account, authFailed, problem);
+            }, failure);
+        }
+
+        private static string Problem(MailAccount account, bool authFailed, string problem)
+        {
+            if (authFailed) MailSettings.ForgetPassword(account);
+            return problem ?? "わけが分かりません";
+        }
+
+        /// <summary>裏でサーバーを変え、終わったら（できなくても）そのアカウントを読み直して合わせる。work はできなければわけを返す。</summary>
+        private void Background(MailAccount account, Func<string, string, string> work, string failure)
+        {
+            var password = Password(account, true);
+            if (password == null)
+            {
+                AfterChange(account.Name);
+                return;
+            }
+            var store = _store;
+            var dispatcher = View.Dispatcher;
+            Task.Run(() =>
+            {
+                string problem;
+                try
+                {
+                    problem = work(password, store);
+                }
+                catch (Exception ex)
+                {
+                    problem = ex.Message;
+                }
+                dispatcher.BeginInvoke(new Action(() =>
+                {
+                    if (problem != null) View.Notice(failure + ": " + problem);
+                    AfterChange(account.Name);
+                }));
+            });
+        }
+
+        /// <summary>1通のメールを（手元か、サーバーから）読んでから use を呼ぶ（既読にはしない）。</summary>
+        private void WithMessage(MailAccount account, string folder, uint uid, Action<MimeMessage> use)
+        {
+            if (_bodyMessage != null && _body != null && _body.Key == MailListView.Key(account.Name, folder, uid))
+            {
+                use(_bodyMessage);
+                return;
+            }
+            var password = Password(account, true);
+            if (password == null) return;
+            var store = _store;
+            var dispatcher = View.Dispatcher;
+            Task.Run(() =>
+            {
+                bool marked;
+                bool authFailed;
+                string problem;
+                var message = MailClient.Read(account, password, store, folder, uid, false, out marked, out authFailed, out problem);
+                dispatcher.BeginInvoke(new Action(() =>
+                {
+                    if (message == null) View.Notice("メールを読めませんでした: " + Problem(account, authFailed, problem));
+                    else use(message);
+                }));
+            });
+        }
+
+        // ---------------------------------------------------------------
+        // 添付
+        // ---------------------------------------------------------------
+
+        /// <summary>開くと動くおそれのある形（開かずに保存だけにする）。</summary>
+        private static readonly HashSet<string> Risky = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            ".exe", ".com", ".bat", ".cmd", ".scr", ".pif", ".msi", ".msp", ".msc", ".cpl", ".jar", ".js", ".jse", ".vbs", ".vbe", ".wsf", ".wsh", ".ps1", ".psm1",
+            ".hta", ".lnk", ".url", ".reg", ".inf", ".dll", ".sys", ".scf", ".iso", ".img", ".vhd", ".vhdx", ".appx", ".msix", ".application", ".chm", ".docm", ".xlsm", ".pptm",
+        };
+
+        private void Attachment(int index, bool open)
+        {
+            if (_body == null || _bodyMessage == null) return;
+            var parts = MailClient.Attachments(_bodyMessage);
+            if (index < 0 || index >= parts.Count) return;
+            var part = parts[index];
+            var name = MailStore.SafeName(MailClient.AttachmentName(part, index));
+            try
+            {
+                if (open)
+                {
+                    if (Risky.Contains(Path.GetExtension(name)))
+                    {
+                        View.Notice("「" + name + "」は開くと動くおそれのある形なので、開きません（「保存」で保存はできます）");
+                        return;
+                    }
+                    var segments = _body.Key.Split('\u0001');
+                    var account = Account(segments[0]);
+                    if (account == null) return;
+                    var dir = Path.Combine(MailStore.FolderPath(_store, account, segments[1]), "attachments", segments[2]);
+                    Directory.CreateDirectory(dir);
+                    var path = Path.Combine(dir, name);
+                    MailClient.SaveAttachment(part, path);
+                    Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
+                }
+                else
+                {
+                    var dialog = new Microsoft.Win32.SaveFileDialog { FileName = name, Title = "添付を保存" };
+                    if (dialog.ShowDialog(Owner()) != true) return;
+                    MailClient.SaveAttachment(part, dialog.FileName);
+                    View.Notice("保存しました: " + dialog.FileName);
+                }
+            }
+            catch (Exception ex)
+            {
+                View.Notice("添付を" + (open ? "開け" : "保存でき") + "ませんでした: " + ex.Message);
+            }
+        }
+
+        // ---------------------------------------------------------------
+        // 探す
+        // ---------------------------------------------------------------
+
+        private void Search(string text)
+        {
+            var request = ++_searchRequest;
+            if (string.IsNullOrEmpty(text) || _accounts == null)
+            {
+                _search = null;
+                Render();
+                return;
+            }
+            _search = new MailSearchView { Text = text, Running = true };
+            _body = null;
+            _bodyMessage = null;
+            _selected.Clear();
+            Render();
+            var work = new List<Tuple<MailAccount, string, List<MailFolderInfo>>>();
+            foreach (var account in _accounts)
+            {
+                var password = Password(account, false);
+                var state = State(account.Name);
+                if (password == null || state == null) continue;
+                work.Add(Tuple.Create(account, password, state.Folders.Where(item => item.Role != "trash" && item.Role != "junk").ToList()));
+            }
+            var dispatcher = View.Dispatcher;
+            Task.Run(() =>
+            {
+                var hits = new List<MailHit>();
+                var problems = new List<string>();
+                foreach (var entry in work)
+                {
+                    bool authFailed;
+                    string problem;
+                    var found = MailClient.Search(entry.Item1, entry.Item2, entry.Item3, text, out authFailed, out problem);
+                    if (found != null) hits.AddRange(found);
+                    else problems.Add(entry.Item1.Name + ": " + problem);
+                }
+                dispatcher.BeginInvoke(new Action(() =>
+                {
+                    if (request != _searchRequest || _search == null) return;
+                    _search.Running = false;
+                    _search.Hits = hits.OrderByDescending(hit => hit.Item.Date, StringComparer.Ordinal).ToList();
+                    _search.Problem = problems.Count > 0 ? "探せなかった: " + string.Join("、", problems) : work.Count == 0 ? "探せるアカウントがありません（まだつないでいない）" : null;
+                    Render();
+                }));
+            });
+        }
+
+        // ---------------------------------------------------------------
+        // 書く・送る
+        // ---------------------------------------------------------------
+
+        private void Compose(MailDraft draft)
+        {
+            if (_accounts == null || _accounts.Count == 0)
+            {
+                View.Notice("メールのアカウントがありません（mail.json）");
+                return;
+            }
+            var window = new MailComposeWindow(_accounts, draft);
+            var owner = Owner();
+            if (owner != null) window.Owner = owner;
+            window.SendRequested += Send;
+            window.SaveRequested += SaveDraft;
+            window.Show();
+        }
+
+        private string Signature(MailAccount account)
+        {
+            return string.IsNullOrEmpty(account.Signature) ? string.Empty : "\n-- \n" + account.Signature.Replace("\r\n", "\n") + "\n";
+        }
+
+        private static string Join(IEnumerable<MailboxAddress> boxes)
+        {
+            return string.Join(", ", boxes.Select(box => string.IsNullOrEmpty(box.Name) ? box.Address : box.Name + " <" + box.Address + ">"));
+        }
+
+        private static string Prefixed(string subject, string prefix)
+        {
+            subject = subject ?? string.Empty;
+            return subject.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) ? subject : prefix + " " + subject;
+        }
+
+        private static string When(MimeMessage message)
+        {
+            return message.Date == DateTimeOffset.MinValue ? string.Empty : message.Date.ToLocalTime().ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
+        }
+
+        private MailDraft Reply(MailAccount account, MimeMessage message, bool all, string folder, uint uid)
+        {
+            var self = new HashSet<string>(new[] { account.Address, account.User }, StringComparer.OrdinalIgnoreCase);
+            var to = (message.ReplyTo.Count > 0 ? message.ReplyTo.Mailboxes : message.From.Mailboxes).ToList();
+            var cc = new List<MailboxAddress>();
+            if (all)
+            {
+                foreach (var box in message.To.Mailboxes.Concat(message.Cc.Mailboxes))
+                    if (!self.Contains(box.Address) && !to.Concat(cc).Any(other => string.Equals(other.Address, box.Address, StringComparison.OrdinalIgnoreCase))) cc.Add(box);
+                // 自分が送ったメールへの返信なら、宛先は元の宛先
+                if (to.All(box => self.Contains(box.Address)) && cc.Count > 0)
+                {
+                    to = cc.ToList();
+                    cc.Clear();
+                }
+            }
+            var references = message.References.ToList();
+            if (!string.IsNullOrEmpty(message.MessageId)) references.Add(message.MessageId);
+            var quoted = string.Join("\n", MailClient.BodyText(message).Split('\n').Select(line => "> " + line));
+            return new MailDraft
+            {
+                Account = account.Name,
+                To = Join(to),
+                Cc = Join(cc),
+                Subject = Prefixed(message.Subject, "Re:"),
+                Body = "\n\n" + Signature(account) + "\n" + When(message) + " に " + MailClient.AddressText(message.From) + " さんが書きました:\n" + quoted + "\n",
+                InReplyTo = message.MessageId,
+                References = references,
+                ReplyFolder = folder,
+                ReplyUid = uid,
+            };
+        }
+
+        private MailDraft Forward(MailAccount account, MimeMessage message)
+        {
+            var head = "---------- 転送するメール ----------\n"
+                       + "差出人: " + MailClient.AddressText(message.From) + "\n"
+                       + "日時: " + When(message) + "\n"
+                       + "件名: " + (message.Subject ?? string.Empty) + "\n"
+                       + "宛先: " + MailClient.AddressText(message.To) + "\n"
+                       + (message.Cc.Count > 0 ? "CC: " + MailClient.AddressText(message.Cc) + "\n" : string.Empty);
+            return new MailDraft
+            {
+                Account = account.Name,
+                Subject = Prefixed(message.Subject, "Fwd:"),
+                Body = "\n\n" + Signature(account) + "\n" + head + "\n" + MailClient.BodyText(message) + "\n",
+                Entities = MailClient.Attachments(message),
+            };
+        }
+
+        private MailDraft EditDraft(MailAccount account, MimeMessage message, string folder, uint uid)
+        {
+            return new MailDraft
+            {
+                Account = account.Name,
+                To = Join(message.To.Mailboxes),
+                Cc = Join(message.Cc.Mailboxes),
+                Bcc = Join(message.Bcc.Mailboxes),
+                Subject = message.Subject ?? string.Empty,
+                Body = MailClient.BodyText(message),
+                Entities = MailClient.Attachments(message),
+                InReplyTo = message.InReplyTo,
+                References = message.References.ToList(),
+                DraftFolder = folder,
+                DraftUid = uid,
+            };
+        }
+
+        /// <summary>窓の中身からメールを作る。作れなければ null（problem にわけ）。</summary>
+        private MimeMessage Build(MailComposeWindow window, MailAccount account, bool needRecipient, out string problem)
+        {
+            problem = null;
+            var message = new MimeMessage();
+            message.From.Add(new MailboxAddress(account.DisplayName ?? string.Empty, account.Address));
+            var fields = new[] { Tuple.Create("宛先", window.To, message.To), Tuple.Create("CC", window.Cc, message.Cc), Tuple.Create("BCC", window.Bcc, message.Bcc) };
+            foreach (var field in fields)
+            {
+                if (field.Item2.Length == 0) continue;
+                InternetAddressList list;
+                if (!InternetAddressList.TryParse(field.Item2.Replace("、", ",").Replace(";", ","), out list) || list.Mailboxes.Any(box => !box.Address.Contains("@")))
+                {
+                    problem = field.Item1 + "のアドレスを読めません（「,」で区切る。名前 <address@example.com> の形でもよい）";
+                    return null;
+                }
+                field.Item3.AddRange(list);
+            }
+            if (needRecipient && message.To.Count + message.Cc.Count + message.Bcc.Count == 0)
+            {
+                problem = "宛先がありません";
+                return null;
+            }
+            message.Subject = window.Subject;
+            var draft = window.Draft;
+            if (!string.IsNullOrEmpty(draft.InReplyTo)) message.InReplyTo = draft.InReplyTo;
+            foreach (var reference in draft.References) message.References.Add(reference);
+            var builder = new BodyBuilder { TextBody = window.Body.Replace("\r\n", "\n").Replace("\n", "\r\n") };
+            foreach (var entity in window.Entities) builder.Attachments.Add(entity);
+            foreach (var path in window.Paths)
+            {
+                try
+                {
+                    builder.Attachments.Add(path);
+                }
+                catch (Exception ex)
+                {
+                    problem = "添付を読めません（" + Path.GetFileName(path) + "。" + ex.Message + "）";
+                    return null;
+                }
+            }
+            message.Body = builder.ToMessageBody();
+            return message;
+        }
+
+        private void Send(MailComposeWindow window)
+        {
+            var account = window.AccountIndex >= 0 && window.AccountIndex < _accounts.Count ? _accounts[window.AccountIndex] : null;
+            if (account == null) return;
+            string problem;
+            var message = Build(window, account, true, out problem);
+            if (message == null)
+            {
+                window.Fail(problem);
+                return;
+            }
+            var password = Password(account, true);
+            if (password == null)
+            {
+                window.Fail("パスワードがありません");
+                return;
+            }
+            var state = State(account.Name);
+            var sent = state != null ? state.FolderOf("sent") : null;
+            var draft = window.Draft;
+            var store = _store;
+            window.Busy("送っています…");
+            var dispatcher = View.Dispatcher;
+            Task.Run(() =>
+            {
+                bool authFailed;
+                string why;
+                var ok = MailClient.Send(account, password, message, sent, out authFailed, out why);
+                if (ok)
+                {
+                    // 返信なら元のメールに「返信済み」、下書きを送ったなら古い下書きを消す（どちらも、できなくても送ったことは変わらない）
+                    if (draft.ReplyFolder != null && draft.Account == account.Name) MailClient.MarkAnswered(account, password, store, draft.ReplyFolder, draft.ReplyUid);
+                    if (draft.DraftFolder != null && draft.Account == account.Name)
+                    {
+                        bool failedLogin;
+                        string ignored;
+                        MailClient.Expunge(account, password, store, draft.DraftFolder, new List<uint> { draft.DraftUid }, out failedLogin, out ignored);
+                    }
+                }
+                dispatcher.BeginInvoke(new Action(() =>
+                {
+                    if (!ok)
+                    {
+                        if (authFailed) MailSettings.ForgetPassword(account);
+                        window.Fail("送れませんでした: " + why);
+                        return;
+                    }
+                    window.Finish();
+                    View.Notice(why ?? "送りました（" + DateTime.Now.ToString("HH:mm", CultureInfo.InvariantCulture) + "）");
+                    if (draft.ReplyFolder != null) SetLocal(account.Name, draft.ReplyFolder, new List<uint> { draft.ReplyUid }, item => item.Answered = true, 0);
+                    if (draft.DraftFolder != null) RemoveLocal(account.Name, draft.DraftFolder, new List<uint> { draft.DraftUid });
+                    AfterChange(account.Name);
+                }));
+            });
+        }
+
+        private void SaveDraft(MailComposeWindow window)
+        {
+            var account = window.AccountIndex >= 0 && window.AccountIndex < _accounts.Count ? _accounts[window.AccountIndex] : null;
+            if (account == null) return;
+            var state = State(account.Name);
+            var drafts = state != null ? state.FolderOf("drafts") : null;
+            if (drafts == null)
+            {
+                window.Fail("下書きのフォルダが見つかりません（「最新にする」で読んでから。無ければ mail.json の drafts に書く）");
+                return;
+            }
+            string problem;
+            var message = Build(window, account, false, out problem);
+            if (message == null)
+            {
+                window.Fail(problem);
+                return;
+            }
+            var password = Password(account, true);
+            if (password == null)
+            {
+                window.Fail("パスワードがありません");
+                return;
+            }
+            var draft = window.Draft;
+            var store = _store;
+            window.Busy("下書きに保存しています…");
+            var dispatcher = View.Dispatcher;
+            Task.Run(() =>
+            {
+                bool authFailed;
+                string why;
+                var ok = MailClient.Append(account, password, drafts, message, MessageFlags.Draft | MessageFlags.Seen, out authFailed, out why);
+                if (ok && draft.DraftFolder != null && draft.Account == account.Name)
+                {
+                    bool failedLogin;
+                    string ignored;
+                    MailClient.Expunge(account, password, store, draft.DraftFolder, new List<uint> { draft.DraftUid }, out failedLogin, out ignored);
+                }
+                dispatcher.BeginInvoke(new Action(() =>
+                {
+                    if (!ok)
+                    {
+                        if (authFailed) MailSettings.ForgetPassword(account);
+                        window.Fail("下書きに保存できませんでした: " + why);
+                        return;
+                    }
+                    window.Finish();
+                    View.Notice("下書きに保存しました");
+                    if (draft.DraftFolder != null) RemoveLocal(account.Name, draft.DraftFolder, new List<uint> { draft.DraftUid });
+                    AfterChange(account.Name);
+                }));
+            });
+        }
+
+        // ---------------------------------------------------------------
+        // フォルダの「既読にする」・設定・パスワード
+        // ---------------------------------------------------------------
 
         /// <summary>フォルダの「既読にする」: サーバーで未読を全部既読にし、終わったら数と一覧を直す。</summary>
         private void MarkAll(string account, string folder)
         {
             var key = Key(account, folder);
             if (_marking.Contains(key)) return;
-            var target = _accounts != null ? _accounts.FirstOrDefault(item => item.Name == account) : null;
+            var target = Account(account);
             if (target == null) return;
-            var password = MailSettings.Password(target);
+            var password = Password(target, true);
             if (password == null) return;
             _marking.Add(key);
             Render();
@@ -309,6 +1055,12 @@ namespace Tsuzuri.Mail
             }
         }
 
+        private Window Owner()
+        {
+            var owner = _owner();
+            return owner != null && owner.IsVisible ? owner : null;
+        }
+
         /// <summary>パスワードを尋ねて覚える。入れたら true。</summary>
         private bool AskPassword(MailAccount account)
         {
@@ -332,8 +1084,8 @@ namespace Tsuzuri.Mail
                 WindowStartupLocation = WindowStartupLocation.CenterOwner,
                 ShowInTaskbar = false,
             };
-            var owner = _owner();
-            if (owner != null && owner.IsVisible) window.Owner = owner;
+            var owner = Owner();
+            if (owner != null) window.Owner = owner;
             ok.Click += delegate { window.DialogResult = true; };
             window.Loaded += delegate { box.Focus(); };
             if (window.ShowDialog() != true || box.Password.Length == 0) return false;

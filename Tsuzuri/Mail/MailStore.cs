@@ -15,8 +15,15 @@ namespace Tsuzuri.Mail
         /// <summary>送った日時（メールの Date。無ければ受け取った日時）。ローカルの時刻の "yyyy-MM-dd HH:mm"。</summary>
         public string Date { get; set; }
         public string From { get; set; }
+        public string To { get; set; }
         public string Subject { get; set; }
         public bool Seen { get; set; }
+        /// <summary>返信済み（\Answered）。</summary>
+        public bool Answered { get; set; }
+        /// <summary>旗（\Flagged）。</summary>
+        public bool Flagged { get; set; }
+        /// <summary>添付があるらしい（本文の作りに添付の部品がある）。</summary>
+        public bool Attached { get; set; }
         public string MessageId { get; set; }
         public long Size { get; set; }
     }

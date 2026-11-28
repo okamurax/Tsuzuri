@@ -56,7 +56,7 @@ namespace Tsuzuri.Mail
                 var account = Account(name);
                 if (account != null && AskPassword(account)) Refresh(true);
             };
-            View.FolderToggled += ToggleFolder;
+            View.FolderToggled += SelectFolder;
             View.MailClicked += ClickMail;
             View.MailCommand += Command;
             View.AttachmentRequested += Attachment;
@@ -240,6 +240,7 @@ namespace Tsuzuri.Mail
                     }
                     Prune();
                     Render();
+                    if (!_busy) ChooseDefaultFolder();
                 }));
             });
         }
@@ -298,14 +299,31 @@ namespace Tsuzuri.Mail
             page.Loading = false;
         }
 
+        /// <summary>「★ 星付き」を選んでいる（_open は空）。</summary>
+        private bool _starredView;
+
         private void Render()
         {
-            View.Show(_states,
-                      (account, folder) => _open.Contains(Key(account, folder)),
-                      (account, folder) => { MailFolderPage page; return _pages.TryGetValue(Key(account, folder), out page) ? page : null; },
+            var folderKey = _starredView ? MailListView.StarredKey : _open.FirstOrDefault();
+            MailFolderPage page = null;
+            if (folderKey != null && !_starredView) _pages.TryGetValue(folderKey, out page);
+            View.Show(_states, folderKey, page,
                       (account, folder) => _marking.Contains(Key(account, folder)),
                       key => _selected.Contains(key),
                       _body, _search);
+        }
+
+        /// <summary>フォルダをまだ選んでいなければ、初めのアカウントの受信トレイを選ぶ（読み直したあと）。</summary>
+        private void ChooseDefaultFolder()
+        {
+            if (_starredView || _open.Count > 0) return;
+            foreach (var state in _states)
+            {
+                var inbox = state.Folders.FirstOrDefault(item => item.Role == "inbox" && item.Selectable);
+                if (inbox == null) continue;
+                SelectFolder(state.Account.Name, inbox.FullName);
+                return;
+            }
         }
 
         /// <summary>操作のあと、そのアカウントのフォルダの数と開いているフォルダを読み直す（読んでいる途中なら、手元の分だけ出し直す）。</summary>
@@ -341,6 +359,7 @@ namespace Tsuzuri.Mail
                     if (cut <= 0 || Account(line.Substring(0, cut)) == null) continue;
                     _open.Add(Key(line.Substring(0, cut), line.Substring(cut + 1)));
                     LoadLocal(line.Substring(0, cut), line.Substring(cut + 1));
+                    break;   // 選ぶフォルダは1つ（3列の並び）
                 }
             }
             catch (Exception)
@@ -361,24 +380,40 @@ namespace Tsuzuri.Mail
             }
         }
 
-        /// <summary>フォルダを押した: 閉じていれば開いて、まず手元の一覧を出し、サーバーに合わせる。開いていれば閉じる。</summary>
-        private void ToggleFolder(string account, string folder)
+        /// <summary>
+        /// フォルダを選んだ（3列の並びになって、開くフォルダは1つ。2026-11-28）: 中の一覧をそのフォルダにし、まず手元の一覧を出してから、サーバーに合わせる。
+        /// account が null なら「★ 星付き」。同じフォルダをもう一度押したら、サーバーに合わせ直すだけ。
+        /// </summary>
+        private void SelectFolder(string account, string folder)
         {
-            var key = Key(account, folder);
-            if (_open.Remove(key))
+            if (_search != null)
             {
-                _pages.Remove(key);
-                if (_body != null && _body.Key.StartsWith(key + "\u0001", StringComparison.Ordinal)) _body = null;
-                _selected.RemoveWhere(item => item.StartsWith(key + "\u0001", StringComparison.Ordinal));
-                SaveOpenFolders();
+                _search = null;   // 探した結果を出していたら、フォルダの一覧に戻る
+                ++_searchRequest;
+            }
+            if (account == null)
+            {
+                _starredView = true;
+                _open.Clear();
+                _pages.Clear();
+                _selected.Clear();
                 Render();
                 return;
             }
-            _open.Add(key);
-            SaveOpenFolders();
-            LoadLocal(account, folder);
-            MailFolderPage page;
-            if (_pages.TryGetValue(key, out page)) page.Loading = true;
+            var key = Key(account, folder);
+            var same = !_starredView && _open.Contains(key);
+            _starredView = false;
+            if (!same)
+            {
+                _open.Clear();
+                _pages.Clear();
+                _selected.Clear();
+                _open.Add(key);
+                SaveOpenFolders();
+                LoadLocal(account, folder);
+                MailFolderPage page;
+                if (_pages.TryGetValue(key, out page)) page.Loading = true;
+            }
             if (_busy)
             {
                 Render();   // 読んでいる途中なら、手元の分だけ出す（終われば合わせ直す）
@@ -415,11 +450,9 @@ namespace Tsuzuri.Mail
         {
             var key = MailListView.Key(account, folder, uid);
             var request = ++_bodyRequest;
-            if (_body != null && _body.Key == key && _body.Place == View.ClickedPlace)
+            if (_body != null && _body.Key == key && _body.Loaded)
             {
-                _body = null;
-                _bodyMessage = null;
-                Render();
+                Render();   // 読む欄は1つ。同じメールをもう一度押しても、出したまま
                 return;
             }
             var target = Account(account);
@@ -430,7 +463,7 @@ namespace Tsuzuri.Mail
             var known = Item(account, folder, uid);
             var unread = known != null && !known.Seen;
             var validity = Validity(account, folder, uid);
-            _body = new MailBodyView { Key = key, Text = "本文を読んでいます…", Draft = info != null && info.Role == "drafts", Place = View.ClickedPlace };
+            _body = new MailBodyView { Key = key, Text = "本文を読んでいます…", Draft = info != null && info.Role == "drafts" };
             _bodyMessage = null;
             Render();
             var store = _store;
@@ -448,7 +481,7 @@ namespace Tsuzuri.Mail
                     message = MailClient.Read(target, password, store, folder, uid, validity, unread, out marked, out authFailed, out problem);
                     if (message != null)
                     {
-                        text = MailClient.Describe(message);
+                        text = MailClient.BodyText(message);
                         names = MailClient.AttachmentNames(message);
                     }
                 }
@@ -465,9 +498,14 @@ namespace Tsuzuri.Mail
                         Render();
                         return;   // その間に閉じた・別のメールを押した
                     }
-                    if (message == null) _body.Text = "本文を読めませんでした（" + Problem(target, authFailed, problem) + "）。もう一度押すと閉じます";
+                    if (message == null) _body.Text = "本文を読めませんでした（" + Problem(target, authFailed, problem) + "）。もう一度押すと読み直します";
                     else
                     {
+                        _body.Subject = MailClient.Line(message.Subject ?? string.Empty);
+                        _body.From = MailClient.AddressText(message.From);
+                        _body.To = MailClient.AddressText(message.To);
+                        _body.Cc = MailClient.AddressText(message.Cc);
+                        _body.Date = message.Date == DateTimeOffset.MinValue ? string.Empty : message.Date.ToLocalTime().ToString("yyyy/M/d (ddd) HH:mm", CultureInfo.GetCultureInfo("ja-JP"));
                         _body.Text = text;
                         _body.Attachments = names;
                         _body.Loaded = true;

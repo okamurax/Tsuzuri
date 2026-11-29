@@ -37,16 +37,40 @@ namespace Tsuzuri
 
             var target = e.Target;
 
-            // メールを書く画面の本文（2026-11-29）からは、ページ・見出し・文書へは移らない（書く画面の作業用の文書が、下の画面の並びに入ってしまうため）。
-            // ブラウザで開くリンク・図（図エディタで描き直す）・ほかのファイル（既定のアプリで開く）は文書と同じ
+            // メールを書く画面の本文（2026-11-29）。引用には相手が書いたリンクが入るので、文書より絞る（2026-11-29 のレビュー）:
+            // ・ページ・見出し・文書へは移らない（作業用の文書が、下の画面の並びに入るため）
+            // ・http(s)・mailto は、行き先を見せて確かめてから開く（読む欄の HTML と同じ）
+            // ・手元のファイルは、作業用の添付フォルダの中の画像・図だけ（図は図エディタで描き直す）。外（UNC の //相手のサーバー/… を含む）は、場所を確かめにも行かない
             if (view == ComposeEditor)
             {
+                if (_compose != null && _compose.View.IsBusy)
+                {
+                    Status("送っている途中です。終わるまで待ってください");
+                    return;
+                }
                 var bare = target.Split('#')[0];
                 if (target.StartsWith("#", StringComparison.Ordinal) || IsMarkdown(bare))
                 {
                     Status("メールの本文からは、ページや文書へは移れません");
                     return;
                 }
+                if (target.StartsWith("http://", StringComparison.OrdinalIgnoreCase) || target.StartsWith("https://", StringComparison.OrdinalIgnoreCase)
+                    || target.StartsWith("mailto:", StringComparison.OrdinalIgnoreCase))
+                {
+                    var answer = Tsuzuri.Views.Dialog.Show(this, "このリンクを開きますか？\n\n" + target, "メール", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No);
+                    if (answer == MessageBoxResult.Yes) Launch(target);
+                    return;
+                }
+                var inside = _compose != null ? Tsuzuri.Mail.MailMarkdown.Inside(_compose.View.BodyFolder, bare) : null;
+                if (inside == null || !e.IsImage)
+                {
+                    Status("メールの本文からは、添付フォルダの中の画像・図のほかは開きません: " + target);
+                    return;
+                }
+                var local = Path.Combine(_compose.View.BodyFolder, inside.Replace('/', Path.DirectorySeparatorChar));
+                if (TryEditDrawing(local)) return;
+                Launch(local);
+                return;
             }
 
             if (target.StartsWith("#", StringComparison.Ordinal))

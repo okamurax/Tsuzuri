@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Text;
 using System.Windows;
 using System.Windows.Controls;
@@ -17,7 +18,8 @@ namespace Tsuzuri
     // 本文は文書と同じエディタ（MarkdownView）で書く。そのために、書くたびに手元に作業用のフォルダを作り、その中の mail.md と添付フォルダ（.mail.md）を開く:
     //   %LOCALAPPDATA%\Tsuzuri\mail-compose\<日時>-<印>\mail.md
     // 画像の貼り付け・ファイルの取り込み・図（ツールバーの「図を追加」・下の帯の「図を足す」）は、文書と同じくその添付フォルダに置く。送るときに MailMarkdown が HTML にして埋め込む。
-    // 送れた・下書きに保存できた・捨てると決めたら、作業用のフォルダを消す（落ちたときは残る。中の mail.md に書いた本文がある）。
+    // 送れた・下書きに保存できた・捨てると決めたら、作業用のフォルダを消す。Ctrl+S・落ちるとき・ログオフのときは、本文を mail.md、宛先・件名を headers.txt に書く（SaveComposeWork）。
+    // 残ったフォルダは、次に書く画面を出したときに数を知らせる。作業用のフォルダ全体（mail-compose）には AI に読ませない目印（AiGuard）を置く。
     // ・同時に書けるのは画面ごとに1通。図エディタを出している間は開かない（どちらも覆うのでかぶる）
     // ・出している間、カレンダー・ランチャー・COM のエクスプローラは出さない（閉じてから出す）。メーラーは下に隠れたまま残し、閉じると戻る
     // ・書く画面から図エディタを出したときは、図エディタを書く画面の上に重ねる
@@ -76,16 +78,29 @@ namespace Tsuzuri
                 _compose.View.Note("書きかけのメールがあります。送るか「閉じる」で閉じてから、新しく書いてください");
                 return null;
             }
-            if (DrawingBusy()) return null;
+            if (_drawing != null)
+            {
+                // 図エディタの上にメーラーを重ねているときに、キーボードを下の図エディタへ移さない（DrawingBusy はそうする。2026-11-29 のレビュー）
+                var notice = "図エディタで「" + _drawing.Stem + "」を開いています。図を保存するか終了してから、メールを書いてください";
+                Status(notice);
+                if (Mail != null && MailVisible) Mail.View.Notice(notice);
+                return null;
+            }
             if (_savedMail != null) EndSavedMail(_savedMail, false);   // 写しを見る画面と同じ場所に出すので、先に閉じる
             if (_calendar != null && !CloseCalendar()) return null;
             CloseLauncher();
             HideComExplorer();
 
-            string root, path, folder;
+            var root = Path.Combine(ComposeStore, DateTime.Now.ToString("yyyyMMdd-HHmmss") + "-" + Guid.NewGuid().ToString("N").Substring(0, 8));
+            string path, folder;
+            var leftovers = 0;
             try
             {
-                root = Path.Combine(ComposeStore, DateTime.Now.ToString("yyyyMMdd-HHmmss") + "-" + Guid.NewGuid().ToString("N").Substring(0, 8));
+                // 作業用のフォルダは AI に読ませない（AiGuard の目印。書いている本文・引用・図の元データを、図のファイルの場所からたどって読めないように。2026-11-29 のレビュー）
+                Directory.CreateDirectory(ComposeStore);
+                var marker = Path.Combine(ComposeStore, AiGuard.MarkerName);
+                if (!File.Exists(marker)) SafeFile.WriteAllText(marker, "Tsuzuri のメールを書く画面の作業用のフォルダ。AI に読ませない。\n", new UTF8Encoding(false));
+                leftovers = Directory.GetDirectories(ComposeStore).Count(dir => !OpenWindows.Any(window => window._compose != null && SamePath(window._compose.Root, dir)));   // ほかの画面で書いている分は数えない
                 path = Path.Combine(root, "mail.md");
                 folder = Attachments.FolderOf(path);
                 Directory.CreateDirectory(folder);
@@ -93,15 +108,15 @@ namespace Tsuzuri
                 // Tsuzuri の書く画面で書いた下書きなら、埋め込んだ画像・本文から添付にしたファイルを添付フォルダへ戻す（本文のリンクがそのまま効く）
                 if (draft.Ours != null)
                 {
-                    string markdown;
-                    MailMarkdown.Restore(draft.Ours, folder, out markdown);
-                    body = markdown;
+                    string ignored;
+                    MailMarkdown.Restore(draft.Ours, folder, out ignored);   // 戻すのは本文（Body）から参照されている名前だけ（Restore の中で決める。下書きの編集なら Body は元の字そのもの）
                 }
                 SafeFile.WriteAllText(path, body.Replace("\r\n", "\n"), new UTF8Encoding(false));
             }
             catch (Exception ex)
             {
                 Status("メールを書く画面を出せませんでした（作業用のフォルダを作れない）: " + ex.Message);
+                DeleteComposeFolder(root);   // 途中まで戻した下書きの画像などを残さない（2026-11-29 のレビュー）
                 return null;
             }
 
@@ -129,6 +144,9 @@ namespace Tsuzuri
             editor.StatusRequested += (sender, message) => Status(message);
             editor.Bind(document, PageDocument.RootId);
             editor.HideChrome();   // 検索欄・パンくずは要らない（文書ではない）
+            // 画像は作業用の添付フォルダの中のものだけ読む（返信・転送の引用に相手が書いた「//相手のサーバー/…」の画像を、開いただけで読みに行き、
+            // Windows の資格情報を渡さないように。2026-11-29 のレビュー）
+            editor.ImageRoot = folder;
 
             // 画面に出すのはエディタ自身ではなく、検索欄などと一緒に入った枠（Frame）。エディタはもう枠の中にあるので、そのまま入れると「既に別の要素の子」で落ちた（2026-11-29）
             var view = new MailComposeView(accounts, draft, editor.Frame, () => editor.Text, locked => editor.IsReadOnly = locked, folder);
@@ -142,6 +160,8 @@ namespace Tsuzuri
             MailComposeHost.Visibility = Visibility.Visible;
             PaintSideTabs();
             Status("メールを書く画面（右の AI の欄はそのまま使えます。送るか「閉じる」で戻ります）");
+            if (leftovers > 0)
+                view.Note("前に閉じずに終わった書きかけが " + leftovers + " 件、" + ComposeStore + " に残っています（各フォルダの mail.md と headers.txt。要らなければ消してください）");
 
             // 覆われた本文に打ち込まないよう、キー入力を書く画面へ移す（組み版のあとで）
             Dispatcher.BeginInvoke(new Action(delegate
@@ -192,6 +212,28 @@ namespace Tsuzuri
             }
             catch (Exception)
             {
+            }
+        }
+
+        /// <summary>
+        /// 書いている中身（宛先・件名と本文）を作業用のフォルダに書く（Ctrl+S・落ちるとき・ログオフのとき。2026-11-29 のレビュー。前は初めの本文しか書かず、落ちると打った分が消えた）。
+        /// 書けなくても止めない。書けたら true。
+        /// </summary>
+        private bool SaveComposeWork()
+        {
+            var session = _compose;
+            if (session == null) return false;
+            try
+            {
+                var view = session.View;
+                SafeFile.WriteAllText(Path.Combine(session.Root, "mail.md"), view.Body.Replace("\r\n", "\n"), new UTF8Encoding(false));
+                SafeFile.WriteAllText(Path.Combine(session.Root, "headers.txt"),
+                    "差出人のアカウント: " + view.AccountName + "\n宛先: " + view.To + "\nCC: " + view.Cc + "\nBCC: " + view.Bcc + "\n件名: " + view.Subject + "\n", new UTF8Encoding(false));
+                return true;
+            }
+            catch (Exception)
+            {
+                return false;
             }
         }
 

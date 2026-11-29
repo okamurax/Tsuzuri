@@ -47,6 +47,7 @@ namespace Tsuzuri
         /// </summary>
         private void Extract_Click(object sender, RoutedEventArgs e)
         {
+            if (MailOverlayRefuses()) return;
             var view = Active;
             if (view == null || view.Owner == null)
             {
@@ -162,6 +163,7 @@ namespace Tsuzuri
         /// </summary>
         private void Inline_Click(object sender, RoutedEventArgs e)
         {
+            if (MailOverlayRefuses()) return;
             var view = Active;
             if (view == null || view.Owner == null) return;
 
@@ -272,6 +274,7 @@ namespace Tsuzuri
         /// </summary>
         private void Unreferenced_Click(object sender, RoutedEventArgs e)
         {
+            if (MailOverlayRefuses()) return;
             var view = Active;
             if (view == null || view.Owner == null)
             {
@@ -336,6 +339,7 @@ namespace Tsuzuri
         /// </summary>
         private void UnreferencedAttachments_Click(object sender, RoutedEventArgs e)
         {
+            if (MailOverlayRefuses()) return;
             var view = Active;
             if (view == null || view.Owner == null)
             {

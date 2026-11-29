@@ -32,6 +32,17 @@ namespace Tsuzuri
 
         private SavedMailSession _savedMail;
 
+        /// <summary>
+        /// 書く画面・写しを見る画面を出している間は、ツールバーの文書向けの操作（サブページ・孤立ページ・未参照の添付・WordPress・エクスポート）をしない
+        /// （覆われて見えない文書に黙って効いた。2026-11-29 のレビュー）。断ったら true。
+        /// </summary>
+        private bool MailOverlayRefuses()
+        {
+            if (!MailOverlayOpen) return false;
+            Status((_compose != null ? "メールを書く画面" : "メールの写しを見る画面") + "を出している間は、文書の操作はできません。閉じてからしてください");
+            return true;
+        }
+
         /// <summary>カレンダーに登録したメールの写しを見る画面を出しているか。</summary>
         private bool SavedMailOpen
         {
@@ -66,9 +77,18 @@ namespace Tsuzuri
             try
             {
                 var folder = ScheduleMailFolder;
+                // AI に渡さないアカウントのメールの写しは、AI に読ませない目印（AiGuard）を置いた no-ai に置く（指示だけでなく、ツールのフックでも止める。2026-11-29 のレビュー）
+                var sub = MailAccountForAi(account) ? string.Empty : "no-ai/";
+                if (sub.Length > 0)
+                {
+                    folder = Path.Combine(folder, "no-ai");
+                    Directory.CreateDirectory(folder);
+                    var marker = Path.Combine(folder, AiGuard.MarkerName);
+                    if (!File.Exists(marker)) SafeFile.WriteAllText(marker, "AI に渡さないアカウントのメールの写し。AI に読ませない。\n", new UTF8Encoding(false));
+                }
                 Directory.CreateDirectory(folder);
-                name = DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture) + "-" + Guid.NewGuid().ToString("N").Substring(0, 8) + ".eml";
-                SafeFile.Write(Path.Combine(folder, name), stream => message.WriteTo(stream));
+                name = sub + DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture) + "-" + Guid.NewGuid().ToString("N").Substring(0, 8) + ".eml";
+                SafeFile.Write(Path.Combine(ScheduleMailFolder, name.Replace('/', Path.DirectorySeparatorChar)), stream => message.WriteTo(stream));
             }
             catch (Exception ex)
             {
@@ -98,7 +118,7 @@ namespace Tsuzuri
             {
                 try
                 {
-                    SafeFile.Delete(Path.Combine(ScheduleMailFolder, name));
+                    SafeFile.Delete(Path.Combine(ScheduleMailFolder, name.Replace('/', Path.DirectorySeparatorChar)));
                 }
                 catch (Exception)
                 {
@@ -176,7 +196,9 @@ namespace Tsuzuri
             PaintSideTabs();
             Dispatcher.BeginInvoke(new Action(delegate
             {
-                if (_savedMail == session) Keyboard.Focus(view);
+                if (_savedMail != session) return;
+                Keyboard.Focus(view);
+                if (!view.IsKeyboardFocusWithin) Keyboard.ClearFocus();   // 移せなくても、下の文書には残さない
             }), DispatcherPriority.Loaded);
         }
 
@@ -185,6 +207,7 @@ namespace Tsuzuri
         {
             if (session != _savedMail) return;
             _savedMail = null;
+            session.View.Release();
             MailComposeHost.Child = null;
             MailComposeHost.Visibility = Visibility.Collapsed;
             HideMailUnderOverlay(false);

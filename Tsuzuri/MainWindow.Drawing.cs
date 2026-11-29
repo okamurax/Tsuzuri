@@ -84,7 +84,7 @@ namespace Tsuzuri
         {
             if (_drawing == null) return false;
             Status("図エディタで「" + _drawing.Stem + "」を開いています。保存するか終了してから、ほかの図を開いてください");
-            _drawing.View.FocusCanvas();
+            if (_launcher == null && !ComExplorerOpen && !MailVisible) _drawing.View.FocusCanvas();   // 上に何か重ねていれば、キーボードは下の図エディタへ移さない（2026-11-29 のレビュー）
             return true;
         }
 
@@ -95,6 +95,12 @@ namespace Tsuzuri
         private void OpenDrawingEditor(string folder, string stem, string json, bool isNew, MarkdownView target)
         {
             if (DrawingBusy()) return;
+            if (_compose != null && _compose.View.IsBusy)
+            {
+                // 送っている途中に出すと、送り終わって作業用のフォルダを消したあとに、直した図が行き場を失う（2026-11-29 のレビュー）
+                Status("メールを送っている途中は、図エディタを出せません。終わるまで待ってください");
+                return;
+            }
             if (_savedMail != null)
             {
                 // メールの写しを見る画面（2026-11-29）の下に隠れて見えないので出さない
@@ -481,7 +487,9 @@ namespace Tsuzuri
                 text.Append('\n');
             if (AiGuard.IsGuarded(session.JsonPath))
             {
-                text.Append("  図は、利用者が AI に渡さないと決めた場所にある。場所も中身も渡していない。尋ねたり探したりしない\n");
+                text.Append(_compose != null
+                    ? "  図は、メールを書く画面の作業用のフォルダ（AI に渡さない場所）にある。場所も中身も渡していない。尋ねたり探したりしない（図を直す頼みなら、利用者に図エディタで直してもらう）\n"
+                    : "  図は、利用者が AI に渡さないと決めた場所にある。場所も中身も渡していない。尋ねたり探したりしない\n");
                 return;
             }
 
@@ -495,9 +503,7 @@ namespace Tsuzuri
             else
                 text.Append("  今回はこのファイルに図エディタの今の図を書けていない（ファイルはまだ無い）。直す前に利用者に確かめる\n");
             if (session.IsNew)
-                text.Append(_compose != null
-                    ? "  これは新しく描いている図で、まだメールを書く画面の本文にリンクしていない。利用者が図エディタで保存すると Tsuzuri がメールを書く画面の本文にリンクを入れるので、リンクは書かない（文書にも書かない）\n"
-                    : "  これは新しく描いている図で、まだ本文にリンクしていない。利用者が図エディタで保存すると Tsuzuri が本文にリンクを入れるので、リンクは書かない\n");
+                text.Append("  これは新しく描いている図で、まだ本文にリンクしていない。利用者が図エディタで保存すると Tsuzuri が本文にリンクを入れるので、リンクは書かない\n");   // メールを書く画面の図は AI に渡さない場所なので、ここへは来ない
 
             var ids = session.View.SelectedIds;
             if (ids.Count > 0)

@@ -982,7 +982,7 @@ namespace Tsuzuri.Mail
         /// 保存した添付に「インターネットから来た」印（Zone.Identifier の ZoneId=3）を付ける。Office の保護ビューや、実行の前の警告が働くように（2026-11-28 のレビュー）。
         /// .NET Framework の FileStream は「:」の付いた名前を開けないので、CreateFileW で開く。付けられなくても保存は止めない。
         /// </summary>
-        private static void MarkFromInternet(string path)
+        public static void MarkFromInternet(string path)
         {
             try
             {
@@ -1224,6 +1224,9 @@ namespace Tsuzuri.Mail
 
         private MailDraft Forward(MailAccount account, MimeMessage message)
         {
+            // Tsuzuri で書いたメール（送ったメール・カレンダーの写し）なら、本文の元の字（Markdown）と、埋め込んだ画像を書く画面の添付フォルダへ戻す（2026-11-29 のレビュー。
+            // 前は埋め込みの画像が添付に入らず、転送すると画像が落ちた）。本文から添付にしたファイルは、二重にならないよう添付の札から外す
+            var ours = MailMarkdown.IsOurs(message);
             var head = "---------- 転送するメール ----------\n"
                        + "差出人: " + MailClient.AddressText(message.From) + "\n"
                        + "日時: " + When(message) + "\n"
@@ -1235,8 +1238,9 @@ namespace Tsuzuri.Mail
                 Account = account.Name,
                 AccountIdentity = Identity(account),
                 Subject = Prefixed(message.Subject, "Fwd:"),
-                Body = "\n\n" + Signature(account) + "\n" + head + "\n" + MailClient.BodyText(message) + "\n",
-                Entities = CloneParts(message),
+                Body = "\n\n" + Signature(account) + "\n" + head + "\n" + (ours ? (message.TextBody ?? string.Empty).Replace("\r\n", "\n") : MailClient.BodyText(message)) + "\n",
+                Entities = ours ? CloneParts(message).Where(part => !part.Headers.Contains(MailMarkdown.FileHeader)).ToList() : CloneParts(message),
+                Ours = ours ? message : null,
             };
         }
 
@@ -1366,12 +1370,24 @@ namespace Tsuzuri.Mail
                 MailMarkdown.Result body;
                 try
                 {
-                    body = MailMarkdown.Render(window.Body, window.BodyFolder);
+                    body = MailMarkdown.Render(window.Body, window.BodyFolder, !needRecipient);   // 下書きには図の元データ（.json）も入れる
                 }
                 catch (Exception ex)
                 {
                     problem = "本文の画像か添付を読めません（" + ex.Message + "）";
                     return null;
+                }
+                // 送らない画像・リンク（添付フォルダの外・見つからない）があれば、送る前に確かめる（2026-11-29 のレビュー。前は黙って字にして送った）
+                if (needRecipient && body.Skipped.Count > 0)
+                {
+                    var list = string.Join("\n", body.Skipped.Distinct().Take(8).Select(item => "・" + item)) + (body.Skipped.Distinct().Count() > 8 ? "\n…" : string.Empty);
+                    var answer = Tsuzuri.Views.Dialog.Show(Owner(), "次の画像・リンクは、書く画面の添付フォルダの中に無いので送りません（本文では字になります）。\n\n" + list
+                                                           + "\n\nこのまま送りますか？（画像を送るなら「いいえ」で戻り、画像を本文に貼り直してください）", "メール", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No);
+                    if (answer != MessageBoxResult.Yes)
+                    {
+                        problem = "送るのをやめました（添付フォルダの中に無い画像・リンクがあります）";
+                        return null;
+                    }
                 }
                 var content = string.Join("\u0001", SendIdentity(account), window.To, window.Cc, window.Bcc, message.Subject, window.Body,
                                           string.Join("\u0002", window.Entities.Select((entity, index) => MailClient.AttachmentName(entity, index))),

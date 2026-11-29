@@ -316,6 +316,27 @@ public static class Program
             Check("Markdown: 開き直すと、Markdown の元の字と添付フォルダのファイルが戻る", parts.Count == 2 && restored == markdown
                   && File.Exists(Path.Combine(again, "図 1.png")) && File.ReadAllBytes(Path.Combine(again, "図 1.png")).Length == 3 && File.Exists(Path.Combine(again, "資料.pdf")),
                   parts.Count + " / " + restored);
+            // 下書き: 図（.png と同じ名前の .json）の元データも入れ、開き直すと戻る。送るときは入れない（2026-11-29 のレビュー）
+            File.WriteAllText(Path.Combine(folder, "図 1.json"), "{\"drawing\":1}");
+            var sendForm = MailMarkdown.Render(markdown, folder);
+            var draftForm = MailMarkdown.Render(markdown, folder, true);
+            Check("Markdown: 送るときは図の .json を入れない", !sendForm.Parts.Any(part => part.Name.EndsWith(".json")));
+            Check("Markdown: 下書きには図の .json も入れる", draftForm.Parts.Any(part => part.Name == "図 1.json" && !part.Inline));
+            var draftMessage = new MimeMessage();
+            draftMessage.Headers.Add(MailMarkdown.MarkdownHeader, "1");
+            var draftBuilder = new BodyBuilder();
+            MailMarkdown.Fill(draftBuilder, draftForm);
+            // 本文から参照されていない部品（a.exe）を混ぜる（下書きのフォルダに置かれた細工）
+            var stray = draftBuilder.Attachments.Add("a.exe", new byte[] { 7 });
+            stray.Headers.Add(MailMarkdown.FileHeader, "a.exe");
+            draftMessage.Body = draftBuilder.ToMessageBody();
+            var reopened = Path.Combine(root, "reopen", ".mail.md");
+            Directory.CreateDirectory(reopened);
+            string draftText;
+            MailMarkdown.Restore(draftMessage, reopened, out draftText);
+            Check("Markdown: 下書きを開き直すと図の .json も戻る", File.Exists(Path.Combine(reopened, "図 1.json")));
+            Check("Markdown: 本文から参照されていないファイルは戻さない", !File.Exists(Path.Combine(reopened, "a.exe")));
+
             // 名前が添付フォルダの外を指す部品は戻さない
             var evil = new MimeMessage();
             evil.Headers.Add(MailMarkdown.MarkdownHeader, "1");

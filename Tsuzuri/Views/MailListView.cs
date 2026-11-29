@@ -840,6 +840,15 @@ namespace Tsuzuri.Views
                 AllowsTransparency = true,
                 Child = new Border { Background = Brush("SidebarBackground"), BorderBrush = Brush("BorderBrushSoft"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(6), Padding = new Thickness(12, 10, 12, 10), Child = panel },
             };
+            // メーラーを閉じた・隠れたら（Alt+C などで）閉じる（浮いたまま残り、押すと見えない所で登録した。2026-11-29 のレビュー）
+            DependencyPropertyChangedEventHandler hidden = null;
+            hidden = (sender, e) =>
+            {
+                if (IsVisible) return;
+                popup.IsOpen = false;
+            };
+            IsVisibleChanged += hidden;
+            popup.Closed += delegate { IsVisibleChanged -= hidden; };
             picker.Chosen += date =>
             {
                 popup.IsOpen = false;

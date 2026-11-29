@@ -2476,10 +2476,17 @@ namespace Tsuzuri.Views
         /// OnLoad で読み切ってから Freeze するので、ファイルを掴んだままにしない。
         /// 掴んでいると、画像を編集ソフトで上書きしたり消したりできなくなる。
         /// </summary>
+        /// <summary>
+        /// 画像を読んでよいフォルダ（null ならどこでも。2026-11-29。メールを書く画面の本文は作業用の添付フォルダだけ。
+        /// 返信の引用に相手が書いた「//相手のサーバー/…」の画像を読みに行くと、開いただけで Windows の資格情報が相手に渡るため）。
+        /// </summary>
+        public string ImageRoot;
+
         private BitmapSource LoadImage(string target)
         {
             if (string.IsNullOrEmpty(target)) return null;
             if (target.IndexOf("://", StringComparison.Ordinal) >= 0) return null;   // 外部の画像は取りに行かない
+            if (ImageRoot != null && Tsuzuri.Mail.MailMarkdown.Inside(ImageRoot, target.Split('#')[0]) == null) return null;   // 外は場所を確かめにも行かない
 
             CheckedImage check;
             var key = FilePath + "\n" + target;

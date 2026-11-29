@@ -227,6 +227,13 @@ namespace Tsuzuri
 
         private void Save_Click(object sender, RoutedEventArgs e)
         {
+            // メールを書く画面を出していれば、下の文書ではなく、書いている中身を作業用のフォルダに書く（2026-11-29 のレビュー）
+            if (_compose != null)
+            {
+                _compose.View.Note(SaveComposeWork() ? "書きかけを手元に書きました（落ちても残ります。サーバーに残すなら「下書きに保存」）" : "書きかけを手元に書けませんでした");
+                return;
+            }
+            if (_savedMail != null) return;
             if (!HasDocument)
             {
                 Status("開いているファイルがありません。");
@@ -532,6 +539,7 @@ namespace Tsuzuri
         /// </summary>
         private void Export_Click(object sender, RoutedEventArgs e)
         {
+            if (MailOverlayRefuses()) return;
             if (!HasDocument)
             {
                 Status("先にファイルを開いてください。");

@@ -64,8 +64,9 @@ namespace Tsuzuri.Mail
         /// <summary>
         /// Markdown を送る形にする。folder は書く画面の添付フォルダ（リンクはそこからの相対で書かれている）。
         /// ファイルはここで1回だけ読む（読んだ中身をそのまま送る）。読めないファイルは例外。
+        /// forDraft なら（下書きに保存するとき）、埋め込む図の .png と同じ名前の .json（図エディタの元データ）も添付に入れる（開き直しても描き直せるように。送るときは入れない。2026-11-29 のレビュー）。
         /// </summary>
-        public static Result Render(string markdown, string folder)
+        public static Result Render(string markdown, string folder, bool forDraft = false)
         {
             markdown = (markdown ?? string.Empty).Replace("\r\n", "\n");
             var result = new Result { Text = markdown.Replace("\n", "\r\n") };
@@ -102,6 +103,18 @@ namespace Tsuzuri.Mail
                 if (image) link.Url = "cid:" + part.ContentId;
                 else Replace(link, (label.Length > 0 ? label : Path.GetFileName(name)) + "（添付: " + Path.GetFileName(name) + "）");
             }
+            if (forDraft)
+            {
+                foreach (var image in result.Parts.Where(part => part.Inline && part.Name.EndsWith(".png", StringComparison.OrdinalIgnoreCase)).ToList())
+                {
+                    var json = image.Name.Substring(0, image.Name.Length - 4) + ".json";
+                    var full = Path.Combine(folder, json.Replace('/', Path.DirectorySeparatorChar));
+                    if (byName.ContainsKey(json) || !File.Exists(full)) continue;
+                    var part = new Part { Name = json, Bytes = Read(full), Inline = false };
+                    byName[json] = part;
+                    result.Parts.Add(part);
+                }
+            }
             using (var writer = new StringWriter())
             {
                 var renderer = new HtmlRenderer(writer);
@@ -136,18 +149,21 @@ namespace Tsuzuri.Mail
         /// <summary>
         /// 下書きを書く画面で開き直すとき、Markdown の元の字と、添付フォルダの中にあったファイル（X-Tsuzuri-File の付いた部品）を戻す。
         /// ファイルは folder に書き、戻したもの（名前）を返す。名前が添付フォルダの外を指していれば戻さない。
+        /// 戻すのは、本文の Markdown から参照されている名前（と、参照されている .png の図の .json）だけ（下書きのフォルダに細工した部品を置かれても、
+        /// 本文に無いファイル（a.exe など）を手元に書かないように。2026-11-29 のレビュー）。
         /// </summary>
         public static List<MimeEntity> Restore(MimeMessage message, string folder, out string markdown)
         {
             markdown = message.TextBody ?? string.Empty;
             markdown = markdown.Replace("\r\n", "\n");
             var restored = new List<MimeEntity>();
+            var referenced = Referenced(markdown, folder);
             foreach (var part in message.BodyParts.OfType<MimePart>())
             {
                 var name = part.Headers[FileHeader];
                 if (string.IsNullOrEmpty(name) || part.Content == null) continue;
                 var inside = Inside(folder, name, false);   // まだ無いファイルを書くので、あるかは見ない
-                if (inside == null) continue;
+                if (inside == null || !referenced.Contains(inside)) continue;
                 var path = Path.Combine(folder, inside.Replace('/', Path.DirectorySeparatorChar));
                 var directory = Path.GetDirectoryName(path);
                 if (!Directory.Exists(directory)) Directory.CreateDirectory(directory);
@@ -155,6 +171,23 @@ namespace Tsuzuri.Mail
                 restored.Add(part);
             }
             return restored;
+        }
+
+        /// <summary>本文から参照されている、添付フォルダの中の名前（ファイルがまだ無くてもよい）と、参照されている .png の図の .json。</summary>
+        public static HashSet<string> Referenced(string markdown, string folder)
+        {
+            var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var document = Markdig.Markdown.Parse((markdown ?? string.Empty).Replace("\r\n", "\n"), Pipeline);
+            foreach (var link in document.Descendants<LinkInline>())
+            {
+                var url = link.Url ?? string.Empty;
+                if (url.Length == 0 || IsRemote(url) || url.StartsWith("#", StringComparison.Ordinal)) continue;
+                var name = Inside(folder, url, false);
+                if (name == null) continue;
+                names.Add(name);
+                if (name.EndsWith(".png", StringComparison.OrdinalIgnoreCase)) names.Add(name.Substring(0, name.Length - 4) + ".json");
+            }
+            return names;
         }
 
         private static bool IsRemote(string url)

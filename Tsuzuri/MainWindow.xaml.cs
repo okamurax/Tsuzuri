@@ -201,6 +201,11 @@ namespace Tsuzuri
                 var source = e.OriginalSource as Visual;
                 if (AiPane.IsKeyboardFocusWithin || (source != null && AiPane.IsAncestorOf(source))) return;
                 if (_drawing != null) return;   // 図エディタで覆っている間は、見えない本文の検索欄へ移さない（2026-11-23）
+                if (EditorCovered)
+                {
+                    e.Handled = true;   // カレンダー・ランチャー・COM のエクスプローラ・メーラー・書く画面で覆っている間も移さない（字が見えない検索欄に入った。2026-11-29 のレビュー）
+                    return;
+                }
 
                 var view = Active;
                 if (view == null) return;
@@ -560,6 +565,7 @@ namespace Tsuzuri
         /// </summary>
         private void KeepUnsavedQuietly()
         {
+            SaveComposeWork();   // メールを書く画面の本文も、作業用のフォルダに書く（2026-11-29）
             var done = new List<PageDocument>();
 
             foreach (var view in _stack.ToList())

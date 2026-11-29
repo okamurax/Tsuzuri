@@ -29,8 +29,8 @@ namespace Tsuzuri.Views
         /// <summary>元のメールから引き継ぐ添付（転送・下書きの編集）。</summary>
         public List<MimeEntity> Entities = new List<MimeEntity>();
         /// <summary>
-        /// Tsuzuri の書く画面で書いた下書きを開き直すとき、その下書き（添付フォルダにあったファイルを戻すため。MailMarkdown.Restore）。
-        /// 書く画面を作るときに戻し、本文はその Markdown の元の字にする。
+        /// Tsuzuri の書く画面で書いたメールの下書きの編集・転送のとき、そのメール（添付フォルダにあったファイルを戻すため。MailMarkdown.Restore）。
+        /// 書く画面を作るときに、本文から参照されているファイルを戻す（本文は Body のまま）。
         /// </summary>
         public MimeMessage Ours;
         /// <summary>返信なら、元のメールの Message-ID と References（送るときに見出しに入れる）。</summary>

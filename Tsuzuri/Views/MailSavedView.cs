@@ -37,6 +37,9 @@ namespace Tsuzuri.Views
             FilePath = path;
             Background = DarkUi.Res("PageBackground");
             LastChildFill = true;
+            // キーボードを受けられるようにする（中のボタンは Focusable でないので、受けないと、下に隠れた文書のエディタにキーボードが残った。2026-11-29 のレビュー）
+            Focusable = true;
+            FocusVisualStyle = null;
 
             // 上の段: 題と、右に「閉じる」
             var title = new DockPanel { LastChildFill = true };
@@ -188,12 +191,20 @@ namespace Tsuzuri.Views
             try
             {
                 MailClient.SaveAttachment(part, dialog.FileName);
+                MailLink.MarkFromInternet(dialog.FileName);   // 読む欄と同じく「インターネットから来た」印（2026-11-29 のレビュー）
                 _status.Text = "保存しました: " + dialog.FileName;
             }
             catch (Exception ex)
             {
                 _status.Text = "保存できませんでした: " + ex.Message;
             }
+        }
+
+        /// <summary>HTML の欄（WebView2）を捨てる（閉じたとき。捨てないと開くたびに増えた）。</summary>
+        public void Release()
+        {
+            if (_html != null) _html.Release();
+            _html = null;
         }
 
         public void Note(string text)

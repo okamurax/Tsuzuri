@@ -43,6 +43,20 @@ namespace Tsuzuri.Views
             Loaded += delegate { Initialize(); };
         }
 
+        /// <summary>WebView2 を捨てる（写しを見る画面を閉じたとき。2026-11-29 のレビュー）。</summary>
+        public void Release()
+        {
+            try
+            {
+                Child = null;
+                _core = null;
+                _web.Dispose();
+            }
+            catch (Exception)
+            {
+            }
+        }
+
         /// <summary>メールを見せる（html は MailHtml.Prepare の前の形。inline は埋め込みの部品）。</summary>
         public void Show(string html, Dictionary<string, MimePart> inline, bool allowRemote)
         {

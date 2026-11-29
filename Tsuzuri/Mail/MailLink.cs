@@ -42,6 +42,8 @@ namespace Tsuzuri.Mail
         private bool _busy;
         /// <summary>読んでいる途中に操作したので、終わったらもう一度読み直す。</summary>
         private bool _again;
+        /// <summary>読んでいる途中に設定を保存したので、終わったら設定から読み直す。</summary>
+        private bool _reloadSettings;
         private bool _loaded;
         private DispatcherTimer _timer;
 
@@ -225,6 +227,14 @@ namespace Tsuzuri.Mail
                 {
                     _busy = false;
                     View.SetBusy(false);
+                    if (_reloadSettings)
+                    {
+                        // 読んでいる途中に設定を保存した: この結果は捨てて、新しい設定で読み直す
+                        _reloadSettings = false;
+                        _again = false;
+                        Refresh(true);
+                        return;
+                    }
                     if (states == null)
                     {
                         if (!quiet) View.Notice("メールを読めませんでした: " + failure);
@@ -701,7 +711,7 @@ namespace Tsuzuri.Mail
             if (mailAccount == null) return;
             if (validity == 0)
             {
-                View.Notice("このメールの番号が分かりません。「最新にする」で読み直してから、もう一度してください");
+                View.Notice("このメールの番号が分かりません。フォルダを押して読み直してから、もう一度してください");
                 return;
             }
             // 右クリック・Delete キーで、押したメールが選んだメールの中なら、選んだ全部に効かせる（返信・転送・編集は押したメールだけ）。
@@ -773,7 +783,7 @@ namespace Tsuzuri.Mail
                         if (state == null || state.Folders.Count == 0)
                         {
                             // フォルダの一覧を読めていないと、ごみ箱が分からず、完全に削除になってしまう
-                            View.Notice("フォルダの一覧を読めていないので、削除できません。「最新にする」で読んでから、もう一度してください");
+                            View.Notice("フォルダの一覧を読めていないので、削除できません。フォルダを押して読み直してから、もう一度してください");
                             return;
                         }
                         var trash = state.FolderOf("trash");
@@ -1568,7 +1578,7 @@ namespace Tsuzuri.Mail
             var drafts = state != null ? state.FolderOf("drafts") : null;
             if (drafts == null)
             {
-                window.Fail("下書きのフォルダが見つかりません（「最新にする」で読んでから。無ければ設定の下書きのフォルダを書く）");
+                window.Fail("下書きのフォルダが見つかりません（フォルダを押して読み直してから。無ければ設定の下書きのフォルダを書く）");
                 return;
             }
             var message = Build(window, account, false, out problem);
@@ -1705,7 +1715,9 @@ namespace Tsuzuri.Mail
             View.Notice(null);
             if (_busy)
             {
-                View.Notice("保存しました。読んでいる途中なので、終わったら「最新にする」を押してください");
+                // 読んでいる途中なら、終わってから読み直す（「最新にする」はやめたので、押してもらわない）
+                _reloadSettings = true;
+                View.Notice("保存しました。読んでいる途中なので、終わったら読み直します");
                 return;
             }
             Refresh(true);

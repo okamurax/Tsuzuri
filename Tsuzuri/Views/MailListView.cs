@@ -96,13 +96,14 @@ namespace Tsuzuri.Views
         private readonly TextBlock _listTitle = new TextBlock();
         private readonly TextBlock _listCount = new TextBlock();
         private readonly StackPanel _head;
-        private readonly Button _sync;
+        /// <summary>サーバーと話している間に出す「読んでいます…」（ボタンではない。「最新にする」は 2026-11-29 にやめた）。</summary>
+        private readonly TextBlock _busyText;
         private readonly TextBlock _notice;
         private readonly Border _noticeBar;
         private readonly TextBox _searchBox;
         private readonly Grid _columns = new Grid();
 
-        /// <summary>「最新にする」を押した。</summary>
+        /// <summary>読み直してほしい（パスワードの入れ直しの知らせなどから）。</summary>
         public event Action RefreshRequested;
         /// <summary>「新規作成」を押した。</summary>
         public event Action ComposeRequested;
@@ -130,10 +131,11 @@ namespace Tsuzuri.Views
         public MailListView()
         {
             var style = Application.Current != null ? Application.Current.TryFindResource("ToolButton") as Style : null;
-            _sync = HeadButton("最新にする", "サーバーからフォルダの一覧と未読の数を読み直し、開いているフォルダのメールを手元に合わせる（5 分ごとにも裏で読む）", style, () => Raise(RefreshRequested));
+            // 「最新にする」は置かない（2026-11-29。利用者の判断。フォルダを押せば、そのアカウントのフォルダの一覧・数・星付きと押したフォルダを読み直し、5 分ごとにも裏で読むので、押す場面がほとんど無かった）
+            _busyText = new TextBlock { Text = "読んでいます…", FontSize = 12, Foreground = Brush("TextMuted"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0), Visibility = Visibility.Collapsed };
             _head = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            _head.Children.Add(_busyText);
             _head.Children.Add(HeadButton("新規作成", "新しいメールを書く", style, () => Raise(ComposeRequested)));
-            _head.Children.Add(_sync);
             _head.Children.Add(HeadButton("設定", "アカウント（サーバー・ユーザー・パスワード・フォルダの根・送る先・署名など）を足す・直す", style, () => Raise(SetupRequested)));
 
             // 知らせの段（上の端。空なら隠す）
@@ -284,18 +286,17 @@ namespace Tsuzuri.Views
             return splitter;
         }
 
-        /// <summary>「新規作成」「最新にする」「設定」の並びを返す（OfficeTabs がタブの段に置く）。</summary>
+        /// <summary>「新規作成」「設定」の並び（と、読んでいる間の「読んでいます…」）を返す（OfficeTabs がタブの段に置く）。</summary>
         public FrameworkElement DetachHead()
         {
             DockPanel.SetDock(_head, Dock.Right);
             return _head;
         }
 
-        /// <summary>サーバーと話している間（ボタンを押せなくする）。</summary>
+        /// <summary>サーバーと話している間（「読んでいます…」を出す）。</summary>
         public void SetBusy(bool busy)
         {
-            _sync.IsEnabled = !busy;
-            _sync.Content = busy ? "読んでいます…" : "最新にする";
+            _busyText.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
         }
 
         /// <summary>上の端に知らせを出す（null で消す）。</summary>

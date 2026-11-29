@@ -131,7 +131,7 @@ namespace Tsuzuri.Mail
             return port == 993 || port == 465 ? SecureSocketOptions.SslOnConnect : SecureSocketOptions.StartTls;
         }
 
-        private const string Stale = "サーバーでメールの番号が振り直されました。何もしていません。「最新にする」で読み直してから、もう一度してください";
+        private const string Stale = "サーバーでメールの番号が振り直されました。何もしていません。フォルダを押して読み直してから、もう一度してください";
 
         /// <summary>開いたフォルダの UIDVALIDITY が、一覧を作ったときと同じか確かめる（違えば、同じ番号が別のメールを指すので止める。0 は確かめない）。</summary>
         private static void Same(IMailFolder folder, uint validity)

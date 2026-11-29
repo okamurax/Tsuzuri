@@ -40,5 +40,11 @@ namespace Tsuzuri.Mail
 
         /// <summary>送ったメールを、サーバーの送信済みに入れるか（Gmail などサーバーが自分で入れるなら false）。</summary>
         public bool SaveSent = true;
+
+        /// <summary>
+        /// AI（Claude）に渡すアカウントか（2026-11-29。利用者の判断。既定は渡さない）。渡すアカウントだけ、選んだメールを今の状態に書き、
+        /// AI の台本（mail.ps1）で探す・読む・添付を保存する・下書きに保存するのを許す。渡さないアカウントは、選んでいても名前も中身も渡さない。
+        /// </summary>
+        public bool Ai;
     }
 }

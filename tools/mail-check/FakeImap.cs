@@ -15,10 +15,15 @@ public sealed class FakeMail
     public string From = "sender@example.invalid";
     public HashSet<string> Flags = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
     public string Body = "body";
+    /// <summary>APPEND で受け取ったメールの元の形（あればそれを返す）。</summary>
+    public string Stored;
+    /// <summary>頭に足す見出しの行（"Cc: x@example.invalid\r\n" など）。</summary>
+    public string Extra = string.Empty;
 
     public string Raw()
     {
-        return "From: " + From + "\r\nTo: me@example.invalid\r\nSubject: " + Subject + "\r\nMessage-Id: <m" + Uid + "@example.invalid>\r\nDate: Mon, 02 Nov 2026 10:00:00 +0900\r\n"
+        if (Stored != null) return Stored;
+        return Extra + "From: " + From + "\r\nTo: me@example.invalid\r\nSubject: " + Subject + "\r\nMessage-Id: <m" + Uid + "@example.invalid>\r\nDate: Mon, 02 Nov 2026 10:00:00 +0900\r\n"
                + "MIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n" + Body + "\r\n";
     }
 }
@@ -299,6 +304,7 @@ public sealed class FakeImapConnection : Stream
                     var raw = line.Substring(line.IndexOf("}\r\n", StringComparison.Ordinal) + 3);
                     var subject = raw.Split(new[] { "\r\n" }, StringSplitOptions.None).FirstOrDefault(text => text.StartsWith("Subject:", StringComparison.OrdinalIgnoreCase));
                     if (subject != null) mail.Subject = subject.Substring(8).Trim();
+                    mail.Stored = raw;   // 試験で中身（宛先・返信の印・本文）を見る
                     Send(tag + " OK appended\r\n");
                     return;
                 }
@@ -398,13 +404,23 @@ public sealed class FakeImapConnection : Stream
                     return left || right;
                 }
             case "UID": return Pick(tokens[at++], true).Contains(mail);
-            case "SUBJECT": return mail.Subject.IndexOf(tokens[at++], StringComparison.OrdinalIgnoreCase) >= 0;
-            case "FROM": return mail.From.IndexOf(tokens[at++], StringComparison.OrdinalIgnoreCase) >= 0;
-            case "TO": return "me@example.invalid".IndexOf(tokens[at++], StringComparison.OrdinalIgnoreCase) >= 0;
+            // 偽のメールはどれも 2026-11-02 に送った
+            case "SENTSINCE": return new DateTime(2026, 11, 2) >= DateTime.ParseExact(tokens[at++], "d-MMM-yyyy", System.Globalization.CultureInfo.InvariantCulture);
+            case "SENTBEFORE": return new DateTime(2026, 11, 2) < DateTime.ParseExact(tokens[at++], "d-MMM-yyyy", System.Globalization.CultureInfo.InvariantCulture);
+            case "SUBJECT": return mail.Subject.IndexOf(Term(tokens[at++]), StringComparison.OrdinalIgnoreCase) >= 0;
+            case "FROM": return mail.From.IndexOf(Term(tokens[at++]), StringComparison.OrdinalIgnoreCase) >= 0;
+            case "TO": return "me@example.invalid".IndexOf(Term(tokens[at++]), StringComparison.OrdinalIgnoreCase) >= 0;
             case "BODY":
-            case "TEXT": return mail.Body.IndexOf(tokens[at++], StringComparison.OrdinalIgnoreCase) >= 0;
+            case "TEXT": return mail.Body.IndexOf(Term(tokens[at++]), StringComparison.OrdinalIgnoreCase) >= 0;
             default: throw new InvalidOperationException("fake IMAP does not know the search key: " + token);
         }
+    }
+
+    /// <summary>探す言葉（日本語などは {n} の塊で届くので、塊の中身を取り出す）。</summary>
+    private static string Term(string token)
+    {
+        var cut = token.IndexOf("}\r\n", StringComparison.Ordinal);
+        return token.StartsWith("{") && cut > 0 ? token.Substring(cut + 3) : token;
     }
 
     /// <summary>命令を、語・"引用"・(括弧) に分ける（引用の中の \" も読む）。</summary>

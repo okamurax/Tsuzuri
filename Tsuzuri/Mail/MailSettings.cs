@@ -75,6 +75,8 @@ namespace Tsuzuri.Mail
                         account.Signature = Text(entry, "signature");
                         object saveSent;
                         if (entry.TryGetValue("saveSent", out saveSent) && saveSent is bool) account.SaveSent = (bool)saveSent;
+                        object ai;
+                        account.Ai = entry.TryGetValue("ai", out ai) && ai is bool && (bool)ai;
                         if (account.SmtpHost.Length == 0) account.SmtpHost = account.Host;
                         if (account.SmtpSecurity != "ssl" && account.SmtpSecurity != "starttls") account.SmtpSecurity = account.SmtpPort == 587 || account.SmtpPort == 25 ? "starttls" : "ssl";
                         if (account.SmtpPort <= 0) account.SmtpPort = account.SmtpSecurity == "starttls" ? 587 : 465;
@@ -105,7 +107,7 @@ namespace Tsuzuri.Mail
         public static readonly string[] Keys =
         {
             "name", "host", "port", "security", "user", "root",
-            "smtpHost", "smtpPort", "smtpSecurity", "displayName", "address", "signature", "saveSent",
+            "smtpHost", "smtpPort", "smtpSecurity", "displayName", "address", "signature", "saveSent", "ai",
             "drafts", "sent", "trash", "junk",
         };
 

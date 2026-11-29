@@ -136,6 +136,8 @@ namespace Tsuzuri.Views
             Section("アカウント");
             Field("name", "アカウントの名前", "左の一覧とメールのタブの見出しに出す名前。送るメールには出ない。空ならユーザー", new TextBox());
 
+            Field("ai", "AI に渡す", "入れると、このアカウントのメールを右の AI の欄の Claude が探す・読む・添付を保存する・下書きに保存する（送る・消す・移すはしない）。中身は Claude（クラウド）に渡るので、会社の決まりは確かめる", new CheckBox { Content = "渡す" });
+
             Section("差出人");
             Field("displayName", "差出人の名前", "送るメールの差出人に出す名前（アカウントの名前とは別）。空なら名前を付けずアドレスだけ", new TextBox());
             Field("address", "差出人のアドレス", "空ならユーザー", new TextBox());
@@ -180,10 +182,13 @@ namespace Tsuzuri.Views
             whole.Children.Add(new TextBlock { Text = "貯める場所", FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 12, 0, 0) });
             whole.Children.Add(DarkUi.Note("メールを手元に貯めるフォルダ。空なら " + MailSettings.DefaultStore + "（同期の外）"));
             _store.Margin = new Thickness(0, 5, 0, 0);
-            _store.MinHeight = 28;
+            _store.Height = FieldHeight;
             whole.Children.Add(_store);
             _form.Children.Add(whole);
         }
+
+        /// <summary>1行の入力欄・コンボボックスの高さ（どれも同じにする）。</summary>
+        private const double FieldHeight = 30;
 
         private void Section(string title)
         {
@@ -205,8 +210,14 @@ namespace Tsuzuri.Views
             panel.Children.Add(new TextBlock { Text = label, FontWeight = FontWeights.SemiBold });
             if (!string.IsNullOrEmpty(note)) panel.Children.Add(DarkUi.Note(note));
             field.Margin = new Thickness(0, 5, 0, 0);
-            if (!(field is CheckBox)) field.MinHeight = 28;
-            if (field is ComboBox) field.Height = 28;
+            // 1行の入力欄とコンボボックスは同じ高さにする（2026-11-29。利用者の指摘。入力欄は中の余白と字で高くなり、横に並べた暗号の欄と高さが違った）。署名のような複数行の欄だけ伸ばす
+            var box = field as TextBox;
+            if (box != null && box.AcceptsReturn) field.MinHeight = 72;
+            else if (!(field is CheckBox))
+            {
+                field.Height = FieldHeight;
+                field.VerticalContentAlignment = VerticalAlignment.Center;
+            }
             panel.Children.Add(field);
             if (key != "password") _fields[key] = field;
             if (key == "name" || key == "user")
@@ -295,8 +306,10 @@ namespace Tsuzuri.Views
                 var check = pair.Value as CheckBox;
                 if (check != null)
                 {
+                    // 送信済みに入れるは既定で入れる、AI に渡すは既定で渡さない
                     object raw;
-                    check.IsChecked = account == null || !account.TryGetValue("saveSent", out raw) || !(raw is bool) || (bool)raw;
+                    var fallback = pair.Key != "ai";
+                    check.IsChecked = account == null ? fallback : account.TryGetValue(pair.Key, out raw) && raw is bool ? (bool)raw : fallback;
                 }
             }
         }
@@ -312,8 +325,10 @@ namespace Tsuzuri.Views
                 var check = pair.Value as CheckBox;
                 if (check != null)
                 {
-                    if (check.IsChecked == true) _current.Remove(pair.Key);
-                    else _current[pair.Key] = false;
+                    // 既定と同じなら書かない（送信済みに入れるは既定で入れる、AI に渡すは既定で渡さない）
+                    var on = check.IsChecked == true;
+                    if (on == (pair.Key != "ai")) _current.Remove(pair.Key);
+                    else _current[pair.Key] = on;
                     continue;
                 }
                 var text = box != null ? box.Text.Trim() : combo != null ? Convert.ToString(combo.SelectedItem ?? string.Empty) : string.Empty;

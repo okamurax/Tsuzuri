@@ -17,7 +17,7 @@ namespace Tsuzuri.Mail
 {
     /// <summary>
     /// 自前のメーラーの画面とサーバーの間を取り持つ（2026-11-28。利用者の判断。SPEC 23章）。画面のスレッドで使い、サーバーとのやり取りは裏で（MailClient）。
-    /// 受け取る（5 分ごとにも）・読む・既読と未読・旗・移す・消す・探す・添付・書く（新規・返信・全員に返信・転送・下書き）。AI には渡さない（手元のファイルは AI も読める形で置く）。
+    /// 受け取る（5 分ごとにも）・読む・既読と未読・旗・移す・消す・探す・添付・書く（新規・返信・全員に返信・転送・下書き）。AI に渡すのは、設定で「AI に渡す」にしたアカウントだけ（選んだものは Chosen、AI の頼みは MailAi）。
     /// </summary>
     public sealed class MailLink
     {
@@ -610,6 +610,55 @@ namespace Tsuzuri.Mail
             }
         }
 
+        /// <summary>選んでいるメール1通（AI に渡す今の状態のため）。</summary>
+        public sealed class ChosenMail
+        {
+            public string Account;
+            public string Folder;
+            public uint Validity;
+            public uint Uid;
+            /// <summary>一覧に出ている見出し（出していなければ null）。</summary>
+            public MailItem Item;
+        }
+
+        /// <summary>
+        /// AI に渡す今の状態のための、画面で開いているものと選んでいるもの（画面のスレッドで呼ぶ）。
+        /// view は「フォルダ」「星付き」「探した結果」「無し」のどれか。フォルダなら openAccount・openFolder。
+        /// </summary>
+        public void Chosen(out string view, out string openAccount, out string openFolder, out List<ChosenMail> mails)
+        {
+            openAccount = openFolder = null;
+            if (_search != null) view = "探した結果";
+            else if (_starredView) view = "星付き";
+            else
+            {
+                var open = _open.FirstOrDefault();
+                view = open != null ? "フォルダ" : "無し";
+                if (open != null)
+                {
+                    openAccount = open.Substring(0, open.IndexOf('\u0001'));
+                    openFolder = open.Substring(open.IndexOf('\u0001') + 1);
+                }
+            }
+            mails = new List<ChosenMail>();
+            foreach (var pair in _selected)
+            {
+                var first = pair.Key.IndexOf('\u0001');
+                var last = pair.Key.LastIndexOf('\u0001');
+                if (first <= 0 || last <= first) continue;
+                var account = pair.Key.Substring(0, first);
+                var folder = pair.Key.Substring(first + 1, last - first - 1);
+                var uid = UidOf(pair.Key);
+                mails.Add(new ChosenMail { Account = account, Folder = folder, Validity = pair.Value, Uid = uid, Item = Item(account, folder, uid) });
+            }
+        }
+
+        /// <summary>設定の「AI に渡す」を入れているアカウントの名前（まだ設定を読んでいなければ空）。</summary>
+        public List<string> AiAccounts()
+        {
+            return _accounts != null ? _accounts.Where(account => account.Ai).Select(account => account.Name).ToList() : new List<string>();
+        }
+
         /// <summary>メールの状態（出している一覧から。無ければ null）。</summary>
         private MailItem Item(string account, string folder, uint uid)
         {
@@ -1078,24 +1127,22 @@ namespace Tsuzuri.Mail
 
         private string Signature(MailAccount account)
         {
-            return string.IsNullOrEmpty(account.Signature) ? string.Empty : "\n-- \n" + account.Signature.Replace("\r\n", "\n") + "\n";
+            return MailCompose.Signature(account);
         }
 
         private static string Join(IEnumerable<MailboxAddress> boxes)
         {
-            // 名前は MimeKit に引用符で囲ませる（「Doe, John」や「x@example.com, Boss」のような名前で、宛先が分かれたり増えたりしないように）
-            return string.Join(", ", boxes.Select(box => box.ToString()));
+            return MailCompose.Join(boxes);
         }
 
         private static string Prefixed(string subject, string prefix)
         {
-            subject = MailClient.Line(subject ?? string.Empty);
-            return subject.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) ? subject : prefix + " " + subject;
+            return MailCompose.Prefixed(subject, prefix);
         }
 
         private static string When(MimeMessage message)
         {
-            return message.Date == DateTimeOffset.MinValue ? string.Empty : message.Date.ToLocalTime().ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
+            return MailCompose.When(message);
         }
 
         /// <summary>
@@ -1104,43 +1151,19 @@ namespace Tsuzuri.Mail
         /// </summary>
         private MailDraft Reply(MailAccount account, MimeMessage message, bool all, string folder, uint uid, uint validity)
         {
-            var self = new HashSet<string>(new[] { account.Address, account.User }.Where(text => !string.IsNullOrEmpty(text)), StringComparer.OrdinalIgnoreCase);
-            Func<MailboxAddress, bool> mine = box => self.Contains(box.Address ?? string.Empty);
-            // 自分が送ったメールか（差出人が全部自分）。そうなら元の宛先へ。そうでなければ Reply-To（自分を除く）、それが空なら差出人（自分を除く）へ
-            // （Reply-To が自分だけの他人のメールで、元の宛先＝一斉送信のリストへ返信しないように。2026-11-28 の見直し）
-            var fromSelf = message.From.Mailboxes.Any() && message.From.Mailboxes.All(mine);
-            var to = fromSelf ? new List<MailboxAddress>() : message.ReplyTo.Mailboxes.Where(box => !mine(box)).ToList();
-            if (!fromSelf && to.Count == 0) to = message.From.Mailboxes.Where(box => !mine(box)).ToList();
-            var cc = new List<MailboxAddress>();
-            Action<IEnumerable<MailboxAddress>, List<MailboxAddress>> addTo = (boxes, into) =>
-            {
-                foreach (var box in boxes)
-                    if (!mine(box) && !to.Concat(cc).Any(other => string.Equals(other.Address, box.Address, StringComparison.OrdinalIgnoreCase))) into.Add(box);
-            };
-            if (fromSelf)
-            {
-                // 自分が送ったメールへの返信: 元の宛先へ（全員に返信なら元の CC も CC へ）
-                addTo(message.To.Mailboxes, to);
-                if (all) addTo(message.Cc.Mailboxes, cc);
-            }
-            else if (all)
-            {
-                addTo(message.To.Mailboxes, cc);
-                addTo(message.Cc.Mailboxes, cc);
-            }
-            var references = message.References.ToList();
-            if (!string.IsNullOrEmpty(message.MessageId)) references.Add(message.MessageId);
-            var quoted = string.Join("\n", MailClient.BodyText(message).Split('\n').Select(line => "> " + line));
+            // 宛先・引用の決まりは MailCompose（AI の下書きと同じ。tools/mail-check で確かめる）
+            List<MailboxAddress> to, cc;
+            MailCompose.ReplyRecipients(account, message, all, out to, out cc);
             return new MailDraft
             {
                 Account = account.Name,
                 AccountIdentity = Identity(account),
-                To = Join(to),
-                Cc = Join(cc),
-                Subject = Prefixed(message.Subject, "Re:"),
-                Body = "\n\n" + Signature(account) + "\n" + When(message) + " に " + MailClient.AddressText(message.From) + " さんが書きました:\n" + quoted + "\n",
+                To = MailCompose.Join(to),
+                Cc = MailCompose.Join(cc),
+                Subject = MailCompose.Prefixed(message.Subject, "Re:"),
+                Body = MailCompose.QuoteBlock(account, message),
                 InReplyTo = message.MessageId,
-                References = references,
+                References = MailCompose.References(message),
                 ReplyFolder = folder,
                 ReplyUid = uid,
                 ReplyValidity = validity,
@@ -1210,22 +1233,20 @@ namespace Tsuzuri.Mail
             try
             {
                 var message = new MimeMessage();
-                MailboxAddress from;
-                if (!MailboxAddress.TryParse(account.Address, out from))
+                var from = MailCompose.Sender(account);
+                if (from == null)
                 {
                     problem = "差出人のアドレス「" + account.Address + "」を読めません（設定の差出人のアドレスかユーザーを直してください）";
                     return null;
                 }
-                from.Name = account.DisplayName ?? string.Empty;
                 message.From.Add(from);
                 var fields = new[] { Tuple.Create("宛先", window.To, message.To), Tuple.Create("CC", window.Cc, message.Cc), Tuple.Create("BCC", window.Bcc, message.Bcc) };
                 foreach (var field in fields)
                 {
                     if (field.Item2.Length == 0) continue;
-                    InternetAddressList list;
-                    // そのまま読めなければ、「、」「;」も区切りとして読み直す（引用符の中の「,」は名前の一部）
-                    if ((!InternetAddressList.TryParse(field.Item2, out list) || list.Mailboxes.Any(box => !box.Address.Contains("@")))
-                        && (!InternetAddressList.TryParse(field.Item2.Replace("、", ",").Replace(";", ","), out list) || list.Mailboxes.Any(box => !box.Address.Contains("@"))))
+                    // そのまま読めなければ、「、」「;」も区切りとして読み直す（引用符の中の「,」は名前の一部。MailCompose）
+                    var list = MailCompose.Addresses(field.Item2);
+                    if (list == null)
                     {
                         problem = field.Item1 + "のアドレスを読めません（「,」で区切る。名前 <address@example.com> の形でもよい）";
                         return null;

@@ -82,6 +82,7 @@
     <Content Include="Ai\terminal.ps1"><CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory></Content>
     <Content Include="Ai\excel.ps1"><CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory></Content>
     <Content Include="Ai\outlook.ps1"><CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory></Content>
+    <Content Include="Ai\mail.ps1"><CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory></Content>
     <Content Include="Ai\excel-guard.ps1"><CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory></Content>
     <Content Include="Terminal\terminal.html"><CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory></Content>
     <Content Include="Terminal\xterm.js"><CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory></Content>
@@ -179,6 +180,9 @@
     <Compile Include="MainWindow.Outlook.cs">
       <DependentUpon>MainWindow.xaml</DependentUpon>
     </Compile>
+    <Compile Include="MainWindow.Mail.cs">
+      <DependentUpon>MainWindow.xaml</DependentUpon>
+    </Compile>
     <Compile Include="MainWindow.Excel.cs">
       <DependentUpon>MainWindow.xaml</DependentUpon>
     </Compile>
@@ -242,6 +246,9 @@
     <Compile Include="Mail\MailStore.cs" />
     <Compile Include="Mail\MailCounts.cs" />
     <Compile Include="Mail\MailClient.cs" />
+    <Compile Include="Mail\MailCompose.cs" />
+    <Compile Include="Mail\MailAi.cs" />
+    <Compile Include="Mail\MailInstructions.cs" />
     <Compile Include="Mail\MailLink.cs" />
     <Compile Include="Views\MailListView.cs" />
     <Compile Include="Views\MailComposeWindow.cs" />

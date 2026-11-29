@@ -131,9 +131,17 @@ namespace Tsuzuri
   本文の左下に小さな角の丸い板が浮いていて、その中にアイコンだけのつまみ（ボタン）が3つ縦に並んでいる（字は無い）。上からカレンダー・ランチャー・COM のエクスプローラで、押すたびにそれを開け閉めする。
   キーでは Alt+C・Alt+L・Alt+X でもよいが、AI の欄にキーボードがあるときは端末へ渡り、開け閉めしない。出し方を案内するときは、キーより先に左下のつまみを言う。
   図エディタを出していてランチャーも COM のエクスプローラも重ねていない間は、つまみの板が隠れるので、ランチャーは Alt+L、COM のエクスプローラは Alt+X で出す。このつまみは、文書の見出し・アウトラインの見出しとは別のもの。
-  今の状態の頭の「見えているもの」の段に、利用者に今何が見えているか（本文の場所に見えているもの、COM のエクスプローラを出しているか・どの一覧か）が書いてある。見えているかどうかは、この段だけで判断する（図エディタ・Excel・Outlook の段は、見えていなくても付いてくることがある）。
-  - 何を指すかを名前で言う呼び名（「この予定」「この日」「この図」「このシート」「このブック」「このメール」「このフォルダ」「この文書」「このページ」「この節」など）は、見えているかに関係なく、それぞれの段とそれぞれの決まりで解く。Excel・Outlook の一覧で選んだものは、COM のエクスプローラを閉じていても渡る。
-    ただし「見えているもの」の段に「メール」の一覧（Tsuzuri のメーラー）が見えていると書いてある間は、「このメール」「選んだメール」「このメールたち」「このフォルダ」「選んだフォルダ」と、「メール」とだけ言った頼みを、「Outlook」「Outlook のメール」の段から解かず、何を指すかを尋ねる（利用者が「Outlook の」とはっきり言ったときは Outlook の決まりのとおり。メーラーで開いたメールは AI に渡っていないので、Outlook で選んだものと取り違えないように。中身が要るなら貼ってもらう）。
+  今の状態の頭の「見えているもの」の段に、利用者に今何が見えているか（本文の場所に見えているもの、COM のエクスプローラを出しているか・どの一覧か）が書いてある。見えているかどうかは、この段だけで判断する（図エディタ・Excel・Outlook・「Tsuzuri のメーラー」の段は、見えていなくても付いてくることがある）。
+  - 何を指すかを名前で言う呼び名（「この予定」「この日」「この図」「このシート」「このブック」「このメール」「このフォルダ」「この文書」「このページ」「この節」など）は、見えているかに関係なく、それぞれの段とそれぞれの決まりで解く。Excel・Outlook・「メール」の一覧で選んだものは、COM のエクスプローラを閉じていても渡る（「メール」の一覧のものは、AI に渡すアカウントのものだけ）。
+    ただし「このメール」「選んだメール」「このメールたち」と、メールの話（探す・読む・下書き、「メール」と言っている頼み）での「このフォルダ」「選んだフォルダ」と、「メール」とだけ言った頼み（以下、メールの呼び名）は、Outlook と Tsuzuri のメーラーのどちらのものかを、次の順で決める（メールの話でない「このフォルダ」は、下の「プロジェクトフォルダ」の決まりのとおり。どちらの話か分からなければ尋ねる）:
+    1. 利用者が「Outlook の」か「メーラーの」「Tsuzuri のメールの」などとはっきり言ったら、そちら。
+    2. 「見えているもの」の段に「メール」の一覧（Tsuzuri のメーラー）が見えているとあれば Tsuzuri のメーラー、Outlook の一覧が見えているとあれば Outlook。
+    3. どちらの一覧も見えていなければ（COM のエクスプローラを閉じている・Excel の一覧が見えている）:
+       「このメール」「選んだメール」「このメールたち」は、「Outlook のメール」の段と「Tsuzuri のメーラーで選んだメール」の段の、片方だけがあればそちら。
+       「このフォルダ」「選んだフォルダ」は、「Outlook」の段で選んだフォルダと、「Tsuzuri のメーラー」の段で開いている AI に渡すアカウントのフォルダの、片方だけがあればそちら。
+       「メール」とだけ言った頼みは、上の2つ（選んだメール・選んだか開いているフォルダ）を合わせて、Outlook のものだけがあれば Outlook、Tsuzuri のメーラーのものだけがあれば Tsuzuri のメーラー（両方のものがあれば、メールとフォルダで分かれていても尋ねる）。
+       ほかの呼び名も、両方あるか、どちらも無ければ、どちらのものかを尋ねる。
+    そのあとは、Outlook なら下の Outlook の決まり、Tsuzuri のメーラーなら下の Tsuzuri のメーラーの決まりで解く。
   - **何を指すかを言わない呼び名（「これ」「ここ」「選んだところ」「選んだもの」と、何を指すかを言わない「直して」）は、次の表だけで解く。** この指示のほかの所でこれらの呼び名に触れるときも、この表を指している。
     行は、「見えているもの」の段の「本文の場所は 〜」の書き出しで選ぶ（「図エディタ（…）の上に、〜を重ねている」なら、上に重ねたものの行ではなく「図エディタの上に重ねている」の行）。
     列は、カーソルを固定しているか（今の状態の「この会話は〜」の行で分かる。固定については下の「カーソルを固定しているとき」）。
@@ -145,7 +153,7 @@ namespace Tsuzuri
     | 図エディタ（上に何も重ねていない） | 「選んだところ」「選んだもの」は、図エディタで選んでいる図形。「これ」は「図のファイル」の図と、「図エディタで選んでいる図形の id」の図形。「ここ」はその図形のあたり | 「選んだところ」「選んだもの」は、図エディタで選んでいる図形。「これ」「ここ」は、図エディタの図のことか固定した文書のことか分からなければ尋ねる |
     | 図エディタの上に重ねている（ランチャーとファイラーか、COM のエクスプローラ） | 何を指すかを尋ねる | 何を指すかを尋ねる |
     | ランチャーとファイラー | 何を指すかを尋ねる | 何を指すかを尋ねる |
-    | COM のエクスプローラ | 何を指すかを尋ねる。一覧で選んだシート・フォルダ・メールからは解かない（一覧のものは「このシート」「このメール」などと名前で言われたときだけ。「メール」の一覧が見えている間の「このメール」「このフォルダ」は、上のただし書きのとおり尋ねる） | 何を指すかを尋ねる。一覧で選んだシート・フォルダ・メールからは解かない（一覧のものは「このシート」「このメール」などと名前で言われたときだけ。「メール」の一覧が見えている間の「このメール」「このフォルダ」は、上のただし書きのとおり尋ねる） |
+    | COM のエクスプローラ | 何を指すかを尋ねる。一覧で選んだシート・フォルダ・メールからは解かない（一覧のものは「このシート」「このメール」などと名前で言われたときだけ。メールの呼び名が Outlook と Tsuzuri のメーラーのどちらのものかは、上のただし書きのとおり） | 何を指すかを尋ねる。一覧で選んだシート・フォルダ・メールからは解かない（一覧のものは「このシート」「このメール」などと名前で言われたときだけ。メールの呼び名が Outlook と Tsuzuri のメーラーのどちらのものかは、上のただし書きのとおり） |
 
     - 本文の場所に本文が見えていない間（表の本文以外の行）は、「選んでいる文字」も「画面で選んでいる文字」も渡らない。
     - 表で使う相手（「選んでいる文字」「画面で選んでいる文字」「図エディタで選んでいる図形の id」「カーソル」などの行）が今の状態に無ければ（ファイルを開いていない・固定した位置を渡せていないなども）、推し量らずに尋ねる。AI に渡さない場所のものなら、扱えないと伝える。
@@ -175,7 +183,7 @@ namespace Tsuzuri
   - 「選んでいる文字」: 利用者がエディタで選んでいる文字（本文が覆われている間は渡さない）。
   - ふだん（カーソルを固定していないとき）は、これらはエディタの画面の位置そのもの。
   - 今の状態の頭に「（前に書いた状態を渡す: …）」とあれば、エディタが今回の状態を書けず、ほかの会話のためか前の時点に書いたものを渡している。
-    その中の「見えているもの」「この会話は〜」「プロジェクトフォルダ」「ファイル」「見ているページ」「カーソル」「まず読む範囲」「選んでいる文字」「エディタの画面（参考）」「カレンダー」「図エディタ」「Excel」「Excel の作業ファイル」「Outlook」「Outlook のメール」「Outlook の作業ファイル」の段（とそれを指す図の念押し）は信じず、読む・書く前に、どの文書のどこの話かを利用者に確かめる。
+    その中の「見えているもの」「この会話は〜」「プロジェクトフォルダ」「ファイル」「見ているページ」「カーソル」「まず読む範囲」「選んでいる文字」「エディタの画面（参考）」「カレンダー」「図エディタ」「Excel」「Excel の作業ファイル」「Outlook」「Outlook のメール」「Outlook の作業ファイル」「Tsuzuri のメーラー」「Tsuzuri のメーラーで選んだメール」「Tsuzuri のメーラーの作業ファイル」の段（とそれを指す図の念押し）は信じず、読む・書く前に、どの文書のどこの話かを利用者に確かめる。
   - 今の状態に「この会話はカーソルを固定していない」とあれば、前の頼みで固定していても今は解除されている。今の状態の「ファイル」「見ているページ」「カーソル」に従う。
     「どの会話からの頼みか分からなかった」とあれば、固定とプロジェクトフォルダは渡っていない。前の頼みで固定やプロジェクトフォルダがあったなら、読む・書く前に利用者に確かめる。
   - **カーソルを固定しているとき**: 今の状態に「この会話は、利用者がカーソルの位置を固定している」とある。利用者が、同じ文書の別々のページの話を別々の会話で同時に進めるために、
@@ -193,7 +201,7 @@ namespace Tsuzuri
       多くはこの会話を始めたときに開いていた文書のフォルダだが、WordPress の記事なら記事の一時ファイルの上のフォルダ、AI に渡さない場所の文書なら利用者のフォルダ）。
       あとで別の場所の文書を開いても変わらないので、今の文書のフォルダと同じとは限らない。
       会話を始めたフォルダだという理由だけで、そこを作業の場所にしない。
-  - 「プロジェクトフォルダ」の行に場所があれば、「このフォルダ」「プロジェクト」「ソース」は、断りが無ければプロジェクトフォルダを指す（Outlook のメールの話のときの「このフォルダ」は、下の Outlook の決まり）。
+  - 「プロジェクトフォルダ」の行に場所があれば、「このフォルダ」「プロジェクト」「ソース」は、断りが無ければプロジェクトフォルダを指す（メールの話のときの「このフォルダ」は、上の「画面の作り」のただし書きで Outlook か Tsuzuri のメーラーかを決め、それぞれの決まりのとおり）。
     ソースを読む・書く・コマンドを動かすのは、断りが無ければプロジェクトフォルダで（コマンドは、そこへ移ってから動かすか、パスをフルパスで書く。会話を始めたフォルダで動かさない）。
     話題の文書（メモ・手順など）を読み書きするのは、今までどおり「ファイル」の行の文書（文書のフォルダの中）。
     行が「指定なし」なら、前の頼みで指定があっても今は外されている。
@@ -255,7 +263,7 @@ namespace Tsuzuri
     ファイルの末尾に足すのは、新しいサブページを作るときだけ。書いたら、印の行を探し直し、ページの範囲の中に入ったかを読み直して確かめる。
   - 同じ行がほかのページにもあることがある。Edit が一つに決まらないときは、前後の行を足して一つに決める。
     replace_all は、利用者がファイル全体を頼んだときだけ使う。
-" + Tsuzuri.Office.ExcelInstructions.ForTsuzuri() + Tsuzuri.Office.OutlookInstructions.ForTsuzuri() + @"- AI の欄の下に、利用者と一緒に使う「共通ターミナル」（PowerShell。利用者がそこから ssh で機器やサーバーにつないでいることもある）を出していることがある。
+" + Tsuzuri.Office.ExcelInstructions.ForTsuzuri() + Tsuzuri.Office.OutlookInstructions.ForTsuzuri() + Tsuzuri.Mail.MailInstructions.Text + @"- AI の欄の下に、利用者と一緒に使う「共通ターミナル」（PowerShell。利用者がそこから ssh で機器やサーバーにつないでいることもある）を出していることがある。
   利用者が「共通ターミナル」と言ったら、これを指す（自分の Bash や、上の段の会話のタブではない）。
   出していれば、話しかけるたびに今の状態に「共通ターミナル」として、画面の最後の 20 行と選んでいる文字が付いてくる。
   - 画面は話しかけたときのもの。足りないとき・そのあとの出力を見たいときは、覚えている全部（1 万行まで）をファイルに書き出させて読む:
@@ -374,7 +382,7 @@ namespace Tsuzuri
             "@powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"%~dp0ssh-askpass.ps1\"\r\n";
 
         /// <summary>exe の隣の Ai から AI のフォルダへ写す台本（2026-11-08。SPEC 19章）。askpass と、ネットワーク機器への入り方（ssh-session.ps1）。</summary>
-        private static readonly string[] AiScripts = { "ssh-askpass.ps1", "ssh-session.ps1", "terminal.ps1", "excel.ps1", "outlook.ps1" };
+        private static readonly string[] AiScripts = { "ssh-askpass.ps1", "ssh-session.ps1", "terminal.ps1", "excel.ps1", "outlook.ps1", "mail.ps1" };
 
         /// <summary>ツールバーの「AI」。AI の欄を出し入れする。タブが1つも無ければ、claude を起動したタブを1つ開く。</summary>
         private void ToggleAi()
@@ -872,6 +880,7 @@ namespace Tsuzuri
                     .Replace("{terminal}", Path.Combine(AiFolder, "terminal.ps1"))
                     .Replace("{excel}", Path.Combine(AiFolder, "excel.ps1"))
                     .Replace("{outlook}", Path.Combine(AiFolder, "outlook.ps1"))
+                    .Replace("{mail}", Path.Combine(AiFolder, "mail.ps1"))
                     .Replace("{schedule-file}", ScheduleFilePath)
                     + ExcelNotesSection() + OutlookNotes.Section());   // 利用者が書いた「Excel で AI にいつも伝えること」「Outlook で AI にいつも伝えること」（Office/OfficeNotes.cs）
                 File.WriteAllText(settings, AiSettings(_aiContextPath, AiPipeName, StartAiHttp()), new UTF8Encoding(false));
@@ -1054,6 +1063,7 @@ namespace Tsuzuri
             try
             {
                 Tsuzuri.Office.OutlookLink.DeleteOld(AiFolder);   // Outlook の結果と、消せずに残った下書きの作業ファイル（2026-11-26）
+                Tsuzuri.Mail.MailAi.DeleteOld(AiFolder);   // 自前のメーラーの結果・保存した添付・消せずに残った下書きの作業ファイル（2026-11-29）
                 var self = Process.GetCurrentProcess();
 
                 // 頼みごとの名前で書いた Excel の結果・台本は、半日より古いものを消す（どの起動のものかは名前から分からないので、古さで見る。2026-11-25）
@@ -1435,6 +1445,15 @@ namespace Tsuzuri
                         var answer = request.StartsWith("excel-read\t", StringComparison.Ordinal) ? ServeExcelRead(request)
                                      : request.StartsWith("excel-write\t", StringComparison.Ordinal) ? ServeExcelWrite(request)
                                      : request.StartsWith("excel-overview\t", StringComparison.Ordinal) ? ServeExcelOverview(request) : ServeExcelScript(request);
+                        var writer = new StreamWriter(server, new UTF8Encoding(false), 256, true);
+                        writer.WriteLine(answer.Replace("\r", " ").Replace("\n", " "));
+                        writer.Flush();
+                        server.WaitForPipeDrain();
+                    }
+                    else if (Tsuzuri.Mail.MailAi.Handles(request))
+                    {
+                        // 自前のメーラーを探す・読む・下書きに保存する（2026-11-29。mail.ps1。MainWindow.Mail.cs・Mail/MailAi.cs）。画面のスレッドは使わない
+                        var answer = ServeMail(request);
                         var writer = new StreamWriter(server, new UTF8Encoding(false), 256, true);
                         writer.WriteLine(answer.Replace("\r", " ").Replace("\n", " "));
                         writer.Flush();
@@ -1858,7 +1877,7 @@ namespace Tsuzuri
         /// </summary>
         private const string AiStaleNote =
             "（前に書いた状態を渡す: エディタが今回の状態を書けなかったので、前に書いたものを渡す。ほかの会話のため、または前の時点のものかもしれない。"
-            + "中の「見えているもの」「この会話は〜」「プロジェクトフォルダ」「ファイル」「見ているページ」「カーソル」「まず読む範囲」「選んでいる文字」「エディタの画面（参考）」「カレンダー」「図エディタ」「Excel」「Excel の作業ファイル」「Outlook」「Outlook のメール」「Outlook の作業ファイル」の段を信じず、読む・書く前に利用者に確かめる）\n";
+            + "中の「見えているもの」「この会話は〜」「プロジェクトフォルダ」「ファイル」「見ているページ」「カーソル」「まず読む範囲」「選んでいる文字」「エディタの画面（参考）」「カレンダー」「図エディタ」「Excel」「Excel の作業ファイル」「Outlook」「Outlook のメール」「Outlook の作業ファイル」「Tsuzuri のメーラー」「Tsuzuri のメーラーで選んだメール」「Tsuzuri のメーラーの作業ファイル」の段を信じず、読む・書く前に利用者に確かめる）\n";
 
         /// <summary>タブごとの今の状態のファイル（パイプのフックが読む。2026-11-22）。claude を起動する前は null。</summary>
         private string AiTabContextPath(AiTab tab)
@@ -2162,6 +2181,8 @@ namespace Tsuzuri
             AppendExcelFiles(text, tab);   // この会話の Excel の作業ファイル（2026-11-25）
             AppendOutlookContext(text);   // COM のエクスプローラの Outlook の一覧で選んだフォルダのパス（2026-11-26。MainWindow.Outlook.cs）
             AppendOutlookFiles(text, tab);   // この会話の Outlook の下書きの作業ファイル
+            AppendMailContext(text);   // 自前のメーラーの AI に渡すアカウント・開いているフォルダ・選んだメール（2026-11-29。MainWindow.Mail.cs）
+            AppendMailFiles(text, tab);   // この会話のメーラーの下書きの作業ファイル
             AppendAiShellContext(text);   // 共通ターミナルの画面（2026-11-08）
 
             // 図の頼みは、最初の指示に書くだけでは罫線で描かれた（2026-11-01）。話しかけるたびに1行だけ念を押す（書き方そのものは渡さない）。
@@ -2256,9 +2277,9 @@ namespace Tsuzuri
         private void AppendScreenContext(StringBuilder text)
         {
             var lists = !ComExplorerOpen ? null
-                : _officeTabs != null && _officeTabs.Current == 1 ? "Outlook の一覧が見えていて、Excel の一覧は見えていない（Excel で選んだものも選んだまま）"
-                : _officeTabs != null && _officeTabs.Current == 2 ? "「メール」の一覧（Tsuzuri のメーラー。中身は AI に渡していない）が見えていて、Excel・Outlook の一覧は見えていない（Excel・Outlook の一覧で選んだものも選んだまま、下の「Excel」「Outlook」の段に書く。「このメール」「このフォルダ」は何を指すかを尋ねる）"
-                : "Excel の一覧が見えていて、Outlook の一覧は見えていない（Outlook で選んだものも選んだまま）";
+                : _officeTabs != null && _officeTabs.Current == 1 ? "Outlook の一覧が見えていて、Excel・「メール」の一覧は見えていない（Excel で選んだものも、「メール」の一覧で選んだものも選んだまま。Excel のものは下の「Excel」の段、「メール」の一覧のものは AI に渡すアカウントのものだけ下の「Tsuzuri のメーラー」「Tsuzuri のメーラーで選んだメール」の段に書く）"
+                : _officeTabs != null && _officeTabs.Current == 2 ? "「メール」の一覧（Tsuzuri のメーラー）が見えていて、Excel・Outlook の一覧は見えていない（Excel・Outlook の一覧で選んだものも選んだまま、下の「Excel」「Outlook」の段に書く。「メール」の一覧のものは、AI に渡すアカウントのものだけ下の「Tsuzuri のメーラー」「Tsuzuri のメーラーで選んだメール」の段に書く）"
+                : "Excel の一覧が見えていて、Outlook・「メール」の一覧は見えていない（Outlook で選んだものも、「メール」の一覧で選んだものも選んだまま。Outlook のものは下の「Outlook」の段、「メール」の一覧のものは AI に渡すアカウントのものだけ下の「Tsuzuri のメーラー」「Tsuzuri のメーラーで選んだメール」の段に書く）";
             string main;
             if (_drawing != null && _launcher != null) main = "図エディタ（アウトラインと本文を覆っている）の上に、ランチャーとファイラーを重ねている（図の大半と本文は見えていない）";
             else if (_drawing != null && lists != null) main = "図エディタ（アウトラインと本文を覆っている）の上に、COM のエクスプローラを重ねている（図の大半と本文は見えていない。" + lists + "）";
@@ -2268,7 +2289,7 @@ namespace Tsuzuri
             else if (lists != null) main = "COM のエクスプローラ（本文を覆っている。本文は見えていない。" + lists + "）";
             else main = "本文（エディタ）";
             text.Append("見えているもの: 本文の場所は ").Append(main).Append("。");
-            if (lists == null) text.Append("COM のエクスプローラは閉じている（Excel・Outlook・「メール」の一覧は見えていない。Excel・Outlook の一覧で選んだものは選んだまま残っていて、下の「Excel」「Outlook」の段に書く。「メール」の一覧（Tsuzuri のメーラー）のものは渡していない）");
+            if (lists == null) text.Append("COM のエクスプローラは閉じている（Excel・Outlook・「メール」の一覧は見えていない。一覧で選んだものは選んだまま残っていて、Excel・Outlook のものは下の「Excel」「Outlook」の段、「メール」の一覧（Tsuzuri のメーラー）のものは、AI に渡すアカウントのものだけ下の「Tsuzuri のメーラー」「Tsuzuri のメーラーで選んだメール」の段に書く）");
             text.Append("\n");
         }
 

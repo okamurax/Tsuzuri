@@ -973,6 +973,47 @@ namespace Tsuzuri.Mail
             }, null, out authFailed, out problem);
         }
 
+        /// <summary>フォルダの一覧（未読の数つき。手元の一覧は合わせない。AI の頼み（MailAi）のため）。読めなければ null（problem にわけ）。</summary>
+        public static List<MailFolderInfo> FolderList(MailAccount account, string password, out bool authFailed, out string problem)
+        {
+            return Session(account, password, client => Folders(client, account), null, out authFailed, out problem);
+        }
+
+        /// <summary>
+        /// 条件で探す（AI の頼み。MailAi）。text は件名・差出人・宛先・本文のどれか、from は差出人、subject は件名に含む。since・until は日付（until の日も含む）。
+        /// 付けた条件を全部満たすメールを、folders のフォルダで新しい順に、フォルダごとに limit 通まで。
+        /// </summary>
+        public static List<MailHit> SearchFor(MailAccount account, string password, List<MailFolderInfo> folders, string text, string from, string subject, DateTime? since, DateTime? until, int limit, out bool authFailed, out string problem)
+        {
+            return Session(account, password, client =>
+            {
+                SearchQuery query = SearchQuery.NotDeleted;
+                if (!string.IsNullOrEmpty(text)) query = query.And(SearchQuery.SubjectContains(text).Or(SearchQuery.FromContains(text)).Or(SearchQuery.ToContains(text)).Or(SearchQuery.BodyContains(text)));
+                if (!string.IsNullOrEmpty(from)) query = query.And(SearchQuery.FromContains(from));
+                if (!string.IsNullOrEmpty(subject)) query = query.And(SearchQuery.SubjectContains(subject));
+                if (since.HasValue) query = query.And(SearchQuery.SentSince(since.Value.Date));
+                if (until.HasValue) query = query.And(SearchQuery.SentBefore(until.Value.Date.AddDays(1)));
+                var hits = new List<MailHit>();
+                foreach (var info in folders.Where(item => item.Selectable))
+                {
+                    try
+                    {
+                        var folder = client.GetFolder(info.FullName);
+                        folder.Open(FolderAccess.ReadOnly);
+                        var validity = folder.UidValidity;
+                        var found = folder.Search(query).OrderByDescending(uid => uid.Id).Take(limit).ToList();
+                        if (found.Count > 0) hits.AddRange(Hits(folder, account, info, validity, found));
+                        folder.Close();
+                    }
+                    catch (Exception ex) when (!(ex is IOException) && !(ex is AuthenticationException))
+                    {
+                        // 探せないフォルダ（権限・文字の扱いなど）は飛ばす
+                    }
+                }
+                return hits;
+            }, null, out authFailed, out problem);
+        }
+
         // ---------------------------------------------------------------
         // 送る・下書き
         // ---------------------------------------------------------------

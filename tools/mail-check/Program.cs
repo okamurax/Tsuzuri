@@ -72,6 +72,7 @@ public static class Program
             UnsolicitedFetch();
             FlagsOnce();
             RoleMarks();
+            AiCheck.Run(Check, Store, Use);
             CacheByValidity();
             FirstReadCaches();
             Counts();

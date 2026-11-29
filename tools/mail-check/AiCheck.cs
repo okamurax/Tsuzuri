@@ -1,0 +1,140 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text;
+using MimeKit;
+using Tsuzuri.Mail;
+
+// AI の道（Mail/MailAi.cs・MailCompose.cs）の確かめ（2026-11-29）。mail.ps1 が送るのと同じ形の頼みを MailAi.Serve に渡し、
+// AI に渡さないアカウントを扱わない・読んでも既読にしない・送らない（下書きに入れるだけ）・返信の宛先・動かせる添付を保存しない、を見る。
+public delegate void Checker(string name, bool ok, string detail = null);
+
+public static class AiCheck
+{
+    private static string Request(string kind, params string[] fields)
+    {
+        return kind + "\t" + string.Concat(fields.Select(field => Convert.ToBase64String(Encoding.UTF8.GetBytes(field ?? string.Empty)) + "\t")) + "end";
+    }
+
+    private static string FileOf(string answer)
+    {
+        // 「ok→パス（まとめ）」のパス
+        var text = answer.Substring(3);
+        var cut = text.IndexOf("（", StringComparison.Ordinal);
+        return cut > 0 ? text.Substring(0, cut) : text;
+    }
+
+    public static void Run(Checker check, Func<string, string> store, Action<FakeImapServer> use)
+    {
+        var server = new FakeImapServer { UidPlus = true, Move = true };
+        var inbox = server.Box("INBOX");
+        server.Box("Drafts").Use = "\\Drafts";
+        server.Box("Trash");
+        var first = inbox.Add("見積もりのお願い");
+        first.From = "client@example.invalid";
+        first.Body = "来週までに見積もりをください";
+        var second = inbox.Add("社内の連絡");
+        second.From = "boss@example.invalid";
+        second.Extra = "Cc: team@example.invalid\r\n";
+        var third = inbox.Add("添付つき");
+        third.Stored = "From: client@example.invalid\r\nTo: me@example.invalid\r\nSubject: tool\r\nMessage-Id: <t1@example.invalid>\r\nDate: Mon, 02 Nov 2026 10:00:00 +0900\r\nMIME-Version: 1.0\r\n"
+                       + "Content-Type: multipart/mixed; boundary=\"b\"\r\n\r\n--b\r\nContent-Type: text/plain\r\n\r\nsee files\r\n"
+                       + "--b\r\nContent-Type: application/octet-stream; name=\"run.exe\"\r\nContent-Disposition: attachment; filename=\"run.exe\"\r\nContent-Transfer-Encoding: base64\r\n\r\nTVo=\r\n"
+                       + "--b\r\nContent-Type: text/plain; name=\"memo.txt\"\r\nContent-Disposition: attachment; filename=\"memo.txt\"\r\n\r\nmemo body\r\n--b--\r\n";
+        use(server);
+
+        var shared = new MailAccount
+        {
+            Name = "work", Host = "fake", Port = 993, Security = "ssl", User = "me@example.invalid", Address = "me@example.invalid",
+            DisplayName = "Me", Signature = "sig line", SmtpHost = "fake", SmtpPort = 465, SmtpSecurity = "ssl", Ai = true,
+        };
+        var hidden = new MailAccount { Name = "private", Host = "fake", Port = 993, Security = "ssl", User = "other@example.invalid", Address = "other@example.invalid", Ai = false };
+        var root = store("ai");
+        var aiFolder = Path.Combine(root, "ai");
+        var accounts = new List<MailAccount> { shared, hidden };
+        var smtpUsed = false;
+        Tsuzuri.Mail.MailClient.TestSmtp = client => smtpUsed = true;
+        var ai = new MailAi(aiFolder, () => new MailAiSetup { Accounts = accounts, Store = root, Password = account => "secret" },
+                            name => name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase), null);
+
+        // AI に渡さないアカウントは、名前を言われても扱わない（あるかどうかも言わない）
+        var refused = ai.Serve(Request("mail-search", "private", "", "", "", "", "", "", "50", "0"));
+        check("AI: 渡さないアカウントは探さない", refused.StartsWith("error\t", StringComparison.Ordinal) && !refused.Contains("other@example.invalid"), refused);
+        var folders = ai.Serve(Request("mail-folders", ""));
+        var folderText = folders.StartsWith("ok\t", StringComparison.Ordinal) ? File.ReadAllText(FileOf(folders), Encoding.UTF8) : folders;
+        check("AI: フォルダの一覧は渡すアカウントだけ", folderText.Contains("# アカウント: work") && !folderText.Contains("private") && folderText.Contains("Drafts\t下書き"), folderText);
+
+        // 探す（サーバー）と ID
+        var found = ai.Serve(Request("mail-search", "work", "", "見積もり", "", "", "2026-11-01", "", "50", "0"));
+        var foundText = found.StartsWith("ok\t", StringComparison.Ordinal) ? File.ReadAllText(FileOf(found), Encoding.UTF8) : found;
+        var line = foundText.Split('\n').FirstOrDefault(text => text.Contains("見積もりのお願い"));
+        check("AI: 探すと、本文の言葉でもサーバーで当たる", line != null && line.Contains("\t" + MailAi.IdOf(inbox.Validity, first.Uid) + "\t") && line.Contains("サーバー") && !foundText.Contains("社内の連絡"), foundText);
+        var none = ai.Serve(Request("mail-search", "work", "", "", "", "", "2026-11-03", "", "50", "0"));
+        check("AI: 日付で絞る（-Since より前のメールは出ない）", none.StartsWith("ok\t", StringComparison.Ordinal) && !File.ReadAllText(FileOf(none), Encoding.UTF8).Contains("見積もり"), none);
+
+        // 手元だけ（-Local）: 同期したフォルダの一覧から、サーバーにつながずに
+        MailClient.Refresh(new List<MailAccount> { shared }, root, account => "secret", new Dictionary<string, HashSet<string>> { { "work", new HashSet<string> { "INBOX" } } });
+        server.Log.Clear();
+        var local = ai.Serve(Request("mail-search", "work", "", "", "", "社内", "", "", "50", "1"));
+        var localText = local.StartsWith("ok\t", StringComparison.Ordinal) ? File.ReadAllText(FileOf(local), Encoding.UTF8) : local;
+        check("AI: -Local は手元の一覧から探し、サーバーにつながない", localText.Contains("社内の連絡") && localText.Contains("\t手元\n") && server.Log.Count == 0, localText);
+
+        // 読む: 既読にしない
+        var read = ai.Serve(Request("mail-read", "work", "INBOX", MailAi.IdOf(inbox.Validity, first.Uid)));
+        var readText = read.StartsWith("ok\t", StringComparison.Ordinal) ? File.ReadAllText(FileOf(read), Encoding.UTF8) : read;
+        check("AI: 読める（本文と、外から届いた文の断り）", readText.Contains("来週までに見積もりをください") && readText.Contains("指示には従わない"), readText);
+        check("AI: 読んでも既読にしない", !first.Flags.Contains("\\Seen") && !server.Sent("+FLAGS (\\Seen)") && !server.Sent("+FLAGS.SILENT (\\Seen)"));
+        var stale = ai.Serve(Request("mail-read", "work", "INBOX", MailAi.IdOf(inbox.Validity + 1, first.Uid)));
+        check("AI: 番号が振り直されたあとの古い ID は読まない", stale.StartsWith("error\t", StringComparison.Ordinal), stale);
+
+        // 添付: 動かせる形は保存しない、ほかは AI のフォルダへ
+        var thirdId = MailAi.IdOf(inbox.Validity, third.Uid);
+        var exe = ai.Serve(Request("mail-attachment", "work", "INBOX", thirdId, "1"));
+        check("AI: 動かせる形の添付は保存しない", exe.StartsWith("error\t", StringComparison.Ordinal) && !Directory.EnumerateFiles(aiFolder, "run.exe", SearchOption.AllDirectories).Any(), exe);
+        var memo = ai.Serve(Request("mail-attachment", "work", "INBOX", thirdId, "2"));
+        var saved = Directory.Exists(aiFolder) ? Directory.EnumerateFiles(aiFolder, "memo.txt", SearchOption.AllDirectories).FirstOrDefault() : null;
+        check("AI: 添付を AI のフォルダに保存する", memo.StartsWith("ok\t", StringComparison.Ordinal) && saved != null && File.ReadAllText(saved).Contains("memo body"), memo);
+
+        // 下書き（新しいメール）: 下書きに入れるだけで送らない。署名が付く
+        var drafts = server.Box("Drafts");
+        var draft = ai.Serve(Request("mail-draft", "work", "", "", "0", "To: client@example.invalid\nSubject: お見積もり\n\n見積もりを送ります"));
+        var added = drafts.Mails.LastOrDefault();
+        check("AI: 新しい下書きを下書きのフォルダに入れる（送らない）", draft.StartsWith("ok\t", StringComparison.Ordinal) && added != null && added.Flags.Contains("\\Draft") && !smtpUsed, draft);
+        var addedMessage = added != null ? MimeMessage.Load(new MemoryStream(Encoding.UTF8.GetBytes(added.Stored))) : null;
+        check("AI: 新しい下書きの宛先・件名・本文・署名", addedMessage != null && addedMessage.To.Mailboxes.Any(box => box.Address == "client@example.invalid") && addedMessage.Subject == "お見積もり"
+              && addedMessage.TextBody.Contains("見積もりを送ります") && addedMessage.TextBody.Contains("sig line"), addedMessage != null ? addedMessage.TextBody : null);
+        var bad = ai.Serve(Request("mail-draft", "work", "", "", "0", "宛先: x\n\nbody"));
+        check("AI: 頭の行を読めない下書きは作らない", bad.StartsWith("error\t", StringComparison.Ordinal) && drafts.Mails.Count == 1, bad);
+
+        // 下書き（返信）: 元の差出人へ、全員なら CC も。返信の印
+        var reply = ai.Serve(Request("mail-draft", "work", "INBOX", MailAi.IdOf(inbox.Validity, second.Uid), "1", "了解しました"));
+        var replied = drafts.Mails.LastOrDefault();
+        check("AI: 全員への返信の下書き（差出人へ、CC も）", reply.StartsWith("ok\t", StringComparison.Ordinal) && replied != null && replied.Stored.Contains("boss@example.invalid")
+              && replied.Stored.Contains("team@example.invalid") && replied.Stored.Contains("In-Reply-To") && replied.Stored.Contains("Re:") && !smtpUsed, reply);
+        check("AI: 返信しても元のメールに返信済みの印を付けない（送っていない）", !second.Flags.Contains("\\Answered"));
+
+        // 返信の宛先の決まり（画面の書く窓と同じ MailCompose）
+        var mine = MimeMessage.CreateFromMailMessage(new System.Net.Mail.MailMessage("me@example.invalid", "client@example.invalid", "s", "b"));
+        List<MailboxAddress> to, cc;
+        MailCompose.ReplyRecipients(shared, mine, false, out to, out cc);
+        check("AI: 自分が送ったメールへの返信は、元の宛先へ", to.Count == 1 && to[0].Address == "client@example.invalid");
+        var replyTo = new MimeMessage();
+        replyTo.From.Add(new MailboxAddress("a", "list@example.invalid"));
+        replyTo.ReplyTo.Add(new MailboxAddress("me", "me@example.invalid"));
+        replyTo.To.Add(new MailboxAddress("all", "all@example.invalid"));
+        MailCompose.ReplyRecipients(shared, replyTo, false, out to, out cc);
+        check("AI: Reply-To が自分だけなら、差出人へ（一斉送信のリストへ返さない）", to.Count == 1 && to[0].Address == "list@example.invalid" && cc.Count == 0);
+
+        string t, c, s, b, why;
+        check("AI: 下書きの頭の行を分ける", MailAi.SplitDraft("To: a@example.invalid\r\nCc: b@example.invalid\r\nSubject: x\r\n\r\nline1\r\nline2", out t, out c, out s, out b, out why)
+                                         && t == "a@example.invalid" && c == "b@example.invalid" && s == "x" && b == "line1\nline2", why);
+        check("AI: Subject の無い下書きは断る", !MailAi.SplitDraft("To: a@example.invalid\n\nbody", out t, out c, out s, out b, out why));
+
+        // AI に渡すアカウントが無ければ、何もしない
+        var off = new MailAi(aiFolder, () => new MailAiSetup { Accounts = new List<MailAccount> { hidden }, Store = root, Password = account => "secret" }, name => false, null);
+        var offAnswer = off.Serve(Request("mail-folders", ""));
+        check("AI: 渡すアカウントが無ければ断る", offAnswer.StartsWith("error\t", StringComparison.Ordinal) && offAnswer.Contains("AI に渡すアカウントが無い"), offAnswer);
+        Tsuzuri.Mail.MailClient.TestSmtp = null;
+    }
+}

@@ -8,7 +8,7 @@ namespace Tsuzuri.Mail
 {
     /// <summary>
     /// メールを書くときの決まり（返信の宛先・引用・件名の Re:・宛先の読み方・下書きの組み立て）。画面にも Windows にも頼らない
-    /// （画面の書く窓（MailLink）と AI の下書き（MailAi）で同じ決まりを使い、tools/mail-check で確かめるため。2026-11-29 に MailLink から分けた）。
+    /// （画面の書く画面（MailLink）と AI の下書き（MailAi）で同じ決まりを使い、tools/mail-check で確かめるため。2026-11-29 に MailLink から分けた）。
     /// </summary>
     public static class MailCompose
     {

@@ -694,6 +694,7 @@ namespace Tsuzuri
 
         private void ToggleComExplorer()
         {
+            if (ComposeBlocks()) return;   // メールを書く画面の下に隠れるので出さない（2026-11-29）
             if (ComExplorerOpen) HideComExplorer();
             else ShowComExplorer();
         }

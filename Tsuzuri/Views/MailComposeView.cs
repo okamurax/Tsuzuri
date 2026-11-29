@@ -11,7 +11,7 @@ using Tsuzuri.Mail;
 
 namespace Tsuzuri.Views
 {
-    /// <summary>書きかけのメール（新規・返信・転送・下書きの編集で、窓に入れる初めの中身と、元のメールの情報）。</summary>
+    /// <summary>書きかけのメール（新規・返信・転送・下書きの編集で、書く画面に入れる初めの中身と、元のメールの情報）。</summary>
     public sealed class MailDraft
     {
         public string Account;
@@ -24,9 +24,15 @@ namespace Tsuzuri.Views
         public string Cc = string.Empty;
         public string Bcc = string.Empty;
         public string Subject = string.Empty;
+        /// <summary>本文（Markdown）。</summary>
         public string Body = string.Empty;
         /// <summary>元のメールから引き継ぐ添付（転送・下書きの編集）。</summary>
         public List<MimeEntity> Entities = new List<MimeEntity>();
+        /// <summary>
+        /// Tsuzuri の書く画面で書いた下書きを開き直すとき、その下書き（添付フォルダにあったファイルを戻すため。MailMarkdown.Restore）。
+        /// 書く画面を作るときに戻し、本文はその Markdown の元の字にする。
+        /// </summary>
+        public MimeMessage Ours;
         /// <summary>返信なら、元のメールの Message-ID と References（送るときに見出しに入れる）。</summary>
         public string InReplyTo;
         public List<string> References = new List<string>();
@@ -41,42 +47,58 @@ namespace Tsuzuri.Views
     }
 
     /// <summary>
-    /// メールを書く窓（2026-11-28。SPEC 23章）。差出人のアカウント・宛先・CC・BCC・件名・本文（文字だけ）・添付（「添付する」かファイルをドラッグ）。
-    /// 「送る」「下書きに保存」は MailLink が受けて、裏で送る。送っている間は押せなくし、送れたら閉じる（送れなければわけを出して開いたまま）。
+    /// メールを書く画面（2026-11-29。SPEC 23章。前は別の窓 MailComposeWindow）。図エディタと同じく、アウトラインと本文をまとめて覆って出す（MainWindow.MailCompose.cs）。
+    /// 上に差出人のアカウント・宛先・CC・BCC・件名・添付、真ん中に本文（文書と同じエディタ。Markdown で書き、画像・図を貼れる）、下の帯に「添付する…」「図を足す」と「閉じる」「下書きに保存」「送る」。
+    /// 本文のエディタは MainWindow が作って渡す（作業用の .md と添付フォルダ）。「送る」「下書きに保存」は MailLink が受けて、裏で送る。
+    /// 送っている間は直せなくし、送れたら閉じる（送れなければわけを出して開いたまま）。
     /// </summary>
-    public sealed class MailComposeWindow : Window
+    public sealed class MailComposeView : DockPanel
     {
         public readonly MailDraft Draft;
+        /// <summary>本文の添付フォルダ（画像・図を置く。送るときに、ここの中のファイルだけを埋め込む・添付する）。</summary>
+        public readonly string BodyFolder;
         private readonly ComboBox _account = new ComboBox { MinWidth = 320 };
         private readonly TextBox _to = Field();
         private readonly TextBox _cc = Field();
         private readonly TextBox _bcc = Field();
         private readonly TextBox _subject = Field();
-        private readonly TextBox _body = new TextBox { AcceptsReturn = true, AcceptsTab = true, TextWrapping = TextWrapping.Wrap, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, FontFamily = new FontFamily("Consolas, Meiryo, Yu Gothic UI"), FontSize = 13 };
         private readonly WrapPanel _files = new WrapPanel();
         private readonly TextBlock _status = new TextBlock { TextWrapping = TextWrapping.Wrap };
         private readonly Button _send = new Button { Content = "送る", Margin = new Thickness(8, 0, 0, 0) };
         private readonly Button _save = new Button { Content = "下書きに保存", Margin = new Thickness(8, 0, 0, 0) };
+        private readonly Button _attach = new Button { Content = "添付する…", VerticalAlignment = VerticalAlignment.Center };
+        private readonly Button _drawing = new Button { Content = "図を足す", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 0, 0), ToolTip = "図エディタで描いて、本文のカーソルの位置に入れる（送るときはメールの中の画像になる）" };
         private readonly List<string> _paths = new List<string>();
         private readonly List<MimeEntity> _entities;
         private readonly List<string> _accountNames;
+        private readonly Func<string> _bodyText;
+        private readonly Action<bool> _lockBody;
+        private readonly string _initialBody;
         private bool _busy;
         private bool _done;
 
         /// <summary>「送る」を押した。</summary>
-        public event Action<MailComposeWindow> SendRequested;
+        public event Action<MailComposeView> SendRequested;
         /// <summary>「下書きに保存」を押した。</summary>
-        public event Action<MailComposeWindow> SaveRequested;
+        public event Action<MailComposeView> SaveRequested;
+        /// <summary>閉じる（送れた・保存できた・捨てると決めた）。MainWindow が画面から外し、作業用のフォルダを片付ける。</summary>
+        public event Action<MailComposeView> Closed;
+        /// <summary>「図を足す」を押した。</summary>
+        public event Action<MailComposeView> DrawingRequested;
 
-        public MailComposeWindow(List<MailAccount> accounts, MailDraft draft)
+        /// <param name="editor">本文のエディタ（MainWindow が作業用の .md で作る）。</param>
+        /// <param name="bodyText">本文の今の字。</param>
+        /// <param name="lockBody">送っている間、本文を直せなくする・戻す。</param>
+        public MailComposeView(List<MailAccount> accounts, MailDraft draft, FrameworkElement editor, Func<string> bodyText, Action<bool> lockBody, string bodyFolder)
         {
             Draft = draft;
+            BodyFolder = bodyFolder;
+            _bodyText = bodyText;
+            _lockBody = lockBody;
+            _initialBody = bodyText();
             _entities = draft.Entities.ToList();
-            Title = string.IsNullOrEmpty(draft.Subject) ? "新しいメール" : draft.Subject;
-            Width = 720;
-            Height = 620;
-            WindowStartupLocation = WindowStartupLocation.CenterScreen;   // 持ち主の窓は付けない（MailLink.Compose）
-            DarkUi.Prepare(this);
+            Background = DarkUi.Res("PageBackground");
+            LastChildFill = true;
 
             _accountNames = accounts.Select(account => account.Name).ToList();
             // 差出人として出る名前とアドレスを先に、アカウントの名前を後ろに（アカウントの名前は送るメールには出ない）
@@ -87,9 +109,29 @@ namespace Tsuzuri.Views
             _cc.Text = draft.Cc;
             _bcc.Text = draft.Bcc;
             _subject.Text = draft.Subject;
-            _body.Text = draft.Body;
 
-            // 見出しの欄（差出人・宛先・CC・BCC・件名）は、枠のない入力を細い線で区切って並べる（Mattermost・Outlook の書く窓のように。2026-11-29 の利用者の指摘。前は枠付きの欄が余白を空けて並び、少し間延びしていた）
+            // 上の段: 題（新しいメール・返信・転送・下書き）
+            var title = new TextBlock
+            {
+                Text = draft.DraftFolder != null ? "下書きを直す" : draft.InReplyTo != null ? "返信を書く" : draft.Entities.Count > 0 || draft.Subject.StartsWith("Fwd:", StringComparison.OrdinalIgnoreCase) ? "メールを書く（転送）" : "メールを書く",
+                FontSize = 13,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = DarkUi.Res("SidebarTextActive"),
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(14, 0, 0, 0),
+            };
+            var top = new Border
+            {
+                Height = 36,
+                Background = DarkUi.Res("SidebarBackground"),
+                BorderBrush = DarkUi.Res("BorderBrushSoft"),
+                BorderThickness = new Thickness(0, 0, 0, 1),
+                Child = title,
+            };
+            DockPanel.SetDock(top, Dock.Top);
+            Children.Add(top);
+
+            // 見出しの欄（差出人・宛先・CC・BCC・件名）は、枠のない入力を細い線で区切って並べる（Mattermost・Outlook の書く窓のように）
             var head = new StackPanel { Background = DarkUi.Res("PageBackground") };
             var rows = new[] { "差出人", "宛先", "CC", "BCC", "件名" };
             var fields = new Control[] { _account, _to, _cc, _bcc, _subject };
@@ -115,21 +157,28 @@ namespace Tsuzuri.Views
             _subject.FontWeight = FontWeights.SemiBold;
             _to.ToolTip = _cc.ToolTip = _bcc.ToolTip = "アドレスを「,」で区切って並べる（名前 <address@example.com> の形でもよい）";
             // 添付（無ければ、ドラッグでも添付できることを薄く出す）
-            head.Children.Add(new Border
+            var filesRow = new Border
             {
                 BorderBrush = DarkUi.Res("BorderBrushSoft"),
                 BorderThickness = new Thickness(0, 0, 0, 1),
                 Padding = new Thickness(16, 6, 16, 4),
                 Child = _files,
-            });
+                Background = Brushes.Transparent,
+                AllowDrop = true,
+            };
+            head.Children.Add(filesRow);
             DockPanel.SetDock(head, Dock.Top);
 
-            // 下の帯: 左に「添付する」と知らせ、右に「閉じる」「下書きに保存」「送る」
-            var attach = new Button { Content = "添付する…", VerticalAlignment = VerticalAlignment.Center };
-            attach.Click += delegate { PickFiles(); };
-            _attach = attach;
+            // 下の帯: 左に「添付する」「図を足す」と知らせ、右に「閉じる」「下書きに保存」「送る」
+            _attach.Click += delegate { PickFiles(); };
+            _drawing.Click += delegate
+            {
+                if (_busy) return;
+                var handler = DrawingRequested;
+                if (handler != null) handler(this);
+            };
             var close = new Button { Content = "閉じる" };
-            close.Click += delegate { Close(); };
+            close.Click += delegate { RequestClose(); };
             _send.Click += delegate { Request(SendRequested); };
             _save.Click += delegate { Request(SaveRequested); };
             // 「送る」だけ青くする（Enter で送らないよう、IsDefault にはしない）
@@ -141,13 +190,18 @@ namespace Tsuzuri.Views
             buttons.Children.Add(close);
             buttons.Children.Add(_save);
             buttons.Children.Add(_send);
+            var left = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            left.Children.Add(_attach);
+            left.Children.Add(_drawing);
             var bar = new DockPanel();
-            DockPanel.SetDock(attach, Dock.Left);
+            DockPanel.SetDock(left, Dock.Left);
             DockPanel.SetDock(buttons, Dock.Right);
-            bar.Children.Add(attach);
+            bar.Children.Add(left);
             bar.Children.Add(buttons);
             _status.Margin = new Thickness(12, 0, 12, 0);
             _status.VerticalAlignment = VerticalAlignment.Center;
+            _status.Foreground = DarkUi.Res("TextMuted");
+            _status.Text = "本文は Markdown で書ける（画像は貼り付け・ドラッグ。送るときに HTML と文字の両方にする）";
             bar.Children.Add(_status);
             var foot = new Border
             {
@@ -159,68 +213,24 @@ namespace Tsuzuri.Views
             };
             DockPanel.SetDock(foot, Dock.Bottom);
 
-            // 本文は枠なしで、残りいっぱいに
-            _body.BorderThickness = new Thickness(0);
-            _body.Background = DarkUi.Res("PageBackground");
-            _body.Padding = new Thickness(14, 10, 14, 10);
-            _body.VerticalContentAlignment = VerticalAlignment.Top;
+            Children.Add(foot);
+            Children.Add(head);
+            Children.Add(editor);
 
-            var root = new DockPanel { Background = DarkUi.Res("PageBackground") };
-            root.Children.Add(foot);
-            root.Children.Add(head);
-            root.Children.Add(_body);
-            Content = root;
-
-            // ファイルをどこへ落としても添付にする
-            AllowDrop = true;
-            DragOver += (sender, e) =>
+            // ファイルを見出しの欄・添付の段へ落としたら添付にする（本文へ落としたものは、エディタが取り込んでリンクを入れる。画像は本文の中の画像になる）
+            head.AllowDrop = true;
+            head.DragOver += (sender, e) =>
             {
-                e.Effects = e.Data.GetDataPresent(DataFormats.FileDrop) ? DragDropEffects.Copy : DragDropEffects.None;
+                e.Effects = e.Data.GetDataPresent(DataFormats.FileDrop) && !_busy ? DragDropEffects.Copy : DragDropEffects.None;
                 e.Handled = true;
             };
-            Drop += (sender, e) =>
+            head.Drop += (sender, e) =>
             {
                 var dropped = e.Data.GetData(DataFormats.FileDrop) as string[];
                 if (dropped == null || _busy) return;
                 e.Handled = true;
                 foreach (var path in dropped) if (File.Exists(path)) _paths.Add(path);
                 ShowFiles();
-            };
-            _body.PreviewDragOver += (sender, e) =>
-            {
-                if (!e.Data.GetDataPresent(DataFormats.FileDrop)) return;
-                e.Effects = DragDropEffects.Copy;
-                e.Handled = true;
-            };
-            _body.PreviewDrop += (sender, e) =>
-            {
-                var dropped = e.Data.GetData(DataFormats.FileDrop) as string[];
-                if (dropped == null || _busy) return;
-                e.Handled = true;
-                foreach (var path in dropped) if (File.Exists(path)) _paths.Add(path);
-                ShowFiles();
-            };
-            // 書いている途中で閉じるときは確かめる
-            Closing += (sender, e) =>
-            {
-                if (_done || _busy)
-                {
-                    e.Cancel = _busy;
-                    return;
-                }
-                if (_body.Text == draft.Body && _to.Text == draft.To && _cc.Text == draft.Cc && _bcc.Text == draft.Bcc && _subject.Text == draft.Subject
-                    && _paths.Count == 0 && _entities.Count == draft.Entities.Count && AccountName == draft.Account) return;
-                var answer = Tsuzuri.Views.Dialog.Show(this, "書いたメールを捨てて閉じますか？（残すなら「いいえ」で戻り、「下書きに保存」を押す）", "メール", MessageBoxButton.YesNo, MessageBoxImage.Question);
-                if (answer != MessageBoxResult.Yes) e.Cancel = true;
-            };
-            Loaded += delegate
-            {
-                if (_to.Text.Length == 0) _to.Focus();
-                else
-                {
-                    _body.Focus();
-                    _body.CaretIndex = 0;
-                }
             };
             ShowFiles();
         }
@@ -230,7 +240,27 @@ namespace Tsuzuri.Views
             return new TextBox { Padding = new Thickness(2, 6, 2, 6), BorderThickness = new Thickness(0), Background = Brushes.Transparent };
         }
 
-        /// <summary>選んだ差出人のアカウントの名前（窓を開いた後に mail.json が変わっても、番号でなく名前で引き直す）。</summary>
+        /// <summary>初めのキーボードの置き場（宛先が空なら宛先、あれば本文）。MainWindow が、本文のエディタへ移す前に尋ねる。</summary>
+        public bool WantsToField
+        {
+            get { return _to.Text.Length == 0; }
+        }
+
+        public void FocusTo()
+        {
+            _to.Focus();
+        }
+
+        /// <summary>画面に出ているか（閉じたあとに送り終わったら、知らせを別に出す）。</summary>
+        public bool IsOpen { get; set; }
+
+        /// <summary>送っている・保存している途中か。</summary>
+        public bool IsBusy
+        {
+            get { return _busy; }
+        }
+
+        /// <summary>選んだ差出人のアカウントの名前（画面を開いた後に mail.json が変わっても、番号でなく名前で引き直す）。</summary>
         public string AccountName
         {
             get { return _account.SelectedIndex >= 0 && _account.SelectedIndex < _accountNames.Count ? _accountNames[_account.SelectedIndex] : null; }
@@ -240,29 +270,61 @@ namespace Tsuzuri.Views
         public string Cc { get { return _cc.Text.Trim(); } }
         public string Bcc { get { return _bcc.Text.Trim(); } }
         public string Subject { get { return _subject.Text.Trim(); } }
-        public string Body { get { return _body.Text; } }
+        /// <summary>本文（Markdown の字）。</summary>
+        public string Body { get { return _bodyText(); } }
         public List<string> Paths { get { return _paths.ToList(); } }
         public List<MimeEntity> Entities { get { return _entities.ToList(); } }
 
-        private void Request(Action<MailComposeWindow> handler)
+        /// <summary>書き始めてから何か変えたか（閉じるときに尋ねるか）。</summary>
+        public bool IsChanged
+        {
+            get
+            {
+                return _bodyText() != _initialBody || _to.Text != Draft.To || _cc.Text != Draft.Cc || _bcc.Text != Draft.Bcc || _subject.Text != Draft.Subject
+                       || _paths.Count > 0 || _entities.Count != Draft.Entities.Count || AccountName != Draft.Account;
+            }
+        }
+
+        private void Request(Action<MailComposeView> handler)
         {
             if (_busy || handler == null) return;
             handler(this);
         }
 
-        /// <summary>添付するボタン（送っている間は押せなくする）。</summary>
-        private Button _attach;
+        /// <summary>
+        /// 「閉じる」。書いた中身があれば捨てるか確かめる。送っている途中は閉じない。閉じたら true。
+        /// 画面のタブを閉じる・アプリを終えるときも、ここを通す（MainWindow）。
+        /// </summary>
+        public bool RequestClose()
+        {
+            if (_busy)
+            {
+                _status.Foreground = DarkUi.Res("TextMuted");
+                _status.Text = "送っている途中です。終わるまで待ってください";
+                return false;
+            }
+            if (!_done && IsChanged)
+            {
+                var answer = Tsuzuri.Views.Dialog.Show(Window.GetWindow(this), "書いたメールを捨てて閉じますか？（残すなら「いいえ」で戻り、「下書きに保存」を押す）", "メール", MessageBoxButton.YesNo, MessageBoxImage.Question);
+                if (answer != MessageBoxResult.Yes) return false;
+            }
+            _done = true;
+            var handler = Closed;
+            if (handler != null) handler(this);
+            return true;
+        }
 
         /// <summary>
         /// 送っている・保存している間は、書く所も直せなくする（送るのは押した時点の中身なので、その間に書き足すと、送れたときに書き足した分が黙って消えた。2026-11-28 のレビュー）。
         /// </summary>
         private void Lock(bool locked)
         {
-            foreach (var box in new[] { _to, _cc, _bcc, _subject, _body }) box.IsReadOnly = locked;
+            foreach (var box in new[] { _to, _cc, _bcc, _subject }) box.IsReadOnly = locked;
+            _lockBody(locked);
             _account.IsEnabled = !locked;
-            if (_attach != null) _attach.IsEnabled = !locked;
+            _attach.IsEnabled = !locked;
+            _drawing.IsEnabled = !locked;
             _files.IsEnabled = !locked;
-            AllowDrop = !locked;
         }
 
         /// <summary>送っている・保存している間（押せなくし、知らせを出す）。</summary>
@@ -271,7 +333,7 @@ namespace Tsuzuri.Views
             _busy = true;
             Lock(true);
             _send.IsEnabled = _save.IsEnabled = false;
-            _status.Foreground = MailListView.Brush("TextMuted");
+            _status.Foreground = DarkUi.Res("TextMuted");
             _status.Text = text;
         }
 
@@ -285,18 +347,27 @@ namespace Tsuzuri.Views
             _status.Text = text;
         }
 
+        /// <summary>知らせを出す（できなかったことではないもの）。</summary>
+        public void Note(string text)
+        {
+            _status.Foreground = DarkUi.Res("TextMuted");
+            _status.Text = text;
+        }
+
         /// <summary>送れた・保存できた（確かめずに閉じる）。</summary>
         public void Finish()
         {
             _busy = false;
             _done = true;
-            Close();
+            var handler = Closed;
+            if (handler != null) handler(this);
         }
 
         private void PickFiles()
         {
+            if (_busy) return;
             var dialog = new Microsoft.Win32.OpenFileDialog { Multiselect = true, Title = "添付するファイル" };
-            if (dialog.ShowDialog(this) != true) return;
+            if (dialog.ShowDialog(Window.GetWindow(this)) != true) return;
             _paths.AddRange(dialog.FileNames);
             ShowFiles();
         }
@@ -322,7 +393,7 @@ namespace Tsuzuri.Views
                     ShowFiles();
                 }));
             }
-            if (_files.Children.Count == 0) _files.Children.Add(new TextBlock { Text = "添付なし（ファイルをこの窓へドラッグしても添付できる）", Foreground = DarkUi.Res("TextMuted"), FontSize = 12, Margin = new Thickness(0, 0, 0, 2), VerticalAlignment = VerticalAlignment.Center });
+            if (_files.Children.Count == 0) _files.Children.Add(new TextBlock { Text = "添付なし（ファイルをこの段へドラッグしても添付できる。本文へ落とした画像は、本文の中の画像になる）", Foreground = DarkUi.Res("TextMuted"), FontSize = 12, Margin = new Thickness(0, 0, 0, 2), VerticalAlignment = VerticalAlignment.Center });
         }
 
         private static UIElement Chip(string name, Action remove)

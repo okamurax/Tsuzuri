@@ -493,6 +493,18 @@ namespace Tsuzuri
                 }
             }
 
+            // メールを書く画面を出していれば、先に閉じる（書いた中身があれば捨てるか尋ねる。送っている途中なら閉じない。2026-11-29）
+            if (_compose != null)
+            {
+                if (!IsOnScreen) BringForward(FrontWindow(), true);
+                if (!CloseComposeForClosing())
+                {
+                    if (_closingAll) CancelClosingAll();
+                    e.Cancel = true;
+                    return;
+                }
+            }
+
             // カレンダーの欄で打ちかけの予定は、閉じる前に保存する（保存できない日付なら、閉じない。SPEC 22章）
             if (_calendar != null && !_calendar.CommitEdit())
             {

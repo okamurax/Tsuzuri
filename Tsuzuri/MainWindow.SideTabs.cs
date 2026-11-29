@@ -68,7 +68,7 @@ namespace Tsuzuri
             // 図エディタが見えている間は隠す（2026-11-25。利用者の判断。描くのに邪魔なので）。カレンダーは図エディタの間は出せず、ランチャーは Alt+L で出せる。
             // ランチャーを図エディタの上に出したときは、ランチャーを押して閉じられるように出す（ランチャーの左下）。
             // 前は、図エディタの間は窓の左端の下へ移していた（本文の列のままだと、キャンバスの中ほどにかかるため）
-            SideTabs.Visibility = _drawing != null && !launcherOpen && !comOpen && !mailOpen ? Visibility.Collapsed : Visibility.Visible;   // COM のエクスプローラ・メーラーもランチャーと同じ
+            SideTabs.Visibility = _compose != null || (_drawing != null && !launcherOpen && !comOpen && !mailOpen) ? Visibility.Collapsed : Visibility.Visible;   // メールを書く画面を出している間も隠す（2026-11-29）   // COM のエクスプローラ・メーラーもランチャーと同じ
             PaintSideTab(CalendarTab, CalendarTabBack, CalendarTabBar, CalendarTabIcon, _calendar != null);
             PaintSideTab(LauncherTab, LauncherTabBack, LauncherTabBar, LauncherTabIcon, launcherOpen);
             PaintSideTab(ComTab, ComTabBack, ComTabBar, ComTabIcon, comOpen);

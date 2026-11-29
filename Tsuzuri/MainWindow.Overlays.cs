@@ -44,6 +44,7 @@ namespace Tsuzuri
         /// </summary>
         private void ToggleLauncher()
         {
+            if (ComposeBlocks()) return;   // メールを書く画面の下に隠れるので出さない（2026-11-29）
             if (_launcher != null)
             {
                 CloseLauncher();

@@ -24,7 +24,7 @@ namespace Tsuzuri.Mail
     /// 自前のメーラーを AI（Claude）に扱わせる（2026-11-29。利用者の判断。SPEC 23章）。AI の台本 mail.ps1 の頼み（mail-folders・mail-search・mail-read・mail-attachment・mail-draft）に、
     /// パイプのスレッドで答える。扱うのは、設定で「AI に渡す」にしたアカウントだけ（MailAccount.Ai）。
     /// できるのは、フォルダの一覧・探す（手元に貯めた一覧と、サーバー）・1通を読む（既読にしない）・添付を AI のフォルダに保存する（ZIP は展開する）・下書きに保存する、だけ。
-    /// 送る・消す・移す・既読や星を付ける道は作らない（利用者の判断。送るのは利用者が書く窓で見直して押す）。
+    /// 送る・消す・移す・既読や星を付ける道は作らない（利用者の判断。送るのは利用者が書く画面で見直して押す）。
     /// 結果は AI のフォルダのファイルに書いて、そのパスを返す（頼みごとに別の名前。半日より古いものは DeleteOld で消す）。画面にも Windows にも頼らない（tools/mail-check で確かめる）。
     /// </summary>
     public sealed class MailAi

@@ -74,6 +74,7 @@ public static class Program
             RoleMarks();
             AiCheck.Run(Check, Store, Use);
             HtmlPrepare();
+            MarkdownBody();
             CacheByValidity();
             FirstReadCaches();
             Counts();
@@ -267,6 +268,67 @@ public static class Program
         message.Body = builder.ToMessageBody();
         var inline = MailHtml.Inline(message);
         Check("HTML: 埋め込みの部品を Content-Id で引ける", MailHtml.Html(message) != null && inline.ContainsKey("pic") && MailHtml.Bytes(inline["pic"]).Length == 3);
+    }
+
+    /// <summary>
+    /// 書く画面の本文（Markdown）を送る形にする（2026-11-29。MailMarkdown）。添付フォルダの中の画像だけを埋め込み、外のファイルは送らない。
+    /// 改行はそのまま・HTML のタグは字のまま・画像でないファイルは添付。下書きに保存して開き直すと、Markdown の元の字と添付フォルダのファイルが戻る。
+    /// </summary>
+    private static void MarkdownBody()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "tsuzuri-mail-md-" + Guid.NewGuid().ToString("N"));
+        var folder = Path.Combine(root, ".mail.md");
+        Directory.CreateDirectory(folder);
+        File.WriteAllBytes(Path.Combine(folder, "図 1.png"), new byte[] { 1, 2, 3 });
+        File.WriteAllBytes(Path.Combine(folder, "資料.pdf"), new byte[] { 4, 5 });
+        File.WriteAllBytes(Path.Combine(root, "外.png"), new byte[] { 9 });
+        try
+        {
+            var markdown = "山田さん\nお世話になります。\n\n![図](<図 1.png>)\n![外](../外.png)\n![絶対](" + Path.Combine(root, "外.png") + ")\n[資料](資料.pdf)\n<script>alert(1)</script>\n![web](https://example.com/a.png)\n\n> 引用\n";
+            var result = MailMarkdown.Render(markdown, folder);
+            Check("Markdown: 行の終わりはそのまま改行にする", result.Html.Contains("山田さん<br />") || result.Html.Contains("山田さん<br>"), result.Html);
+            var inline = result.Parts.Where(part => part.Inline).ToList();
+            Check("Markdown: 添付フォルダの中の画像だけを埋め込む", inline.Count == 1 && inline[0].Name == "図 1.png" && result.Html.Contains("cid:" + inline[0].ContentId), string.Join(",", result.Parts.Select(part => part.Name)));
+            Check("Markdown: 添付フォルダの外の画像（../・絶対パス）は送らず、字にする", !result.Parts.Any(part => part.Bytes.Length == 1) && result.Skipped.Count == 2 && result.Html.Contains("[画像: 外]") && !result.Html.Contains("外.png\""), result.Html);
+            Check("Markdown: 画像でないファイルへのリンクは添付にし、本文は名前の字", result.Parts.Any(part => !part.Inline && part.Name == "資料.pdf") && result.Html.Contains("（添付: 資料.pdf）") && !result.Html.Contains("href=\"資料.pdf\""), result.Html);
+            Check("Markdown: HTML のタグは字のまま（台本を送らない）", !result.Html.Contains("<script>") && result.Html.Contains("&lt;script&gt;"), result.Html);
+            Check("Markdown: http(s) の画像はそのまま", result.Html.Contains("src=\"https://example.com/a.png\""));
+            Check("Markdown: 文字の部分は元の字", result.Text == markdown.Replace("\n", "\r\n"));
+
+            // 組み立てて、下書きとして開き直す
+            var message = new MimeMessage();
+            message.From.Add(new MailboxAddress("me", "me@example.com"));
+            message.Headers.Add(MailMarkdown.MarkdownHeader, "1");
+            var builder = new BodyBuilder();
+            MailMarkdown.Fill(builder, result);
+            message.Body = builder.ToMessageBody();
+            var raw = new MemoryStream();
+            message.WriteTo(raw);
+            raw.Position = 0;
+            var loaded = MimeMessage.Load(raw);
+            Check("Markdown: HTML と文字の両方が入る", loaded.HtmlBody != null && loaded.HtmlBody.Contains("cid:") && loaded.TextBody != null && loaded.TextBody.Contains("![図]"));
+            Check("Markdown: Tsuzuri で書いたメールと分かる", MailMarkdown.IsOurs(loaded));
+            var again = Path.Combine(root, "again", ".mail.md");
+            Directory.CreateDirectory(again);
+            string restored;
+            var parts = MailMarkdown.Restore(loaded, again, out restored);
+            Check("Markdown: 開き直すと、Markdown の元の字と添付フォルダのファイルが戻る", parts.Count == 2 && restored == markdown
+                  && File.Exists(Path.Combine(again, "図 1.png")) && File.ReadAllBytes(Path.Combine(again, "図 1.png")).Length == 3 && File.Exists(Path.Combine(again, "資料.pdf")),
+                  parts.Count + " / " + restored);
+            // 名前が添付フォルダの外を指す部品は戻さない
+            var evil = new MimeMessage();
+            evil.Headers.Add(MailMarkdown.MarkdownHeader, "1");
+            var evilBuilder = new BodyBuilder { TextBody = "x" };
+            var evilPart = evilBuilder.Attachments.Add("a.txt", new byte[] { 1 });
+            evilPart.Headers.Add(MailMarkdown.FileHeader, "../../evil.txt");
+            evil.Body = evilBuilder.ToMessageBody();
+            MailMarkdown.Restore(evil, again, out restored);
+            Check("Markdown: 名前が添付フォルダの外を指す部品は戻さない", !File.Exists(Path.Combine(root, "evil.txt")) && !File.Exists(Path.Combine(root, "again", "evil.txt")));
+        }
+        finally
+        {
+            try { Directory.Delete(root, true); } catch (Exception) { }
+        }
     }
 
     /// <summary>本文の写しは UIDVALIDITY ごと。番号が振り直されて同じ UID に別のメールが入っても、古い写しを出さない。</summary>

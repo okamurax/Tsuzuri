@@ -59,6 +59,7 @@ namespace Tsuzuri
 
         private void ToggleCalendar()
         {
+            if (ComposeBlocks()) return;   // メールを書く画面の下に隠れるので出さない（2026-11-29）
             // 図エディタを出している間は出さない（2026-11-23。利用者の判断。どちらも同じように覆うのでかぶる）
             if (_calendar == null && _drawing != null)
             {

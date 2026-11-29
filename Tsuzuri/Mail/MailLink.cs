@@ -50,6 +50,11 @@ namespace Tsuzuri.Mail
         /// <summary>裏で新しいメールを見に行く間（分）。</summary>
         private const int CheckMinutes = 5;
 
+        /// <summary>
+        /// 書く画面を出す（2026-11-29。MainWindow がアウトラインと本文を覆って出す。MainWindow.MailCompose.cs）。出せなければ null（MainWindow が知らせる）。
+        /// </summary>
+        public Func<List<MailAccount>, MailDraft, MailComposeView> ComposeHost;
+
         public MailLink(Func<Window> owner)
         {
             _owner = owner;
@@ -1101,18 +1106,17 @@ namespace Tsuzuri.Mail
                 View.Notice("メールのアカウントがありません（設定）");
                 return;
             }
-            var window = new MailComposeWindow(_accounts, draft);
-            // 開いたときの各アカウントのつなぐ先・差出人を覚える（送るときに今の設定と比べ、違えば選び直させる。窓に出ている差出人と違う所から黙って送らないように）
+            var window = ComposeHost != null ? ComposeHost(_accounts, draft) : null;
+            if (window == null) return;
+            // 開いたときの各アカウントのつなぐ先・差出人を覚える（送るときに今の設定と比べ、違えば選び直させる。画面に出ている差出人と違う所から黙って送らないように）
             _composeIdentities[window] = _accounts.ToDictionary(account => account.Name, SendIdentity);
             window.Closed += delegate { _composeIdentities.Remove(window); };
-            // 持ち主の窓は付けない（本体の画面を閉じても、書いている窓と送っている途中の処理が一緒に消えないように。2026-11-28 のレビュー）
             window.SendRequested += Send;
             window.SaveRequested += SaveDraft;
-            window.Show();
         }
 
-        /// <summary>書く窓ごとの、開いたときのアカウントの写し（名前 → SendIdentity）。</summary>
-        private readonly Dictionary<MailComposeWindow, Dictionary<string, string>> _composeIdentities = new Dictionary<MailComposeWindow, Dictionary<string, string>>();
+        /// <summary>書く画面ごとの、開いたときのアカウントの写し（名前 → SendIdentity）。</summary>
+        private readonly Dictionary<MailComposeView, Dictionary<string, string>> _composeIdentities = new Dictionary<MailComposeView, Dictionary<string, string>>();
 
         /// <summary>送るのに使うものの全部（つなぐ先・ユーザー・差出人・送る先）。</summary>
         private static string SendIdentity(MailAccount account)
@@ -1121,7 +1125,7 @@ namespace Tsuzuri.Mail
         }
 
         /// <summary>窓の差出人のアカウント（開いたあとに設定が変わっていたら null。problem にわけ）。</summary>
-        private MailAccount ComposeAccount(MailComposeWindow window, out string problem)
+        private MailAccount ComposeAccount(MailComposeView window, out string problem)
         {
             problem = null;
             var account = Account(window.AccountName);
@@ -1129,7 +1133,7 @@ namespace Tsuzuri.Mail
             string identity;
             if (account == null || !_composeIdentities.TryGetValue(window, out then) || !then.TryGetValue(account.Name, out identity) || identity != SendIdentity(account))
             {
-                problem = "この窓を開いたあとに、差出人のアカウントの設定が変わりました。書いた中身を写してから、窓を開き直してください（窓は閉じずに残します）";
+                problem = "書く画面を開いたあとに、差出人のアカウントの設定が変わりました。書いた中身を写してから、開き直してください（書く画面は閉じずに残します）";
                 return null;
             }
             return account;
@@ -1206,6 +1210,8 @@ namespace Tsuzuri.Mail
 
         private MailDraft EditDraft(MailAccount account, MimeMessage message, string folder, uint uid, uint validity)
         {
+            // Tsuzuri の書く画面で書いた下書きは、文字の部分（Markdown の元の字）を本文にし、埋め込んだ画像・本文から添付にしたファイルは書く画面の添付フォルダへ戻す（MainWindow が MailMarkdown.Restore で）
+            var ours = MailMarkdown.IsOurs(message);
             return new MailDraft
             {
                 Account = account.Name,
@@ -1214,8 +1220,9 @@ namespace Tsuzuri.Mail
                 Cc = Join(message.Cc.Mailboxes),
                 Bcc = Join(message.Bcc.Mailboxes),
                 Subject = MailClient.Line(message.Subject ?? string.Empty),
-                Body = MailClient.BodyText(message),
-                Entities = CloneParts(message),
+                Body = ours ? (message.TextBody ?? string.Empty).Replace("\r\n", "\n") : MailClient.BodyText(message),
+                Entities = ours ? CloneParts(message).Where(part => !part.Headers.Contains(MailMarkdown.FileHeader)).ToList() : CloneParts(message),
+                Ours = ours ? message : null,
                 InReplyTo = message.InReplyTo,
                 References = message.References.ToList(),
                 DraftFolder = folder,
@@ -1243,7 +1250,7 @@ namespace Tsuzuri.Mail
         }
 
         /// <summary>窓の中身からメールを作る。作れなければ null（problem にわけ。例外も受け止める）。</summary>
-        private MimeMessage Build(MailComposeWindow window, MailAccount account, bool needRecipient, out string problem)
+        private MimeMessage Build(MailComposeView window, MailAccount account, bool needRecipient, out string problem)
         {
             problem = null;
             try
@@ -1323,9 +1330,21 @@ namespace Tsuzuri.Mail
                         return null;
                     }
                 }
+                // 本文の Markdown を、HTML と文字の両方にする（画像は書く画面の添付フォルダの中のものだけを埋め込む。MailMarkdown）
+                MailMarkdown.Result body;
+                try
+                {
+                    body = MailMarkdown.Render(window.Body, window.BodyFolder);
+                }
+                catch (Exception ex)
+                {
+                    problem = "本文の画像か添付を読めません（" + ex.Message + "）";
+                    return null;
+                }
                 var content = string.Join("\u0001", SendIdentity(account), window.To, window.Cc, window.Bcc, message.Subject, window.Body,
                                           string.Join("\u0002", window.Entities.Select((entity, index) => MailClient.AttachmentName(entity, index))),
-                                          string.Join("\u0002", files.Select(file => file.Item1 + "|" + Hash(file.Item2))));
+                                          string.Join("\u0002", files.Select(file => file.Item1 + "|" + Hash(file.Item2))),
+                                          string.Join("\u0002", body.Parts.Select(part => part.Name + "|" + Hash(part.Bytes))));
                 var reuse = !string.IsNullOrEmpty(draft.MessageId) && draft.MessageContent == content;
                 if (reuse)
                 {
@@ -1340,7 +1359,9 @@ namespace Tsuzuri.Mail
                 }
                 if (!reuse) draft.MessageId = message.MessageId;
                 draft.MessageContent = content;
-                var builder = new BodyBuilder { TextBody = window.Body.Replace("\r\n", "\n").Replace("\n", "\r\n") };
+                var builder = new BodyBuilder();
+                MailMarkdown.Fill(builder, body);
+                message.Headers.Add(MailMarkdown.MarkdownHeader, "1");
                 foreach (var entity in window.Entities) builder.Attachments.Add(entity);
                 foreach (var file in files) builder.Attachments.Add(Path.GetFileName(file.Item1), file.Item2);
                 message.Body = builder.ToMessageBody();
@@ -1358,7 +1379,7 @@ namespace Tsuzuri.Mail
         /// 古い下書きを消すのは、送信済みに控えが入ったとき（か、送信済みに入れない設定のとき）だけ。
         /// 送れたかどうか分からないとき（送っている途中で切れた）は、そう知らせて窓を残す（同じ Message-ID なので、送り直しても受け手は見分けられる）。
         /// </summary>
-        private void Send(MailComposeWindow window)
+        private void Send(MailComposeView window)
         {
             string problem;
             var account = ComposeAccount(window, out problem);
@@ -1444,11 +1465,11 @@ namespace Tsuzuri.Mail
                         var text = unsure
                             ? "送れたかどうか分かりません（" + why + "）。相手に届いているか、送信済みにあるかを確かめてから、送り直してください（送り直しても、同じメールとして見分けられます）"
                             : "送れませんでした: " + Problem(account, authFailed, why);
-                        if (window.IsLoaded) window.Fail(text);
+                        if (window.IsOpen) window.Fail(text);
                         else Notify(text);
                         return;
                     }
-                    // 片付けが済むまで、アプリを終わらせない（書く窓が最後の窓でも、閉じた瞬間に控えの途中で止まらないように。2026-11-28 の見直し）
+                    // 片付けが済むまで、アプリを終わらせない（本体の画面が最後の窓でも、閉じた瞬間に控えの途中で止まらないように。2026-11-28 の見直し）
                     Hold(true);
                     window.Finish();
                     View.Notice("送りました（" + DateTime.Now.ToString("HH:mm", CultureInfo.InvariantCulture) + "）。送信済みへの控えなどを続けています…");
@@ -1565,7 +1586,7 @@ namespace Tsuzuri.Mail
             else Tsuzuri.Views.Dialog.Show(text, "メール", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
 
-        private void SaveDraft(MailComposeWindow window)
+        private void SaveDraft(MailComposeView window)
         {
             string problem;
             var account = ComposeAccount(window, out problem);
@@ -1634,7 +1655,7 @@ namespace Tsuzuri.Mail
                     if (!ok)
                     {
                         var text = "下書きに保存できませんでした: " + Problem(account, authFailed, why);
-                        if (window.IsLoaded) window.Fail(text);
+                        if (window.IsOpen) window.Fail(text);
                         else Notify(text);
                         return;
                     }

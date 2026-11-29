@@ -140,8 +140,10 @@ namespace Tsuzuri
             // 覆うので、ランチャー・カレンダーは閉じる（カレンダーで打ちかけの予定を保存できなければ、開かない）
             CloseLauncher();
             HideComExplorer();   // COM のエクスプローラも、ランチャーと同じく閉じて開いた先を見せる（2026-11-27）
-            HideMail();   // メーラーも（2026-11-29）
+            if (_compose == null) HideMail();   // メーラーも（2026-11-29）。メールを書く画面から出したときは、下に隠れたメーラーを残す（書く画面を閉じると戻る）
             if (!CloseCalendar()) return;
+            // メールを書く画面を出していれば、図エディタをその上に重ねる（2026-11-29）
+            System.Windows.Controls.Panel.SetZIndex(DrawingHost, _compose != null ? 7 : 2);
 
             session.View = view;
             view.Saving = result => SaveDrawing(session, result);
@@ -198,7 +200,7 @@ namespace Tsuzuri
                 return true;
             }
 
-            var target = session.Target != null && _stack.Contains(session.Target) ? session.Target : Active;
+            var target = session.Target != null && (_stack.Contains(session.Target) || session.Target == ComposeEditor) ? session.Target : ComposeEditor ?? Active;
             if (target != null && CanInsertInto(target))
             {
                 target.InsertAtCaret("![" + EscapeLabel(session.Stem) + "](" + ToLinkTarget(session.Stem + ".png") + ")");
@@ -218,13 +220,16 @@ namespace Tsuzuri
 
             if (!session.View.WasSaved && RestoreDrawingFiles(session))
                 foreach (var view in _stack) view.RefreshImages();
+            if (ComposeEditor != null) ComposeEditor.RefreshImages();   // メールを書く画面の本文の図も描き直す
 
             var hadFocus = DrawingHost.IsKeyboardFocusWithin;
             _drawing = null;
             DrawingHost.Child = null;
             DrawingHost.Visibility = Visibility.Collapsed;
+            System.Windows.Controls.Panel.SetZIndex(DrawingHost, 2);
             PaintSideTabs();
-            if (hadFocus && Active != null) Active.TextArea.Focus();
+            if (hadFocus && ComposeEditor != null) ComposeEditor.TextArea.Focus();
+            else if (hadFocus && Active != null) Active.TextArea.Focus();
         }
 
         /// <summary>
@@ -457,10 +462,12 @@ namespace Tsuzuri
             var session = _drawing;
             if (session == null) return;
 
-            text.Append("図エディタ: 開いている（エディタの画面のアウトラインと本文を覆っている。利用者に何が見えているかは「見えているもの」の段）");
+            text.Append(_compose != null
+                ? "図エディタ: 開いている（メールを書く画面の上に重ねていて、エディタの画面のアウトラインと本文も覆っている。この図はメールを書く画面の本文の図で、文書の図ではない。利用者に何が見えているかは「見えているもの」の段）"
+                : "図エディタ: 開いている（エディタの画面のアウトラインと本文を覆っている。利用者に何が見えているかは「見えているもの」の段）");
             if (pinned)
                 text.Append("。この会話の話題ではなくエディタの画面の側のもの。利用者が「図エディタ」「図エディタの図」「図エディタで選んだ図形」とはっきり言ったときだけ、これを指す（「図」だけで分からなければ尋ねる。「図エディタで描いて」が形の指定か、開いている図のことか分からなければ尋ねる）。")
-                    .Append(_launcher != null || ComExplorerOpen || MailOpen ? "ただし「選んだ図形」は図エディタで選んでいる図形。上にランチャーか COM のエクスプローラか Tsuzuri のメーラーを重ねている間の「選んだところ」「選んだもの」は、何を指すかを尋ねる\n"
+                    .Append(_launcher != null || ComExplorerOpen || MailVisible ? "ただし「選んだ図形」は図エディタで選んでいる図形。上にランチャーか COM のエクスプローラか Tsuzuri のメーラーを重ねている間の「選んだところ」「選んだもの」は、何を指すかを尋ねる\n"
                                               : "ただし「選んだところ」「選んだもの」「選んだ図形」は、図エディタで選んでいる図形。「これ」「ここ」は、図エディタの図のことか固定した文書のことか分からなければ尋ねる\n");
             else if (unknownTab)
                 text.Append("。どの会話からの頼みか分からないので、図の頼みがこの図を指すかを利用者に確かめてから扱う\n");
@@ -482,7 +489,9 @@ namespace Tsuzuri
             else
                 text.Append("  今回はこのファイルに図エディタの今の図を書けていない（ファイルはまだ無い）。直す前に利用者に確かめる\n");
             if (session.IsNew)
-                text.Append("  これは新しく描いている図で、まだ本文にリンクしていない。利用者が図エディタで保存すると Tsuzuri が本文にリンクを入れるので、リンクは書かない\n");
+                text.Append(_compose != null
+                    ? "  これは新しく描いている図で、まだメールを書く画面の本文にリンクしていない。利用者が図エディタで保存すると Tsuzuri がメールを書く画面の本文にリンクを入れるので、リンクは書かない（文書にも書かない）\n"
+                    : "  これは新しく描いている図で、まだ本文にリンクしていない。利用者が図エディタで保存すると Tsuzuri が本文にリンクを入れるので、リンクは書かない\n");
 
             var ids = session.View.SelectedIds;
             if (ids.Count > 0)

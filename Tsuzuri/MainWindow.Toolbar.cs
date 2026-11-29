@@ -347,7 +347,13 @@ namespace Tsuzuri
         /// </summary>
         private void InsertDrawing_Click(object sender, RoutedEventArgs e)
         {
-            var view = Active;
+            // メールを書く画面を出していれば、その本文へ入れる（2026-11-29。下の文書は覆われて見えないので）
+            InsertDrawingInto(ComposeEditor ?? Active);
+        }
+
+        /// <summary>図エディタで新しい図を描き、保存したら view のカーソルの位置にリンクを入れる。</summary>
+        private void InsertDrawingInto(MarkdownView view)
+        {
             if (!CanInsertInto(view) || !HasAttachmentFolder(view, "図を足せません") || DrawingBusy()) return;
 
             string folder, stem;

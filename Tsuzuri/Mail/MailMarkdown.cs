@@ -1,0 +1,252 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using Markdig;
+using Markdig.Renderers;
+using Markdig.Syntax;
+using Markdig.Syntax.Inlines;
+using MimeKit;
+using MimeKit.Utils;
+
+namespace Tsuzuri.Mail
+{
+    /// <summary>
+    /// Markdown で書いたメールの本文を、送る形（HTML と文字の両方）にする（2026-11-29。SPEC 23章。利用者の判断）。
+    /// 書く画面の本文は、手元の作業用の .md（と添付フォルダ）を文書と同じエディタで書く。送るときにここで HTML にする。
+    /// ・行の終わりは、そのまま改行にする（メールでは段落の中の改行も見た目どおりに出したいので）
+    /// ・Markdown の中の HTML のタグは、字のまま出す（書いた覚えのないタグや台本を送らないように）
+    /// ・画像は、書く画面の添付フォルダの中のファイルだけをメールの中に埋め込む（cid:）。外のファイルは送らず、字にする（AI などが書いたリンクで、手元の別のファイルを黙って送らないように）
+    /// ・画像でないファイルへのリンク（添付フォルダの中）は、添付にして、本文ではファイルの名前の字にする
+    /// ・http(s) の画像はそのまま（受け手のメーラーが読みに行くかを決める）
+    /// 文字の部分は、Markdown の元の字そのまま。
+    /// 下書きに保存して開き直すときのため、埋め込んだ画像・添付にしたファイルには、添付フォルダの中の名前を見出し（X-Tsuzuri-File）に書く（Restore で戻す）。
+    /// </summary>
+    public static class MailMarkdown
+    {
+        /// <summary>添付フォルダの中の名前を書く見出し（下書きを開き直すときに、そのファイルを添付フォルダへ戻す）。</summary>
+        public const string FileHeader = "X-Tsuzuri-File";
+
+        /// <summary>Tsuzuri の書く画面で書いたメールの印（文字の部分が Markdown の元の字）。</summary>
+        public const string MarkdownHeader = "X-Tsuzuri-Markdown";
+
+        private static readonly MarkdownPipeline Pipeline = new MarkdownPipelineBuilder()
+            .UsePipeTables()
+            .UseTaskLists()
+            .UseAutoLinks()
+            .UseEmphasisExtras()
+            .UseSoftlineBreakAsHardlineBreak()
+            .DisableHtml()
+            .Build();
+
+        private static readonly HashSet<string> ImageExtensions = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { ".png", ".jpg", ".jpeg", ".gif", ".bmp", ".webp" };
+
+        /// <summary>メールに入れる手元のファイル（埋め込む画像か、添付）。</summary>
+        public sealed class Part
+        {
+            /// <summary>添付フォルダの中の名前（「/」区切り）。</summary>
+            public string Name;
+            public byte[] Bytes;
+            /// <summary>本文に埋め込む画像なら true（cid）。false なら添付。</summary>
+            public bool Inline;
+            public string ContentId;
+        }
+
+        public sealed class Result
+        {
+            public string Html;
+            public string Text;
+            public List<Part> Parts = new List<Part>();
+            /// <summary>送らなかったリンク（添付フォルダの外・見つからない）。知らせに使う。</summary>
+            public List<string> Skipped = new List<string>();
+        }
+
+        /// <summary>
+        /// Markdown を送る形にする。folder は書く画面の添付フォルダ（リンクはそこからの相対で書かれている）。
+        /// ファイルはここで1回だけ読む（読んだ中身をそのまま送る）。読めないファイルは例外。
+        /// </summary>
+        public static Result Render(string markdown, string folder)
+        {
+            markdown = (markdown ?? string.Empty).Replace("\r\n", "\n");
+            var result = new Result { Text = markdown.Replace("\n", "\r\n") };
+            var document = Markdig.Markdown.Parse(markdown, Pipeline);
+            var byName = new Dictionary<string, Part>(StringComparer.OrdinalIgnoreCase);
+
+            foreach (var link in document.Descendants<LinkInline>().ToList())
+            {
+                var url = link.Url ?? string.Empty;
+                if (url.Length == 0 || IsRemote(url) || url.StartsWith("#", StringComparison.Ordinal)) continue;
+                var label = LabelOf(link);
+                var name = Inside(folder, url);
+                if (name == null)
+                {
+                    result.Skipped.Add(url);
+                    Replace(link, link.IsImage ? "[画像: " + (label.Length > 0 ? label : url) + "]" : (label.Length > 0 ? label : url));
+                    continue;
+                }
+                var image = link.IsImage && ImageExtensions.Contains(Path.GetExtension(name));
+                Part part;
+                if (!byName.TryGetValue(name, out part))
+                {
+                    part = new Part { Name = name, Bytes = Read(Path.Combine(folder, name.Replace('/', Path.DirectorySeparatorChar))), Inline = image };
+                    if (image) part.ContentId = MimeUtils.GenerateMessageId();
+                    byName[name] = part;
+                    result.Parts.Add(part);
+                }
+                else if (image && !part.Inline)
+                {
+                    // 同じファイルを、先に添付のリンク・後で画像として書いた: 埋め込みにする（添付は1つでよい）
+                    part.Inline = true;
+                    part.ContentId = MimeUtils.GenerateMessageId();
+                }
+                if (image) link.Url = "cid:" + part.ContentId;
+                else Replace(link, (label.Length > 0 ? label : Path.GetFileName(name)) + "（添付: " + Path.GetFileName(name) + "）");
+            }
+            using (var writer = new StringWriter())
+            {
+                var renderer = new HtmlRenderer(writer);
+                Pipeline.Setup(renderer);
+                renderer.Render(document);
+                writer.Flush();
+                result.Html = Wrap(writer.ToString());
+            }
+            return result;
+        }
+
+        /// <summary>送る形を BodyBuilder に入れる（文字・HTML・埋め込みの画像・添付）。</summary>
+        public static void Fill(BodyBuilder builder, Result result)
+        {
+            builder.TextBody = result.Text;
+            builder.HtmlBody = result.Html;
+            foreach (var part in result.Parts)
+            {
+                var fileName = Path.GetFileName(part.Name);
+                var entity = part.Inline ? builder.LinkedResources.Add(fileName, part.Bytes) : builder.Attachments.Add(fileName, part.Bytes);
+                if (part.Inline) entity.ContentId = part.ContentId;
+                entity.Headers.Add(FileHeader, part.Name);
+            }
+        }
+
+        /// <summary>Tsuzuri の書く画面で書いたメールか（文字の部分を Markdown として開き直せる）。</summary>
+        public static bool IsOurs(MimeMessage message)
+        {
+            return message != null && message.Headers.Contains(MarkdownHeader);
+        }
+
+        /// <summary>
+        /// 下書きを書く画面で開き直すとき、Markdown の元の字と、添付フォルダの中にあったファイル（X-Tsuzuri-File の付いた部品）を戻す。
+        /// ファイルは folder に書き、戻したもの（名前）を返す。名前が添付フォルダの外を指していれば戻さない。
+        /// </summary>
+        public static List<MimeEntity> Restore(MimeMessage message, string folder, out string markdown)
+        {
+            markdown = message.TextBody ?? string.Empty;
+            markdown = markdown.Replace("\r\n", "\n");
+            var restored = new List<MimeEntity>();
+            foreach (var part in message.BodyParts.OfType<MimePart>())
+            {
+                var name = part.Headers[FileHeader];
+                if (string.IsNullOrEmpty(name) || part.Content == null) continue;
+                var inside = Inside(folder, name, false);   // まだ無いファイルを書くので、あるかは見ない
+                if (inside == null) continue;
+                var path = Path.Combine(folder, inside.Replace('/', Path.DirectorySeparatorChar));
+                var directory = Path.GetDirectoryName(path);
+                if (!Directory.Exists(directory)) Directory.CreateDirectory(directory);
+                SafeFile.Write(path, stream => part.Content.DecodeTo(stream));
+                restored.Add(part);
+            }
+            return restored;
+        }
+
+        private static bool IsRemote(string url)
+        {
+            return url.StartsWith("http://", StringComparison.OrdinalIgnoreCase)
+                || url.StartsWith("https://", StringComparison.OrdinalIgnoreCase)
+                || url.StartsWith("mailto:", StringComparison.OrdinalIgnoreCase)
+                || url.StartsWith("cid:", StringComparison.OrdinalIgnoreCase);
+        }
+
+        /// <summary>
+        /// リンク先が添付フォルダの中のファイルなら、その中の名前（「/」区切り）。外・見つからない（mustExist のとき）・読めない形なら null。
+        /// 「%E8…」の形は解いたものを先に探し、無ければそのままの綴りで探す（本文のエディタと同じ）。
+        /// </summary>
+        public static string Inside(string folder, string url, bool mustExist = true)
+        {
+            if (string.IsNullOrEmpty(folder) || string.IsNullOrEmpty(url)) return null;
+            var anchor = url.IndexOf('#');
+            if (anchor >= 0) url = url.Substring(0, anchor);
+            if (url.Length == 0) return null;
+            var candidates = new List<string>();
+            try
+            {
+                candidates.Add(Uri.UnescapeDataString(url));
+            }
+            catch (Exception)
+            {
+            }
+            candidates.Add(url);
+            string root;
+            try
+            {
+                root = Path.GetFullPath(folder).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
+            }
+            catch (Exception)
+            {
+                return null;
+            }
+            foreach (var candidate in candidates)
+            {
+                try
+                {
+                    if (Path.IsPathRooted(candidate) || candidate.IndexOf(':') >= 0) continue;
+                    var full = Path.GetFullPath(Path.Combine(root, candidate));
+                    if (!full.StartsWith(root, StringComparison.OrdinalIgnoreCase) || full.Length == root.Length || (mustExist && !File.Exists(full))) continue;
+                    return full.Substring(root.Length).Replace(Path.DirectorySeparatorChar, '/');
+                }
+                catch (Exception)
+                {
+                }
+            }
+            return null;
+        }
+
+        private static byte[] Read(string path)
+        {
+            byte[] bytes = null;
+            SafeFile.Retry(() =>
+            {
+                using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                using (var memory = new MemoryStream())
+                {
+                    stream.CopyTo(memory);
+                    bytes = memory.ToArray();
+                }
+            });
+            return bytes;
+        }
+
+        private static string LabelOf(LinkInline link)
+        {
+            var text = string.Concat(link.Descendants<LiteralInline>().Select(literal => literal.Content.ToString()));
+            return text.Trim();
+        }
+
+        /// <summary>リンクを字に置き換える。</summary>
+        private static void Replace(LinkInline link, string text)
+        {
+            link.ReplaceBy(new LiteralInline(text));
+        }
+
+        /// <summary>メールの HTML の外枠（読みやすい既定の見た目。受け手のメーラーで消えても読めるよう、飾りは控えめに）。</summary>
+        private static string Wrap(string body)
+        {
+            return "<!DOCTYPE html>\r\n<html><head><meta charset=\"utf-8\"><style>\r\n"
+                   + "body{font-family:'Segoe UI','Yu Gothic UI','Meiryo',sans-serif;font-size:14px;line-height:1.6;color:#222;}\r\n"
+                   + "blockquote{margin:0 0 0 4px;padding:0 0 0 12px;border-left:3px solid #ccc;color:#555;}\r\n"
+                   + "pre{background:#f4f4f4;padding:8px 10px;border-radius:4px;overflow:auto;}\r\n"
+                   + "code{font-family:Consolas,'Courier New',monospace;font-size:13px;}\r\n"
+                   + "table{border-collapse:collapse;}th,td{border:1px solid #ccc;padding:4px 8px;}th{background:#f4f4f4;}\r\n"
+                   + "img{max-width:100%;}\r\n"
+                   + "</style></head><body>\r\n" + body + "</body></html>\r\n";
+        }
+    }
+}

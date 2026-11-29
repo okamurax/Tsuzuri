@@ -37,6 +37,18 @@ namespace Tsuzuri
 
             var target = e.Target;
 
+            // メールを書く画面の本文（2026-11-29）からは、ページ・見出し・文書へは移らない（書く画面の作業用の文書が、下の画面の並びに入ってしまうため）。
+            // ブラウザで開くリンク・図（図エディタで描き直す）・ほかのファイル（既定のアプリで開く）は文書と同じ
+            if (view == ComposeEditor)
+            {
+                var bare = target.Split('#')[0];
+                if (target.StartsWith("#", StringComparison.Ordinal) || IsMarkdown(bare))
+                {
+                    Status("メールの本文からは、ページや文書へは移れません");
+                    return;
+                }
+            }
+
             if (target.StartsWith("#", StringComparison.Ordinal))
             {
                 var anchor = target.Substring(1);
@@ -481,6 +493,10 @@ namespace Tsuzuri
             {
                 if (ReferenceEquals(view.TextArea, area)) return view;
             }
+
+            // メールを書く画面の本文（2026-11-29。画像の貼り付け・ファイルの取り込みは文書と同じ）
+            var compose = ComposeEditor;
+            if (compose != null && ReferenceEquals(compose.TextArea, area)) return compose;
 
             return null;
         }

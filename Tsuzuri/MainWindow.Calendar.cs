@@ -189,7 +189,8 @@ namespace Tsuzuri
                             .Append(copy == null ? "写しの場所が予定のファイルの添付フォルダの外を指していて開けない"
                                     : AiGuard.IsGuarded(copy) ? "写しは AI に渡さない場所にあるので、場所は伏せた"
                                     : !MailAccountForAi(item.MailAccount) ? "写しは AI に渡さないアカウントのメール（か、どのアカウントのメールか分からない）なので、場所は伏せた。予定の名前とメモ（件名・差出人）は予定として渡している"
-                                    : "写し: " + copy)
+                                    : ScheduleMailText(copy) == null ? "写しを文字にできなかったので、場所は伏せた"
+                                    : "写し: " + ScheduleMailText(copy))
                             .Append("）");
                     }
                     text.Append(item.Memo.Trim().Length > 0 ? "（メモあり。保存先を読む）" : string.Empty).Append('\n');

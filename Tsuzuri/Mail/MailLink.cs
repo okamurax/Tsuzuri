@@ -673,7 +673,7 @@ namespace Tsuzuri.Mail
                 var account = pair.Key.Substring(0, first);
                 var folder = pair.Key.Substring(first + 1, last - first - 1);
                 var uid = UidOf(pair.Key);
-                mails.Add(new ChosenMail { Account = account, Folder = folder, Validity = pair.Value, Uid = uid, Item = Item(account, folder, uid) });
+                mails.Add(new ChosenMail { Account = account, Folder = folder, Validity = pair.Value, Uid = uid, Item = Item(account, folder, uid, pair.Value) });
             }
         }
 
@@ -684,20 +684,22 @@ namespace Tsuzuri.Mail
         }
 
         /// <summary>メールの状態（出している一覧から。無ければ null）。</summary>
-        private MailItem Item(string account, string folder, uint uid)
+        /// <param name="validity">0 でなければ、その UIDVALIDITY のメールだけ（選んだメールの ID と件名が、番号の振り直しの前後で別のメールにならないように。2026-11-29 の別のスレッドのレビュー）。</param>
+        private MailItem Item(string account, string folder, uint uid, uint validity = 0)
         {
+            Func<MailItem, bool> same = entry => entry.Uid == uid && (validity == 0 || entry.UidValidity == validity);
             MailFolderPage page;
             if (_pages.TryGetValue(Key(account, folder), out page))
             {
-                var item = page.Items.FirstOrDefault(entry => entry.Uid == uid);
+                var item = page.Items.FirstOrDefault(same);
                 if (item != null) return item;
             }
             if (_search != null)
             {
-                var hit = _search.Hits.FirstOrDefault(entry => entry.Account == account && entry.Folder == folder && entry.Item.Uid == uid);
+                var hit = _search.Hits.FirstOrDefault(entry => entry.Account == account && entry.Folder == folder && same(entry.Item));
                 if (hit != null) return hit.Item;
             }
-            var starred = Starred.FirstOrDefault(entry => entry.Account == account && entry.Folder == folder && entry.Item.Uid == uid);
+            var starred = Starred.FirstOrDefault(entry => entry.Account == account && entry.Folder == folder && same(entry.Item));
             return starred != null ? starred.Item : null;
         }
 

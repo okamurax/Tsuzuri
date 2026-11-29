@@ -91,7 +91,7 @@ namespace Tsuzuri.Mail
             }
 
             var setup = _setup();
-            if (setup.Accounts == null) return "error\tメールの設定を読めなかった（" + setup.Problem + "）。利用者に、メールのタブの「設定」を見てもらう。何もしていない";
+            if (setup.Accounts == null) return "error\tメールの設定を読めなかった（" + setup.Problem + "）。利用者に、Tsuzuri のメーラーの「設定」を見てもらう。何もしていない";
             var allowed = setup.Accounts.Where(account => account.Ai).ToList();
             if (allowed.Count == 0) return "error\tAI に渡すアカウントが無い（メールの設定で、アカウントごとに「AI に渡す」を入れる。利用者が決めること）。何もしていない";
 
@@ -141,7 +141,7 @@ namespace Tsuzuri.Mail
         {
             why = null;
             var password = setup.Password(account);
-            if (password == null) why = "アカウント「" + account.Name + "」のパスワードがまだ無い（利用者に、メールのタブで一度つないでもらう）。何もしていない";
+            if (password == null) why = "アカウント「" + account.Name + "」のパスワードがまだ無い（利用者に、Tsuzuri のメーラーで一度つないでもらう）。何もしていない";
             return password;
         }
 
@@ -553,7 +553,7 @@ namespace Tsuzuri.Mail
             if (drafts == null) return "error\tアカウント「" + account.Name + "」に下書きのフォルダが見つからない（利用者に、メールの設定の「特別なフォルダ」で下書きを指定してもらう）。下書きは作っていない";
             if (!MailClient.Append(account, password, drafts.FullName, message, MessageFlags.Draft | MessageFlags.Seen, out authFailed, out problem))
                 return "error\t下書きに保存できたか分からない（" + problem + "）。やり直す前に、利用者に下書きのフォルダを見てもらう";
-            return "ok\t" + where + "を、アカウント「" + account.Name + "」の下書き（" + drafts.FullName + "）に保存した。送るのは利用者が、メールのタブで下書きを開き「編集する」から見直して送る（宛先: "
+            return "ok\t" + where + "を、アカウント「" + account.Name + "」の下書き（" + drafts.FullName + "）に保存した。送るのは利用者が、Tsuzuri のメーラーで下書きを開き「編集する」から見直して送る（宛先: "
                    + (message.To.Count > 0 ? MailClient.AddressText(message.To) : "無し") + (message.Cc.Count > 0 ? "・CC: " + MailClient.AddressText(message.Cc) : string.Empty) + "）";
         }
 

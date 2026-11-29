@@ -60,6 +60,7 @@ namespace Tsuzuri
             // 閉じられなければ（予定の欄に読めない打ちかけがある）、ランチャーは出さない（前は出して、カレンダーがランチャーの奥に残っていた。2026-11-27 のレビュー）
             if (_calendar != null && !CloseCalendar()) return;
             HideComExplorer();   // COM のエクスプローラともどれか1つだけ（2026-11-27）
+            HideMail();   // メーラーとも（2026-11-29）
 
             _launcher = new LauncherView(_settings, OpenFromLauncher, Status, folder =>
             {

@@ -575,6 +575,7 @@ namespace Tsuzuri
             if (CalendarOnTop) _calendar.Focus();
             else if (_launcher != null) Keyboard.Focus(LauncherHost);
             else if (ComExplorerOpen) Keyboard.Focus(ComHost);   // COM のエクスプローラも同じ（2026-11-27）
+            else if (MailOpen) Keyboard.Focus(MailHost);   // メーラーも同じ（2026-11-29）
         }
 
         /// <summary>
@@ -585,7 +586,7 @@ namespace Tsuzuri
         /// </summary>
         private void OutlineItem_DoubleClick(object sender, MouseButtonEventArgs e)
         {
-            if ((_calendar == null && _launcher == null && !ComExplorerOpen) || e.ClickCount != 2) return;
+            if ((_calendar == null && _launcher == null && !ComExplorerOpen && !MailOpen) || e.ClickCount != 2) return;
             if (IsExpanderClick(e.OriginalSource as DependencyObject)) return;
 
             var item = sender as TreeViewItem;
@@ -597,6 +598,7 @@ namespace Tsuzuri
             if (!CloseCalendar()) return;   // 打ちかけの予定があれば、何も閉じない
             CloseLauncher();   // ランチャーもカレンダーと同じく、閉じてその見出しへ（2026-11-24）
             HideComExplorer();   // COM のエクスプローラも、ランチャーと同じく閉じて開いた先を見せる（2026-11-27）
+            HideMail();   // メーラーも（2026-11-29）
 
             GoToOutlineNode(node);
             Active.TextArea.Focus();

@@ -179,6 +179,7 @@ namespace Tsuzuri
             // 開いたものを見せるため、ランチャーを出していれば閉じる（ファイラー・ランチャーのどこから開いても）。
             CloseLauncher();
             HideComExplorer();   // COM のエクスプローラも、ランチャーと同じく閉じて開いた先を見せる（2026-11-27）
+            HideMail();   // メーラーも（2026-11-29）
 
             RestoreFileState(_stack[0]);
         }

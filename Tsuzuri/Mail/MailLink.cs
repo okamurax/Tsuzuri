@@ -1558,7 +1558,7 @@ namespace Tsuzuri.Mail
             if (application.Windows.Count == 0) application.Shutdown();
         }
 
-        /// <summary>知らせる（メールのタブが見えていればその上の段に。本体の画面を閉じていて見えなければ、知らせの窓で）。</summary>
+        /// <summary>知らせる（メーラーが見えていればその上の段に。本体の画面を閉じていて見えなければ、知らせの窓で）。</summary>
         private void Notify(string text)
         {
             if (View.IsVisible) View.Notice(text);

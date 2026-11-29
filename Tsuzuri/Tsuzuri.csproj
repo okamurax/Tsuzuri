@@ -183,6 +183,9 @@
     <Compile Include="MainWindow.Mail.cs">
       <DependentUpon>MainWindow.xaml</DependentUpon>
     </Compile>
+    <Compile Include="MainWindow.MailHost.cs">
+      <DependentUpon>MainWindow.xaml</DependentUpon>
+    </Compile>
     <Compile Include="MainWindow.Excel.cs">
       <DependentUpon>MainWindow.xaml</DependentUpon>
     </Compile>

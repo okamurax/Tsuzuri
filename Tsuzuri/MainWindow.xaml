@@ -256,6 +256,16 @@
                                    HorizontalAlignment="Center" VerticalAlignment="Center"
                                    Foreground="{StaticResource SidebarText}" IsHitTestVisible="False" />
                     </Grid>
+                    <!-- 4つ目: 自前のメーラー（2026-11-29。前は COM のエクスプローラの「メール」のタブ。MainWindow.MailHost.cs） -->
+                    <Grid x:Name="MailTab" Width="32" Height="32" Margin="0,4,0,0" Cursor="Hand" Background="Transparent"
+                          MouseLeftButtonDown="MailTab_Click" MouseEnter="SideTab_Hover" MouseLeave="SideTab_Hover">
+                        <Border x:Name="MailTabBack" CornerRadius="8" Background="Transparent" />
+                        <Border x:Name="MailTabBar" Width="3" Height="16" CornerRadius="1.5" HorizontalAlignment="Left" Margin="-5,0,0,0"
+                                Background="{StaticResource AccentBrush}" Visibility="Hidden" />
+                        <TextBlock x:Name="MailTabIcon" Text="&#xE715;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16"
+                                   HorizontalAlignment="Center" VerticalAlignment="Center"
+                                   Foreground="{StaticResource SidebarText}" IsHitTestVisible="False" />
+                    </Grid>
                 </StackPanel>
             </Border>
 
@@ -263,6 +273,12 @@
                  ランチャーと同じく本文の場所いっぱいに重ねる。カレンダー・ランチャーとはいつもどれか1つだけ（同じ日に、本文の右に並べる形から変えた）。
                  本文の左下のつまみ（3つ目）・Alt+X で出し入れする。図エディタの上にも重ねられる（ランチャーと同じ） -->
             <Border x:Name="ComHost" Grid.Column="2" Visibility="Collapsed" Panel.ZIndex="3"
+                    Focusable="True" FocusVisualStyle="{x:Null}"
+                    Background="{StaticResource SidebarBackground}" />
+
+            <!-- 自前のメーラー（2026-11-29。利用者の判断。MainWindow.MailHost.cs）。COM のエクスプローラと同じく本文の場所いっぱいに重ね、ほかとはいつもどれか1つだけ。
+                 本文の左下のつまみ（4つ目）・Alt+M で出し入れする -->
+            <Border x:Name="MailHost" Grid.Column="2" Visibility="Collapsed" Panel.ZIndex="3"
                     Focusable="True" FocusVisualStyle="{x:Null}"
                     Background="{StaticResource SidebarBackground}" />
 

@@ -55,7 +55,7 @@ namespace Tsuzuri
 
         /// <summary>
         /// 今の状態の「Tsuzuri のメーラー」の段（いつも1行）と、AI に渡すアカウントのメールを選んでいれば「Tsuzuri のメーラーで選んだメール」の段。
-        /// AI に渡すアカウントは mail.json から読む（メールのタブを出していなくても書けるように）。
+        /// AI に渡すアカウントは mail.json から読む（Tsuzuri のメーラーを出していなくても書けるように）。
         /// </summary>
         private void AppendMailContext(StringBuilder text)
         {
@@ -65,7 +65,7 @@ namespace Tsuzuri
             var allowed = accounts != null ? new HashSet<string>(accounts.Where(account => account.Ai).Select(account => account.Name), StringComparer.Ordinal) : new HashSet<string>(StringComparer.Ordinal);
             if (allowed.Count == 0)
             {
-                text.Append("Tsuzuri のメーラー: AI に渡すアカウントは無い（どのアカウントのメールも渡していない。扱うには、利用者がメールのタブの「設定」でアカウントごとに「AI に渡す」を入れる）\n");
+                text.Append("Tsuzuri のメーラー: AI に渡すアカウントは無い（どのアカウントのメールも渡していない。扱うには、利用者が Tsuzuri のメーラーの「設定」でアカウントごとに「AI に渡す」を入れる）\n");
                 return;
             }
 

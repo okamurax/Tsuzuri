@@ -1,0 +1,94 @@
+using System;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+
+namespace Tsuzuri
+{
+    // MainWindow の一部: 自前のメーラーの出し入れ（2026-11-29。利用者の判断。前は COM のエクスプローラの3つ目のタブ「メール」）。
+    // 本文の左下のつまみの4つ目「メール」・Alt+M で出し入れする。カレンダー・ランチャー・COM のエクスプローラと同じく本文の場所いっぱいに重ね、いつもどれか1つだけ。
+    // 図エディタの上にも重ねられる（ランチャー・COM のエクスプローラと同じ）。外を押しても Esc でも閉じない。中身は Mail/MailLink.cs と Views/MailListView.cs。
+    public partial class MainWindow
+    {
+        /// <summary>メーラーを出しているか。</summary>
+        private bool MailOpen
+        {
+            get { return MailHost.Visibility == Visibility.Visible; }
+        }
+
+        private void ToggleMail()
+        {
+            if (MailOpen) HideMail();
+            else ShowMail();
+        }
+
+        private void ShowMail()
+        {
+            if (MailOpen) return;
+            // カレンダー・ランチャー・COM のエクスプローラとはどれか1つだけ。予定の欄に読めない打ちかけがあれば、カレンダーを閉じられないので出さない
+            if (_calendar != null && !CloseCalendar()) return;
+            if (_launcher != null) CloseLauncher();
+            HideComExplorer();
+            EnsureMail();
+            MailHost.Visibility = Visibility.Visible;
+            PaintSideTabs();
+            Mail.Refresh(false);   // 初めて出したときに読む
+            // 覆われたエディタにキー入力が届かないよう、フォーカスをこちらへ移す（ランチャーと同じ。組み版のあとで）
+            Dispatcher.BeginInvoke(new Action(delegate
+            {
+                if (MailOpen && !MailHost.IsKeyboardFocusWithin) Keyboard.Focus(MailHost);
+            }), System.Windows.Threading.DispatcherPriority.Loaded);
+        }
+
+        private void HideMail()
+        {
+            if (!MailOpen) return;
+            var hadFocus = MailHost.IsKeyboardFocusWithin;
+            MailHost.Visibility = Visibility.Collapsed;
+            PaintSideTabs();
+            // 中にキーボードがあったら、下（図エディタを出していればそれ、無ければエディタ）へ戻す
+            if (hadFocus && _drawing != null) _drawing.View.FocusCanvas();
+            else if (hadFocus && Active != null) Active.TextArea.Focus();
+        }
+
+        private void MailTab_Click(object sender, MouseButtonEventArgs e)
+        {
+            e.Handled = true;
+            if (e.ClickCount > 1) return;   // つい2度押しても、開いてすぐ閉じない
+            ToggleMail();
+        }
+
+        /// <summary>メーラーを作って、上の段（題と「新規作成」「設定」）と一緒に MailHost に入れる（初めて出すとき）。</summary>
+        private void EnsureMail()
+        {
+            if (Mail != null) return;
+            Mail = new Tsuzuri.Mail.MailLink(() => this);
+            var head = Mail.View.DetachHead();
+            var bar = new DockPanel { LastChildFill = true };
+            DockPanel.SetDock(head, Dock.Right);
+            bar.Children.Add(head);
+            bar.Children.Add(new TextBlock
+            {
+                Text = "メール",
+                FontSize = 13,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = (System.Windows.Media.Brush)FindResource("SidebarTextActive"),
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(14, 0, 0, 0),
+            });
+            var top = new Border
+            {
+                Height = 36,
+                BorderBrush = (System.Windows.Media.Brush)FindResource("BorderBrushSoft"),
+                BorderThickness = new Thickness(0, 0, 0, 1),
+                Padding = new Thickness(0, 0, 8, 0),
+                Child = bar,
+            };
+            DockPanel.SetDock(top, Dock.Top);
+            var root = new DockPanel();
+            root.Children.Add(top);
+            root.Children.Add(Mail.View);
+            MailHost.Child = root;
+        }
+    }
+}

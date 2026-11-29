@@ -828,9 +828,9 @@ namespace Tsuzuri.Views
         /// <summary>「カレンダーに登録」: ボタンの下に小さなカレンダーを出し、日を選んだら頼む（選ばずに外を押したらやめる）。</summary>
         private void PickCalendarDate(Button anchor, string account, string folder, uint uid, uint validity)
         {
-            var picker = new System.Windows.Controls.Calendar { SelectionMode = CalendarSelectionMode.SingleDate, DisplayDate = DateTime.Today, IsTodayHighlighted = true };
+            var picker = new MiniCalendar();   // 本体のカレンダーと同じ色の自前のもの（2026-11-29。利用者の指摘。前は WPF の標準の Calendar で白く、毎月1日に青い囲いが出た）
             var panel = new StackPanel();
-            panel.Children.Add(new TextBlock { Text = "登録する日を選ぶ（メールの写しを保存して、その日の予定にする）", Foreground = Brush("TextMuted"), FontSize = 12, Margin = new Thickness(2, 0, 2, 6), TextWrapping = TextWrapping.Wrap, MaxWidth = 240 });
+            panel.Children.Add(new TextBlock { Text = "登録する日を選ぶ（メールの写しを保存して、その日の予定にする）", Foreground = Brush("TextMuted"), FontSize = 12, Margin = new Thickness(2, 0, 2, 8), TextWrapping = TextWrapping.Wrap, MaxWidth = 210 });
             panel.Children.Add(picker);
             var popup = new System.Windows.Controls.Primitives.Popup
             {
@@ -838,13 +838,10 @@ namespace Tsuzuri.Views
                 Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom,
                 StaysOpen = false,
                 AllowsTransparency = true,
-                Child = new Border { Background = Brush("SidebarBackground"), BorderBrush = Brush("BorderBrushSoft"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(6), Padding = new Thickness(10), Child = panel },
+                Child = new Border { Background = Brush("SidebarBackground"), BorderBrush = Brush("BorderBrushSoft"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(6), Padding = new Thickness(12, 10, 12, 10), Child = panel },
             };
-            picker.SelectedDatesChanged += delegate
+            picker.Chosen += date =>
             {
-                if (!picker.SelectedDate.HasValue) return;
-                var date = picker.SelectedDate.Value;
-                Mouse.Capture(null);   // Calendar は日を押した間マウスをつかむので、離してから閉じる
                 popup.IsOpen = false;
                 Command("calendar", account, folder, uid, validity, date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), false);
             };

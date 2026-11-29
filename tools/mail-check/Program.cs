@@ -316,6 +316,13 @@ public static class Program
             Check("Markdown: 開き直すと、Markdown の元の字と添付フォルダのファイルが戻る", parts.Count == 2 && restored == markdown
                   && File.Exists(Path.Combine(again, "図 1.png")) && File.ReadAllBytes(Path.Combine(again, "図 1.png")).Length == 3 && File.Exists(Path.Combine(again, "資料.pdf")),
                   parts.Count + " / " + restored);
+            // 脚注は HTML にも残る（本文のエディタと同じ記法。2026-11-29 の別のスレッドのレビュー）
+            var footnote = MailMarkdown.Render("本文[^1]\n\n[^1]: 脚注の説明\n", folder);
+            Check("Markdown: 脚注の説明が HTML に残る", footnote.Html.Contains("脚注の説明"), footnote.Html);
+            // 本文の行頭の <!--page: …--> を、書く画面の文書の読み込みでページの区切りと見なされない形にする（後ろが落ちた。同じレビュー）
+            var marked = MailMarkdown.EscapePageMarkers("前\n<!--page: p1-->\n後ろ\n  <!--page:x-->\n> <!--page: p2-->\n");
+            Check("Markdown: 本文の中のページの区切りの形の行を崩す", !System.Text.RegularExpressions.Regex.IsMatch(marked, @"(?m)^ {0,3}<!--page:") && marked.Contains("後ろ") && marked.Contains("> <!--page: p2-->"), marked);
+
             // 下書き: 図（.png と同じ名前の .json）の元データも入れ、開き直すと戻る。送るときは入れない（2026-11-29 のレビュー）
             File.WriteAllText(Path.Combine(folder, "図 1.json"), "{\"drawing\":1}");
             var sendForm = MailMarkdown.Render(markdown, folder);

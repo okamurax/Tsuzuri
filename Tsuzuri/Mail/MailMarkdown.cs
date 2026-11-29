@@ -35,6 +35,7 @@ namespace Tsuzuri.Mail
             .UseTaskLists()
             .UseAutoLinks()
             .UseEmphasisExtras()
+            .UseFootnotes()   // 本文のエディタと同じ記法（無いと脚注の説明が HTML から消えた。2026-11-29 の別のスレッドのレビュー）
             .UseSoftlineBreakAsHardlineBreak()
             .DisableHtml()
             .Build();
@@ -188,6 +189,17 @@ namespace Tsuzuri.Mail
                 if (name.EndsWith(".png", StringComparison.OrdinalIgnoreCase)) names.Add(name.Substring(0, name.Length - 4) + ".json");
             }
             return names;
+        }
+
+        private static readonly System.Text.RegularExpressions.Regex PageMarker = new System.Text.RegularExpressions.Regex(@"(?m)^( {0,3})<!--page:");
+
+        /// <summary>
+        /// 書く画面の本文の行頭の「&lt;!--page: …--&gt;」を「&lt;!-- page: …--&gt;」にする（書く画面は文書の読み込みを使うので、その行でページに分けられ、後ろが本文から落ちた。
+        /// 2026-11-29 の別のスレッドのレビュー）。HTML のタグは字のまま出すので、見た目は空白が1つ増えるだけ。
+        /// </summary>
+        public static string EscapePageMarkers(string markdown)
+        {
+            return PageMarker.Replace(markdown ?? string.Empty, "$1<!-- page:");
         }
 
         private static bool IsRemote(string url)

@@ -99,6 +99,9 @@ namespace Tsuzuri
             // 予定のファイルを読み、足して書く（読めなければ書かない。読めないまま書くと、予定が消える）。開いているカレンダーは、書き換わったのを見て出し直す
             try
             {
+                // 読んでから書くまでに外（AI・ほかの画面）で書き換わったら、読み直して足し直す（書き換えを消さないように。2026-11-29 の別のスレッドのレビュー）
+                for (var attempt = 0; ; attempt++)
+                {
                 var text = File.Exists(schedule) ? File.ReadAllText(schedule, Encoding.UTF8) : string.Empty;
                 var items = ScheduleFile.Parse(text);
                 var subject = MailClient.Line(message.Subject ?? string.Empty).Trim();
@@ -112,7 +115,15 @@ namespace Tsuzuri
                     MailAccount = account,
                     Memo = memo,
                 });
+                var now = File.Exists(schedule) ? File.ReadAllText(schedule, Encoding.UTF8) : string.Empty;
+                if (now != text)
+                {
+                    if (attempt >= 4) throw new IOException("予定のファイルが書き換わり続けているので、書きませんでした");
+                    continue;
+                }
                 SafeFile.WriteAllText(schedule, ScheduleFile.Serialize(items), new UTF8Encoding(false));
+                break;
+                }
             }
             catch (Exception ex)
             {
@@ -181,13 +192,13 @@ namespace Tsuzuri
             {
                 EndSavedMail(session, false);
                 EnsureMail();
-                Mail.ComposeFromSaved(message, all ? "replyAll" : "reply");
+                Mail.ComposeFromSaved(message, all ? "replyAll" : "reply", session.Account);
             };
             view.ForwardRequested += delegate
             {
                 EndSavedMail(session, false);
                 EnsureMail();
-                Mail.ComposeFromSaved(message, "forward");
+                Mail.ComposeFromSaved(message, "forward", session.Account);
             };
             _savedMail = session;
             HideMailUnderOverlay(true);

@@ -111,6 +111,7 @@ namespace Tsuzuri
                     string ignored;
                     MailMarkdown.Restore(draft.Ours, folder, out ignored);   // 戻すのは本文（Body）から参照されている名前だけ（Restore の中で決める。下書きの編集なら Body は元の字そのもの）
                 }
+                body = MailMarkdown.EscapePageMarkers(body);   // ページの区切りの形の行で、後ろが本文から落ちないように
                 SafeFile.WriteAllText(path, body.Replace("\r\n", "\n"), new UTF8Encoding(false));
             }
             catch (Exception ex)

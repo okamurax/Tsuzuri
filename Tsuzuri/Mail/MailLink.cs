@@ -929,7 +929,8 @@ namespace Tsuzuri.Mail
         /// <summary>1通のメールを（手元か、サーバーから）読んでから use を呼ぶ（既読にはしない）。</summary>
         private void WithMessage(MailAccount account, string folder, uint uid, uint validity, Action<MimeMessage> use)
         {
-            if (_bodyMessage != null && _body != null && _body.Key == MailListView.Key(account.Name, folder, uid))
+            // 番号の振り直し（UIDVALIDITY）も比べる（同じ UID の古い本文を、新しい下書きの編集元にして、保存で新しい下書きを古い中身に置き換えた。2026-11-29 の別のスレッドのレビュー）
+            if (_bodyMessage != null && _body != null && _body.Key == MailListView.Key(account.Name, folder, uid) && _body.Validity == validity)
             {
                 use(_bodyMessage);
                 return;
@@ -1115,9 +1116,9 @@ namespace Tsuzuri.Mail
 
         /// <summary>
         /// カレンダーに登録したメールの写しから、返信・全員に返信・転送を書く（2026-11-29）。元のメールはサーバーで探さない（返信済みの印は付けない）。
-        /// 差出人のアカウントは、写しの宛先・CC に自分のアドレスがあるアカウント（無ければ初めのアカウント）。
+        /// 差出人のアカウントは、登録したときのアカウント（preferred）、無ければ写しの宛先・CC に自分のアドレスがあるアカウント（無ければ初めのアカウント）。
         /// </summary>
-        public void ComposeFromSaved(MimeMessage message, string command)
+        public void ComposeFromSaved(MimeMessage message, string command, string preferred = null)
         {
             // メーラーをまだ一度も出していなければ、設定を読んでフォルダの一覧も読み始める（送信済み・下書きのフォルダを知るため）
             Refresh(false);
@@ -1127,7 +1128,8 @@ namespace Tsuzuri.Mail
                 return;
             }
             var mine = message.To.Mailboxes.Concat(message.Cc.Mailboxes).Select(box => box.Address ?? string.Empty).ToList();
-            var account = _accounts.FirstOrDefault(item => mine.Any(address => string.Equals(address, item.Address, StringComparison.OrdinalIgnoreCase))) ?? _accounts[0];
+            // 登録したときのアカウントがあればそれ（2026-11-29 の別のスレッドのレビュー。無ければ宛先・CC から選ぶ）
+            var account = _accounts.FirstOrDefault(item => item.Name == preferred) ?? _accounts.FirstOrDefault(item => mine.Any(address => string.Equals(address, item.Address, StringComparison.OrdinalIgnoreCase))) ?? _accounts[0];
             Compose(command == "forward" ? Forward(account, message) : Reply(account, message, command == "replyAll", null, 0, 0));
         }
 

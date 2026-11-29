@@ -883,6 +883,7 @@ namespace Tsuzuri.Views
 
         private void ShowReaderEmpty(string text)
         {
+            _shownBody = null;
             if (text != "メールを選ぶと、ここに本文が出ます") _readerStamp = null;
             var panel = new StackPanel { VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center };
             panel.Children.Add(new TextBlock { Text = "", FontFamily = Icons, FontSize = 40, Foreground = Brush("BorderBrushSoft"), HorizontalAlignment = HorizontalAlignment.Center });
@@ -892,6 +893,7 @@ namespace Tsuzuri.Views
 
         private void ShowReader(MailBodyView body)
         {
+            _shownBody = body.Loaded ? body : null;
             if (!body.Loaded)
             {
                 ShowReaderEmpty(body.Text ?? "読んでいます…");
@@ -970,17 +972,17 @@ namespace Tsuzuri.Views
                 head.Children.Add(files);
             }
             // HTML のメールは、見出しの下に HTML のまま見せる（2026-11-29。利用者の希望）。HTML の欄は自分でスクロールするので、見出しは上に置き、多ければ見出しだけでスクロールする
-            if (body.Html != null && !_htmlFailed && !_asText.Contains(body.Key))
+            if (body.Html != null && !_htmlFailed && !_asText.Contains(AllowKey(body)))
             {
                 _lastBody = body;
                 var headScroll = new ScrollViewer { Content = head, MaxHeight = 260, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Focusable = false };
                 DockPanel.SetDock(headScroll, Dock.Top);
                 root.Children.Add(headScroll);
-                var allowed = _remoteAllowed.Contains(body.Key);
+                var allowed = _remoteAllowed.Contains(AllowKey(body));
                 var strip = new DockPanel { Margin = new Thickness(24, 0, 24, 8) };
                 var asText = Link("文字で見る", () =>
                 {
-                    _asText.Add(body.Key);
+                    _asText.Add(AllowKey(body));
                     _readerStamp = null;
                     ShowReader(body);
                 });
@@ -991,7 +993,7 @@ namespace Tsuzuri.Views
                 {
                     var show = Link("表示する", () =>
                     {
-                        _remoteAllowed.Add(body.Key);
+                        _remoteAllowed.Add(AllowKey(body));
                         _readerStamp = null;
                         ShowReader(body);
                     });
@@ -1015,11 +1017,11 @@ namespace Tsuzuri.Views
             }
             // 「HTML で見る」は、HTML のときの「文字で見る」と同じ所（本文の上の段の右）に出す（2026-11-29。利用者の指摘。前は見出しの中の左に出ていた）
             UIElement backRow = null;
-            if (body.Html != null && _asText.Contains(body.Key) && !_htmlFailed)
+            if (body.Html != null && _asText.Contains(AllowKey(body)) && !_htmlFailed)
             {
                 var back = Link("HTML で見る", () =>
                 {
-                    _asText.Remove(body.Key);
+                    _asText.Remove(AllowKey(body));
                     _readerStamp = null;
                     ShowReader(body);
                 });
@@ -1056,10 +1058,18 @@ namespace Tsuzuri.Views
         /// <summary>WebView2 を使えなかった（以後は文字だけを出す）。</summary>
         private bool _htmlFailed;
         private MailBodyView _lastBody;
+        /// <summary>今読む欄に出しているメール（何も出していなければ null）。</summary>
+        private MailBodyView _shownBody;
         /// <summary>外部の画像を「表示する」を押したメール（キー。アプリを閉じるまで覚える）。</summary>
         private readonly HashSet<string> _remoteAllowed = new HashSet<string>(StringComparer.Ordinal);
         /// <summary>「文字で見る」にしたメール（キー）。</summary>
         private readonly HashSet<string> _asText = new HashSet<string>(StringComparer.Ordinal);
+
+        /// <summary>「表示する」「文字で見る」を覚えるキー（UIDVALIDITY も入れる。番号の振り直しで同じ UID の別のメールに許可が効いた。2026-11-29 の別のスレッドのレビュー）。</summary>
+        private static string AllowKey(MailBodyView body)
+        {
+            return body.Key + "\u0001" + body.Validity.ToString(CultureInfo.InvariantCulture);
+        }
 
         /// <summary>HTML のメールを見せる欄（1つを使い回す）。</summary>
         private MailHtmlView HtmlView
@@ -1073,7 +1083,8 @@ namespace Tsuzuri.Views
                     {
                         _htmlFailed = true;
                         _readerStamp = null;
-                        if (_lastBody != null) ShowReader(_lastBody);
+                        // 今出しているメールが HTML で出したものなら、それを文字で出し直す（遅れて届いたときに、もう出していない古いメールを出し直した。2026-11-29 の別のスレッドのレビュー）
+                        if (_lastBody != null && ReferenceEquals(_lastBody, _shownBody)) ShowReader(_lastBody);
                         Notice(problem);
                     };
                 }

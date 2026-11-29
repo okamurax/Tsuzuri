@@ -26,6 +26,8 @@ public sealed class FakeMail
 public sealed class FakeBox
 {
     public string Name;
+    /// <summary>LIST で返すサーバーの印（SPECIAL-USE。"\\Trash" など。無ければ null）。</summary>
+    public string Use;
     public uint Validity = 100;
     public uint NextUid = 1;
     public List<FakeMail> Mails = new List<FakeMail>();
@@ -170,7 +172,7 @@ public sealed class FakeImapConnection : Stream
                     if (pattern.Length == 0) builder.Append("* LIST (\\Noselect) \"/\" \"\"\r\n");
                     else
                         foreach (var box in _server.Boxes.Where(item => pattern == "*" || pattern == "%" || string.Equals(item.Name, pattern, StringComparison.OrdinalIgnoreCase)))
-                            builder.Append("* LIST (").Append(box.Name == "INBOX" ? "\\HasNoChildren" : "\\HasNoChildren").Append(") \"/\" \"").Append(box.Name).Append("\"\r\n");
+                            builder.Append("* LIST (").Append("\\HasNoChildren").Append(box.Use != null ? " " + box.Use : string.Empty).Append(") \"/\" \"").Append(box.Name).Append("\"\r\n");
                     Send(builder + tag + " OK list\r\n");
                     return;
                 }

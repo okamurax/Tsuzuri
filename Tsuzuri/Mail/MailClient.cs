@@ -34,6 +34,12 @@ namespace Tsuzuri.Mail
         public long Observed;
         /// <summary>特別なフォルダの役（"inbox"・"drafts"・"sent"・"junk"・"trash"。ほかは null）。</summary>
         public string Role;
+        /// <summary>サーバー上のフォルダの名前（区切りの後ろだけ。Name は役の名前に置き換えることがある）。</summary>
+        public string ServerName;
+        /// <summary>サーバーがフォルダに付けた役の印（SPECIAL-USE。「\Sent \Trash」の形。無ければ空）。</summary>
+        public string Marks = string.Empty;
+        /// <summary>役をどう選んだか（「設定」「サーバーの印」「よくある名前」。受信トレイは「受信トレイ」。役が無ければ null）。</summary>
+        public string RoleSource;
     }
 
     /// <summary>アカウント1つの読んだ結果。</summary>
@@ -245,6 +251,7 @@ namespace Tsuzuri.Mail
             // 特別なフォルダの役は、役ごとに mail.json の名前 > サーバーの印 > よくある名前（一番上の段だけ）の順に、全部のフォルダから1つ選ぶ
             // （サーバーの返す順で先のものにすると、mail.json の指定が印に負け、「Archive/2019/Trash」のような深いフォルダもごみ箱になった。2026-11-28 のレビュー）
             var roles = new Dictionary<IMailFolder, string>();
+            var sources = new Dictionary<IMailFolder, string>();
             foreach (var role in new[] { "drafts", "sent", "trash", "junk" })
             {
                 IMailFolder best = null;
@@ -265,7 +272,9 @@ namespace Tsuzuri.Mail
                         bestRank = rank;
                     }
                 }
-                if (best != null) roles[best] = role;
+                if (best == null) continue;
+                roles[best] = role;
+                sources[best] = bestRank <= 1 ? "設定" : bestRank == 2 ? "サーバーの印" : "よくある名前";
             }
 
             if (root.Length > 0)
@@ -279,12 +288,16 @@ namespace Tsuzuri.Mail
                 string role;
                 if (folder.FullName == inboxName) role = "inbox";
                 else if (!roles.TryGetValue(folder, out role)) role = null;
+                string source;
                 var info = new MailFolderInfo
                 {
                     FullName = folder.FullName,
                     Name = RoleName(role) ?? folder.Name,
                     Selectable = selectable,
                     Role = role,
+                    ServerName = folder.Name,
+                    Marks = Marks(folder.Attributes),
+                    RoleSource = role == "inbox" ? "受信トレイ" : sources.TryGetValue(folder, out source) ? source : null,
                 };
                 if (selectable)
                 {
@@ -405,6 +418,20 @@ namespace Tsuzuri.Mail
                 default: names = new[] { "junk", "spam", "junk e-mail", "junk email", "迷惑メール" }; break;
             }
             return names.Contains(lower) ? 3 : int.MaxValue;
+        }
+
+        /// <summary>サーバーが付けた役の印（SPECIAL-USE）を「\Sent \Trash」の形に（無ければ空）。</summary>
+        public static string Marks(FolderAttributes attributes)
+        {
+            var marks = new List<string>();
+            if ((attributes & FolderAttributes.Drafts) != 0) marks.Add("\\Drafts");
+            if ((attributes & FolderAttributes.Sent) != 0) marks.Add("\\Sent");
+            if ((attributes & FolderAttributes.Trash) != 0) marks.Add("\\Trash");
+            if ((attributes & FolderAttributes.Junk) != 0) marks.Add("\\Junk");
+            if ((attributes & FolderAttributes.Archive) != 0) marks.Add("\\Archive");
+            if ((attributes & FolderAttributes.All) != 0) marks.Add("\\All");
+            if ((attributes & FolderAttributes.Flagged) != 0) marks.Add("\\Flagged");
+            return string.Join(" ", marks);
         }
 
         private static string RoleName(string role)

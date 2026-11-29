@@ -71,6 +71,7 @@ public static class Program
             EmptyTrashOnlyCounted();
             UnsolicitedFetch();
             FlagsOnce();
+            RoleMarks();
             CacheByValidity();
             FirstReadCaches();
             Counts();
@@ -222,6 +223,25 @@ public static class Program
         MailClient.Refresh(new List<MailAccount> { account }, store, item => "secret", sync);
         var index = MailStore.Load(MailStore.FolderPath(store, account, "INBOX"));
         Check("2回目の合わせ: 前からあるメールの印は読む", flagsOnly() == 1 && index.Messages.First(item => item.Uid == inbox.Mails[0].Uid).Seen);
+    }
+
+    /// <summary>フォルダの一覧に、サーバー上の名前・サーバーの印・役をどう選んだかが載る（画面の行とポップアップに出す。2026-11-29）。印の付いたフォルダを名前より先に選ぶ。</summary>
+    private static void RoleMarks()
+    {
+        var server = Server(true, true);
+        server.Box("Deleted Items").Use = "\\Trash";
+        server.Box("Sent");
+        Use(server);
+        var account = Account();
+        var states = MailClient.Refresh(new List<MailAccount> { account }, Store("marks"), item => "secret", null);
+        var folders = states[0].Folders;
+        var trash = folders.FirstOrDefault(folder => folder.Role == "trash");
+        var plain = folders.FirstOrDefault(folder => folder.FullName == "Trash");
+        var sent = folders.FirstOrDefault(folder => folder.Role == "sent");
+        Check("サーバーの印のあるフォルダをごみ箱に選ぶ", trash != null && trash.FullName == "Deleted Items" && trash.RoleSource == "サーバーの印" && trash.Marks == "\\Trash" && trash.ServerName == "Deleted Items",
+            trash == null ? states[0].Problem : trash.FullName + " / " + trash.RoleSource + " / " + trash.Marks);
+        Check("名前が同じだけのフォルダは、ふつうのフォルダとして名前のまま", plain != null && plain.Role == null && plain.Name == "Trash" && plain.Marks.Length == 0);
+        Check("印の無いフォルダは、よくある名前から選んだと分かる", sent != null && sent.RoleSource == "よくある名前" && sent.Name == "送信済み" && sent.ServerName == "Sent" && sent.Marks.Length == 0);
     }
 
     /// <summary>本文の写しは UIDVALIDITY ごと。番号が振り直されて同じ UID に別のメールが入っても、古い写しを出さない。</summary>

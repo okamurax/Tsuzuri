@@ -422,6 +422,18 @@ namespace Tsuzuri.Views
             return panel;
         }
 
+        /// <summary>フォルダの行のポップアップ: サーバー上の名前・サーバーの印・役をどう選んだか・操作。</summary>
+        private static string FolderTip(MailFolderInfo folder)
+        {
+            var text = "サーバー上の名前: " + folder.FullName
+                       + "\nサーバーの印: " + (string.IsNullOrEmpty(folder.Marks) ? "なし" : folder.Marks);
+            if (folder.Role != null && folder.Role != "inbox")
+                text += "\n役: " + folder.Name + "（" + (folder.RoleSource == "設定" ? "設定の「特別なフォルダ」で指定"
+                                                         : folder.RoleSource == "サーバーの印" ? "サーバーの印から選んだ"
+                                                         : "よくある名前から選んだ。違えば設定の「特別なフォルダ」で指定する") + "）";
+            return text + (folder.Selectable ? "\nメールをここへドラッグすると移す。右クリックで「すべて既読にする」など" : "\n入れ物だけのフォルダ（メールは無い）");
+        }
+
         private UIElement FolderRow(string account, MailFolderInfo folder, bool chosen, bool marking, string icon)
         {
             var starredRow = account == null;
@@ -443,15 +455,22 @@ namespace Tsuzuri.Views
                 DockPanel.SetDock(busy, Dock.Right);
                 content.Children.Add(busy);
             }
-            content.Children.Add(new TextBlock
+            var label = new TextBlock
             {
-                Text = folder.Name,
                 FontSize = 13,
                 FontWeight = unread || chosen ? FontWeights.SemiBold : FontWeights.Normal,
                 Foreground = chosen || unread ? Brush("SidebarTextActive") : folder.Selectable ? Brush("SidebarText") : Brush("TextMuted"),
                 TextTrimming = TextTrimming.CharacterEllipsis,
                 VerticalAlignment = VerticalAlignment.Center,
-            });
+            };
+            label.Inlines.Add(new System.Windows.Documents.Run(folder.Name));
+            // 役の名前に置き換えたフォルダは、サーバー上の名前を、サーバーの印があれば印も、後ろに小さく出す（2026-11-29。利用者の希望。
+            // 同じ役のフォルダが2組あるサーバーで、どちらが選ばれているか分からなかった）
+            var server = !starredRow && folder.Role != null && folder.Role != "inbox" && !string.Equals(folder.ServerName, folder.Name, StringComparison.Ordinal) ? folder.ServerName : null;
+            var aside = string.Join("  ", new[] { server, string.IsNullOrEmpty(folder.Marks) ? null : folder.Marks }.Where(part => !string.IsNullOrEmpty(part)));
+            if (!starredRow && aside.Length > 0)
+                label.Inlines.Add(new System.Windows.Documents.Run("  " + aside) { FontSize = 11, FontWeight = FontWeights.Normal, Foreground = Brush("TextMuted") });
+            content.Children.Add(label);
             var row = new Border
             {
                 Child = content,
@@ -459,7 +478,7 @@ namespace Tsuzuri.Views
                 Padding = new Thickness(8 + 14 * folder.Depth, 5, 8, 5),
                 CornerRadius = new CornerRadius(4),
                 Background = chosen ? Brush("SelectionFill") : Brushes.Transparent,
-                ToolTip = starredRow ? "星を付けたメール（全部のアカウントの、ごみ箱と迷惑メールのほかのフォルダから）" : folder.FullName + (folder.Selectable ? "\nメールをここへドラッグすると移す。右クリックで「すべて既読にする」など" : "\n入れ物だけのフォルダ（メールは無い）"),
+                ToolTip = starredRow ? "星を付けたメール（全部のアカウントの、ごみ箱と迷惑メールのほかのフォルダから）" : FolderTip(folder),
                 Cursor = folder.Selectable ? Cursors.Hand : null,
                 AllowDrop = !starredRow && folder.Selectable,
             };

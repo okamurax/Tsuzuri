@@ -71,8 +71,9 @@ namespace Tsuzuri.Views
         {
             string text;
             if (!TryRead(out text)) return false;
-            _loadedStamp = Stamp();
-            if (text != _loadedText) ReloadFrom(text);
+            var stamp = Stamp();
+            if (text != _loadedText && !ReloadFrom(text)) return false;   // 保存できなかった分を残せず、読み直さなかった（直さない）
+            _loadedStamp = stamp;
             return true;
         }
 
@@ -126,7 +127,7 @@ namespace Tsuzuri.Views
             try
             {
                 var folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Tsuzuri", "calendar-unsaved");
-                var path = Path.Combine(folder, Path.GetFileNameWithoutExtension(_path) + "-" + DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture) + Path.GetExtension(_path));
+                var path = Path.Combine(folder, Path.GetFileNameWithoutExtension(_path) + "-" + DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture) + "-" + Guid.NewGuid().ToString("N").Substring(0, 8) + Path.GetExtension(_path));   // 同じ秒にほかの画面も残すことがあるので、重ならない印を足す
                 SafeFile.WriteAllText(path, _book.Serialize(), new UTF8Encoding(false));
                 return path;
             }
@@ -299,13 +300,17 @@ namespace Tsuzuri.Views
 
             string text;
             if (!TryRead(out text)) return false;   // 書いている最中など。少しして読み直す
-            _loadedStamp = Stamp();
-            if (text != _loadedText) ReloadFrom(text);
+            var stamp = Stamp();
+            if (text != _loadedText && !ReloadFrom(text)) return false;   // 保存できなかった分を残せなかった。少ししてまた試す
+            _loadedStamp = stamp;
             return true;
         }
 
-        /// <summary>外で書き換わった中身で出し直す。選んでいた予定は、同じ形の予定があれば選んだままにし、増えた・変わった予定を光らせる。</summary>
-        private void ReloadFrom(string text)
+        /// <summary>
+        /// 外で書き換わった中身で出し直す。選んでいた予定は、同じ形の予定があれば選んだままにし、増えた・変わった予定を光らせる。
+        /// 保存できなかった分があり、それを別のファイルに残せなければ、読み直さずに false（直した分を捨てない。見張りがまた試す）。
+        /// </summary>
+        private bool ReloadFrom(string text)
         {
             var before = _book.Items;
             var firstRead = _loadedText == null;
@@ -314,9 +319,13 @@ namespace Tsuzuri.Views
             {
                 // 保存できていなかった分は、捨てずに手元の別のファイルに残す（2026-11-29 のレビュー。前は知らせるだけで、外の書き換えに置き換わり、戻せなかった）
                 var kept = KeepUnsaved();
-                _status(kept != null
-                    ? "予定のファイルが外で書き換わったので読み直しました。保存できていなかった分は、ここに残しました: " + kept
-                    : "予定のファイルが外で書き換わったので読み直しました（保存できていなかった分は、残せずに外の書き換えに置き換わりました）");
+                if (kept == null)
+                {
+                    // 残せなければ読み直さない（2026-11-29 の2回目のレビュー。前は残せなくても置き換え、直した分が消えた）
+                    _status("予定のファイルが外で書き換わりましたが、保存できていない分を残せないので、まだ読み直していません（少ししてまた試します）");
+                    return false;
+                }
+                _status("予定のファイルが外で書き換わったので読み直しました。保存できていなかった分は、ここに残しました: " + kept);
             }
             _saveFailed = false;
             _book.Replace(text);   // 戻す記録は捨てる（外の書き換えを戻してしまわないため）
@@ -324,6 +333,7 @@ namespace Tsuzuri.Views
             _selected = _book.Find(null, selectedKey);
             if (!firstRead) MarkChanges(before);
             Rebuild();
+            return true;
         }
     }
 }

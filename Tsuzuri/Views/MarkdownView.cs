@@ -2442,7 +2442,13 @@ namespace Tsuzuri.Views
         {
             public DateTime Stamp;
             public BitmapSource Image;
+            /// <summary>最後に使った順の番号（多すぎたら、古いものから捨てる）。</summary>
+            public long Used;
         }
+
+        /// <summary>覚えておく画像の数の上限（2026-11-29 のレビュー。前は本文から外した画像もページを閉じるまで持ち続けた）。</summary>
+        private const int MaxCachedImages = 64;
+        private long _imageUse;
 
         private sealed class CheckedImage
         {
@@ -2532,7 +2538,11 @@ namespace Tsuzuri.Views
             if (string.Equals(Path.GetExtension(path), ".svg", StringComparison.OrdinalIgnoreCase)) return null;
 
             CachedImage cached;
-            if (_images.TryGetValue(path, out cached) && cached.Stamp == stamp) return cached.Image;
+            if (_images.TryGetValue(path, out cached) && cached.Stamp == stamp)
+            {
+                cached.Used = ++_imageUse;
+                return cached.Image;
+            }
 
             BitmapSource image = null;
             try
@@ -2556,7 +2566,13 @@ namespace Tsuzuri.Views
             }
 
             // 読めなかったことも覚えておく。描き直しのたびに読み直すと重い。
-            _images[path] = new CachedImage { Stamp = stamp, Image = image };
+            _images[path] = new CachedImage { Stamp = stamp, Image = image, Used = ++_imageUse };
+            if (_images.Count > MaxCachedImages)
+            {
+                // 長く使っていないものから捨てる（また要れば読み直す）
+                foreach (var key in _images.OrderBy(pair => pair.Value.Used).Take(_images.Count - MaxCachedImages).Select(pair => pair.Key).ToList())
+                    _images.Remove(key);
+            }
             return image;
         }
 

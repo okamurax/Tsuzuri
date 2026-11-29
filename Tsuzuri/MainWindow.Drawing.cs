@@ -50,6 +50,9 @@ namespace Tsuzuri
             /// </summary>
             public string KnownHash;
 
+            /// <summary>最後に自分で書いた .png の中身のハッシュ（書いていなければ null）。保存しなかった新しい図で消すのは、この中身のままの画像だけ。</summary>
+            public string WrotePngHash;
+
             /// <summary>
             /// ほかで書き換わったのに図エディタに読み込めなかった .json の更新時刻（無ければ MinValue）。ファイルがこのままの間は、図エディタの図で黙って上書きしない
             /// （AI に渡すための書き出しはしない。保存・保存せずに閉じるときは尋ねる。2026-11-27 のレビュー。前は「読んだ」ことにして、次の書き出しで古い図を書き戻した）。
@@ -235,22 +238,18 @@ namespace Tsuzuri
                 {
                     // 消すのは、自分で書いたか図エディタに読み込んだ中身のままの図だけ（2026-11-29 のレビュー。前は同じ名前のファイルを確かめずに消し、
                     // 図エディタが知らない中身（ほかで作った・読み込む前に書き換わった）まで消した）。知らない中身なら残して知らせる
-                    if (!File.Exists(session.JsonPath))
-                    {
-                        if (!session.Wrote || !File.Exists(session.PngPath)) return false;
-                        SafeFile.Delete(session.PngPath);   // 自分で書いた画像だけが残っている
-                        Status("保存しなかったので、AI に渡すために書いた図の画像を消しました: " + session.Stem);
-                        return true;
-                    }
-                    if (!FileIsKnown(session))
-                    {
-                        Status("保存しなかった図のファイルが、図エディタの知らない中身に書き換わっていたので、消さずに残しました: " + session.JsonPath);
-                        return false;
-                    }
-                    SafeFile.Delete(session.JsonPath);
-                    if (File.Exists(session.PngPath)) SafeFile.Delete(session.PngPath);   // 画像は .json から Tsuzuri が作ったもの
-                    Status("保存しなかったので、AI に渡すために書いた図を消しました: " + session.Stem);
-                    return true;
+                    // 画像も .json とは別に、自分で書いた中身のままのときだけ消す（2026-11-29 の2回目のレビュー。画像を作れなかったあとにほかで作られた画像まで消した）
+                    var jsonExists = File.Exists(session.JsonPath);
+                    var jsonOurs = jsonExists && FileIsKnown(session);
+                    var pngExists = File.Exists(session.PngPath);
+                    var pngOurs = pngExists && session.WrotePngHash != null && HashOfFile(session.PngPath) == session.WrotePngHash;
+                    if (jsonOurs) SafeFile.Delete(session.JsonPath);
+                    if (pngOurs) SafeFile.Delete(session.PngPath);
+                    if ((jsonExists && !jsonOurs) || (pngExists && !pngOurs))
+                        Status("保存しなかった図のファイルが、図エディタの知らない中身に書き換わっていたので、その分は消さずに残しました: " + session.Stem);
+                    else if (jsonOurs || pngOurs)
+                        Status("保存しなかったので、AI に渡すために書いた図を消しました: " + session.Stem);
+                    return jsonOurs || pngOurs;
                 }
 
                 if (!session.Wrote && LastWriteOf(session.JsonPath) == session.OriginalStamp) return false;   // 開いてから誰も書いていない
@@ -350,6 +349,19 @@ namespace Tsuzuri
             }
         }
 
+        /// <summary>ファイルの中身のハッシュ（読めなければ null）。</summary>
+        private static string HashOfFile(string path)
+        {
+            try
+            {
+                return HashOf(File.ReadAllBytes(path));
+            }
+            catch (Exception)
+            {
+                return null;
+            }
+        }
+
         private static string HashOf(byte[] bytes)
         {
             using (var sha = System.Security.Cryptography.SHA256.Create())
@@ -426,6 +438,7 @@ namespace Tsuzuri
             {
                 var png = session.View.RenderCurrentPng();
                 WriteDrawingFile(session.PngPath, png, false);
+                session.WrotePngHash = HashOf(png);
             }
             catch (Exception)
             {

@@ -168,6 +168,7 @@ namespace Tsuzuri.Views
             };
             head.Children.Add(filesRow);
             DockPanel.SetDock(head, Dock.Top);
+            DarkUi.Apply(head);   // 入力欄・コンボボックスを紺の見た目に（本体の画面の中なので、付けないと白い部品・黒い字になった。2026-11-29 の利用者の指摘）
 
             // 下の帯: 左に「添付する」「図を足す」と知らせ、右に「閉じる」「下書きに保存」「送る」
             _attach.Click += delegate { PickFiles(); };

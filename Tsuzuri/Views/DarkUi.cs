@@ -47,6 +47,15 @@ namespace Tsuzuri.Views
             window.SourceInitialized += delegate { DarkTitleBar(window); };
         }
 
+        /// <summary>
+        /// 本体の画面の中に置く部品（メールを書く画面の見出しの欄など。2026-11-29）に、別の窓と同じ入力欄・コンボボックスの見た目を付ける（その部品の中だけに効く）。
+        /// 本体の画面には型ごとの既定の見た目が無く、付けないと Windows の標準の白い部品・黒い字になった。
+        /// </summary>
+        public static void Apply(FrameworkElement element)
+        {
+            element.Resources.MergedDictionaries.Add(Styles());
+        }
+
         [DllImport("dwmapi.dll")]
         private static extern int DwmSetWindowAttribute(IntPtr window, int attribute, ref int value, int size);
 

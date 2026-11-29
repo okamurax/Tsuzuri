@@ -108,6 +108,9 @@ namespace Tsuzuri.Views
         private List<LineImage> _lineImages;
         private List<HiddenRange> _hiddenRanges;
         private readonly Border _frame;
+        /// <summary>エディタの上の検索欄・検索結果の欄・パンくず（HideChrome で外す）と、それを入れた枠の中の並び。</summary>
+        private readonly UIElement[] _chrome;
+        private readonly DockPanel _body;
 
         // 読み込んだ画像。描き直しのたびにファイルを読まないよう、更新時刻と組で覚える。
         private readonly Dictionary<string, CachedImage> _images =
@@ -553,6 +556,8 @@ namespace Tsuzuri.Views
             body.Children.Add(resultWrap);
             body.Children.Add(breadcrumbArea);
             body.Children.Add(this);
+            _chrome = new UIElement[] { searchArea, resultWrap, breadcrumbArea };
+            _body = body;
 
             // エディタ自身ではなくこの枠を画面に出し入れするので、
             // エディタの親は変わらない。検索欄も枠の中にあるので、
@@ -619,6 +624,12 @@ namespace Tsuzuri.Views
         // =====================================================================
 
         /// <summary>画面に出し入れするのはこの枠。左端が未保存の印になる。</summary>
+        /// <summary>検索欄・検索結果の欄・パンくずを外す（メールを書く画面の本文。2026-11-29。利用者の指摘。文書ではないので要らない）。</summary>
+        public void HideChrome()
+        {
+            foreach (var part in _chrome) _body.Children.Remove(part);
+        }
+
         public Border Frame
         {
             get { return _frame; }

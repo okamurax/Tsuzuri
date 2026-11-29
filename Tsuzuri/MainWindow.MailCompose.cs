@@ -128,6 +128,7 @@ namespace Tsuzuri
             editor.SetResultAreaHeight(_settings.SearchResultHeight);
             editor.StatusRequested += (sender, message) => Status(message);
             editor.Bind(document, PageDocument.RootId);
+            editor.HideChrome();   // 検索欄・パンくずは要らない（文書ではない）
 
             // 画面に出すのはエディタ自身ではなく、検索欄などと一緒に入った枠（Frame）。エディタはもう枠の中にあるので、そのまま入れると「既に別の要素の子」で落ちた（2026-11-29）
             var view = new MailComposeView(accounts, draft, editor.Frame, () => editor.Text, locked => editor.IsReadOnly = locked, folder);

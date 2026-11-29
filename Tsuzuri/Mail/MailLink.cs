@@ -518,6 +518,8 @@ namespace Tsuzuri.Mail
                 string problem = null;
                 MimeMessage message = null;
                 string text = null;
+                string html = null;
+                Dictionary<string, MimePart> inline = null;
                 var names = new List<string>();
                 try
                 {
@@ -526,6 +528,8 @@ namespace Tsuzuri.Mail
                     {
                         text = MailClient.BodyText(message);
                         names = MailClient.AttachmentNames(message);
+                        html = MailHtml.Html(message);   // HTML のメールは読む欄で HTML のまま見せる（2026-11-29。Views/MailHtmlView.cs）
+                        if (html != null) inline = MailHtml.Inline(message);
                     }
                 }
                 catch (Exception ex)
@@ -556,6 +560,8 @@ namespace Tsuzuri.Mail
                         _body.Cc = MailClient.AddressText(message.Cc);
                         _body.Date = message.Date == DateTimeOffset.MinValue ? string.Empty : message.Date.ToLocalTime().ToString("yyyy/M/d (ddd) HH:mm", CultureInfo.GetCultureInfo("ja-JP"));
                         _body.Text = text;
+                        _body.Html = html;
+                        _body.Inline = inline;
                         _body.Attachments = names;
                         _body.Loaded = true;
                         _bodyMessage = message;

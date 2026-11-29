@@ -73,6 +73,7 @@ public static class Program
             FlagsOnce();
             RoleMarks();
             AiCheck.Run(Check, Store, Use);
+            HtmlPrepare();
             CacheByValidity();
             FirstReadCaches();
             Counts();
@@ -243,6 +244,29 @@ public static class Program
             trash == null ? states[0].Problem : trash.FullName + " / " + trash.RoleSource + " / " + trash.Marks);
         Check("名前が同じだけのフォルダは、ふつうのフォルダとして名前のまま", plain != null && plain.Role == null && plain.Name == "Trash" && plain.Marks.Length == 0);
         Check("印の無いフォルダは、よくある名前から選んだと分かる", sent != null && sent.RoleSource == "よくある名前" && sent.Name == "送信済み" && sent.ServerName == "Sent" && sent.Marks.Length == 0);
+    }
+
+    /// <summary>HTML のメールの下ごしらえ（2026-11-29。読む欄の WebView2 に渡す前）: CSP を一番前に入れる・cid: を仮の場所に・外の画像を見分ける。</summary>
+    private static void HtmlPrepare()
+    {
+        var html = "<html><head><meta http-equiv=\"Content-Security-Policy\" content=\"img-src *\"><title>t</title></head><body><img src=\"cid:logo@x\"><img src=\"https://track.example.invalid/p.gif\"><a href=\"https://example.invalid/\">link</a></body></html>";
+        var prepared = MailHtml.Prepare(html, false);
+        var ours = prepared.IndexOf("Content-Security-Policy", StringComparison.Ordinal);
+        var theirs = prepared.IndexOf("Content-Security-Policy", ours + 1, StringComparison.Ordinal);
+        Check("HTML: 台本と外の読み込みを止める CSP を、メールの meta より前に入れる", ours > 0 && theirs > ours && prepared.Substring(ours, 400).Contains("script-src 'none'")
+              && !prepared.Substring(ours, 400).Contains(" https: http:"), prepared.Substring(0, Math.Min(500, prepared.Length)));
+        Check("HTML: 埋め込みの画像を仮の場所に", prepared.Contains(MailHtml.Origin + "cid/logo%40x") && !prepared.Contains("cid:logo"));
+        Check("HTML: 表示するを押したら、外の画像を許す", MailHtml.Prepare(html, true).Contains("img-src " + MailHtml.Origin + " data: https: http:"));
+        Check("HTML: 外の画像があると分かる", MailHtml.HasRemote(html));
+        Check("HTML: リンクだけなら外の画像とみなさない", !MailHtml.HasRemote("<p><a href=\"https://example.invalid/\">x</a></p>"));
+        Check("HTML: head の無い HTML も包む", MailHtml.Prepare("<p>hi</p>", false).StartsWith("<!DOCTYPE html><html><head><meta charset", StringComparison.Ordinal));
+        var message = new MimeMessage();
+        var builder = new BodyBuilder { HtmlBody = "<p><img src=\"cid:pic\"></p>", TextBody = "text" };
+        var image = builder.LinkedResources.Add("pic.png", new byte[] { 1, 2, 3 }, new ContentType("image", "png"));
+        image.ContentId = "pic";
+        message.Body = builder.ToMessageBody();
+        var inline = MailHtml.Inline(message);
+        Check("HTML: 埋め込みの部品を Content-Id で引ける", MailHtml.Html(message) != null && inline.ContainsKey("pic") && MailHtml.Bytes(inline["pic"]).Length == 3);
     }
 
     /// <summary>本文の写しは UIDVALIDITY ごと。番号が振り直されて同じ UID に別のメールが入っても、古い写しを出さない。</summary>

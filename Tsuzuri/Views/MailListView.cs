@@ -36,6 +36,9 @@ namespace Tsuzuri.Views
         public string Date;
         /// <summary>本文の文字（読めていなければ知らせ）。</summary>
         public string Text;
+        /// <summary>HTML の本文（HTML のメールだけ。読む欄で HTML のまま見せる）と、埋め込みの部品（Content-Id → 部品）。</summary>
+        public string Html;
+        public Dictionary<string, MimeKit.MimePart> Inline;
         public List<string> Attachments = new List<string>();
         /// <summary>下書きのフォルダのメール（「編集する」を出す）。</summary>
         public bool Draft;
@@ -348,7 +351,7 @@ namespace Tsuzuri.Views
             ShowList(states, folderKey, page, search);
             // 読む欄は、出すメールと中身が変わったときだけ作り直す（選びや星を変えた・裏で読み直しただけで作り直すと、本文の読んでいた位置と選んだ文字が消えた。2026-11-28 のレビュー）
             var stamp = body == null ? null : string.Join("\u0001", body.Key, body.Validity, body.Loaded, body.Draft, body.Subject, body.From, body.To, body.Cc, body.Date,
-                                                         (body.Text ?? string.Empty).GetHashCode(), string.Join("\u0002", body.Attachments));
+                                                         (body.Text ?? string.Empty).GetHashCode(), (body.Html ?? string.Empty).GetHashCode(), string.Join("\u0002", body.Attachments));
             if (stamp != null && stamp == _readerStamp) return;
             _readerStamp = stamp;
             if (body != null) ShowReader(body);
@@ -913,6 +916,63 @@ namespace Tsuzuri.Views
                 for (var i = 0; i < body.Attachments.Count; i++) files.Children.Add(Chip(body.Attachments[i], i));
                 head.Children.Add(files);
             }
+            // HTML のメールは、見出しの下に HTML のまま見せる（2026-11-29。利用者の希望）。HTML の欄は自分でスクロールするので、見出しは上に置き、多ければ見出しだけでスクロールする
+            if (body.Html != null && !_htmlFailed && !_asText.Contains(body.Key))
+            {
+                _lastBody = body;
+                var headScroll = new ScrollViewer { Content = head, MaxHeight = 260, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Focusable = false };
+                DockPanel.SetDock(headScroll, Dock.Top);
+                root.Children.Add(headScroll);
+                var allowed = _remoteAllowed.Contains(body.Key);
+                var strip = new DockPanel { Margin = new Thickness(24, 0, 24, 8) };
+                var asText = Link("文字で見る", () =>
+                {
+                    _asText.Add(body.Key);
+                    _readerStamp = null;
+                    ShowReader(body);
+                });
+                asText.FontSize = 12;
+                DockPanel.SetDock(asText, Dock.Right);
+                strip.Children.Add(asText);
+                if (!allowed && MailHtml.HasRemote(body.Html))
+                {
+                    var show = Link("表示する", () =>
+                    {
+                        _remoteAllowed.Add(body.Key);
+                        _readerStamp = null;
+                        ShowReader(body);
+                    });
+                    show.FontSize = 12;
+                    show.Margin = new Thickness(8, 0, 0, 0);
+                    var note = new StackPanel { Orientation = Orientation.Horizontal };
+                    note.Children.Add(new TextBlock { Text = "外部の画像を表示していません（表示すると、開いたことが送り主に知られることがあります）", FontSize = 12, Foreground = Brush("TextMuted"), VerticalAlignment = VerticalAlignment.Center });
+                    note.Children.Add(show);
+                    strip.Children.Add(note);
+                }
+                else strip.Children.Add(new TextBlock());
+                DockPanel.SetDock(strip, Dock.Top);
+                root.Children.Add(strip);
+                var view = HtmlView;
+                var holder = view.Parent as Panel;
+                if (holder != null) holder.Children.Remove(view);
+                root.Children.Add(view);
+                view.Show(body.Html, body.Inline, allowed);
+                _reader.Content = root;
+                return;
+            }
+            if (body.Html != null && _asText.Contains(body.Key) && !_htmlFailed)
+            {
+                var back = Link("HTML で見る", () =>
+                {
+                    _asText.Remove(body.Key);
+                    _readerStamp = null;
+                    ShowReader(body);
+                });
+                back.FontSize = 12;
+                back.Margin = new Thickness(0, 10, 0, 0);
+                head.Children.Add(back);
+            }
+
             // 件名・差出人・宛先・添付・本文を、まとめて1つのスクロールにする（宛先や添付が多いと、上の部分だけで欄を使い切り、本文や添付の下に届かなかった。2026-11-28 のレビュー）。
             // 操作の段だけは上に残す
             var flow = new StackPanel();
@@ -934,6 +994,35 @@ namespace Tsuzuri.Views
             });
             root.Children.Add(new ScrollViewer { Content = flow, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Focusable = false });
             _reader.Content = root;
+        }
+
+        private MailHtmlView _htmlView;
+        /// <summary>WebView2 を使えなかった（以後は文字だけを出す）。</summary>
+        private bool _htmlFailed;
+        private MailBodyView _lastBody;
+        /// <summary>外部の画像を「表示する」を押したメール（キー。アプリを閉じるまで覚える）。</summary>
+        private readonly HashSet<string> _remoteAllowed = new HashSet<string>(StringComparer.Ordinal);
+        /// <summary>「文字で見る」にしたメール（キー）。</summary>
+        private readonly HashSet<string> _asText = new HashSet<string>(StringComparer.Ordinal);
+
+        /// <summary>HTML のメールを見せる欄（1つを使い回す）。</summary>
+        private MailHtmlView HtmlView
+        {
+            get
+            {
+                if (_htmlView == null)
+                {
+                    _htmlView = new MailHtmlView();
+                    _htmlView.Failed += problem =>
+                    {
+                        _htmlFailed = true;
+                        _readerStamp = null;
+                        if (_lastBody != null) ShowReader(_lastBody);
+                        Notice(problem);
+                    };
+                }
+                return _htmlView;
+            }
         }
 
         private static TextBox Selectable(string text, double size, FontWeight weight, Brush foreground)

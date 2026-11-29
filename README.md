@@ -203,7 +203,7 @@ COM のエクスプローラの「メール」のタブで、IMAP・SMTP のメ�
 画面は定番の3列です（左にアカウントとフォルダ、中にメールの一覧と検索、右に本文。列の間の線で幅を変えられる）。
 
 - **受け取る**: アカウントを見出しに、フォルダを並べる（受信トレイ・下書き・送信済み・迷惑メール・ごみ箱を先に）。未読があるフォルダは名前が白の太字になり、右に数が出る。下書き・送信済み・迷惑メール・ごみ箱は役の名前で出し、後ろに小さくサーバー上の名前とサーバーの印（`\Sent` など）を出す（フォルダに載せると、役をどう選んだかも出る）。「最新にする」で読み直し、5 分ごとにも裏で見に行く（受信トレイに新しいメールが来たら上に知らせる）
-- **読む**: 左でフォルダを押すと、中にメールを新しい順に並べる（50 通ずつ。「さらに出す」で続き。選んだフォルダは次に起動しても選んだまま）。メールを押すと右に本文を出し、未読ならサーバーでも既読にする。↑↓で前後のメール、Delete で削除。添付のクリップ・返信済みの矢印が件名の右に出る
+- **読む**: 左でフォルダを押すと、中にメールを新しい順に並べる（50 通ずつ。「さらに出す」で続き。選んだフォルダは次に起動しても選んだまま）。メールを押すと右に本文を出し、未読ならサーバーでも既読にする。HTML のメールは HTML のまま見せる（台本は動かさない。外部の画像は「表示する」を押したときだけ読み込む。リンクは行き先を確かめてからブラウザで開く。「文字で見る」でも見られる）。↑↓で前後のメール、Delete で削除。添付のクリップ・返信済みの矢印が件名の右に出る
 - **星**: メールの行の ☆ を押すと ★ になり、左の一番上の「星付き」にまとまる（サーバーの旗と同じなので、ほかのメーラーでも見える）
 - **操作**: メールの右クリックか、本文の上のボタンで、返信・全員に返信・転送・既読にする・未読にする・移動・削除。Ctrl を押しながら押すと、同じフォルダのメールをいくつも選べ、まとめて効く。メールをフォルダへドラッグしても移せる。削除はごみ箱へ移し、ごみ箱の中で削除すると確かめてから完全に消す。フォルダの右クリックで「すべて既読にする」、ごみ箱では「ごみ箱を空にする」
 - **添付**: 読む欄の添付の札の「開く」「保存」。プログラムなど開くと動く形のファイルは開かない（保存だけ）
@@ -240,7 +240,7 @@ COM のエクスプローラの「メール」のタブで、IMAP・SMTP のメ�
 
 - Windows 10 以降（x64 / ARM64）
 - .NET Framework 4.8
-- WebView2 ランタイム（AI の欄で使う。Windows 11 には入っている）
+- WebView2 ランタイム（AI の欄と、HTML のメールの表示で使う。Windows 11 には入っている）
 - 任意: Claude Code（AI の欄）、MinGit（変更の記録）、Excel（デスクトップ版。AI の欄で読み書きする）、Outlook（classic。AI の欄でメールを探す・読む・下書きを作る）
 
 ## ビルド
@@ -344,7 +344,7 @@ sample/                  動作確認用の文書
 |---|---|---|
 | [AvalonEdit](https://github.com/icsharpcode/AvalonEdit) | MIT | 編集面 |
 | [Markdig](https://github.com/xoofx/markdig) | BSD-2-Clause | Markdown の解析、WordPress へ送る HTML |
-| [WebView2](https://developer.microsoft.com/microsoft-edge/webview2/) | BSD-3-Clause（SDK） | AI の欄の端末の表示 |
+| [WebView2](https://developer.microsoft.com/microsoft-edge/webview2/) | BSD-3-Clause（SDK） | AI の欄の端末の表示・HTML のメールの表示 |
 | [xterm.js](https://github.com/xtermjs/xterm.js) | MIT | AI の欄の端末（`Tsuzuri/Terminal/LICENSE-xterm.txt`） |
 | [ConPTY](https://github.com/microsoft/terminal) | MIT | AI の欄の端末（`Tsuzuri/ConPty/LICENSE.txt`） |
 | [MailKit](https://github.com/jstedfast/MailKit)・[MimeKit](https://github.com/jstedfast/MimeKit) | MIT | 自前のメーラー（IMAP・メールの解析） |

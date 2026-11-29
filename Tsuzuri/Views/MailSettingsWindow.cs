@@ -41,6 +41,8 @@ namespace Tsuzuri.Views
             MinWidth = 640;
             MinHeight = 420;
             WindowStartupLocation = WindowStartupLocation.CenterOwner;
+            // タスクバーにボタンを出さない（ほかの尋ねる窓と同じ。2026-11-29。利用者の指摘。ボタンを出すと、隠している画面のボタンまでタスクバーに並んだ）
+            ShowInTaskbar = false;
             DarkUi.Prepare(this);
 
             // 下: やめる・保存

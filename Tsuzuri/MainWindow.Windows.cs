@@ -493,7 +493,20 @@ namespace Tsuzuri
                 var handle = new WindowInteropHelper(window).Handle;
                 int cloaked;
                 if (handle == IntPtr.Zero || DwmGetWindowAttribute(handle, DwmaCloaked, out cloaked, sizeof(int)) != 0) continue;
-                if (cloaked != 0) continue;
+                if (cloaked != 0)
+                {
+                    // 隠れていても、タスクバーのボタンだけ戻っていることがある（同じアプリの、タスクバーにボタンのある窓（メールを書く窓など）を出したとき。
+                    // 2026-11-29。利用者の指摘）。ボタンが有るかは分からないので、外し直す（無ければ何も起きない）
+                    try
+                    {
+                        Taskbar().DeleteTab(handle);
+                    }
+                    catch (Exception)
+                    {
+                        _taskbar = null;
+                    }
+                    continue;
+                }
                 window.SetCloaked(true);
                 lost++;
             }

@@ -45,6 +45,12 @@ namespace Tsuzuri
             public string KnownJson;
 
             /// <summary>
+            /// そのときのファイルの中身のハッシュ（KnownStamp と組。無ければ null）。更新時刻が同じでも中身が違えば、ほかで書き換わったとみなす
+            /// （2026-11-29 のレビュー。更新時刻が粗い場所・同じ時刻を付け直す道具では、時刻だけでは書き換えを見落とし、上書きした）。
+            /// </summary>
+            public string KnownHash;
+
+            /// <summary>
             /// ほかで書き換わったのに図エディタに読み込めなかった .json の更新時刻（無ければ MinValue）。ファイルがこのままの間は、図エディタの図で黙って上書きしない
             /// （AI に渡すための書き出しはしない。保存・保存せずに閉じるときは尋ねる。2026-11-27 のレビュー。前は「読んだ」ことにして、次の書き出しで古い図を書き戻した）。
             /// </summary>
@@ -121,6 +127,7 @@ namespace Tsuzuri
                 }
                 session.KnownStamp = session.OriginalStamp;
                 session.KnownJson = json;
+                session.KnownHash = HashOf(session.OriginalJson);
             }
             else
             {
@@ -226,15 +233,24 @@ namespace Tsuzuri
             {
                 if (session.IsNew)
                 {
-                    var any = false;
-                    foreach (var path in new[] { session.JsonPath, session.PngPath })
+                    // 消すのは、自分で書いたか図エディタに読み込んだ中身のままの図だけ（2026-11-29 のレビュー。前は同じ名前のファイルを確かめずに消し、
+                    // 図エディタが知らない中身（ほかで作った・読み込む前に書き換わった）まで消した）。知らない中身なら残して知らせる
+                    if (!File.Exists(session.JsonPath))
                     {
-                        if (!File.Exists(path)) continue;
-                        SafeFile.Delete(path);
-                        any = true;
+                        if (!session.Wrote || !File.Exists(session.PngPath)) return false;
+                        SafeFile.Delete(session.PngPath);   // 自分で書いた画像だけが残っている
+                        Status("保存しなかったので、AI に渡すために書いた図の画像を消しました: " + session.Stem);
+                        return true;
                     }
-                    if (any) Status("保存しなかったので、AI に渡すために書いた図を消しました: " + session.Stem);
-                    return any;
+                    if (!FileIsKnown(session))
+                    {
+                        Status("保存しなかった図のファイルが、図エディタの知らない中身に書き換わっていたので、消さずに残しました: " + session.JsonPath);
+                        return false;
+                    }
+                    SafeFile.Delete(session.JsonPath);
+                    if (File.Exists(session.PngPath)) SafeFile.Delete(session.PngPath);   // 画像は .json から Tsuzuri が作ったもの
+                    Status("保存しなかったので、AI に渡すために書いた図を消しました: " + session.Stem);
+                    return true;
                 }
 
                 if (!session.Wrote && LastWriteOf(session.JsonPath) == session.OriginalStamp) return false;   // 開いてから誰も書いていない
@@ -273,22 +289,31 @@ namespace Tsuzuri
             if (session == null) return false;
 
             var stamp = LastWriteOf(session.JsonPath);
-            if (stamp == session.KnownStamp || stamp == DateTime.MinValue) return false;   // 変わっていない・まだ無い（消えたなら、保存で書き直す）
+            if (stamp == DateTime.MinValue) return false;   // まだ無い（消えたなら、保存で書き直す）
             if (stamp == session.UnreadableStamp) return false;   // 読めないと分かっている書き換えのまま（知らせ直さない）
 
-            string json;
+            // 更新時刻が同じでも、中身を読んで比べる（図のファイルは小さい。2026-11-29 のレビュー）
+            byte[] bytes;
             try
             {
-                json = File.ReadAllText(session.JsonPath, Encoding.UTF8);
+                bytes = File.ReadAllBytes(session.JsonPath);
             }
             catch (Exception)
             {
                 return false;   // 書いている最中など。次のきっかけで見る
             }
+            var hash = HashOf(bytes);
+            if (hash == session.KnownHash)
+            {
+                session.KnownStamp = stamp;
+                return false;
+            }
+            var json = DecodeUtf8(bytes);
 
             if (json == session.KnownJson)
             {
                 session.KnownStamp = stamp;
+                session.KnownHash = hash;
                 return false;
             }
 
@@ -302,11 +327,40 @@ namespace Tsuzuri
                 return false;
             }
             session.KnownStamp = stamp;
+            session.KnownHash = hash;
             session.UnreadableStamp = DateTime.MinValue;
 
             session.KnownJson = session.View.CurrentJson();   // 図エディタの書き方にそろえる（同じ図を次の頼みで書き直さない。ファイルと比べるのは更新時刻で）
             Status("図のファイルがほかで（AI など）書き換わったので、図エディタに読み込みました。Ctrl+Z で読み込む前に戻せます: " + session.Stem);
             return true;
+        }
+
+        /// <summary>図のファイルが、最後に自分で書いた・読み込んだ中身のままか（更新時刻と中身の両方で見る）。</summary>
+        private static bool FileIsKnown(DrawingSession session)
+        {
+            if (session.KnownHash == null || session.KnownStamp == DateTime.MinValue) return false;
+            if (LastWriteOf(session.JsonPath) != session.KnownStamp) return false;
+            try
+            {
+                return HashOf(File.ReadAllBytes(session.JsonPath)) == session.KnownHash;
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
+
+        private static string HashOf(byte[] bytes)
+        {
+            using (var sha = System.Security.Cryptography.SHA256.Create())
+                return Convert.ToBase64String(sha.ComputeHash(bytes));
+        }
+
+        /// <summary>File.ReadAllText(path, UTF8) と同じ読み方（頭の BOM は外す）。</summary>
+        private static string DecodeUtf8(byte[] bytes)
+        {
+            using (var reader = new StreamReader(new MemoryStream(bytes), Encoding.UTF8, true))
+                return reader.ReadToEnd();
         }
 
         /// <summary>画像（.png）を開く前に戻す（無かったなら消す）。</summary>
@@ -343,7 +397,7 @@ namespace Tsuzuri
             if (DrawingFileUnreadable(session))
                 return "図のファイルはほかで書き換わっていて、図エディタに読み込めなかった（" + session.UnreadableReason + "）。図エディタに見えている図はファイルと違い、ファイルには書き戻していない（ファイルは書き換わったまま）。図を直す前に利用者に確かめる。";
             var json = session.View.CurrentJson();
-            if (json == session.KnownJson && File.Exists(session.JsonPath))   // ファイルと同じ
+            if (json == session.KnownJson && FileIsKnown(session))   // ファイルと同じ
             {
                 session.FileIsCurrent = true;
                 return null;
@@ -351,10 +405,12 @@ namespace Tsuzuri
 
             try
             {
-                WriteDrawingFile(session.JsonPath, new UTF8Encoding(false).GetBytes(json), false);
+                var bytes = new UTF8Encoding(false).GetBytes(json);
+                WriteDrawingFile(session.JsonPath, bytes, false);
                 session.Wrote = true;
                 session.KnownJson = json;
                 session.KnownStamp = LastWriteOf(session.JsonPath);
+                session.KnownHash = HashOf(bytes);
                 session.FileIsCurrent = true;
             }
             catch (Exception ex)

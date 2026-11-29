@@ -788,6 +788,12 @@ namespace Tsuzuri
 
             // 読み込んでいる間に画面を閉じたら、開かない（2026-11-02。前は閉じた画面で開き、消した一時フォルダを作り直していた）。
             if (!OpenWindows.Contains(this)) return;
+            // 読み込んでいる間に、ほかの画面が同じ記事を開いていたら、開かずにその画面を前に出す（2026-11-29 のレビュー。前は読み込む前にだけ見て、2つの画面で同時に読み込むと両方で開いた）
+            if (ShowHolderOfPost(site.Url, post.Id))
+            {
+                Status("この記事はほかの画面で開いています。#" + post.Id);
+                return;
+            }
 
             var link = new WordPressLink
             {

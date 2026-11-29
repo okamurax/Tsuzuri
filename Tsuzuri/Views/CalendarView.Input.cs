@@ -303,10 +303,12 @@ namespace Tsuzuri.Views
 
             var title = ScheduleFile.OneLine(_newBox.Text);
             var date = _newOn.Value;
+            // 予定のファイルを読めなければ、打った名前を残したまま待つ（TryRead が知らせる。2026-11-29 のレビュー。前は欄を捨ててから読み、読めないと名前が消えた）
+            if (title.Length > 0 && !Sync()) return;
             _newBox = null;
             _newOn = null;
 
-            if (title.Length > 0 && Sync())   // 足すのは、外で書き換わっていても読み直した中身に足せばよい
+            if (title.Length > 0)   // 足すのは、外で書き換わっていても読み直した中身に足せばよい
             {
                 _selected = _book.Add(date, date, title);
                 _selectedOriginal = null;

@@ -806,7 +806,10 @@ namespace Tsuzuri
             SafeFile.Retry(() => File.SetLastWriteTimeUtc(destination, File.GetLastWriteTimeUtc(source)));
         }
 
-        /// <summary>同じものとみなせるか。大きさと更新時刻で足りる。</summary>
+        /// <summary>
+        /// 同じものか。大きさと更新時刻が違えば違うもの。同じなら中身を比べる（2026-11-29 のレビュー。前は大きさと更新時刻だけで決め、
+        /// 時刻を残して写した別の中身のファイルを同じとみなし、取り込んだつもりの添付が古い中身を指した）。
+        /// </summary>
         private static bool SameContent(string a, string b)
         {
             try
@@ -814,13 +817,40 @@ namespace Tsuzuri
                 var left = new FileInfo(a);
                 var right = new FileInfo(b);
 
-                return left.Length == right.Length
-                    && left.LastWriteTimeUtc == right.LastWriteTimeUtc;
+                if (left.Length != right.Length || left.LastWriteTimeUtc != right.LastWriteTimeUtc) return false;
+                using (var first = new FileStream(a, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                using (var second = new FileStream(b, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                {
+                    var one = new byte[81920];
+                    var two = new byte[81920];
+                    while (true)
+                    {
+                        var n = ReadFull(first, one);
+                        var m = ReadFull(second, two);
+                        if (n != m) return false;
+                        if (n == 0) return true;
+                        for (var i = 0; i < n; i++)
+                            if (one[i] != two[i]) return false;
+                    }
+                }
             }
             catch (Exception)
             {
                 return false;
             }
+        }
+
+        /// <summary>buffer が埋まるか終わりまで読む（読めた数）。</summary>
+        private static int ReadFull(Stream stream, byte[] buffer)
+        {
+            var total = 0;
+            while (total < buffer.Length)
+            {
+                var n = stream.Read(buffer, total, buffer.Length - total);
+                if (n == 0) break;
+                total += n;
+            }
+            return total;
         }
 
         private static string UniqueName(string folder, string name)

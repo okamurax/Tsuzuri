@@ -464,6 +464,7 @@ namespace Tsuzuri.Views
         public bool CommitEdit()
         {
             CommitNew();
+            if (_newBox != null) return false;   // 予定のファイルを読めず、打った名前を足せていない（閉じない）
             if (!_editorOpen) return !_saveFailed || Save();   // 前の保存が失敗したままなら、もう一度保存できるまで閉じない
 
             var editing = _editing;

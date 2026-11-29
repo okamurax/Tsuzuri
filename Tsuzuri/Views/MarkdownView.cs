@@ -2524,7 +2524,11 @@ namespace Tsuzuri.Views
             path = ResolvePath(target);
             if (path == null) return null;
             stamp = StampOf(path);
-            if (stamp == DateTime.MinValue) return null;
+            if (stamp == DateTime.MinValue)
+            {
+                _images.Remove(path);   // 消えた画像は覚えておかない（2026-11-29 のレビュー。前はページを開いている間、消えた画像も持ち続けた）
+                return null;
+            }
             if (string.Equals(Path.GetExtension(path), ".svg", StringComparison.OrdinalIgnoreCase)) return null;
 
             CachedImage cached;

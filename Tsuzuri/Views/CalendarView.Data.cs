@@ -117,6 +117,25 @@ namespace Tsuzuri.Views
             }
         }
 
+        /// <summary>
+        /// 保存できなかった今の予定を、同期の外（%LOCALAPPDATA%\Tsuzuri\calendar-unsaved）に書く。書いた場所を返す（書けなければ null）。
+        /// 予定のファイルの場所には書かない（そこへの保存が失敗しているため）。
+        /// </summary>
+        private string KeepUnsaved()
+        {
+            try
+            {
+                var folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Tsuzuri", "calendar-unsaved");
+                var path = Path.Combine(folder, Path.GetFileNameWithoutExtension(_path) + "-" + DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture) + Path.GetExtension(_path));
+                SafeFile.WriteAllText(path, _book.Serialize(), new UTF8Encoding(false));
+                return path;
+            }
+            catch (Exception)
+            {
+                return null;
+            }
+        }
+
         // ---------------------------------------------------------------
         // 見張る（外で書き換わったら、すぐ出し直す。2026-11-21）
         // ---------------------------------------------------------------
@@ -291,7 +310,14 @@ namespace Tsuzuri.Views
             var before = _book.Items;
             var firstRead = _loadedText == null;
             var selectedKey = _selected != null ? ScheduleBook.KeyOf(_selected) : null;
-            if (_saveFailed) _status("予定のファイルが外で書き換わったので読み直しました（保存できていなかった分は、外の書き換えに置き換わりました）");
+            if (_saveFailed)
+            {
+                // 保存できていなかった分は、捨てずに手元の別のファイルに残す（2026-11-29 のレビュー。前は知らせるだけで、外の書き換えに置き換わり、戻せなかった）
+                var kept = KeepUnsaved();
+                _status(kept != null
+                    ? "予定のファイルが外で書き換わったので読み直しました。保存できていなかった分は、ここに残しました: " + kept
+                    : "予定のファイルが外で書き換わったので読み直しました（保存できていなかった分は、残せずに外の書き換えに置き換わりました）");
+            }
             _saveFailed = false;
             _book.Replace(text);   // 戻す記録は捨てる（外の書き換えを戻してしまわないため）
             _loadedText = text;

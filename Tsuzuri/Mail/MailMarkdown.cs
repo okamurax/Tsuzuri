@@ -233,7 +233,7 @@ namespace Tsuzuri.Mail
         /// <summary>リンクを字に置き換える。</summary>
         private static void Replace(LinkInline link, string text)
         {
-            link.ReplaceBy(new LiteralInline(text));
+            link.ReplaceBy(new LiteralInline(text), false);   // リンクの中の字（画像の説明・リンクの字）は写さない（写すと、置き換えた字の後ろに二重に出た）
         }
 
         /// <summary>メールの HTML の外枠（読みやすい既定の見た目。受け手のメーラーで消えても読めるよう、飾りは控えめに）。</summary>

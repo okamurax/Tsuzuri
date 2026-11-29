@@ -291,6 +291,7 @@ public static class Program
             Check("Markdown: 添付フォルダの中の画像だけを埋め込む", inline.Count == 1 && inline[0].Name == "図 1.png" && result.Html.Contains("cid:" + inline[0].ContentId), string.Join(",", result.Parts.Select(part => part.Name)));
             Check("Markdown: 添付フォルダの外の画像（../・絶対パス）は送らず、字にする", !result.Parts.Any(part => part.Bytes.Length == 1) && result.Skipped.Count == 2 && result.Html.Contains("[画像: 外]") && !result.Html.Contains("外.png\""), result.Html);
             Check("Markdown: 画像でないファイルへのリンクは添付にし、本文は名前の字", result.Parts.Any(part => !part.Inline && part.Name == "資料.pdf") && result.Html.Contains("（添付: 資料.pdf）") && !result.Html.Contains("href=\"資料.pdf\""), result.Html);
+            Check("Markdown: 字にしたリンクの中の字が二重にならない", result.Html.Contains("[画像: 外]<br") && result.Html.Contains("資料（添付: 資料.pdf）<br"), result.Html);
             Check("Markdown: HTML のタグは字のまま（台本を送らない）", !result.Html.Contains("<script>") && result.Html.Contains("&lt;script&gt;"), result.Html);
             Check("Markdown: http(s) の画像はそのまま", result.Html.Contains("src=\"https://example.com/a.png\""));
             Check("Markdown: 文字の部分は元の字", result.Text == markdown.Replace("\n", "\r\n"));

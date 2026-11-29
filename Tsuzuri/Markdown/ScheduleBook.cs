@@ -61,7 +61,7 @@ namespace Tsuzuri.Markdown
         /// <summary>予定を見分ける形（日・名前・結んだ見出し・メモ・通知・繰り返し）。読み直したあとに同じ予定を探す・増えた予定を探すのに使う。</summary>
         public static string KeyOf(ScheduleItem item)
         {
-            return item.Start.Ticks + "|" + item.End.Ticks + "|" + item.Title + "|" + item.LinkFile + "|" + item.LinkPage + "|" + item.LinkHeading + "|" + item.Memo
+            return item.Start.Ticks + "|" + item.End.Ticks + "|" + item.Title + "|" + item.LinkFile + "|" + item.LinkPage + "|" + item.LinkHeading + "|" + item.Mail + "|" + item.MailAccount + "|" + item.Memo
                    + "|" + (item.Notify.HasValue ? item.Notify.Value.Ticks.ToString(System.Globalization.CultureInfo.InvariantCulture) : string.Empty)
                    + "|" + item.Repeat + "|" + string.Join(",", item.Skips.Select(date => date.Ticks))
                    + "|" + string.Join(",", item.Moves.Select(pair => pair.Key.Ticks + ">" + pair.Value.Ticks));

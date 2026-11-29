@@ -131,6 +131,11 @@ internal static class Program
             item.LinkPage = Pick("", "p3", "p12");
             item.LinkHeading = Pick("見積", "a | b", "x --> y", " 前後に空白 ", "## h", "見出し -");
         }
+        if (Chance(20))
+        {
+            item.Mail = Pick("mail/20261126-101500-1a2b3c4d.eml", " mail/a b.eml ", "mail/x --> y.eml", "-->", "   ");   // メールの写し（2026-11-29）
+            if (Chance(70)) item.MailAccount = Pick("仕事", " a b ", "x --> y", "a | b", "   ");
+        }
         if (Chance(30)) item.Notify = new TimeSpan(_random.Next(24), _random.Next(60), Chance(10) ? _random.Next(60) : 0);   // 秒は書くときに捨てる
         if (Chance(45))
         {
@@ -170,6 +175,13 @@ internal static class Program
             if (expected.LinkFile.Length == 0) expected.LinkFile = expected.LinkPage = expected.LinkHeading = null;
         }
 
+        if (item.IsMail)
+        {
+            expected.Mail = Plain(item.Mail).Trim().Replace(" | ", " ｜ ");
+            expected.MailAccount = item.MailAccount == null || Plain(item.MailAccount).Trim().Length == 0 ? null : Plain(item.MailAccount).Trim();
+            if (expected.Mail.Length == 0) expected.Mail = expected.MailAccount = null;   // 空白だけなら書かない
+        }
+
         var writable = item.IsRepeat && System.Text.RegularExpressions.Regex.IsMatch(item.Repeat, @"^[A-Za-z0-9=;,\-]+$");
         if (!writable)
         {
@@ -189,14 +201,14 @@ internal static class Program
     private static string Show(ScheduleItem item)
     {
         return D(item.Start) + "〜" + D(item.End) + " [" + item.Title + "] memo[" + item.Memo.Replace("\n", "⏎") + "] link[" + item.LinkFile + "|" + item.LinkPage + "|" + item.LinkHeading
-               + "] notify[" + item.Notify + "] repeat[" + item.Repeat + "] skip[" + string.Join(",", item.Skips.Select(D)) + "] move[" + string.Join(",", item.Moves.Select(p => D(p.Key) + ">" + D(p.Value))) + "]";
+               + "] mail[" + item.Mail + "|" + item.MailAccount + "] notify[" + item.Notify + "] repeat[" + item.Repeat + "] skip[" + string.Join(",", item.Skips.Select(D)) + "] move[" + string.Join(",", item.Moves.Select(p => D(p.Key) + ">" + D(p.Value))) + "]";
     }
 
     private static bool Same(ScheduleItem a, ScheduleItem b)
     {
         return a.Start == b.Start && a.End == b.End && a.Title == b.Title && a.Memo == b.Memo
                && (a.LinkFile ?? "") == (b.LinkFile ?? "") && (a.IsLinked ? a.LinkPage == b.LinkPage && a.LinkHeading == b.LinkHeading : !b.IsLinked)
-               && a.Notify == b.Notify && (a.Repeat ?? "") == (b.Repeat ?? "") && a.Skips.SequenceEqual(b.Skips) && a.Moves.SequenceEqual(b.Moves);
+               && (a.Mail ?? "") == (b.Mail ?? "") && (a.MailAccount ?? "") == (b.MailAccount ?? "") && a.Notify == b.Notify && (a.Repeat ?? "") == (b.Repeat ?? "") && a.Skips.SequenceEqual(b.Skips) && a.Moves.SequenceEqual(b.Moves);
     }
 
     private static void RoundTrip(int round)

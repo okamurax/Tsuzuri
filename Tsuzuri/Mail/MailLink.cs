@@ -55,6 +55,9 @@ namespace Tsuzuri.Mail
         /// </summary>
         public Func<List<MailAccount>, MailDraft, MailComposeView> ComposeHost;
 
+        /// <summary>読む欄の「カレンダーに登録」で日を選んだ（2026-11-29。アカウントの名前・メール・日。MainWindow が写しを保存して予定に入れる）。</summary>
+        public event Action<string, MimeMessage, DateTime> CalendarRequested;
+
         public MailLink(Func<Window> owner)
         {
             _owner = owner;
@@ -737,6 +740,17 @@ namespace Tsuzuri.Mail
                                                                                       : command == "edit" ? EditDraft(mailAccount, message, folder, uid, validity)
                                                                                       : Reply(mailAccount, message, command == "replyAll", folder, uid, validity)));
                     return;
+                case "calendar":
+                    {
+                        DateTime date;
+                        if (!DateTime.TryParseExact(request.Target ?? string.Empty, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out date)) return;
+                        WithMessage(mailAccount, folder, uid, validity, message =>
+                        {
+                            var handler = CalendarRequested;
+                            if (handler != null) handler(mailAccount.Name, message, date);
+                        });
+                        return;
+                    }
                 case "seen":
                 case "unseen":
                     {
@@ -1098,6 +1112,24 @@ namespace Tsuzuri.Mail
         // ---------------------------------------------------------------
         // 書く・送る
         // ---------------------------------------------------------------
+
+        /// <summary>
+        /// カレンダーに登録したメールの写しから、返信・全員に返信・転送を書く（2026-11-29）。元のメールはサーバーで探さない（返信済みの印は付けない）。
+        /// 差出人のアカウントは、写しの宛先・CC に自分のアドレスがあるアカウント（無ければ初めのアカウント）。
+        /// </summary>
+        public void ComposeFromSaved(MimeMessage message, string command)
+        {
+            // メーラーをまだ一度も出していなければ、設定を読んでフォルダの一覧も読み始める（送信済み・下書きのフォルダを知るため）
+            Refresh(false);
+            if (_accounts == null || _accounts.Count == 0)
+            {
+                Tsuzuri.Views.Dialog.Show(Owner(), "メールのアカウントがありません（メーラーの「設定」で足してください）", "メール", MessageBoxButton.OK, MessageBoxImage.Information);
+                return;
+            }
+            var mine = message.To.Mailboxes.Concat(message.Cc.Mailboxes).Select(box => box.Address ?? string.Empty).ToList();
+            var account = _accounts.FirstOrDefault(item => mine.Any(address => string.Equals(address, item.Address, StringComparison.OrdinalIgnoreCase))) ?? _accounts[0];
+            Compose(command == "forward" ? Forward(account, message) : Reply(account, message, command == "replyAll", null, 0, 0));
+        }
 
         private void Compose(MailDraft draft)
         {

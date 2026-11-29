@@ -61,6 +61,12 @@ namespace Tsuzuri.Views
             CommitNew();
             Focus();
 
+            if (e.ClickCount == 2 && item.IsMail && OpenMail != null)
+            {
+                // メーラーから登録した予定は、メールの写しを開く（2026-11-29。利用者の判断。消すのは選んで Delete、日は帯をつかんで動かす）
+                OpenMail(item);
+                return;
+            }
             if (e.ClickCount == 2)
             {
                 // どの予定も欄を出す。見出しと結んだ予定は、名前の代わりにリンク先と「見出しへ飛ぶ」（2026-11-21。前は2度押すとすぐ飛び、消す入口が無かった）

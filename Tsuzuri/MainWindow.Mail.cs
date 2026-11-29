@@ -71,6 +71,7 @@ namespace Tsuzuri
 
             text.Append("Tsuzuri のメーラー: AI に渡すアカウントは ").Append(string.Join("・", allowed.Select(name => "「" + name + "」"))).Append("。");
             if (ComposeOpen) text.Append("メールを書く画面を出している（宛先・件名・本文は AI に渡していない）。");
+            if (SavedMailOpen) text.Append("カレンダーに登録したメールの写しを見る画面を出している（写しのファイルは「見えているもの」の段）。");
             var mail = Mail;
             if (mail == null)
             {

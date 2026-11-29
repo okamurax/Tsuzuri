@@ -83,6 +83,7 @@ namespace Tsuzuri
             _calendar = new CalendarView(ScheduleFilePath, Status, ScheduleHeadings, OpenScheduleLink,
                                          heights, delegate { WriteWeekHeights(heights); },
                                          _settings.CalendarRowHeight ?? 0, WriteRowHeight, SendScheduleToGoogle);
+            _calendar.OpenMail = OpenScheduleMail;   // メーラーから登録した予定を2度押したら、写しを見る画面（MainWindow.ScheduleMail.cs）
             if (_googleSending) _calendar.SetSendingToGoogle(true);
             CalendarHost.Child = _calendar;
             CalendarHost.Visibility = Visibility.Visible;
@@ -181,6 +182,16 @@ namespace Tsuzuri
                 {
                     text.Append(" ").Append(item.Title);
                     if (item.IsLinked) text.Append("（文書の見出しと結んだ予定: ").Append(item.LinkFile).Append(" の「").Append(item.LinkHeading).Append("」）");
+                    if (item.IsMail)
+                    {
+                        var copy = ScheduleMailPath(item);
+                        text.Append("（Tsuzuri のメーラーから登録したメールの予定。")
+                            .Append(copy == null ? "写しの場所が予定のファイルの添付フォルダの外を指していて開けない"
+                                    : AiGuard.IsGuarded(copy) ? "写しは AI に渡さない場所にあるので、場所は伏せた"
+                                    : !MailAccountForAi(item.MailAccount) ? "写しは AI に渡さないアカウントのメール（か、どのアカウントのメールか分からない）なので、場所は伏せた。予定の名前とメモ（件名・差出人）は予定として渡している"
+                                    : "写し: " + copy)
+                            .Append("）");
+                    }
                     text.Append(item.Memo.Trim().Length > 0 ? "（メモあり。保存先を読む）" : string.Empty).Append('\n');
                 }
             }

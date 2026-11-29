@@ -24,7 +24,7 @@ internal static class Program
         for (var i = 0; i < a.Count; i++)
         {
             if (a[i].Start != b[i].Start || a[i].End != b[i].End || a[i].Title != b[i].Title || a[i].Memo != b[i].Memo
-                || a[i].LinkFile != b[i].LinkFile || a[i].LinkPage != b[i].LinkPage || a[i].LinkHeading != b[i].LinkHeading
+                || a[i].LinkFile != b[i].LinkFile || a[i].LinkPage != b[i].LinkPage || a[i].LinkHeading != b[i].LinkHeading || a[i].Mail != b[i].Mail || a[i].MailAccount != b[i].MailAccount
                 || a[i].Repeat != b[i].Repeat || !a[i].Skips.SequenceEqual(b[i].Skips) || !a[i].Moves.SequenceEqual(b[i].Moves))
             {
                 Console.WriteLine("  違い " + i + ": [" + a[i].Title + "|" + a[i].Memo + "] [" + b[i].Title + "|" + b[i].Memo + "]");
@@ -140,6 +140,7 @@ internal static class Program
                                Moves = new SortedDictionary<DateTime, DateTime> { { D(2026, 12, 8), D(2026, 12, 9) } }, Memo = "<!-- repeat: FREQ=DAILY -->" },
             new ScheduleItem { Start = D(2026, 12, 10), End = D(2026, 12, 11), Title = "月の締め", Repeat = "FREQ=MONTHLY;BYDAY=2TH",
                                LinkFile = @"D:\a.md", LinkPage = "p1", LinkHeading = "締め" },
+            new ScheduleItem { Start = D(2026, 12, 12), End = D(2026, 12, 12), Title = "お見積もりのお願い", Mail = "mail/20261126-101500-1a2b3c4d.eml", MailAccount = "仕事", Memo = "<!-- mail: x.eml -->" },
         };
         var text = ScheduleFile.Serialize(items);
         var back = ScheduleFile.Parse(text);
@@ -157,6 +158,12 @@ internal static class Program
         var root = back.FirstOrDefault(item => item.Title == "本体の見出し");
         Check(root != null && root.IsLinked && root.LinkPage == "", "ルートのページの見出しの場所");
         Check(!back[0].IsLinked, "直接打った予定に見出しの場所が付いた");
+        Check(text.Contains("## 2026-12-12 お見積もりのお願い\n<!-- mail: mail/20261126-101500-1a2b3c4d.eml | 仕事 -->\n"), "メールの写しの行");
+        var noAccount = ScheduleFile.Parse("## 2026-01-01 x\n<!-- mail: mail/a.eml -->\n")[0];
+        Check(noAccount.Mail == "mail/a.eml" && noAccount.MailAccount == null, "アカウントの無い mail の行");
+        var mailed = back.First(item => item.Title == "お見積もりのお願い");
+        Check(mailed.IsMail && mailed.Memo == "<!-- mail: x.eml -->" && !back[0].IsMail, "メールの写しの行と、メモの中の mail の形の行");
+        Check(ScheduleFile.Parse("## 2026-01-01 x\n<!-- notify: 9:00 -->\n<!-- mail: mail/a.eml -->\n")[0].Mail == "mail/a.eml", "mail の行は notify のあとでも読む");
 
         // 崩れた行・手で書いた形
         var hand = "# 予定\nメモの前の行\n## 2026-11-03 祝日\n## 2026-11-05 ~ 2026-11-07 研修\n本文\n## 2026-11-09〜2026-11-08 逆\n## 2026-13-01 月が無い\n## 見出しだけ\n";

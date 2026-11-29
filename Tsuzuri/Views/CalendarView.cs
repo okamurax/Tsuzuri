@@ -74,6 +74,8 @@ namespace Tsuzuri.Views
         private readonly Action<string> _status;
         private readonly Func<string, HashSet<string>> _headingsOf;
         private readonly Action<ScheduleItem> _openLink;
+        /// <summary>メーラーから登録した予定（メールの写し）を開く（2026-11-29。MainWindow が写しを見る画面を出す）。</summary>
+        public Action<ScheduleItem> OpenMail;
 
         // 高さを広げた週（週の始まりの日 → 高さ）。持ち主は MainWindow（app.json に覚える）。変えたら _weekHeightsChanged
         private readonly Dictionary<DateTime, double> _weekHeights;
@@ -893,6 +895,14 @@ namespace Tsuzuri.Views
                     FontSize = 11,
                     Foreground = found ? Resource("AccentText") : SundayText,
                 });
+            // メーラーから登録した予定は頭にメールの印（2026-11-29）
+            if (item.IsMail)
+                text.Inlines.Add(new System.Windows.Documents.Run("\uE715\u00A0")
+                {
+                    FontFamily = IconFont,
+                    FontSize = 11,
+                    Foreground = Resource("AccentText"),
+                });
             // 通知のある予定は頭にベル（2026-11-21）
             if (item.Notify.HasValue)
                 text.Inlines.Add(new System.Windows.Documents.Run("\uEA8F\u00A0")
@@ -1011,6 +1021,7 @@ namespace Tsuzuri.Views
                 tip += "\n" + (found ? "見出し: " : "見出しが見つかりません（名前を変えた・消した）: ")
                        + Path.GetFileName(item.LinkFile) + " > " + item.LinkHeading
                        + (found ? "\n2度押すと、リンク先・見出しへ飛ぶ・削除の欄" : "\n直すときは、この予定を消してアウトラインからドラッグし直す");
+            if (item.IsMail) tip += "\nメーラーから登録したメール（写し）。2度押すと、写しを開く（返信・転送もできる）。消すときは選んで Delete";
             var memo = item.Memo.Trim();
             if (memo.Length > 0) tip += "\n\n" + (memo.Length > 600 ? memo.Substring(0, 600) + "…" : memo);
             return tip;

@@ -35,6 +35,22 @@ namespace Tsuzuri.Markdown
         }
 
         /// <summary>
+        /// メーラーから登録した予定なら、そのメールの写し（.eml）の、予定のファイルの添付フォルダからの相対の場所（「mail/…」。2026-11-29。SPEC 22章）。無ければ null。
+        /// 写しは登録したときのもので、サーバーのメールとは結ばない（サーバーで消えても動いても、写しを開く。利用者の判断）。
+        /// </summary>
+        public string Mail;
+
+        /// <summary>
+        /// そのメールのメーラーのアカウントの名前（登録したとき。2026-11-29）。AI に渡すかを、そのアカウントの「AI に渡す」で決めるため（無い・分からなければ渡さない）。
+        /// </summary>
+        public string MailAccount;
+
+        public bool IsMail
+        {
+            get { return !string.IsNullOrEmpty(Mail); }
+        }
+
+        /// <summary>
         /// 繰り返しの決まり（RRULE。ScheduleRepeat。2026-11-21）。繰り返さなければ null。Start が1回目、End - Start が1回の長さ。
         /// </summary>
         public string Repeat;
@@ -61,7 +77,7 @@ namespace Tsuzuri.Markdown
             return new ScheduleItem
             {
                 Start = Start, End = End, Title = Title, Memo = Memo,
-                LinkFile = LinkFile, LinkPage = LinkPage, LinkHeading = LinkHeading,
+                LinkFile = LinkFile, LinkPage = LinkPage, LinkHeading = LinkHeading, Mail = Mail, MailAccount = MailAccount,
                 Notify = Notify, Repeat = Repeat, Skips = new List<DateTime>(Skips), Moves = new SortedDictionary<DateTime, DateTime>(Moves),
             };
         }
@@ -90,12 +106,15 @@ namespace Tsuzuri.Markdown
     ///   &lt;!-- link: D:\案件\見積.md | p3 | 見積の作成 --&gt;   ← アウトラインの見出しから登録した予定（見出しのすぐ下の行）
     ///   &lt;!-- notify: 10:00 --&gt;                              ← 通知の時刻（2026-11-21）
     ///
+    ///   ## 2026-11-27 お見積もりのお願い
+    ///   &lt;!-- mail: mail/20261126-101500-1a2b3c4d.eml | 仕事 --&gt;  ← メーラーから登録した予定（メールの写し。予定のファイルの添付フォルダからの場所と、メーラーのアカウントの名前。2026-11-29）
+    ///
     ///   ## 2026-11-24 10:00 定例
     ///   &lt;!-- repeat: FREQ=WEEKLY;BYDAY=TU --&gt;              ← 繰り返し（RRULE。ScheduleRepeat。2026-11-21）
     ///   &lt;!-- skip: 2026-12-29 2027-01-05 --&gt;               ← 消した回
     ///   &lt;!-- move: 2026-12-08&gt;2026-12-09 --&gt;              ← 動かした回（元の日&gt;動かした先）
     ///
-    /// 見出しのすぐ下の link・notify・repeat・skip・move の行（どの順でもよい。書くときはこの順）は予定の中身で、メモではない。
+    /// 見出しのすぐ下の link・mail・notify・repeat・skip・move の行（どの順でもよい。書くときはこの順）は予定の中身で、メモではない。
     ///
     /// 予定1つが見出し1つ。見出しは「日付（〜終わりの日）」と名前。最初の予定より前の行は読み飛ばし、書くときは決まった頭を付ける。
     /// メモの中の「## 」で始まる行は、書くときに頭に \ を付け、読むときに外す（予定の見出しと見分けるため。\ が付いた行も1つ足して1つ外す）。
@@ -113,6 +132,9 @@ namespace Tsuzuri.Markdown
 
         // アウトラインの見出しから登録した予定の、見出しの場所（予定の見出しのすぐ下の行）。ファイル | ページ | 見出しの文字
         private static readonly Regex LinkRe = new Regex(@"^<!-- link: (.+?) \| (.*?) \| (.*) -->$", RegexOptions.Compiled);
+
+        // メーラーから登録した予定の、メールの写しの場所（見出しのすぐ下の行。2026-11-29）
+        private static readonly Regex MailRe = new Regex(@"^<!-- mail: (.+?)(?: \| (.*))? -->$", RegexOptions.Compiled);
 
         // 通知の時刻（見出しのすぐ下の行。2026-11-21）。0:00〜23:59
         private static readonly Regex NotifyRe = new Regex(@"^<!-- notify: ([0-9]{1,2}):([0-9]{2}) -->$", RegexOptions.Compiled);
@@ -176,6 +198,12 @@ namespace Tsuzuri.Markdown
                 item.LinkFile = match.Groups[1].Value;
                 item.LinkPage = match.Groups[2].Value;
                 item.LinkHeading = match.Groups[3].Value;
+                return true;
+            }
+            if (!item.IsMail && (match = MailRe.Match(line)).Success && match.Groups[1].Value.Trim().Length > 0)
+            {
+                item.Mail = match.Groups[1].Value.Trim();
+                item.MailAccount = match.Groups[2].Success && match.Groups[2].Value.Trim().Length > 0 ? match.Groups[2].Value.Trim() : null;
                 return true;
             }
             if (!item.Notify.HasValue && (match = NotifyRe.Match(line)).Success)
@@ -252,6 +280,9 @@ namespace Tsuzuri.Markdown
                 if (item.IsLinked)
                     text.Append("<!-- link: ").Append(Plain(item.LinkFile)).Append(" | ").Append(Plain(item.LinkPage))
                         .Append(" | ").Append(Plain(item.LinkHeading)).Append(" -->\n");
+                if (item.IsMail && Plain(item.Mail).Trim().Length > 0)
+                    text.Append("<!-- mail: ").Append(Plain(item.Mail).Trim().Replace(" | ", " ｜ "))
+                        .Append(string.IsNullOrEmpty(item.MailAccount) || Plain(item.MailAccount).Trim().Length == 0 ? string.Empty : " | " + Plain(item.MailAccount).Trim()).Append(" -->\n");
                 if (item.Notify.HasValue && item.Notify.Value >= TimeSpan.Zero && item.Notify.Value < TimeSpan.FromDays(1))
                     text.Append("<!-- notify: ").Append(NotifyText(item.Notify.Value)).Append(" -->\n");
                 if (item.IsRepeat && RepeatRe.IsMatch("<!-- repeat: " + item.Repeat + " -->"))

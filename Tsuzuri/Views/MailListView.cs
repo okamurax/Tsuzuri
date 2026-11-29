@@ -52,7 +52,7 @@ namespace Tsuzuri.Views
     /// </summary>
     public sealed class MailRequest
     {
-        /// <summary>"reply"・"replyAll"・"forward"・"seen"・"unseen"・"flag"・"unflag"（星）・"delete"・"edit"・"move"。</summary>
+        /// <summary>"reply"・"replyAll"・"forward"・"seen"・"unseen"・"flag"・"unflag"（星）・"delete"・"edit"・"move"・"calendar"（Target に日。yyyy-MM-dd）。</summary>
         public string Command;
         public string Account;
         public string Folder;
@@ -825,6 +825,32 @@ namespace Tsuzuri.Views
             return move;
         }
 
+        /// <summary>「カレンダーに登録」: ボタンの下に小さなカレンダーを出し、日を選んだら頼む（選ばずに外を押したらやめる）。</summary>
+        private void PickCalendarDate(Button anchor, string account, string folder, uint uid, uint validity)
+        {
+            var picker = new System.Windows.Controls.Calendar { SelectionMode = CalendarSelectionMode.SingleDate, DisplayDate = DateTime.Today, IsTodayHighlighted = true };
+            var panel = new StackPanel();
+            panel.Children.Add(new TextBlock { Text = "登録する日を選ぶ（メールの写しを保存して、その日の予定にする）", Foreground = Brush("TextMuted"), FontSize = 12, Margin = new Thickness(2, 0, 2, 6), TextWrapping = TextWrapping.Wrap, MaxWidth = 240 });
+            panel.Children.Add(picker);
+            var popup = new System.Windows.Controls.Primitives.Popup
+            {
+                PlacementTarget = anchor,
+                Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom,
+                StaysOpen = false,
+                AllowsTransparency = true,
+                Child = new Border { Background = Brush("SidebarBackground"), BorderBrush = Brush("BorderBrushSoft"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(6), Padding = new Thickness(10), Child = panel },
+            };
+            picker.SelectedDatesChanged += delegate
+            {
+                if (!picker.SelectedDate.HasValue) return;
+                var date = picker.SelectedDate.Value;
+                Mouse.Capture(null);   // Calendar は日を押した間マウスをつかむので、離してから閉じる
+                popup.IsOpen = false;
+                Command("calendar", account, folder, uid, validity, date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), false);
+            };
+            popup.IsOpen = true;
+        }
+
         private void Command(string command, string account, string folder, uint uid, uint validity, string target, bool useSelection)
         {
             var handler = MailCommand;
@@ -878,6 +904,10 @@ namespace Tsuzuri.Views
             bar.Children.Add(ActionButton("", "返信", () => Command("reply", account, folder, uid, body.Validity, null, false)));
             bar.Children.Add(ActionButton("", "全員に返信", () => Command("replyAll", account, folder, uid, body.Validity, null, false)));
             bar.Children.Add(ActionButton("", "転送", () => Command("forward", account, folder, uid, body.Validity, null, false)));
+            // カレンダーに登録（2026-11-29。利用者の希望）: 小さなカレンダーで日を選ぶと、写しを保存して予定に入れる（MainWindow）
+            var calendarButton = ActionButton("\uE787", "カレンダーに登録", null);
+            calendarButton.Click += delegate { PickCalendarDate(calendarButton, account, folder, uid, body.Validity); };
+            bar.Children.Add(calendarButton);
             bar.Children.Add(ActionButton("", "未読にする", () => Command("unseen", account, folder, uid, body.Validity, null, false)));
             if (_states.Any(entry => entry.Account.Name == account))
             {

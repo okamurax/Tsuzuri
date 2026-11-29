@@ -95,6 +95,12 @@ namespace Tsuzuri
         private void OpenDrawingEditor(string folder, string stem, string json, bool isNew, MarkdownView target)
         {
             if (DrawingBusy()) return;
+            if (_savedMail != null)
+            {
+                // メールの写しを見る画面（2026-11-29）の下に隠れて見えないので出さない
+                Status("メールの写しを見ている間は、図エディタを出せません。「閉じる」で閉じてから出してください");
+                return;
+            }
 
             var session = new DrawingSession { Folder = folder, Stem = stem, IsNew = isNew, Target = target };
             var other = OpenWindows.FirstOrDefault(window => window != this && window._drawing != null && SamePath(window._drawing.JsonPath, session.JsonPath));

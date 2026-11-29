@@ -54,9 +54,17 @@ namespace Tsuzuri
         /// <summary>書く画面を出している間、カレンダー・ランチャー・COM のエクスプローラ・メーラーを出さない（下に隠れて見えなくなるため）。出さないなら知らせて true。</summary>
         private bool ComposeBlocks()
         {
-            if (_compose == null) return false;
-            Status("メールを書いている間は出せません。送るか「閉じる」で書く画面を閉じてから出してください");
-            return true;
+            if (_compose != null)
+            {
+                Status("メールを書いている間は出せません。送るか「閉じる」で書く画面を閉じてから出してください");
+                return true;
+            }
+            if (_savedMail != null)
+            {
+                Status("カレンダーに登録したメールの写しを見ている間は出せません。「閉じる」で閉じてから出してください");
+                return true;
+            }
+            return false;
         }
 
         /// <summary>書く画面を出す（MailLink.ComposeHost）。出せなければ知らせて null。</summary>
@@ -69,6 +77,7 @@ namespace Tsuzuri
                 return null;
             }
             if (DrawingBusy()) return null;
+            if (_savedMail != null) EndSavedMail(_savedMail, false);   // 写しを見る画面と同じ場所に出すので、先に閉じる
             if (_calendar != null && !CloseCalendar()) return null;
             CloseLauncher();
             HideComExplorer();
@@ -126,6 +135,7 @@ namespace Tsuzuri
             view.Closed += delegate { EndCompose(session); };
             _compose = session;
             view.IsOpen = true;
+            HideMailUnderOverlay(true);
             MailComposeHost.Child = view;
             MailComposeHost.Visibility = Visibility.Visible;
             PaintSideTabs();
@@ -154,11 +164,21 @@ namespace Tsuzuri
             _compose = null;
             MailComposeHost.Child = null;
             MailComposeHost.Visibility = Visibility.Collapsed;
+            HideMailUnderOverlay(false);
             PaintSideTabs();
             DeleteComposeFolder(session.Root);
             if (!hadFocus) return;
             if (MailOpen) Keyboard.Focus(MailHost);
             else if (Active != null) Active.TextArea.Focus();
+        }
+
+        /// <summary>
+        /// 書く画面・写しを見る画面の下に隠れたメーラーの中身を隠す・戻す（2026-11-29）。読む欄の HTML（WebView2）は別の窓なので、
+        /// 隠さないと上に重ねた画面を突き抜けて見える。メーラーを出しているか（MailOpen）は変えない（閉じると戻る）。
+        /// </summary>
+        private void HideMailUnderOverlay(bool hide)
+        {
+            if (Mail != null) Mail.View.Visibility = hide ? Visibility.Hidden : Visibility.Visible;
         }
 
         /// <summary>作業用のフォルダを消す（消せなくても止めない。次に消せるとは限らないが、中は書きかけの写しだけ）。</summary>

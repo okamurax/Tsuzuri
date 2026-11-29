@@ -1090,7 +1090,7 @@ namespace Tsuzuri.Views
         }
 
         /// <summary>操作のボタン（アイコンと字）。</summary>
-        private static Button ActionButton(string glyph, string text, System.Action click)
+        internal static Button ActionButton(string glyph, string text, System.Action click)
         {
             var panel = new StackPanel { Orientation = Orientation.Horizontal };
             panel.Children.Add(new TextBlock { Text = glyph, FontFamily = Icons, FontSize = 13, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 0) });

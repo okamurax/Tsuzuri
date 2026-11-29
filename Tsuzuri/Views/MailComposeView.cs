@@ -177,14 +177,20 @@ namespace Tsuzuri.Views
                 var handler = DrawingRequested;
                 if (handler != null) handler(this);
             };
-            var close = new Button { Content = "閉じる" };
+            var close = new Button { Content = "閉じる", VerticalAlignment = VerticalAlignment.Center };
             close.Click += delegate { RequestClose(); };
             _send.Click += delegate { Request(SendRequested); };
             _save.Click += delegate { Request(SaveRequested); };
-            // 「送る」だけ青くする（Enter で送らないよう、IsDefault にはしない）
-            _send.Background = DarkUi.Res("AccentBrush");
-            _send.BorderBrush = DarkUi.Res("AccentBrush");
-            _send.Foreground = Brushes.White;
+            // 本体の画面の中なので、本体のボタンの形（ToolButton）にそろえる。「送る」だけ青い AccentButton（Enter で送らないよう、IsDefault にはしない）
+            var tool = Application.Current != null ? Application.Current.TryFindResource("ToolButton") as Style : null;
+            var accent = Application.Current != null ? Application.Current.TryFindResource("AccentButton") as Style : null;
+            foreach (var button in new[] { _attach, _drawing, close, _save })
+            {
+                if (tool != null) button.Style = tool;
+                button.Padding = new Thickness(12, 5, 12, 5);
+            }
+            if (accent != null) _send.Style = accent;
+            _send.Padding = new Thickness(16, 5, 16, 5);
             _send.FontWeight = FontWeights.SemiBold;
             var buttons = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
             buttons.Children.Add(close);

@@ -11,7 +11,7 @@ namespace Tsuzuri.Views
     /// <summary>
     /// カレンダーに登録したメールの写しを見る画面（2026-11-29。SPEC 22・23章。利用者の判断）。メールを書く画面と同じ場所（アウトラインと本文を覆う）に、同じ形で出す。
     /// 見ているのはサーバーのメールではなく、登録したときに保存した写し（.eml）。上に件名・差出人・宛先・CC・日時・添付（保存）、真ん中に本文（HTML のメールは HTML で）、
-    /// 下の帯に「返信」「全員に返信」「転送」と「閉じる」。返信・転送は写しから書く画面を開く（送るのはサーバーに頼らないので、写しからでもできる）。
+    /// 上の段に「返信」「全員に返信」「転送」（読む欄と同じ形のボタン）と、題の右に「閉じる」。返信・転送は写しから書く画面を開く（送るのはサーバーに頼らないので、写しからでもできる）。
     /// </summary>
     public sealed class MailSavedView : DockPanel
     {
@@ -36,24 +36,46 @@ namespace Tsuzuri.Views
             Background = DarkUi.Res("PageBackground");
             LastChildFill = true;
 
+            // 上の段: 題と、右に「閉じる」
+            var title = new DockPanel { LastChildFill = true };
+            var close = MailListView.ActionButton("\uE711", "閉じる", () => { var handler = CloseRequested; if (handler != null) handler(); });
+            close.Margin = new Thickness(0);
+            close.VerticalAlignment = VerticalAlignment.Center;
+            DockPanel.SetDock(close, Dock.Right);
+            title.Children.Add(close);
+            title.Children.Add(new TextBlock
+            {
+                Text = "カレンダーに登録したメール（登録したときの写し。サーバーのメールではない）",
+                FontSize = 13,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = DarkUi.Res("SidebarTextActive"),
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(14, 0, 0, 0),
+                TextTrimming = TextTrimming.CharacterEllipsis,
+            });
             var top = new Border
             {
                 Height = 36,
                 Background = DarkUi.Res("SidebarBackground"),
                 BorderBrush = DarkUi.Res("BorderBrushSoft"),
                 BorderThickness = new Thickness(0, 0, 0, 1),
-                Child = new TextBlock
-                {
-                    Text = "カレンダーに登録したメール（登録したときの写し。サーバーのメールではない）",
-                    FontSize = 13,
-                    FontWeight = FontWeights.SemiBold,
-                    Foreground = DarkUi.Res("SidebarTextActive"),
-                    VerticalAlignment = VerticalAlignment.Center,
-                    Margin = new Thickness(14, 0, 0, 0),
-                },
+                Padding = new Thickness(0, 0, 8, 0),
+                Child = title,
             };
             DockPanel.SetDock(top, Dock.Top);
             Children.Add(top);
+
+            // 操作の段（読む欄と同じ形のボタン。2026-11-29 の利用者の指摘。前は下の帯の飾りの無いボタンだった）
+            var actions = new DockPanel { Margin = new Thickness(16, 10, 16, 4), LastChildFill = true };
+            var buttons = new StackPanel { Orientation = Orientation.Horizontal };
+            buttons.Children.Add(MailListView.ActionButton("\uE97A", "返信", () => { var handler = ReplyRequested; if (handler != null) handler(false); }));
+            buttons.Children.Add(MailListView.ActionButton("\uEE35", "全員に返信", () => { var handler = ReplyRequested; if (handler != null) handler(true); }));
+            buttons.Children.Add(MailListView.ActionButton("\uE72D", "転送", () => { var handler = ForwardRequested; if (handler != null) handler(); }));
+            DockPanel.SetDock(buttons, Dock.Left);
+            actions.Children.Add(buttons);
+            actions.Children.Add(_status);
+            DockPanel.SetDock(actions, Dock.Top);
+            Children.Add(actions);
 
             // 見出しの欄（書く画面と同じく、枠のない欄を細い線で区切って並べる。選んで写せる）
             var head = new StackPanel();
@@ -81,29 +103,6 @@ namespace Tsuzuri.Views
             DockPanel.SetDock(head, Dock.Top);
             Children.Add(head);
 
-            // 下の帯
-            var left = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-            left.Children.Add(FootButton("返信", delegate { var handler = ReplyRequested; if (handler != null) handler(false); }));
-            left.Children.Add(FootButton("全員に返信", delegate { var handler = ReplyRequested; if (handler != null) handler(true); }));
-            left.Children.Add(FootButton("転送", delegate { var handler = ForwardRequested; if (handler != null) handler(); }));
-            var close = new Button { Content = "閉じる", VerticalAlignment = VerticalAlignment.Center };
-            close.Click += delegate { var handler = CloseRequested; if (handler != null) handler(); };
-            var bar = new DockPanel();
-            DockPanel.SetDock(left, Dock.Left);
-            DockPanel.SetDock(close, Dock.Right);
-            bar.Children.Add(left);
-            bar.Children.Add(close);
-            bar.Children.Add(_status);
-            var foot = new Border
-            {
-                Background = DarkUi.Res("SidebarBackground"),
-                BorderBrush = DarkUi.Res("BorderBrushSoft"),
-                BorderThickness = new Thickness(0, 1, 0, 0),
-                Padding = new Thickness(12, 8, 12, 8),
-                Child = bar,
-            };
-            DockPanel.SetDock(foot, Dock.Bottom);
-            Children.Add(foot);
             Children.Add(_body);
             ShowBody();
         }
@@ -194,13 +193,6 @@ namespace Tsuzuri.Views
         public void Note(string text)
         {
             _status.Text = text;
-        }
-
-        private static Button FootButton(string text, RoutedEventHandler click)
-        {
-            var button = new Button { Content = text, Margin = new Thickness(0, 0, 6, 0), VerticalAlignment = VerticalAlignment.Center };
-            button.Click += click;
-            return button;
         }
 
         private static TextBlock Label(string text)

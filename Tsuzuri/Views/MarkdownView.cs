@@ -2571,7 +2571,12 @@ namespace Tsuzuri.Views
             {
                 // 長く使っていないものから捨てる（また要れば読み直す）
                 foreach (var key in _images.OrderBy(pair => pair.Value.Used).Take(_images.Count - MaxCachedImages).Select(pair => pair.Key).ToList())
+                {
                     _images.Remove(key);
+                    // 確かめた結果も同じ画像を持っているので、一緒に捨てる（2026-11-29 の3回目のレビュー。前は確かめた結果が持ち続け、上限が効かなかった）。また描くときに読み直す
+                    foreach (var check in _imageChecks.Where(pair => pair.Value.Image != null && string.Equals(pair.Value.Path, key, StringComparison.OrdinalIgnoreCase)).Select(pair => pair.Key).ToList())
+                        _imageChecks.Remove(check);
+                }
             }
             return image;
         }

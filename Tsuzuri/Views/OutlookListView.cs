@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -854,6 +855,28 @@ namespace Tsuzuri.Views
                     _mails.Children.Clear();
                     _shown.Clear();
                     _mailRows.Clear();
+                }
+                // 読み直した一覧（いつも頭から読む）に無いメールの行は外す（2026-11-29 のレビュー。前は先頭が同じだと、消えたメールの行が残った）
+                if (!Bookmarks && !page.Loading && page.Problem == null)
+                {
+                    var keep = new HashSet<string>(StringComparer.Ordinal);
+                    foreach (var mail in page.Mails) keep.Add(MailKey(mail.Folder, mail.EntryId));
+                    foreach (var pair in _mailRows.Where(pair => !keep.Contains(pair.Key)).ToList())
+                    {
+                        var row = pair.Value;
+                        _mails.Children.Remove(row);
+                        _owner._rows.RemoveAll(item => ReferenceEquals(item.Value, row));
+                        _owner._stars.RemoveAll(star => ReferenceEquals(star.Item3, row));
+                        _mailRows.Remove(pair.Key);
+                        _shown.Remove(pair.Key.Substring(pair.Key.IndexOf('\u0001') + 1));
+                        if (pair.Key == _owner._bodyKey && _owner._bodyPanel != null && ReferenceEquals(_owner._bodyPanel.Parent, _mails))
+                        {
+                            _mails.Children.Remove(_owner._bodyPanel);   // 消えたメールの本文も閉じる
+                            _owner._bodyPanel = null;
+                            Tall(false);
+                        }
+                    }
+                    if (page.Mails.Count == 0) _first = null;
                 }
                 if (page.Mails.Count > 0) _first = page.Mails[0].EntryId;
                 foreach (var mail in page.Mails)

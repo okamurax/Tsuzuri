@@ -414,13 +414,34 @@ namespace Tsuzuri.Views
         public void ReloadIfChanged()
         {
             if (string.IsNullOrEmpty(_folder) || _cancelRename != null || _searchBox.Text.Trim().Length > 0) return;
-            if (!Directory.Exists(_folder)) return;
+            if (!Directory.Exists(_folder))
+            {
+                // 消えた・名前が変わったなら、古い一覧を残さず「開けませんでした」を出す（2026-11-29 のレビュー）。
+                // 共有フォルダがつながっていないだけ（根も見えない）なら、つながるまで今の一覧のまま待つ
+                if (_shownListing == null || !RootReachable(_folder)) return;
+                Reload();
+                return;
+            }
             if (ListingOf(_folder) == _shownListing)
             {
                 RefreshGit();   // 名前が同じでも、中身が変わって git の状態は変わりうる（Claude がファイルを書き換えたとき）
                 return;
             }
             Reload();
+        }
+
+        /// <summary>そのフォルダのドライブ・共有の根が見えるか。</summary>
+        private static bool RootReachable(string folder)
+        {
+            try
+            {
+                var root = Path.GetPathRoot(folder);
+                return !string.IsNullOrEmpty(root) && Directory.Exists(root);
+            }
+            catch (Exception)
+            {
+                return false;
+            }
         }
 
         private void Reload()
@@ -496,6 +517,7 @@ namespace Tsuzuri.Views
             catch (Exception ex)
             {
                 AddNote("開けませんでした: " + ex.Message);
+                _shownListing = null;   // また開けるようになったら、見張りで読み直す
                 return;
             }
 

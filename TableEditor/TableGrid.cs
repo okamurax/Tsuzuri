@@ -436,7 +436,9 @@ namespace TableEditor
             _vertical.Value = Math.Min(_topRow, _vertical.Maximum);
 
             _horizontal.Minimum = 0;
-            _horizontal.Maximum = Math.Max(0, _data.ColumnCount - VisibleColumns);
+            // 見えている列の数は左の列から数えるので、細い列の所まで送ると減って、今の位置より小さくなることがある。今の位置までは送れることにする
+            // （2026-11-29 のレビュー。前はつまみだけが戻り、見えている列とずれた）
+            _horizontal.Maximum = Math.Max(Math.Max(0, _data.ColumnCount - VisibleColumns), _leftColumn);
             _horizontal.ViewportSize = VisibleColumns;
             _horizontal.LargeChange = VisibleColumns;
             _horizontal.Value = Math.Min(_leftColumn, _horizontal.Maximum);

@@ -295,7 +295,8 @@ namespace Tsuzuri.Views
         /// <returns>読み直した・読み直す要が無かったら true。打っている最中などで待つなら false（見張りが少し後にまた呼ぶ）。</returns>
         public bool ReloadIfChanged()
         {
-            if (Stamp() == _loadedStamp && _loadedText != null) return true;
+            // 更新時刻が同じでも中身を読んで比べる（2026-11-29 のレビュー。更新時刻が秒単位の場所では、同じ秒の書き換えを出さなかった）。
+            // 呼ばれるのは、見張りの知らせ・2 秒ごとの見回りで時刻が変わったとき・Claude が書いたあと・窓に戻ったときだけ（予定のファイルは小さい）
             if (Busy) return false;
 
             string text;

@@ -754,6 +754,9 @@ namespace Tsuzuri
         // 開く・新しく作る
         // ---------------------------------------------------------------
 
+        /// <summary>この画面で記事を読み込むたびに増やす番号（読み終わったときに、最後の頼みかを見る）。</summary>
+        private int _wordPressLoad;
+
         /// <summary>記事を読み込んで開く。タイトルは1行目の見出し（# タイトル）にする。</summary>
         private async void OpenWordPressPost(WordPressSite site, int id)
         {
@@ -765,6 +768,8 @@ namespace Tsuzuri
         {
             // ほかの画面で開いている記事は読み込まず、その画面を前に出す（2026-10-31。同じ記事を2か所で直して食い違わないように）。
             if (ShowHolderOfPost(site.Url, id)) return;
+            // この画面で後から別の記事を頼んだら、前の頼みの結果は開かない（2026-11-29 のレビュー。A→B と選んで B→A の順に読み終わると、A が B を押し退けた）
+            var ticket = ++_wordPressLoad;
 
             Status("WordPress から読み込んでいます… #" + id);
 
@@ -778,6 +783,7 @@ namespace Tsuzuri
             catch (Exception ex)
             {
                 if (!OpenWindows.Contains(this)) return;   // 読み込んでいる間に画面を閉じた
+                if (ticket != _wordPressLoad) return;   // 後から別の記事を頼んだ（その結果を待つ）
 
                 ShowBeforeAsking();
                 Tsuzuri.Views.Dialog.Show(this, "WordPress から読み込めませんでした。" + Environment.NewLine + ex.Message, "WordPress",
@@ -788,6 +794,7 @@ namespace Tsuzuri
 
             // 読み込んでいる間に画面を閉じたら、開かない（2026-11-02。前は閉じた画面で開き、消した一時フォルダを作り直していた）。
             if (!OpenWindows.Contains(this)) return;
+            if (ticket != _wordPressLoad) return;   // 後から別の記事を頼んだ
             // 読み込んでいる間に、ほかの画面が同じ記事を開いていたら、開かずにその画面を前に出す（2026-11-29 のレビュー。前は読み込む前にだけ見て、2つの画面で同時に読み込むと両方で開いた）
             if (ShowHolderOfPost(site.Url, post.Id))
             {

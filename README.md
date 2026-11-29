@@ -258,6 +258,13 @@ Mac では、XAML を除いた C# のコンパイルだけを `bash tools/check-
 `wordpress.json` は exe の隣のものを使います（引数で渡すこともできます）。
 
 `git config core.hooksPath tools/git-hooks` をしておくと、`Tsuzuri/WordPress/` を変えたコミットの前に、これを自動で回し、通らなければコミットを止めます。
+同じフックは、自前のメーラー（`Tsuzuri/Mail/`・`SafeFile.cs`）を変えたコミットでは `tools/mail-check.sh` を、ページの読み書き（`PageDocument.cs`・`TableModel.cs`・`MainWindow.Pages.cs`）を変えたコミットでは `tools/page-fuzz.sh` を回します。
+
+### メーラーを変えるとき
+
+`bash tools/mail-check.sh` で、本体の `MailClient`・`MailStore`・`MailCounts`・`SafeFile` をそのまま、偽の IMAP・SMTP のサーバーと本物の MailKit で動かし、
+頼んだメールだけを消す・移すか（UIDPLUS・MOVE の無いサーバーでも、ほかのメーラーが削除の印を付けたメールを消さないか）、番号の振り直し（UIDVALIDITY）のあとに別のメールを扱わないか、未読の数が前後しないか、送れたかどうかを言い違えないかなどを確かめます（数秒。本物のサーバーにはつながない）。
+`Tsuzuri/Mail/` を変えたら回してください。不具合やレビューで見つかった場面は、直す前にここへ足して NG になるのを確かめてから直します。
 
 ### 解析を変えるとき
 

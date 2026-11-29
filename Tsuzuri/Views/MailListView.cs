@@ -105,6 +105,8 @@ namespace Tsuzuri.Views
 
         /// <summary>読み直してほしい（パスワードの入れ直しの知らせなどから）。</summary>
         public event Action RefreshRequested;
+        /// <summary>仕切りを動かし終えた（フォルダの列の幅, 一覧の列の幅）。MainWindow が app.json に覚える（2026-11-29）。</summary>
+        public event Action<double, double> ColumnsChanged;
         /// <summary>「新規作成」を押した。</summary>
         public event Action ComposeRequested;
         /// <summary>「設定」を押した・設定が無い知らせを押した（設定の窓を開く）。</summary>
@@ -245,8 +247,15 @@ namespace Tsuzuri.Views
             _columns.Children.Add(right);
 
             // 列の幅を変える仕切り（線の上の見えない取っ手）
-            _columns.Children.Add(Splitter(0));
-            _columns.Children.Add(Splitter(1));
+            foreach (var splitter in new[] { Splitter(0), Splitter(1) })
+            {
+                splitter.DragCompleted += delegate
+                {
+                    var handler = ColumnsChanged;
+                    if (handler != null) handler(_columns.ColumnDefinitions[0].ActualWidth, _columns.ColumnDefinitions[1].ActualWidth);
+                };
+                _columns.Children.Add(splitter);
+            }
             Children.Add(_columns);
             ShowReaderEmpty("メールを選ぶと、ここに本文が出ます");
         }
@@ -267,6 +276,13 @@ namespace Tsuzuri.Views
             if (style != null) button.Style = style;
             button.Click += delegate { click(); };
             return button;
+        }
+
+        /// <summary>覚えていた列の幅に戻す（0 なら標準のまま）。読む欄は残りを取る。</summary>
+        public void SetColumns(double folder, double list)
+        {
+            if (folder > 0) _columns.ColumnDefinitions[0].Width = new GridLength(folder);
+            if (list > 0) _columns.ColumnDefinitions[1].Width = new GridLength(list);
         }
 
         private static GridSplitter Splitter(int column)

@@ -42,6 +42,14 @@ namespace Tsuzuri
         [DataMember(Name = "aiShellSplit", EmitDefaultValue = false)]
         public double AiShellSplit { get; set; }
 
+        /// <summary>自前のメーラーのフォルダの列の幅（2026-11-29。SPEC 23章）。0 なら未保存で標準（230）。</summary>
+        [DataMember(Name = "mailFolderWidth", EmitDefaultValue = false)]
+        public double MailFolderWidth { get; set; }
+
+        /// <summary>自前のメーラーのメールの一覧の列の幅（2026-11-29）。0 なら未保存で標準（380）。読む欄が残りを取る。</summary>
+        [DataMember(Name = "mailListWidth", EmitDefaultValue = false)]
+        public double MailListWidth { get; set; }
+
         /// <summary>カレンダーの予定の保存先（2026-11-20。SPEC 22章）。空なら app.json の隣の schedule.md。%USERPROFILE% などの環境変数を使える。</summary>
         [DataMember(Name = "scheduleFile", EmitDefaultValue = false)]
         public string ScheduleFile { get; set; }
@@ -163,6 +171,8 @@ namespace Tsuzuri
             if (FilerWidth < 180 || FilerWidth > 2000) FilerWidth = 300;
             if (AiWidth < 200 || AiWidth > 4000) AiWidth = 560;
             if (!(SearchResultHeight >= 40 && SearchResultHeight <= 4000)) SearchResultHeight = 132;   // NaN もここで直す
+            if (!(MailFolderWidth >= 150 && MailFolderWidth <= 4000)) MailFolderWidth = 0;   // NaN・壊れた値は未保存に戻す
+            if (!(MailListWidth >= 240 && MailListWidth <= 4000)) MailListWidth = 0;
             if (!(AiShellSplit >= 0.15 && AiShellSplit <= 0.85)) AiShellSplit = 0.6;   // NaN もここで直す
 
             // 壊れた値や小さすぎる大きさは「未保存」に戻す。最小サイズ（640×400）を下回るものは使わない。

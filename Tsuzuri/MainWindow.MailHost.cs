@@ -63,6 +63,14 @@ namespace Tsuzuri
         {
             if (Mail != null) return;
             Mail = new Tsuzuri.Mail.MailLink(() => this);
+            // 列の幅は app.json に覚え、次に出したとき・次の起動で戻す（2026-11-29。全部の画面で共有）
+            Mail.View.SetColumns(_settings.MailFolderWidth, _settings.MailListWidth);
+            Mail.View.ColumnsChanged += (folder, list) =>
+            {
+                _settings.MailFolderWidth = Math.Floor(folder);
+                _settings.MailListWidth = Math.Floor(list);
+                _settings.Save();
+            };
             var head = Mail.View.DetachHead();
             var bar = new DockPanel { LastChildFill = true };
             DockPanel.SetDock(head, Dock.Right);

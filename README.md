@@ -271,8 +271,8 @@ Mac では、XAML を除いた C# のコンパイルだけを `bash tools/check-
 
 `bash tools/page-fuzz.sh` で、形の崩れた文書（閉じていないコードブロック・壊れた区切り・行き先の無いリンク・列のそろわない表など）でも、
 保存して開き直す・サブページを作成して解除する・孤立ページを探す・表エディタで書き戻すなどで本文が壊れないかを確かめます。
-`bash tools/page-fuzz.sh demo` で、名前を付けた例だけを出します。まだ直していない壊れが残っているので、今は NG で終わります（TODO.md）。
-`PageDocument.cs`・`TableModel.cs`・`MainWindow.Pages.cs` の作成と解除を変えたら回してください。作成と解除は `tools/page-fuzz/Program.cs` に写してあるので、そちらも合わせます。
+`bash tools/page-fuzz.sh demo` で、名前を付けた例だけを出します。壊れが1つでもあれば NG で終わります（直せないものは known として数えるだけ。TODO.md）。
+`PageDocument.cs`・`TableModel.cs`・`MainWindow.Pages.cs` の作成と解除を変えたら回してください（コミットの前のフックも回します）。作成と解除は `tools/page-fuzz/Program.cs` に写してあるので、そちらも合わせます。
 
 `bash tools/ai-guard.sh` で、AI に渡さない場所（目印 `.tsuzuri-no-ai`）の下を Claude が読み書きしようとしたら断り、ほかは通すかを確かめます。`Tsuzuri/Markdown/AiGuard.cs` を変えたら回してください。
 

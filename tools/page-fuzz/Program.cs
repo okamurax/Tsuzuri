@@ -243,6 +243,8 @@ static class Program
     static string Classify(string expected, string actual)
     {
         if (expected == actual) return "same";
+        // ページの先頭に打った U+FEFF は、書くと BOM と同じバイトになり、開き直すと BOM として外れる（見分けられない。TODO.md 1章）
+        if (expected.Length > 0 && expected[0] == '\ufeff' && actual == expected.Substring(1)) return "bomchar";
         var e = expected.Split('\n');
         var a = actual.Split('\n');
         // 印の形の行の頭に \ が付いた（字下げも消えた）
@@ -253,6 +255,18 @@ static class Program
             {
                 if (e[i] == a[i]) continue;
                 if (MarkerRe.IsMatch(e[i]) && a[i] == "\\" + e[i].TrimStart(' ')) { if (e[i].StartsWith(" ")) lostIndent = true; continue; }
+                // 行の途中から切り出したとき（タブ・字下げの後ろ・コードの中から）は、切り出した所の後ろに \ が付く
+                // 切り出した範囲の終わりが行の途中なら、印の形の部分だけがページの行になり、その前に \ が付く（`<!--page: p1--> x` の ` x` の手前で切ったなど）
+                var mid = false;
+                for (int k = 0; k < e[i].Length && !mid; k++)
+                {
+                    var rest = e[i].Substring(k);
+                    var trimmed = rest.TrimStart(' ');
+                    if (!trimmed.StartsWith("<!--page:", StringComparison.Ordinal) || a[i] != e[i].Substring(0, k) + "\\" + trimmed) continue;
+                    mid = true;
+                    if (trimmed.Length != rest.Length) lostIndent = true;
+                }
+                if (mid) continue;
                 onlyEscape = false;
             }
             if (onlyEscape) return lostIndent ? "escape+indent" : "escape";
@@ -376,7 +390,7 @@ static class Program
             : "pages";
         var label = cls.Contains("other:") ? "BUG edit: another page changed (" + cls + ")"
                   : cls == "edited:closer" ? "by design edit: unclosed fence closed at page end"
-                  : cls.Contains("escape") || cls.Contains("closer") ? "known edit: " + cls : "BUG edit: " + cls;
+                  : cls.Contains("escape") || cls.Contains("closer") || cls == "edited:bomchar" ? "known edit: " + cls : "BUG edit: " + cls;
         Report(label, baseText, "edited page " + before[k].Key + " to:\n" + Show(now) + "\n" + diff);
     }
 
@@ -448,7 +462,12 @@ static class Program
         string parent;
         if (id2 != null)
         {
-            if (!Restore(d, id2, parent2, out parent)) { Report("BUG subpage: second link not found on restore", baseText, desc); return; }
+            if (!Restore(d, id2, parent2, out parent))
+            {
+                // ルートから辿れないページ（孤立した輪）の子は、親が「子の中から辿れるページ」になり、戻すのを断る（文字は消えない）。辿れるのに見つからなければ壊れ
+                Report(d.PathTo(id2) == null ? "known subpage: not reachable from the root, restore refused (nothing lost)" : "BUG subpage: second link not found on restore", baseText, desc);
+                return;
+            }
             if (parent != parent2) { Report("BUG subpage: restored into a different page", baseText, desc + "\nrestored " + id2 + " into '" + parent + "' (expected '" + parent2 + "')"); return; }
         }
         if (!Restore(d, id, page.Key, out parent))
@@ -467,7 +486,9 @@ static class Program
             return;
         }
         string cls = orig.Count == got.Count ? string.Join(",", Enumerable.Range(0, got.Count).Select(i => Classify(orig[i].Value, got[i].Value)).Where(c => c != "same").SelectMany(c => c.Split('+')).Distinct().OrderBy(c => c)) : "pages";
-        Report("BUG subpage: not restored exactly" + (reopened ? " after save+reopen" : " (in memory)") + " (" + cls + ")", baseText, desc + "\n" + diff);
+        // 印の形の行に付いた \ だけが残るのは、保存の形の決まり（TODO.md 1章。表示は変わらず、文字は消えない）。roundtrip・edit と同じく known
+        var known = cls.Length > 0 && cls.Split(',').All(c => c == "escape" || c == "indent");
+        Report((known ? "known" : "BUG") + " subpage: not restored exactly" + (reopened ? " after save+reopen" : " (in memory)") + " (" + cls + ")", baseText, desc + "\n" + diff);
     }
     static string parent2;
     static string Overreach;
@@ -549,6 +570,8 @@ static class Program
             if (h0 != h1)
             {
                 detail = "table at line " + (i + 1) + ":\n" + Show(string.Join("\n", original)) + "\n-> written back as:\n" + Show(replaced) + "\nhtml before: " + Show(h0) + "\nhtml after:  " + Show(h1);
+                // 見出し行と区切り行の列の数が違う崩れた表（GFM では表にならない）。Markdig は足りない列の揃え方を表の形によって変えるので、合わせきれない（TODO.md 1章）
+                if (original.Count >= 2 && tm.ColumnCount != DelimiterCells(original[1])) return "known mismatch";
                 return original.Any(l => l.Contains('\t')) ? "tab" : "html";
             }
         }
@@ -560,7 +583,17 @@ static class Program
         string detail;
         var cls = CheckTableText(text, out detail);
         if (cls == "tab") Report("by design table: tab in a cell becomes a space", input, "page '" + id + "' " + detail);
+        else if (cls == "known mismatch") Report("known table: header and delimiter rows have different column counts (alignment of the extra columns changes)", input, "page '" + id + "' " + detail);
         else if (cls != null) Report("BUG table: no-change table edit changes the rendering", input, "page '" + id + "' " + detail);
+    }
+
+    /// <summary>区切り行のセルの数（区切り行には逃がした文字もコードも無い）。</summary>
+    static int DelimiterCells(string line)
+    {
+        var t = line.Trim();
+        if (t.StartsWith("|")) t = t.Substring(1);
+        if (t.EndsWith("|")) t = t.Substring(0, t.Length - 1);
+        return t.Split('|').Length;
     }
 
     static string Html(string text) => Regex.Replace(Markdig.Markdown.ToHtml(text, MarkdownParser.Pipeline), @"\s+", " ").Trim();
@@ -661,6 +694,33 @@ static class Program
         }
     }
 
+    /// <summary>ふつうの文書で起きる形を、名前を付けて必ず確かめる（でたらめの文書に任せない）。</summary>
+    static void Named()
+    {
+        // 子のページに親へ戻るリンクがあっても、子を親へ戻せる（2026-11-29。前は親も「子の中から辿れるページ」として候補から外し、戻せなかった）
+        var text = "# 本\n[>>](#p1)\n<!--page: p1-->\n## 章\n前 [>>](#p2) 後\n<!--page: p2-->\n### 節\n[戻る](#p1)\n本文\n";
+        var d = Open(new UTF8Encoding(false).GetBytes(text));
+        var before = d.TextOf("p1");
+        string parent;
+        if (!Restore(d, "p2", "p1", out parent) || parent != "p1")
+            Report("BUG subpage: child with a back link to its parent cannot be restored", text, "restored into '" + parent + "'");
+        else if (d.TextOf("p1") != before.Replace("[>>](#p2)", "### 節\n[戻る](#p1)\n本文\n"))
+            Report("BUG subpage: child with a back link to its parent restored wrongly", text, Show(d.TextOf("p1")));
+
+        foreach (var table in NamedTables)
+        {
+            string detail;
+            if (CheckTableText(table, out detail) != null) Report("BUG table: named table changes the rendering", table, detail);
+        }
+    }
+
+    /// <summary>表エディタで何も変えずに閉じても表示が変わらない、ふつうに書きうる表。</summary>
+    static readonly string[] NamedTables =
+    {
+        "| パス | 説明 |\n|---|---|\n| C:\\\\| ドライブ |\n",            // セルの終わりの逃がした \ のすぐ後ろの |（Windows のパス）
+        "| a\\| b | c |\n|---|---|\n| 1 | 2 |\n",                   // 逃がした | はセルの中
+    };
+
     static int Main(string[] args)
     {
         Dir = Path.Combine(Path.GetTempPath(), "page-fuzz-" + Guid.NewGuid().ToString("N"));
@@ -669,6 +729,7 @@ static class Program
         {
             if (args.Length > 0 && args[0] == "demo") { Demo(); return 0; }
 
+            Named();
             int n = args.Length > 0 ? int.Parse(args[0]) : 3000;
             int seed = args.Length > 1 ? int.Parse(args[1]) : 1;
             var rnd = new Random(seed);

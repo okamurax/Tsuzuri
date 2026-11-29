@@ -296,6 +296,15 @@ namespace Tsuzuri.Markdown
                     continue;
                 }
 
+                // \\ は逃がした \ （次の | は区切り）。Markdig と同じ読み方（2026-11-29。tools/page-fuzz の BUG table。
+                // 前は `a\\| b` の \| をセルの中の | と読んで列が1つ減り、何も変えずに閉じても表の列の揃えが変わった）
+                if (ch == '\\' && i + 1 < text.Length && text[i + 1] == '\\')
+                {
+                    cell.Append(ch).Append(text[i + 1]);
+                    i++;
+                    continue;
+                }
+
                 if (ch == '\\' && i + 1 < text.Length && text[i + 1] == '|')
                 {
                     cell.Append('|');

@@ -526,85 +526,62 @@ namespace Tsuzuri.Markdown
         /// </summary>
         public int LinesBefore(string id)
         {
-            if (string.IsNullOrEmpty(id)) return Contains(id) ? 0 : -1;
-
-            var marker = "<!--page: " + id + "-->";
-            var lines = Serialize().Replace("\r\n", "\n").Split('\n');
-
-            for (var i = 0; i < lines.Length; i++)
-            {
-                if (lines[i] == marker) return i + 1;
-            }
-
-            return -1;
+            int first, last;
+            bool toEnd;
+            return LineRangeOf(id, out first, out last, out toEnd) ? first - 1 : -1;
         }
 
         /// <summary>
         /// 書き出したときに、このページの中身がファイルの何行目から何行目までか（1 始まり。印の行は含めない。2026-11-01）。
         /// 終わりは次の印の行の手前、最後のページならファイルの末尾。toEnd は最後のページか。ページが無ければ false。
+        /// 書き出す形（Serialize）から数える: ページの中身は行の数を変えずに書き、2つ目からのページの前に印の行を1行置く。
+        /// 書いた文字から印の形の行を探すと、コードの中の印の形の行・使えない Id の印の形の行（`<!--page: p1.x-->`）でも区切りと見なし、
+        /// 範囲が途中で切れた・ほかの行を指した（2026-11-29。tools/page-fuzz の BUG lines。前は書いた文字を頭から見ていた）。
         /// </summary>
-        private static bool IsMarkerLine(string text, int position, int length)
-        {
-            const string head = "<!--page: ";
-            return length >= head.Length + 3
-                   && string.CompareOrdinal(text, position, head, 0, head.Length) == 0
-                   && string.CompareOrdinal(text, position + length - 3, "-->", 0, 3) == 0;
-        }
-
         public bool LineRangeOf(string id, out int first, out int last, out bool toEnd)
         {
             first = last = 0;
             toEnd = false;
 
-            if (string.IsNullOrEmpty(id) && !Contains(id)) return false;
-
+            var key = id ?? RootId;
             if (_plain)
             {
                 // テキストファイルはページに分けない（印の形の行も本文）。全部がルート
-                if (!string.IsNullOrEmpty(id)) return false;
-                var whole = Serialize();
-                var count = 1;
-                foreach (var c in whole) if (c == '\n') count++;
+                if (!string.IsNullOrEmpty(key) || _pages.Count == 0) return false;
                 first = 1;
-                last = count;
+                last = LineCount(_pages[0].Text);
                 toEnd = true;
                 return true;
             }
 
-            // 行に分けた配列を作らずに、頭から数える（2026-11-15。数万行の文書で、話しかけるたびに数万本の文字列を作っていた）
-            var text = Serialize();
-            var marker = string.IsNullOrEmpty(id) ? null : "<!--page: " + id + "-->";
-            var start = marker == null ? 0 : -1;   // 中身の1行目の、0 始まりの位置
-            var number = 0;
-            var position = 0;
-            while (true)
+            var before = 0;   // このページより前の行の数（印の行を含む）
+            for (var i = 0; i < _pages.Count; i++)
             {
-                var newline = text.IndexOf('\n', position);
-                var length = (newline < 0 ? text.Length : newline) - position;
-                if (newline >= 0 && length > 0 && text[position + length - 1] == '\r') length--;
-
-                if (start < 0)
+                if (i > 0) before++;   // 印の行
+                var count = LineCount(_pages[i].Text);
+                if (string.Equals(_pages[i].Id, key, StringComparison.Ordinal))
                 {
-                    if (length == marker.Length && string.CompareOrdinal(text, position, marker, 0, length) == 0) start = number + 1;
-                }
-                else if (number >= start && IsMarkerLine(text, position, length))
-                {
-                    first = start + 1;
-                    last = Math.Max(first, number);
-                    toEnd = false;
+                    first = before + 1;
+                    last = before + count;
+                    toEnd = i == _pages.Count - 1;
                     return true;
                 }
-
-                if (newline < 0) break;
-                position = newline + 1;
-                number++;
+                before += count;
             }
+            return false;
+        }
 
-            if (start < 0) return false;
-            first = start + 1;
-            last = Math.Max(first, number + 1);
-            toEnd = true;
-            return true;
+        /// <summary>行の数（CRLF・CR・LF のどれも1つの改行。Serialize と同じ数え方。空でも1行）。</summary>
+        private static int LineCount(string text)
+        {
+            var count = 1;
+            if (text == null) return count;
+            for (var i = 0; i < text.Length; i++)
+            {
+                if (text[i] == '\n') count++;
+                else if (text[i] == '\r' && (i + 1 >= text.Length || text[i + 1] != '\n')) count++;
+            }
+            return count;
         }
 
         // =====================================================================
@@ -717,13 +694,17 @@ namespace Tsuzuri.Markdown
             // 自分の中の「↑」のようなリンクを親と取り違えると、本文を自分の中に戻してから自分を消し、
             // 中身が丸ごと失われる。子の「戻る」リンクを取ると、本文が孫に入って孤立する。
             var excluded = Descendants(id);
+            // ただし、ルートからこのページまでの連鎖の上のページ（親・祖先）は外さない。子に親へ戻るリンク（[戻る](#親)）があると、
+            // 親も「中から辿れるページ」になり、本当の親を外して戻せなかった（2026-11-29。tools/page-fuzz の BUG subpage: second link not found）
+            var chain = PathTo(id);
+            if (chain != null)
+                for (var i = 0; i < chain.Count - 1; i++) excluded.Remove(chain[i]);
             excluded.Add(id);
 
             // 探す順: スタックの左隣 → ルートからの連鎖の上の親 → ほかのページを並び順に。
             var order = new List<string>();
             if (preferred != null) order.Add(preferred);
 
-            var chain = PathTo(id);
             if (chain != null && chain.Count >= 2) order.Add(chain[chain.Count - 2]);
 
             foreach (var page in _pages) order.Add(page.Id);

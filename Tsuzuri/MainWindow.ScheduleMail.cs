@@ -24,6 +24,8 @@ namespace Tsuzuri
             public MailSavedView View;
             /// <summary>出す前にカレンダーを出していた（閉じたら戻す）。</summary>
             public bool FromCalendar;
+            /// <summary>開いた予定（「カレンダーから外す」で消す）。</summary>
+            public ScheduleItem Item;
             /// <summary>そのメールのメーラーのアカウントの名前（登録したとき。無ければ null）。AI に渡すかを決める。</summary>
             public string Account;
         }
@@ -146,8 +148,15 @@ namespace Tsuzuri
             HideComExplorer();
 
             var view = new MailSavedView(message, path);
-            var session = new SavedMailSession { View = view, FromCalendar = fromCalendar, Account = item.MailAccount };
+            var session = new SavedMailSession { View = view, FromCalendar = fromCalendar, Account = item.MailAccount, Item = item };
             view.CloseRequested += delegate { EndSavedMail(session, true); };
+            view.RemoveRequested += delegate
+            {
+                // カレンダーに戻ってから消す（消したことと Ctrl+Z で戻せることが、カレンダーの知らせに出る）
+                EndSavedMail(session, false);
+                if (_calendar == null) ToggleCalendar();
+                if (_calendar != null) _calendar.DeleteMail(session.Item);
+            };
             view.ReplyRequested += all =>
             {
                 EndSavedMail(session, false);

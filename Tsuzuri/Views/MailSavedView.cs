@@ -28,6 +28,8 @@ namespace Tsuzuri.Views
         public event Action<bool> ReplyRequested;
         public event Action ForwardRequested;
         public event Action CloseRequested;
+        /// <summary>「カレンダーから外す」を押した。</summary>
+        public event Action RemoveRequested;
 
         public MailSavedView(MimeMessage message, string path)
         {
@@ -71,6 +73,10 @@ namespace Tsuzuri.Views
             buttons.Children.Add(MailListView.ActionButton("\uE97A", "返信", () => { var handler = ReplyRequested; if (handler != null) handler(false); }));
             buttons.Children.Add(MailListView.ActionButton("\uEE35", "全員に返信", () => { var handler = ReplyRequested; if (handler != null) handler(true); }));
             buttons.Children.Add(MailListView.ActionButton("\uE72D", "転送", () => { var handler = ForwardRequested; if (handler != null) handler(); }));
+            // カレンダーから外す（2026-11-29。利用者の指摘。帯を2度押すとこの画面が出るので、ほかの予定の欄の「削除」に当たる入口が無かった）
+            var remove = MailListView.ActionButton("\uE74D", "カレンダーから外す", () => { var handler = RemoveRequested; if (handler != null) handler(); });
+            remove.ToolTip = "この予定をカレンダーから消して、カレンダーに戻る（Ctrl+Z で戻せる。写しのファイルは残す）";
+            buttons.Children.Add(remove);
             DockPanel.SetDock(buttons, Dock.Left);
             actions.Children.Add(buttons);
             actions.Children.Add(_status);

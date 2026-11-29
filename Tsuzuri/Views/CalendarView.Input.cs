@@ -470,6 +470,13 @@ namespace Tsuzuri.Views
                 : "予定を消しました（Ctrl+Z で戻せます）: " + target.Title);
         }
 
+        /// <summary>メーラーから登録した予定を消す（2026-11-29。写しを見る画面の「カレンダーから外す」。Ctrl+Z で戻せる）。</summary>
+        public void DeleteMail(ScheduleItem item)
+        {
+            if (item == null) return;
+            Delete(item, null);
+        }
+
         private void Undo()
         {
             if (_book.UndoCount == 0)

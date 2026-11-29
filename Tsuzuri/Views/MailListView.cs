@@ -960,6 +960,8 @@ namespace Tsuzuri.Views
                 _reader.Content = root;
                 return;
             }
+            // 「HTML で見る」は、HTML のときの「文字で見る」と同じ所（本文の上の段の右）に出す（2026-11-29。利用者の指摘。前は見出しの中の左に出ていた）
+            UIElement backRow = null;
             if (body.Html != null && _asText.Contains(body.Key) && !_htmlFailed)
             {
                 var back = Link("HTML で見る", () =>
@@ -969,14 +971,15 @@ namespace Tsuzuri.Views
                     ShowReader(body);
                 });
                 back.FontSize = 12;
-                back.Margin = new Thickness(0, 10, 0, 0);
-                head.Children.Add(back);
+                back.HorizontalAlignment = HorizontalAlignment.Right;
+                backRow = new Border { Margin = new Thickness(24, 0, 24, 8), Child = back };
             }
 
             // 件名・差出人・宛先・添付・本文を、まとめて1つのスクロールにする（宛先や添付が多いと、上の部分だけで欄を使い切り、本文や添付の下に届かなかった。2026-11-28 のレビュー）。
             // 操作の段だけは上に残す
             var flow = new StackPanel();
             flow.Children.Add(head);
+            if (backRow != null) flow.Children.Add(backRow);
             flow.Children.Add(new Border { Height = 1, Background = Brush("BorderBrushSoft"), Margin = new Thickness(24, 0, 24, 0) });
             var text = body.Text ?? string.Empty;
             if (text.Length > 60000) text = text.Substring(0, 60000) + "\n…（続きは手元の .txt・.eml で）";

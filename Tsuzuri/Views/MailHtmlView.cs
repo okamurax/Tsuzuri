@@ -34,6 +34,11 @@ namespace Tsuzuri.Views
         public MailHtmlView()
         {
             Background = System.Windows.Media.Brushes.White;
+            // 読む欄いっぱいに広げず、見出しと同じ左右の余白を取り、下も空けて細い枠で囲む（2026-11-29。利用者の指摘。端まで白い HTML が来て、余白が無く見えた）。
+            // 角は丸めない（WebView2 は別の窓なので、WPF の角丸では切り取れない）
+            Margin = new Thickness(24, 0, 24, 18);
+            BorderBrush = MailListView.Brush("BorderBrushSoft");
+            BorderThickness = new Thickness(1);
             Child = _web;
             Loaded += delegate { Initialize(); };
         }

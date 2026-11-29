@@ -70,6 +70,7 @@ public static class Program
             WrongValidityDoesNothing();
             EmptyTrashOnlyCounted();
             UnsolicitedFetch();
+            FlagsOnce();
             CacheByValidity();
             FirstReadCaches();
             Counts();
@@ -199,6 +200,28 @@ public static class Program
         var hits = MailClient.Search(account, "secret", states[0].Folders, "third", out authFailed, out problem);
         Check("探す: 当たったメールだけ、件名つき", hits != null && hits.Count == 1 && hits[0].Item.Subject == "third", problem);
         Check("未読の数を数えた順番が付く", states[0].Folders.All(folder => !folder.Selectable || folder.Observed > 0));
+    }
+
+    /// <summary>合わせで、増えたメールの印を見出しと一緒に読んだら、同じメールの印をもう一度読まない（2026-11-29 のレビュー）。前からあるメールの印は読む。</summary>
+    private static void FlagsOnce()
+    {
+        var server = Server(true, true);
+        var inbox = server.Box("INBOX");
+        inbox.Add("first");
+        inbox.Add("second");
+        Use(server);
+        var store = Store("flags-once");
+        var account = Account();
+        var sync = new Dictionary<string, HashSet<string>> { { account.Name, new HashSet<string> { "INBOX" } } };
+        Func<int> flagsOnly = () => server.Log.Count(line => line.IndexOf("FETCH", StringComparison.OrdinalIgnoreCase) >= 0
+            && line.IndexOf("FLAGS", StringComparison.OrdinalIgnoreCase) >= 0 && line.IndexOf("ENVELOPE", StringComparison.OrdinalIgnoreCase) < 0);
+        MailClient.Refresh(new List<MailAccount> { account }, store, item => "secret", sync);
+        Check("初めての合わせ: 増えたメールの印を読み直さない", flagsOnly() == 0, string.Join(" | ", server.Log.Where(line => line.IndexOf("FETCH", StringComparison.OrdinalIgnoreCase) >= 0)));
+        inbox.Mails[0].Flags.Add("\\Seen");
+        server.Log.Clear();
+        MailClient.Refresh(new List<MailAccount> { account }, store, item => "secret", sync);
+        var index = MailStore.Load(MailStore.FolderPath(store, account, "INBOX"));
+        Check("2回目の合わせ: 前からあるメールの印は読む", flagsOnly() == 1 && index.Messages.First(item => item.Uid == inbox.Mails[0].Uid).Seen);
     }
 
     /// <summary>本文の写しは UIDVALIDITY ごと。番号が振り直されて同じ UID に別のメールが入っても、古い写しを出さない。</summary>

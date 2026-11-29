@@ -799,6 +799,7 @@ namespace Tsuzuri.Markdown
             var reached = new HashSet<string>(StringComparer.Ordinal);
             var pending = new Queue<PageRegion>();
             var links = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);   // ページの Id → そのページの中のリンクの行き先（Markdig で1回だけ読む）
+            var patterns = new Dictionary<string, Regex>(StringComparer.Ordinal);   // ページの Id → そのページを指す緩めの形（1回だけ作る）
 
             var root = Find(RootId);
             if (root != null)
@@ -814,7 +815,7 @@ namespace Tsuzuri.Markdown
                 foreach (var page in _pages)
                 {
                     if (reached.Contains(page.Id)) continue;
-                    if (!Refers(from, page.Id, links)) continue;
+                    if (!Refers(from, page.Id, links, patterns)) continue;
 
                     reached.Add(page.Id);
                     pending.Enqueue(page);
@@ -847,6 +848,7 @@ namespace Tsuzuri.Markdown
 
             var pending = new Queue<PageRegion>();
             var links = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);   // ページの Id → そのページの中のリンクの行き先（Markdig で1回だけ読む）
+            var patterns = new Dictionary<string, Regex>(StringComparer.Ordinal);   // ページの Id → そのページを指す緩めの形（1回だけ作る）
             pending.Enqueue(root);
 
             while (pending.Count > 0 && !parents.ContainsKey(target))
@@ -856,7 +858,7 @@ namespace Tsuzuri.Markdown
                 foreach (var page in _pages)
                 {
                     if (parents.ContainsKey(page.Id)) continue;
-                    if (!Refers(from, page.Id, links)) continue;
+                    if (!Refers(from, page.Id, links, patterns)) continue;
 
                     parents[page.Id] = from.Id;
                     pending.Enqueue(page);
@@ -891,7 +893,7 @@ namespace Tsuzuri.Markdown
         /// 文字参照や \ で逃がした書き方も）と、下の緩めの形のどちらかに当たれば指している（2026-11-27。前は形だけで見ていて、押せば開けるページを孤立と見なし、削除を勧めていた）。
         /// 緩めの形も残すのは、判定を外して孤立と見なすより、多めに数えて残すほうが安全なため。
         /// </summary>
-        private static bool Refers(PageRegion from, string id, Dictionary<string, HashSet<string>> links)
+        private static bool Refers(PageRegion from, string id, Dictionary<string, HashSet<string>> links, Dictionary<string, Regex> patterns)
         {
             HashSet<string> targets;
             if (!links.TryGetValue(from.Id, out targets))
@@ -899,7 +901,15 @@ namespace Tsuzuri.Markdown
                 targets = LinkTargets(from.Text);
                 links[from.Id] = targets;
             }
-            return targets.Contains(id) || ReferencePattern(id).IsMatch(from.Text);
+            if (targets.Contains(id)) return true;
+            // 同じ id の形は、1回の探索の間は作り直さない（2026-11-29 のレビュー。ページの組ごとに作り直していた）
+            Regex pattern;
+            if (!patterns.TryGetValue(id, out pattern))
+            {
+                pattern = ReferencePattern(id);
+                patterns[id] = pattern;
+            }
+            return pattern.IsMatch(from.Text);
         }
 
         /// <summary>Markdig がリンクと読む、# で始まる行き先（画面で押せば開くもの。画像は除く）。読めなければ空。</summary>

@@ -457,6 +457,8 @@ namespace Tsuzuri.Mail
                 }
                 var known = index.Messages.GroupBy(item => item.Uid).ToDictionary(group => group.Key, group => group.First());
                 var added = uids.Where(uid => !known.ContainsKey(uid.Id)).ToList();
+                // 前から知っているメール（印だけ合わせる）は、増えたメールを足す前に決める（足したメールの印は見出しと一緒に読んだので、読み直さない。2026-11-29 のレビュー）
+                var old = uids.Where(uid => known.ContainsKey(uid.Id)).ToList();
                 for (var i = 0; i < added.Count; i += Batch)
                 {
                     var part = added.Skip(i).Take(Batch).ToList();
@@ -471,7 +473,6 @@ namespace Tsuzuri.Mail
                     }
                 }
                 // 前から知っているメールは、印（既読・返信済み・旗）だけ合わせる
-                var old = uids.Where(uid => known.ContainsKey(uid.Id)).ToList();
                 for (var i = 0; i < old.Count; i += Batch * 4)
                 {
                     var part = old.Skip(i).Take(Batch * 4).ToList();

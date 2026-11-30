@@ -338,6 +338,7 @@ namespace Tsuzuri.Views
             _folders.Children.Clear();
             _mails.Children.Clear();
             _order.Clear();
+            _rows.Clear();
             _listTitle.Text = "メール";
             _listCount.Text = string.Empty;
             var text = Link(problem + "。ここを押すか、上の「設定」で、アカウント（サーバー・ユーザー・パスワード）を足してください", () => Raise(SetupRequested));
@@ -362,6 +363,9 @@ namespace Tsuzuri.Views
 
         /// <summary>一覧に並べているメールの順（↑↓で次の・前のメールへ移るため）。</summary>
         private readonly List<Tuple<string, string, uint, uint>> _order = new List<Tuple<string, string, uint, uint>>();
+
+        /// <summary>一覧に並べている行（キーごと。右クリックで選び直したあと、作り直した行でメニューを開くため）。</summary>
+        private readonly Dictionary<string, Border> _rows = new Dictionary<string, Border>(StringComparer.Ordinal);
         private string _bodyKey;
 
         /// <summary>
@@ -681,6 +685,7 @@ namespace Tsuzuri.Views
         {
             _mails.Children.Clear();
             _order.Clear();
+            _rows.Clear();
             if (search != null)
             {
                 _listTitle.Text = "「" + search.Text + "」";
@@ -870,6 +875,26 @@ namespace Tsuzuri.Views
                 DragDrop.DoDragDrop(row, new DataObject(DragFormat, key + "\u0002" + item.UidValidity.ToString(CultureInfo.InvariantCulture)), DragDropEffects.Move);
             };
             row.ContextMenu = Menu(account, folder, item);
+            _rows[key] = row;
+            // 右クリックした行が選びに入っていなければ、その行だけを選び直してからメニューを出す（開いているメールは替えない。
+            // 前は選んだ色が別のメールに残ったまま、右クリックした行に効いた。2026-11-30 の利用者の指摘）。選び直すと一覧を作り直すので、新しい行でメニューを開き直す
+            row.ContextMenuOpening += (source, e) =>
+            {
+                if (_selected(key)) return;
+                var clicked = MailClicked;
+                if (clicked == null) return;
+                e.Handled = true;
+                _anchorKey = key;
+                clicked(new MailRequest { Account = account, Folder = folder, Uid = item.Uid, Validity = item.UidValidity, Range = new List<Tuple<string, uint>> { Tuple.Create(key, item.UidValidity) } });
+                Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    Border again;
+                    if (!_rows.TryGetValue(key, out again) || again.ContextMenu == null || !again.IsVisible) return;
+                    again.ContextMenu.PlacementTarget = again;
+                    again.ContextMenu.Placement = System.Windows.Controls.Primitives.PlacementMode.MousePoint;
+                    again.ContextMenu.IsOpen = true;
+                }), System.Windows.Threading.DispatcherPriority.Input);
+            };
             if (open && _scrolledKey != key)
             {
                 _scrolledKey = key;

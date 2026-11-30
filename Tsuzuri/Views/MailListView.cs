@@ -353,7 +353,8 @@ namespace Tsuzuri.Views
             if (stars.Count == 0) _pinnedList.Children.Add(SmallNote("スターを付けたメールはありません（メールの ☆ を押すと付く）"));
             _pinnedList.Children.Add(PinnedHead("下書き", drafts.Count, "下書きのフォルダのメール（全部のアカウント。新しく保存した順）。押すと下に本文を出し、「編集する」で直せる", false));
             foreach (var hit in drafts) _pinnedList.Children.Add(PinnedRow(hit, true, many));
-            if (drafts.Count == 0) _pinnedList.Children.Add(SmallNote("下書きはありません"));
+            foreach (var state in states.Where(each => each.DraftsProblem != null)) _pinnedList.Children.Add(SmallNote((states.Count > 1 ? state.Account.Name + ": " : string.Empty) + state.DraftsProblem));
+            if (drafts.Count == 0 && !states.Any(each => each.DraftsProblem != null)) _pinnedList.Children.Add(SmallNote("下書きはありません"));
         }
 
         private static UIElement SmallNote(string text)

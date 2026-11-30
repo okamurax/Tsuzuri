@@ -266,7 +266,11 @@ namespace Tsuzuri.Mail
                         if (state.Problem != null && at >= 0 && state.Folders.Count == 0) state.Folders = _states[at].Folders;
                         // 星と下書きの段も、読めなかったときは前の分を残す（つながらないだけで段が空にならないように。2026-11-30）
                         if (state.Problem != null && at >= 0 && state.Starred.Count == 0) state.Starred = _states[at].Starred;
-                        if (state.Problem != null && at >= 0 && state.Drafts.Count == 0) state.Drafts = _states[at].Drafts;
+                        if (state.Problem != null && at >= 0 && state.Drafts.Count == 0)
+                        {
+                            state.Drafts = _states[at].Drafts;
+                            state.DraftsProblem = _states[at].DraftsProblem;
+                        }
                         if (at >= 0) _states[at] = state;
                         int old;
                         if (state.Problem == null && before.TryGetValue(state.Account.Name, out old) && old >= 0) arrived += Math.Max(0, InboxUnread(state.Account.Name) - old);

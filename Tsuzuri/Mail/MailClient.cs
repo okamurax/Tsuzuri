@@ -57,6 +57,8 @@ namespace Tsuzuri.Mail
         public List<MailHit> Starred = new List<MailHit>();
         /// <summary>下書きのフォルダのメール（削除の印の無いもの。新しい順に 200 通まで。読む欄の上の「下書き」の段に出す。2026-11-30）。</summary>
         public List<MailHit> Drafts = new List<MailHit>();
+        /// <summary>下書きを読めなかったわけ（読めたら null。下書きの段に出す。2026-11-30）。</summary>
+        public string DraftsProblem;
 
         public string FolderOf(string role)
         {
@@ -300,11 +302,12 @@ namespace Tsuzuri.Mail
                 string problem;
                 var starred = new List<MailHit>();
                 var drafts = new List<MailHit>();
+                string draftsProblem = null;
                 var folders = Session(account, secret, client =>
                 {
                     var found = Folders(client, account);
                     starred.AddRange(Starred(client, account, found));
-                    drafts.AddRange(Drafts(client, account, found));
+                    drafts.AddRange(Drafts(client, account, found, out draftsProblem));
                     HashSet<string> wanted;
                     if (sync != null && sync.TryGetValue(account.Name, out wanted))
                         foreach (var name in wanted)
@@ -318,6 +321,7 @@ namespace Tsuzuri.Mail
                 state.AuthFailed = authFailed;
                 state.Starred = starred;
                 state.Drafts = drafts;
+                state.DraftsProblem = draftsProblem;
                 if (folders != null) state.Folders = folders;
                 else state.Problem = authFailed ? problem : "つなげませんでした（" + problem + "）";
             }
@@ -470,10 +474,16 @@ namespace Tsuzuri.Mail
         }
 
         /// <summary>下書きのフォルダのメール（削除の印の無いもの）を、新しい順に 200 通まで（2026-11-30。読む欄の上の「下書き」の段）。下書きのフォルダが無い・読めなければ空。</summary>
-        private static List<MailHit> Drafts(ImapClient client, MailAccount account, List<MailFolderInfo> folders)
+        private static List<MailHit> Drafts(ImapClient client, MailAccount account, List<MailFolderInfo> folders, out string problem)
         {
+            problem = null;
             var info = folders.FirstOrDefault(item => item.Role == "drafts" && item.Selectable);
-            if (info == null || info.Count == 0) return new List<MailHit>();
+            if (info == null)
+            {
+                problem = "下書きのフォルダが見つかりません";
+                return new List<MailHit>();
+            }
+            if (info.Count == 0) return new List<MailHit>();
             try
             {
                 var folder = client.GetFolder(info.FullName);
@@ -504,6 +514,8 @@ namespace Tsuzuri.Mail
             }
             catch (Exception ex) when (!(ex is IOException) && !(ex is AuthenticationException))
             {
+                // 黙って空にしない（下書きがあるのに「ありません」と出て、わけが分からなかった。2026-11-30）
+                problem = "下書き（" + info.FullName + "）を読めませんでした: " + ex.Message;
                 return new List<MailHit>();
             }
         }

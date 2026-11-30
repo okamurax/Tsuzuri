@@ -100,7 +100,13 @@ namespace Tsuzuri
                 Directory.CreateDirectory(ComposeStore);
                 var marker = Path.Combine(ComposeStore, AiGuard.MarkerName);
                 if (!File.Exists(marker)) SafeFile.WriteAllText(marker, "Tsuzuri のメールを書く画面の作業用のフォルダ。AI に読ませない。\n", new UTF8Encoding(false));
-                leftovers = Directory.GetDirectories(ComposeStore).Count(dir => !OpenWindows.Any(window => window._compose != null && SamePath(window._compose.Root, dir)));   // ほかの画面で書いている分は数えない
+                // 残っている作業用のフォルダ（ほかの画面で書いている分は除く）のうち、書きかけを残したもの（headers.txt がある。Ctrl+S・落ちるとき・ログオフのときに書く）だけを数えて知らせ、
+                // 中身の無いもの（閉じたときに消せなかった・書きかけを残す前に止まった）は黙って消す（2026-11-30。利用者の判断。前は全部を数えて知らせていた）
+                foreach (var dir in Directory.GetDirectories(ComposeStore).Where(dir => !OpenWindows.Any(window => window._compose != null && SamePath(window._compose.Root, dir))))
+                {
+                    if (File.Exists(Path.Combine(dir, "headers.txt"))) leftovers++;
+                    else DeleteComposeFolder(dir);
+                }
                 path = Path.Combine(root, "mail.md");
                 folder = Attachments.FolderOf(path);
                 Directory.CreateDirectory(folder);
@@ -162,7 +168,7 @@ namespace Tsuzuri
             PaintSideTabs();
             Status("メールを書く画面（右の AI の欄はそのまま使えます。送るか「閉じる」で戻ります）");
             if (leftovers > 0)
-                view.Note("前に閉じずに終わった書きかけが " + leftovers + " 件、" + ComposeStore + " に残っています（各フォルダの mail.md と headers.txt。要らなければ消してください）");
+                view.Note("前に閉じずに終わった書きかけが " + leftovers + " 件、" + ComposeStore + " に残っています（各フォルダの mail.md と headers.txt。要らなければフォルダごと消してください）");
 
             // 覆われた本文に打ち込まないよう、キー入力を書く画面へ移す（組み版のあとで）
             Dispatcher.BeginInvoke(new Action(delegate

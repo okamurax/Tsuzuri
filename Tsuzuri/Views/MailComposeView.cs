@@ -48,7 +48,7 @@ namespace Tsuzuri.Views
 
     /// <summary>
     /// メールを書く画面（2026-11-29。SPEC 23章。前は別の窓 MailComposeWindow）。図エディタと同じく、アウトラインと本文をまとめて覆って出す（MainWindow.MailCompose.cs）。
-    /// 上に差出人のアカウント・宛先・CC・BCC・件名・添付、真ん中に本文（文書と同じエディタ。Markdown で書き、画像・図を貼れる）、下の帯に「添付する…」「図を足す」と「閉じる」「下書きに保存」「送る」。
+    /// 上に差出人のアカウント・宛先・CC・BCC・件名・添付、真ん中に本文（文書と同じエディタ。Markdown で書き、画像・図を貼れる）、下の帯に知らせと、真ん中にまとめた「添付する…」「図を足す」「閉じる」「下書きに保存」「送る」。
     /// 本文のエディタは MainWindow が作って渡す（作業用の .md と添付フォルダ）。「送る」「下書きに保存」は MailLink が受けて、裏で送る。
     /// 送っている間は直せなくし、送れたら閉じる（送れなければわけを出して開いたまま）。
     /// </summary>
@@ -170,7 +170,7 @@ namespace Tsuzuri.Views
             DockPanel.SetDock(head, Dock.Top);
             DarkUi.Apply(head);   // 入力欄・コンボボックスを紺の見た目に（本体の画面の中なので、付けないと白い部品・黒い字になった。2026-11-29 の利用者の指摘）
 
-            // 下の帯: 左に「添付する」「図を足す」と知らせ、右に「閉じる」「下書きに保存」「送る」
+            // 下の帯: 上の行に知らせ、下の行の真ん中にボタンをまとめる（「添付する」「図を足す」、間を空けて「閉じる」「下書きに保存」「送る」。2026-11-30 の利用者の指摘。前は左右の端に分かれていた）
             _attach.Click += delegate { PickFiles(); };
             _drawing.Click += delegate
             {
@@ -193,23 +193,22 @@ namespace Tsuzuri.Views
             if (accent != null) _send.Style = accent;
             _send.Padding = new Thickness(16, 5, 16, 5);
             _send.FontWeight = FontWeights.SemiBold;
-            var buttons = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 6, 0, 0) };
+            buttons.Children.Add(_attach);
+            buttons.Children.Add(_drawing);
+            close.Margin = new Thickness(32, 0, 0, 0);
             buttons.Children.Add(close);
             buttons.Children.Add(_save);
             buttons.Children.Add(_send);
-            var left = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-            left.Children.Add(_attach);
-            left.Children.Add(_drawing);
-            var bar = new DockPanel();
-            DockPanel.SetDock(left, Dock.Left);
-            DockPanel.SetDock(buttons, Dock.Right);
-            bar.Children.Add(left);
-            bar.Children.Add(buttons);
+            var bar = new StackPanel();
             _status.Margin = new Thickness(12, 0, 12, 0);
-            _status.VerticalAlignment = VerticalAlignment.Center;
+            _status.HorizontalAlignment = HorizontalAlignment.Center;
+            _status.TextAlignment = TextAlignment.Center;
+            _status.TextWrapping = TextWrapping.Wrap;
             _status.Foreground = DarkUi.Res("TextMuted");
             _status.Text = "本文は Markdown で書ける（画像は貼り付け・ドラッグ。送るときに HTML と文字の両方にする）";
             bar.Children.Add(_status);
+            bar.Children.Add(buttons);
             var foot = new Border
             {
                 Background = DarkUi.Res("SidebarBackground"),

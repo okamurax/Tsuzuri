@@ -98,12 +98,10 @@ namespace Tsuzuri.Views
         private readonly ContentControl _reader = new ContentControl();
 
         // 右の列の上の、星付きと下書きの段（2026-11-30。利用者の希望: 星を「やること」、下書きを「メモ」に使っていて、受信トレイを見ている間もいつも見たい）。
-        // 上下2段で、それぞれの段の中だけがスクロールする（数が増えても読む欄の高さは変わらない）。読む欄との境を掴んで高さを変え、MainWindow が app.json に覚える。
+        // 上から星付き、続けて下書きを、間を空けずに1つの並びに詰める（2026-11-30 の利用者の指摘。初めは2段に分け、それぞれの中でスクロールしていた）。
+        // 段の中だけがスクロールする（数が増えても読む欄の高さは変わらない）。読む欄との境を掴んで高さを変え、MainWindow が app.json に覚える。
         private readonly Grid _right = new Grid();
-        private readonly StackPanel _starList = new StackPanel();
-        private readonly StackPanel _draftList = new StackPanel();
-        private readonly TextBlock _starCount = new TextBlock();
-        private readonly TextBlock _draftCount = new TextBlock();
+        private readonly StackPanel _pinnedList = new StackPanel();
         private const double PinnedDefault = 300;
 
         /// <summary>星付きと下書きの段の高さを変え終えた（高さ）。MainWindow が app.json に覚える。</summary>
@@ -268,14 +266,7 @@ namespace Tsuzuri.Views
             _right.RowDefinitions.Add(new RowDefinition { Height = new GridLength(PinnedDefault), MinHeight = 90 });
             _right.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             _right.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star), MinHeight = 160 });
-            var pinned = new Grid { Background = Brush("PageBackground") };
-            pinned.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-            pinned.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-            var starSection = PinnedSection("\uE735", "星付き", _starCount, _starList, "星を付けたメール（全部のアカウントの、ごみ箱と迷惑メールのほかのフォルダから）。押すと下に本文を出す。★を押すと星を外す");
-            var draftSection = PinnedSection("\uE70F", "下書き", _draftCount, _draftList, "下書きのフォルダのメール（全部のアカウント。新しく保存した順）。押すと下に本文を出し、「編集する」で直せる");
-            Grid.SetRow(draftSection, 1);
-            pinned.Children.Add(starSection);
-            pinned.Children.Add(draftSection);
+            var pinned = new ScrollViewer { Content = _pinnedList, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Focusable = false, Background = Brush("PageBackground") };
             _right.Children.Add(pinned);
             var split = new GridSplitter
             {
@@ -339,46 +330,38 @@ namespace Tsuzuri.Views
             if (height > 0) _right.RowDefinitions[0].Height = new GridLength(height);
         }
 
-        /// <summary>星付き・下書きの段の1つ（見出しの段と、中だけがスクロールする一覧）。</summary>
-        private static UIElement PinnedSection(string icon, string title, TextBlock count, StackPanel list, string tip)
+        /// <summary>星付き・下書きの見出し（アイコン・名前・数）。</summary>
+        private static UIElement PinnedHead(string icon, string title, int count, string tip, bool first)
         {
-            var head = new DockPanel { Margin = new Thickness(12, 6, 12, 4), Background = Brushes.Transparent, ToolTip = tip };
+            var head = new DockPanel { Margin = new Thickness(12, first ? 6 : 10, 12, 3), Background = Brushes.Transparent, ToolTip = tip };
             var mark = new TextBlock { Text = icon, FontFamily = Icons, FontSize = 12, Foreground = icon == "\uE735" ? Brushes.Gold : Brush("TextMuted"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 0) };
             DockPanel.SetDock(mark, Dock.Left);
-            count.FontSize = 12;
-            count.Foreground = Brush("TextMuted");
-            count.VerticalAlignment = VerticalAlignment.Center;
-            DockPanel.SetDock(count, Dock.Right);
+            var number = new TextBlock { Text = count + " 通", FontSize = 12, Foreground = Brush("TextMuted"), VerticalAlignment = VerticalAlignment.Center };
+            DockPanel.SetDock(number, Dock.Right);
             head.Children.Add(mark);
-            head.Children.Add(count);
+            head.Children.Add(number);
             head.Children.Add(new TextBlock { Text = title, FontSize = 13, FontWeight = FontWeights.SemiBold, Foreground = Brush("TextPrimary"), VerticalAlignment = VerticalAlignment.Center });
-            var scroll = new ScrollViewer { Content = list, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Focusable = false };
-            var section = new DockPanel { LastChildFill = true };
-            DockPanel.SetDock(head, Dock.Top);
-            section.Children.Add(head);
-            section.Children.Add(new Border { Child = scroll, BorderBrush = Brush("BorderBrushSoft"), BorderThickness = new Thickness(0, 1, 0, 0) });
-            return new Border { Child = section, BorderBrush = Brush("BorderBrushSoft"), BorderThickness = new Thickness(0, 0, 0, 1) };
+            return head;
         }
 
-        /// <summary>星付きと下書きの段を出し直す（全部のアカウントから。星付きは星の付いているものだけを日の新しい順に、下書きは保存した新しい順に）。</summary>
+        /// <summary>星付きと下書きを出し直す（全部のアカウントから。上から星付きを日の新しい順に、続けて下書きを保存した新しい順に、間を空けずに）。</summary>
         private void ShowPinned(List<MailAccountState> states)
         {
             var many = states.Count > 1;
             var stars = states.SelectMany(each => each.Starred).Where(hit => hit.Item.Flagged).OrderByDescending(hit => hit.Item.Date, StringComparer.Ordinal).ToList();
-            _starCount.Text = stars.Count + " 通";
-            _starList.Children.Clear();
-            foreach (var hit in stars) _starList.Children.Add(PinnedRow(hit, false, many));
-            if (stars.Count == 0) _starList.Children.Add(SmallNote("星を付けたメールはありません（メールの ☆ を押すと付く）"));
             var drafts = states.SelectMany(each => each.Drafts).ToList();
-            _draftCount.Text = drafts.Count + " 通";
-            _draftList.Children.Clear();
-            foreach (var hit in drafts) _draftList.Children.Add(PinnedRow(hit, true, many));
-            if (drafts.Count == 0) _draftList.Children.Add(SmallNote("下書きはありません"));
+            _pinnedList.Children.Clear();
+            _pinnedList.Children.Add(PinnedHead("\uE735", "星付き", stars.Count, "星を付けたメール（全部のアカウントの、ごみ箱と迷惑メールのほかのフォルダから）。押すと下に本文を出す。★を押すと星を外す", true));
+            foreach (var hit in stars) _pinnedList.Children.Add(PinnedRow(hit, false, many));
+            if (stars.Count == 0) _pinnedList.Children.Add(SmallNote("星を付けたメールはありません（メールの ☆ を押すと付く）"));
+            _pinnedList.Children.Add(PinnedHead("\uE70F", "下書き", drafts.Count, "下書きのフォルダのメール（全部のアカウント。新しく保存した順）。押すと下に本文を出し、「編集する」で直せる", false));
+            foreach (var hit in drafts) _pinnedList.Children.Add(PinnedRow(hit, true, many));
+            if (drafts.Count == 0) _pinnedList.Children.Add(SmallNote("下書きはありません"));
         }
 
         private static UIElement SmallNote(string text)
         {
-            return new TextBlock { Text = text, FontSize = 12, Foreground = Brush("TextMuted"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(14, 8, 12, 8) };
+            return new TextBlock { Text = text, FontSize = 12, Foreground = Brush("TextMuted"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(14, 2, 12, 4) };
         }
 
         /// <summary>

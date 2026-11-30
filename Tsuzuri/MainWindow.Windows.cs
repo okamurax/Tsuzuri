@@ -232,6 +232,7 @@ namespace Tsuzuri
         /// </summary>
         private void BringForward(MainWindow from, bool immediate = false)
         {
+            NoteUi("画面 " + _windowNumber + " を前に出す（前は " + (from != null ? from._windowNumber.ToString() : "なし") + (immediate ? "・すぐ" : string.Empty) + "）");
             var token = ++_switchToken;
 
             // 切り替えの時間を perf.log に書く（2026-11-05。app.json の perfLog が true のときだけ）。
@@ -410,6 +411,7 @@ namespace Tsuzuri
 
                 timer.Stop();
                 var front = FrontWindow();
+                NoteUi("見えなくしていた画面 " + _windowNumber + " がダイアログを持つので前に出す（前は " + (front != null ? front._windowNumber.ToString() : "なし") + "）");
                 if (front != null && !ReferenceEquals(front, this)) PlaceLike(front);
                 ++_switchToken;   // 待っている切り替えはやめる
                 SetCloaked(false);
@@ -511,6 +513,7 @@ namespace Tsuzuri
                 lost++;
             }
             if (stale + lost == 0) return;
+            NoteUi("隠していた画面を隠し直した（前は画面 " + front._windowNumber + "・見せたまま残っていた " + stale + "・Windows の側で外れていた " + lost + "）");
             front.Status("隠していた画面が " + (stale + lost) + " つ見えていたので、隠し直しました（"
                          + (lost > 0 ? "Windows の側で外れていた " + lost : string.Empty)
                          + (lost > 0 && stale > 0 ? "・" : string.Empty)

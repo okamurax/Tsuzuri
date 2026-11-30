@@ -44,7 +44,7 @@ namespace Tsuzuri
         private void HideMail()
         {
             if (!MailOpen) return;
-            NoteMailHidden();
+            NoteUi("画面 " + _windowNumber + " のメーラーを閉じた");
             var hadFocus = MailHost.IsKeyboardFocusWithin;
             MailHost.Visibility = Visibility.Collapsed;
             PaintSideTabs();
@@ -54,10 +54,11 @@ namespace Tsuzuri
         }
 
         /// <summary>
-        /// メーラーを閉じたときに、どこから閉じたかを mail-ui-log.txt（%LOCALAPPDATA%\Tsuzuri）に書く（2026-11-30。利用者の不具合: ごみ箱のメールを全部消したら
-        /// メーラーが閉じてエディタに戻った。閉じる道が10か所あり、コードを読んでも分からなかったので、呼んだ順を残す）。100 KB を超えたら前の分を捨てる。
+        /// 画面の出し入れの記録 ui-log.txt（%LOCALAPPDATA%\Tsuzuri）に、何が起きたかと、どこから呼ばれたか（呼んだ順）を書く（2026-11-30。利用者の不具合:
+        /// ごみ箱のメールを消す確かめのダイアログで画面がバラけてちらつき、メーラーが閉じてエディタに戻った。コードを読んでも分からなかったので、起きた順を残す）。
+        /// メーラーを閉じた・前に出る画面が替わった・見えなくしていた画面がダイアログで前に出た・バラけた画面を隠し直した、を書く。100 KB を超えたら前の分を捨てる。
         /// </summary>
-        private static void NoteMailHidden()
+        internal static void NoteUi(string what)
         {
             try
             {
@@ -70,14 +71,14 @@ namespace Tsuzuri
                     names.Add(method.DeclaringType.Name + "." + method.Name);
                     if (names.Count >= 12) break;
                 }
-                var path = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Tsuzuri", "mail-ui-log.txt");
+                var path = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Tsuzuri", "ui-log.txt");
                 var info = new System.IO.FileInfo(path);
                 if (info.Exists && info.Length > 100 * 1024) info.Delete();
-                System.IO.File.AppendAllText(path, DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + " メーラーを閉じた: " + string.Join(" ← ", names) + "\n", new System.Text.UTF8Encoding(false));
+                System.IO.File.AppendAllText(path, DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss.fff") + " " + what + ": " + string.Join(" ← ", names) + "\n", new System.Text.UTF8Encoding(false));
             }
             catch (Exception)
             {
-                // 書けなくても閉じる
+                // 書けなくても続ける
             }
         }
 

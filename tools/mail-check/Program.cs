@@ -411,6 +411,11 @@ public static class Program
         var subjects = states[0].Drafts.Select(hit => hit.Item.Subject).ToList();
         Check("下書きの段: 下書きのフォルダの、削除の印の無いメールを新しい順に", states[0].Problem == null && subjects.SequenceEqual(new[] { "new memo", "old memo" })
               && states[0].Drafts.All(hit => hit.Folder == "Drafts" && hit.UidValidity != 0), string.Join(",", subjects) + " " + states[0].Problem);
+        server.RefusePartialBody = true;
+        states = MailClient.Refresh(new List<MailAccount> { account }, Store("drafts-no-preview"), item => "secret", null);
+        Check("下書きの段: 本文の頭を読めないサーバーでも、下書きは並ぶ", states[0].Drafts.Select(hit => hit.Item.Subject).SequenceEqual(new[] { "new memo", "old memo" }), string.Join(",", states[0].Drafts.Select(hit => hit.Item.Subject)) + " " + states[0].Problem);
+        server.RefusePartialBody = false;
+        states = MailClient.Refresh(new List<MailAccount> { account }, Store("drafts-again"), item => "secret", null);
         var newest = states[0].Drafts.FirstOrDefault();
         Check("下書きの段: 本文の頭も読む（件名の無い下書きを見分けるため）", newest != null && (newest.Item.Preview ?? string.Empty).StartsWith("memo first line", StringComparison.Ordinal),
               (newest != null ? newest.Item.Preview : null) + " | " + string.Join(" | ", server.Log.Where(line => line.Contains("FETCH")).Take(6)));

@@ -480,8 +480,25 @@ namespace Tsuzuri.Mail
                 folder.Open(FolderAccess.ReadOnly);
                 var validity = folder.UidValidity;
                 var found = folder.Search(SearchQuery.NotDeleted).OrderByDescending(uid => uid.Id).Take(200).ToList();
-                // 本文の頭も読む（件名の無い下書き＝メモを見分けるため）。サーバーに PREVIEW が無ければ、MailKit が本文の頭だけを読んで作る
-                var hits = found.Count > 0 ? Hits(folder, account, info, validity, found, SummaryItems | MessageSummaryItems.PreviewText) : new List<MailHit>();
+                var hits = found.Count > 0 ? Hits(folder, account, info, validity, found) : new List<MailHit>();
+                // 本文の頭は、見出しとは別に読む（件名の無い下書き＝メモを見分けるため。サーバーに PREVIEW が無ければ、MailKit が本文の頭だけを読んで作る）。
+                // 読めなくても、下書きは並べる（2026-11-30。利用者の不具合: 下書きがあるのに段に出なかった。本文の頭まで一緒に読んで、どこかで断られると全部を捨てていた）
+                if (hits.Count > 0)
+                {
+                    try
+                    {
+                        var byUid = hits.ToDictionary(hit => hit.Item.Uid);
+                        foreach (var summary in folder.Fetch(hits.Select(hit => new UniqueId(hit.Item.Uid)).ToList(), new FetchRequest(MessageSummaryItems.UniqueId | MessageSummaryItems.BodyStructure | MessageSummaryItems.PreviewText)))
+                        {
+                            MailHit hit;
+                            if (summary.UniqueId.Id != 0 && byUid.TryGetValue(summary.UniqueId.Id, out hit) && summary.PreviewText != null) hit.Item.Preview = Line(summary.PreviewText).Trim();
+                        }
+                    }
+                    catch (Exception ex) when (!(ex is IOException) && !(ex is AuthenticationException))
+                    {
+                        // 本文の頭は出さない（下書きは並べる）
+                    }
+                }
                 folder.Close();
                 return hits.OrderByDescending(hit => hit.Item.Uid).ToList();
             }
@@ -497,21 +514,14 @@ namespace Tsuzuri.Mail
         /// </summary>
         private static List<MailHit> Hits(IMailFolder folder, MailAccount account, MailFolderInfo info, uint validity, IList<UniqueId> found)
         {
-            return Hits(folder, account, info, validity, found, SummaryItems);
-        }
-
-        private static List<MailHit> Hits(IMailFolder folder, MailAccount account, MailFolderInfo info, uint validity, IList<UniqueId> found, MessageSummaryItems items)
-        {
             var asked = new HashSet<uint>(found.Select(uid => uid.Id));
             var seen = new HashSet<uint>();
             var hits = new List<MailHit>();
-            foreach (var summary in folder.Fetch(found, new FetchRequest(items)))
+            foreach (var summary in folder.Fetch(found, new FetchRequest(SummaryItems)))
             {
                 var id = summary.UniqueId.Id;
                 if (id == 0 || !asked.Contains(id) || summary.Envelope == null || !seen.Add(id)) continue;
-                var hit = Hit(account, info, validity, summary);
-                if ((items & MessageSummaryItems.PreviewText) != 0) hit.Item.Preview = Line(summary.PreviewText ?? string.Empty).Trim();
-                hits.Add(hit);
+                hits.Add(Hit(account, info, validity, summary));
             }
             return hits;
         }

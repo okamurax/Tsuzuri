@@ -64,6 +64,8 @@ public sealed class FakeImapServer
     public bool NoUnselect;
     /// <summary>EXAMINE で開いている（読むだけで選んでいる）フォルダへの APPEND を断る（Courier-IMAP の「Current box is selected READ-ONLY」。2026-11-30）。</summary>
     public bool AppendRefusesExamined;
+    /// <summary>本文の一部を読む FETCH（BODY.PEEK[TEXT]<…>）を断る（2026-11-30。下書きの段の本文の頭が読めないサーバー）。</summary>
+    public bool RefusePartialBody;
     /// <summary>移す・写す先の名前を、サーバーの中で別のフォルダに読み替える（別名。2026-11-30。移す先と元が同じ入れ物だと、新しい番号で元に入り直す）。</summary>
     public readonly Dictionary<string, string> Redirect = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
     public readonly List<FakeBox> Boxes = new List<FakeBox>();
@@ -314,6 +316,11 @@ public sealed class FakeImapConnection : Stream
                         if (items.Contains("BODYSTRUCTURE")) builder.Append(" BODYSTRUCTURE (\"TEXT\" \"PLAIN\" (\"CHARSET\" \"utf-8\") NIL NIL \"7BIT\" 4 1 NIL NIL NIL NIL)");
                         // 本文の頭（MailKit の PreviewText は、サーバーに PREVIEW が無いと BODY.PEEK[TEXT]<0.512> で読む。2026-11-30）
                         var partial = System.Text.RegularExpressions.Regex.Match(items, @"BODY(?:\.PEEK)?\[TEXT\]<(\d+)\.(\d+)>");
+                        if (partial.Success && _server.RefusePartialBody)
+                        {
+                            Send(tag + " BAD partial fetch not supported\r\n");
+                            return;
+                        }
                         if (partial.Success)
                         {
                             var text = mail.Body + "\r\n";

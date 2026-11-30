@@ -24,7 +24,15 @@ namespace Tsuzuri
     // アウトラインの見出しをカレンダーの日へドラッグすると、その見出しと結んだ予定になる（2026-11-20）。結ぶのは見出しの文字で、名前が変わっても追わない。
     public partial class MainWindow
     {
+        /// <summary>出しているカレンダー（閉じていれば null）。</summary>
         private CalendarView _calendar;
+
+        /// <summary>
+        /// 一度作ったカレンダー（2026-11-30。利用者の考え: メモリに余裕があるので、開くのを速く）。閉じても捨てずに CalendarHost の中に隠して残し、次に出すときはそのまま見せる
+        /// （前は出すたびに予定のファイルを読んで全部の週を組み直していた）。隠している間も見張りは続け、外の書き換えは読んでおく。
+        /// 閉じたときの位置のまま開く（今日へは「今日」で戻る）。保存先（scheduleFile）が替わっていたら作り直す。
+        /// </summary>
+        private CalendarView _calendarKept;
 
         /// <summary>
         /// 予定の保存先。app.json の scheduleFile。無ければ app.json の隣の schedule.md。
@@ -79,13 +87,19 @@ namespace Tsuzuri
             HideComExplorer();   // COM のエクスプローラともどれか1つだけ（2026-11-27）
             HideMail();   // メーラーとも（2026-11-29）
 
-            var heights = ReadWeekHeights();
-            _calendar = new CalendarView(ScheduleFilePath, Status, ScheduleHeadings, OpenScheduleLink,
-                                         heights, delegate { WriteWeekHeights(heights); },
-                                         _settings.CalendarRowHeight ?? 0, WriteRowHeight, SendScheduleToGoogle);
-            _calendar.OpenMail = OpenScheduleMail;   // メーラーから登録した予定を2度押したら、写しを見る画面（MainWindow.ScheduleMail.cs）
-            if (_googleSending) _calendar.SetSendingToGoogle(true);
-            CalendarHost.Child = _calendar;
+            if (_calendarKept != null && !string.Equals(_calendarKept.FilePath, ScheduleFilePath, StringComparison.OrdinalIgnoreCase))
+                _calendarKept = null;   // 保存先が替わった。外すと Unloaded で見張りも止まる
+            if (_calendarKept == null)
+            {
+                var heights = ReadWeekHeights();
+                _calendarKept = new CalendarView(ScheduleFilePath, Status, ScheduleHeadings, OpenScheduleLink,
+                                                 heights, delegate { WriteWeekHeights(heights); },
+                                                 _settings.CalendarRowHeight ?? 0, WriteRowHeight, SendScheduleToGoogle);
+                _calendarKept.OpenMail = OpenScheduleMail;   // メーラーから登録した予定を2度押したら、写しを見る画面（MainWindow.ScheduleMail.cs）
+            }
+            _calendar = _calendarKept;
+            _calendar.SetSendingToGoogle(_googleSending);
+            if (!ReferenceEquals(CalendarHost.Child, _calendar)) CalendarHost.Child = _calendar;
             CalendarHost.Visibility = Visibility.Visible;
             _calendarAboveLauncher = false;   // ランチャーは閉じたので重ならない
             StackOverlays();
@@ -416,8 +430,7 @@ namespace Tsuzuri
             }
 
             var hadFocus = CalendarHost.IsKeyboardFocusWithin;
-            _calendar = null;
-            CalendarHost.Child = null;
+            _calendar = null;   // 作ったものは _calendarKept に残し、CalendarHost の中に隠しておく（次に出すときに速く）
             CalendarHost.Visibility = Visibility.Collapsed;
             _calendarAboveLauncher = false;
             StackOverlays();

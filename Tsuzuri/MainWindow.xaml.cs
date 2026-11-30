@@ -102,6 +102,12 @@ namespace Tsuzuri
         private LauncherView _launcher;
 
         /// <summary>
+        /// 一度作ったランチャー（2026-11-30。利用者の考え: 開くのを速く）。閉じても捨てずに LauncherSlot の中に隠して残し、次に出すときはそのまま見せる
+        /// （前は出すたびに全部のマスを作り直していた）。登録がほかの画面などで変わっていたら、出すときにマスを作り直す（LauncherView.RefreshIfChanged）。
+        /// </summary>
+        private LauncherView _launcherKept;
+
+        /// <summary>
         /// ランチャーの右のファイラー（SPEC 9章）。画面を作るときに1度だけ作り（CreateFiler）、閉じても持ったまま。
         /// 最後に見たフォルダは、移るたびに app.json（FilerFolder）にアプリで1つとして覚える（2026-11-05）。
         /// </summary>

@@ -63,12 +63,17 @@ namespace Tsuzuri
             HideComExplorer();   // COM のエクスプローラともどれか1つだけ（2026-11-27）
             HideMail();   // メーラーとも（2026-11-29）
 
-            _launcher = new LauncherView(_settings, OpenFromLauncher, Status, folder =>
+            if (_launcherKept == null)
             {
-                _filer.Navigate(folder);
-                Status("ファイラーで開きました: " + folder);
-            });
-            LauncherSlot.Child = _launcher;
+                _launcherKept = new LauncherView(_settings, OpenFromLauncher, Status, folder =>
+                {
+                    _filer.Navigate(folder);
+                    Status("ファイラーで開きました: " + folder);
+                });
+            }
+            else _launcherKept.RefreshIfChanged();
+            _launcher = _launcherKept;
+            if (!ReferenceEquals(LauncherSlot.Child, _launcher)) LauncherSlot.Child = _launcher;
             LauncherHost.Visibility = Visibility.Visible;
             _calendarAboveLauncher = false;
             StackOverlays();
@@ -95,8 +100,7 @@ namespace Tsuzuri
             _settings.Save();
 
             _launcher.Close();
-            _launcher = null;
-            LauncherSlot.Child = null;
+            _launcher = null;   // 作ったものは _launcherKept に残し、LauncherSlot の中に隠しておく（次に出すときに速く）
             LauncherHost.Visibility = Visibility.Collapsed;
             _calendarAboveLauncher = false;
             StackOverlays();

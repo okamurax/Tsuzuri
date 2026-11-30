@@ -195,6 +195,27 @@ namespace Tsuzuri.Views
             Rebuild();
         }
 
+        /// <summary>最後にマス目を作ったときの登録（TilesSignature）。</summary>
+        private string _builtSignature;
+
+        /// <summary>
+        /// 隠しておいたランチャーを出し直すとき（2026-11-30。MainWindow は閉じても捨てずに残す）。隠している間に登録が変わっていれば（ほかの画面で足した・動かした、
+        /// ファイラーで名前を変えたなど）、マス目を作り直す。変わっていなければ何もしない（作り直しが重いので、それを省くために残している）。
+        /// </summary>
+        public void RefreshIfChanged()
+        {
+            if (TilesSignature() != _builtSignature) Rebuild();
+        }
+
+        private string TilesSignature()
+        {
+            var text = new System.Text.StringBuilder();
+            foreach (var tile in _settings.Tiles)
+                text.Append(tile.Column).Append(',').Append(tile.Row).Append('').Append(tile.Path).Append('').Append(tile.Name)
+                    .Append('').Append(tile.IconPath).Append('').Append(tile.IconIndex).Append('');
+            return text.ToString();
+        }
+
         /// <summary>
         /// 並べる範囲を決めて、マスを作り直す。
         /// 登録のある一番右・一番下の外側に空きを1つずつ。画面より狭ければ、画面いっぱいまで空きで埋める。
@@ -231,6 +252,7 @@ namespace Tsuzuri.Views
             }
 
             ShowTarget();
+            _builtSignature = TilesSignature();
 
             _canvas.Width = Margin0 * 2 + _columns * TileWidth + (_columns - 1) * Gap;
             _canvas.Height = Margin0 * 2 + _rows * TileHeight + (_rows - 1) * Gap;

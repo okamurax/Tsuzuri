@@ -86,7 +86,6 @@ namespace Tsuzuri
                 text.Append(allowed.Contains(openAccount)
                     ? "「メール」の一覧で開いているのは、アカウント「" + openAccount + "」のフォルダ「" + openFolder + "」"
                     : "「メール」の一覧で開いているのは、AI に渡さないアカウントのフォルダ（名前も中身も渡していない）");
-            else if (view == "スター付き") text.Append("「メール」の一覧で開いているのは「スター付き」（全部のアカウントの、スターを付けたメールの一覧。フォルダではない）");
             else if (view == "探した結果") text.Append("「メール」の一覧に出しているのは、利用者が探した結果（フォルダではない）");
             else text.Append("「メール」の一覧では、何も開いていない");
 

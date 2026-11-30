@@ -548,8 +548,7 @@ namespace Tsuzuri.Views
         private void ShowFolders(List<MailAccountState> states, string folderKey, Func<string, string, bool> marking)
         {
             _folders.Children.Clear();
-            var starred = states.SelectMany(state => state.Starred).Count(hit => hit.Item.Flagged);
-            _folders.Children.Add(FolderRow(null, new MailFolderInfo { Name = "スター付き", Selectable = true, Count = starred }, folderKey == StarredKey, false, ""));
+            // 一番上の「スター付き」は置かない（2026-11-30。利用者の判断。右の上の「スター付き」でいつも見えるので要らない）
             foreach (var state in states)
             {
                 _folders.Children.Add(AccountHead(state));
@@ -914,7 +913,7 @@ namespace Tsuzuri.Views
                 VerticalAlignment = VerticalAlignment.Center,
                 Cursor = Cursors.Hand,
                 Opacity = item.Flagged ? 1 : 0.55,
-                ToolTip = item.Flagged ? "スターを外す" : "スターを付ける（左と右の「スター付き」に並ぶ。サーバーの旗と同じ）",
+                ToolTip = item.Flagged ? "スターを外す" : "スターを付ける（右の上の「スター付き」に並ぶ。サーバーの旗と同じ）",
             };
             star.MouseLeftButtonDown += (source, e) =>
             {

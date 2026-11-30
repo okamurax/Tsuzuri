@@ -319,9 +319,14 @@ namespace Tsuzuri
             }
 
             var started = PerfLog.Start();
+            // 見せる前に、この画面を重なりの一番上（いつも手前の窓を除く）へ置く（2026-11-30。利用者の不具合: タブを切り替えると、一瞬デスクトップや別のアプリの窓が見えた）。
+            // 見えなくしていた間に、ほかのアプリの窓がこの画面の上に重なっていることがある。Activate で前に出るのは後になることがあり、
+            // その前に今の画面を見えなくすると、間の一瞬、下のデスクトップやほかの窓が見えた。手前に置いてから見せ、DWM が描き終えるのを待ってから、今の画面を見えなくする
+            SetWindowPos(new WindowInteropHelper(this).Handle, IntPtr.Zero, 0, 0, 0, 0, SwpNoSize | SwpNoMove | SwpNoActivate);
             SetCloaked(false);
             Activate();
             _frontWindow = this;
+            try { DwmFlush(); } catch (Exception) { }
 
             // ダイアログを出している画面は見えなくしない（起動のとき、戻している画面が「フォルダを作りますか」などを尋ねている最中に、
             // 最初の画面を前に出すことがある。見えなくすると、尋ねている窓が見えなくなる。2026-11-02）。後ろに重なって残るだけ。

@@ -957,15 +957,17 @@ namespace Tsuzuri.Mail
                 folder.Open(FolderAccess.ReadWrite);
                 Same(folder, validity);
                 var ids = Ids(uids);
-                if ((client.Capabilities & ImapCapabilities.Move) != 0) folder.MoveTo(ids, client.GetFolder(target));
+                UniqueIdMap map;
+                if ((client.Capabilities & ImapCapabilities.Move) != 0) map = folder.MoveTo(ids, client.GetFolder(target));
                 else
                 {
                     // MOVE の無いサーバー: 写してから削除の印を付け、消し去るのは UIDPLUS で選んだメールだけ（ExpungeOnly）。
                     // MailKit の MoveTo の代わりは、UIDPLUS も無いとフォルダ全部を EXPUNGE し、ほかのメーラーが印を付けたメールまで消した（2026-11-28 の2回目のレビュー）
-                    folder.CopyTo(ids, client.GetFolder(target));
+                    map = folder.CopyTo(ids, client.GetFolder(target));
                     folder.AddFlags(ids, MessageFlags.Deleted, true);
                     ExpungeOnly(client, folder, ids);
                 }
+                Gone(client, folder, ids, "「" + target + "」へ移した", map);
                 folder.Close();
                 return true;
             }, false, out authFailed, out problem);
@@ -984,11 +986,26 @@ namespace Tsuzuri.Mail
                 var ids = Ids(uids);
                 folder.AddFlags(ids, MessageFlags.Deleted, true);
                 ExpungeOnly(client, folder, ids);
+                Gone(client, folder, ids, "完全に削除した", null);
                 folder.Close();
                 return true;
             }, false, out authFailed, out problem);
             if (done) Forget(store, account, fullName, uids);
             return done;
+        }
+
+        /// <summary>
+        /// 移した・消したメールが、元のフォルダの一覧（削除の印の無いもの）から本当に無くなったかをサーバーで確かめる。残っていれば止める（失敗として知らせる）。
+        /// （2026-11-30。利用者のサーバーで、ごみ箱へ移したのに「できた」と答えたまま元のフォルダに残り、知らせも出ずに一覧に戻った。何が起きたかを利用者が伝えられるよう、頼んだことを書く）
+        /// </summary>
+        private static void Gone(ImapClient client, IMailFolder folder, IList<UniqueId> ids, string what, UniqueIdMap map)
+        {
+            var left = folder.Search(SearchQuery.Uids(ids).And(SearchQuery.NotDeleted));
+            if (left.Count == 0) return;
+            var supports = "MOVE " + ((client.Capabilities & ImapCapabilities.Move) != 0 ? "あり" : "なし") + "・UIDPLUS " + ((client.Capabilities & ImapCapabilities.UidPlus) != 0 ? "あり" : "なし");
+            var arrived = map != null && map.Destination != null && map.Destination.Count > 0 ? "・移す先に入ったとサーバーが答えた数 " + map.Destination.Count : string.Empty;
+            throw new InvalidOperationException("サーバーは" + what + "と答えましたが、" + ids.Count + " 通のうち " + left.Count + " 通がまだ「" + folder.FullName + "」に残っています（サーバー: " + supports + arrived
+                                                + "。番号 " + string.Join(",", left.Take(10).Select(id => id.Id.ToString(CultureInfo.InvariantCulture))) + "）");
         }
 
         /// <summary>

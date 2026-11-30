@@ -66,6 +66,7 @@ public static class Program
         try
         {
             ReuseConnection();
+            ServerSaysDoneButKeeps();
             ExpungeOnlyTheChosen();
             MoveWithoutMove();
             WrongValidityDoesNothing();
@@ -140,6 +141,32 @@ public static class Program
         Use(other);
         MailClient.Refresh(new List<MailAccount> { account }, Store("reuse-other"), item => "secret", sync);
         Check("つなぎの使い回し: つなぐ先が替わったらつなぎ直す", other.Connections == 1, other.Connections + " 回つないだ");
+    }
+
+    /// <summary>
+    /// サーバーが「できた」と答えたのに、メールが元のフォルダに残る（2026-11-30。利用者のサーバーで、ごみ箱へ移したのに残り、知らせも出なかった）。
+    /// 移す・完全に削除のあとに、元のフォルダにまだあるかをサーバーで確かめ、残っていれば失敗として、残った数と頼んだ先を知らせる。
+    /// </summary>
+    private static void ServerSaysDoneButKeeps()
+    {
+        foreach (var setting in new[] { Tuple.Create(false, false), Tuple.Create(true, false), Tuple.Create(false, true), Tuple.Create(true, true) })
+        {
+            var server = Server(setting.Item1, setting.Item2);
+            var trash = server.Box("Trash");
+            trash.Add("one");
+            trash.Add("two");
+            trash.Add("three");
+            server.Box("Deleted Items");
+            server.IgnoreChanges = true;
+            Use(server);
+            bool authFailed;
+            string problem;
+            var name = "（UIDPLUS " + (setting.Item1 ? "あり" : "なし") + "・MOVE " + (setting.Item2 ? "あり" : "なし") + "）";
+            var moved = MailClient.Move(Account(), "secret", Store("ignored-move" + name), "Trash", new List<uint> { 1, 2, 3 }, trash.Validity, "Deleted Items", out authFailed, out problem);
+            Check("できたと答えて移さないサーバー" + name + ": 失敗として知らせる", !moved && problem != null && problem.Contains("3 通"), problem);
+            var expunged = MailClient.Expunge(Account(), "secret", Store("ignored-expunge" + name), "Trash", new List<uint> { 1, 2 }, trash.Validity, out authFailed, out problem);
+            Check("できたと答えて消さないサーバー" + name + ": 失敗として知らせる", !expunged && problem != null && problem.Contains("2 通"), problem);
+        }
     }
 
     private static void ExpungeOnlyTheChosen()

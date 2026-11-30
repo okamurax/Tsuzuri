@@ -56,6 +56,8 @@ public sealed class FakeImapServer
     public bool Unsolicited;
     /// <summary>こちらが削除の印を付けた直後に、ほかのメーラーがこの UID に削除の印を付ける（0 ならしない）。</summary>
     public uint OtherClientDeletes;
+    /// <summary>移す・写す・印を付ける・消し去るに「できた」と答えるが、何もしない（2026-11-30。利用者のサーバーで、ごみ箱へ移したのに元のフォルダに残り、知らせも出なかった）。</summary>
+    public bool IgnoreChanges;
     public readonly List<FakeBox> Boxes = new List<FakeBox>();
     public readonly List<string> Log = new List<string>();
 
@@ -314,6 +316,11 @@ public sealed class FakeImapConnection : Stream
                 }
             case "STORE":
                 {
+                    if (_server.IgnoreChanges)
+                    {
+                        Send(tag + " OK ignored\r\n");
+                        return;
+                    }
                     var targets = Pick(tokens[0], uid);
                     var mode = tokens[1].ToUpperInvariant();
                     var flags = Flags(tokens.Skip(2));
@@ -334,6 +341,11 @@ public sealed class FakeImapConnection : Stream
                 }
             case "EXPUNGE":
                 {
+                    if (_server.IgnoreChanges)
+                    {
+                        Send(tag + " OK ignored\r\n");
+                        return;
+                    }
                     if (uid && !_server.UidPlus) throw new InvalidOperationException("UID EXPUNGE without UIDPLUS");
                     var limit = uid ? Pick(tokens[0], true) : null;
                     Send(Expunge(limit) + tag + " OK expunge\r\n");
@@ -350,6 +362,11 @@ public sealed class FakeImapConnection : Stream
             case "COPY":
             case "MOVE":
                 {
+                    if (_server.IgnoreChanges)
+                    {
+                        Send(tag + " OK ignored\r\n");
+                        return;
+                    }
                     if (command == "MOVE" && !_server.Move) throw new InvalidOperationException("MOVE without MOVE capability");
                     var targets = Pick(tokens[0], uid);
                     var into = _server.Box(tokens[1]);

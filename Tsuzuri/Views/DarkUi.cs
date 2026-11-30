@@ -328,9 +328,41 @@ namespace Tsuzuri.Views
             return Show(owner, text, caption, buttons, image, MessageBoxResult.None);
         }
 
+        /// <summary>
+        /// 窓の中に確かめの帯を出せる画面か（2026-11-30。利用者の判断）。持ち主の窓を渡すと、出せるなら帯を置く場所（InlineHost）を、出せなければ null を返す。
+        /// 確かめを別の窓で出すと、Windows が Tsuzuri の全部の画面を使えなくし、見えなくしてある画面がバラけて、前に出る画面が替わることがあった。
+        /// 同じ窓の中に出せば、別の窓を作らない。MainWindow が起動のときに入れる。
+        /// </summary>
+        public static Func<Window, InlineHost> InlineHostOf;
+
+        /// <summary>窓の中の確かめの帯を置く場所。Show で帯を出し（答えるまで、窓のほかの所は使えなくする）、Hide で外す。</summary>
+        public sealed class InlineHost
+        {
+            public Action<UIElement> Show;
+            public Action Hide;
+        }
+
         public static MessageBoxResult Show(Window owner, string text, string caption, MessageBoxButton buttons, MessageBoxImage image, MessageBoxResult defaultResult)
         {
             var result = buttons == MessageBoxButton.OK ? MessageBoxResult.OK : buttons == MessageBoxButton.YesNo ? MessageBoxResult.No : MessageBoxResult.Cancel;
+            if (owner == null && Application.Current != null)
+            {
+                foreach (Window open in Application.Current.Windows)
+                    if (open.IsActive) owner = open;
+                if (owner == null) owner = Application.Current.MainWindow;
+            }
+
+            var kinds = buttons == MessageBoxButton.OK ? new[] { MessageBoxResult.OK }
+                      : buttons == MessageBoxButton.OKCancel ? new[] { MessageBoxResult.OK, MessageBoxResult.Cancel }
+                      : buttons == MessageBoxButton.YesNo ? new[] { MessageBoxResult.Yes, MessageBoxResult.No }
+                      : new[] { MessageBoxResult.Yes, MessageBoxResult.No, MessageBoxResult.Cancel };
+            var preferred = Array.IndexOf(kinds, defaultResult) >= 0 ? defaultResult : kinds[0];
+            var escape = Array.IndexOf(kinds, MessageBoxResult.Cancel) >= 0 ? MessageBoxResult.Cancel : Array.IndexOf(kinds, MessageBoxResult.No) >= 0 ? MessageBoxResult.No : MessageBoxResult.OK;
+
+            // 窓の中に出せるなら、帯にする（別の窓を作らない）
+            var host = owner != null && InlineHostOf != null ? InlineHostOf(owner) : null;
+            if (host != null) return ShowInline(host, text, caption, image, kinds, preferred, escape, result);
+
             var window = new Window
             {
                 Title = string.IsNullOrEmpty(caption) ? "Tsuzuri" : caption,
@@ -341,51 +373,13 @@ namespace Tsuzuri.Views
                 MinWidth = 360,
             };
             DarkUi.Prepare(window);
-            if (owner == null && Application.Current != null)
-            {
-                foreach (Window open in Application.Current.Windows)
-                    if (open.IsActive) owner = open;
-                if (owner == null) owner = Application.Current.MainWindow;
-            }
             if (owner != null && owner != window && owner.IsVisible) window.Owner = owner;
             else window.WindowStartupLocation = WindowStartupLocation.CenterScreen;
 
-            var body = new DockPanel { Margin = new Thickness(22, 20, 22, 18) };
-            var glyph = Glyph(image);
-            if (glyph != null)
-            {
-                var icon = new TextBlock
-                {
-                    Text = glyph.Item1,
-                    FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"),
-                    FontSize = 22,
-                    Foreground = glyph.Item2,
-                    Margin = new Thickness(0, 0, 16, 0),
-                    VerticalAlignment = VerticalAlignment.Top,
-                };
-                DockPanel.SetDock(icon, Dock.Left);
-                body.Children.Add(icon);
-            }
-            body.Children.Add(new TextBox
-            {
-                Text = text ?? string.Empty,
-                IsReadOnly = true,
-                TextWrapping = TextWrapping.Wrap,
-                MaxWidth = 480,
-                BorderThickness = new Thickness(0),
-                Background = Brushes.Transparent,
-                Foreground = DarkUi.Res("TextPrimary"),
-                Padding = new Thickness(0),
-                Style = PlainText(),
-            });
+            var body = Body(text, image, 480);
+            body.Margin = new Thickness(22, 20, 22, 18);
 
             var row = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
-            var kinds = buttons == MessageBoxButton.OK ? new[] { MessageBoxResult.OK }
-                      : buttons == MessageBoxButton.OKCancel ? new[] { MessageBoxResult.OK, MessageBoxResult.Cancel }
-                      : buttons == MessageBoxButton.YesNo ? new[] { MessageBoxResult.Yes, MessageBoxResult.No }
-                      : new[] { MessageBoxResult.Yes, MessageBoxResult.No, MessageBoxResult.Cancel };
-            var preferred = Array.IndexOf(kinds, defaultResult) >= 0 ? defaultResult : kinds[0];
-            var escape = Array.IndexOf(kinds, MessageBoxResult.Cancel) >= 0 ? MessageBoxResult.Cancel : Array.IndexOf(kinds, MessageBoxResult.No) >= 0 ? MessageBoxResult.No : MessageBoxResult.OK;
             Button focus = null;
             foreach (var kind in kinds)
             {
@@ -421,6 +415,121 @@ namespace Tsuzuri.Views
             };
             window.Loaded += delegate { if (focus != null) focus.Focus(); };
             window.ShowDialog();
+            return result;
+        }
+
+        /// <summary>知らせの印と文（選んでコピーできる）。</summary>
+        private static DockPanel Body(string text, MessageBoxImage image, double maxWidth)
+        {
+            var body = new DockPanel();
+            var glyph = Glyph(image);
+            if (glyph != null)
+            {
+                var icon = new TextBlock
+                {
+                    Text = glyph.Item1,
+                    FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"),
+                    FontSize = 22,
+                    Foreground = glyph.Item2,
+                    Margin = new Thickness(0, 0, 16, 0),
+                    VerticalAlignment = VerticalAlignment.Top,
+                };
+                DockPanel.SetDock(icon, Dock.Left);
+                body.Children.Add(icon);
+            }
+            var box = new TextBox
+            {
+                Text = text ?? string.Empty,
+                IsReadOnly = true,
+                TextWrapping = TextWrapping.Wrap,
+                BorderThickness = new Thickness(0),
+                Background = Brushes.Transparent,
+                Foreground = DarkUi.Res("TextPrimary"),
+                Padding = new Thickness(0),
+                VerticalAlignment = VerticalAlignment.Center,
+                Style = PlainText(),
+            };
+            if (maxWidth > 0) box.MaxWidth = maxWidth;
+            body.Children.Add(box);
+            return body;
+        }
+
+        /// <summary>
+        /// 窓の中の帯で尋ねる（2026-11-30。利用者の判断）。左に印と文、右にボタン。答えるまでここで待つ（ShowDialog と同じく、その間も画面は動く）。
+        /// Esc は取り消し（キャンセル・いいえ）、Enter はキーボードのあるボタン（初めは既定のボタン）、Tab・←→でボタンを移る。
+        /// </summary>
+        private static MessageBoxResult ShowInline(InlineHost host, string text, string caption, MessageBoxImage image, MessageBoxResult[] kinds, MessageBoxResult preferred, MessageBoxResult escape, MessageBoxResult result)
+        {
+            var frame = new System.Windows.Threading.DispatcherFrame();
+            var answered = false;
+            Action<MessageBoxResult> answer = kind =>
+            {
+                if (answered) return;
+                answered = true;
+                result = kind;
+                frame.Continue = false;
+            };
+
+            var row = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(16, 0, 0, 0) };
+            Button focus = null;
+            foreach (var kind in kinds)
+            {
+                var chosen = kind;
+                var button = new Button { Content = Label(kind), Margin = new Thickness(8, 0, 0, 0), MinWidth = 88 };
+                button.Click += delegate { answer(chosen); };
+                if (kind == preferred) focus = button;
+                row.Children.Add(button);
+            }
+            var line = new DockPanel { LastChildFill = true };
+            DockPanel.SetDock(row, Dock.Right);
+            line.Children.Add(row);
+            var body = Body((string.IsNullOrEmpty(caption) || caption == "Tsuzuri" ? string.Empty : "【" + caption + "】") + (text ?? string.Empty), image, 0);
+            line.Children.Add(body);
+            var glyph = Glyph(image);
+            var bar = new Border
+            {
+                Background = DarkUi.Res("SidebarBackground"),
+                BorderBrush = glyph != null ? glyph.Item2 : DarkUi.Res("AccentBrush"),
+                BorderThickness = new Thickness(0, 2, 0, 0),
+                Padding = new Thickness(18, 12, 14, 12),
+                Child = new ScrollViewer { Content = line, MaxHeight = 320, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Focusable = false },
+                Focusable = false,
+            };
+            KeyboardNavigation.SetTabNavigation(bar, KeyboardNavigationMode.Cycle);
+            KeyboardNavigation.SetDirectionalNavigation(bar, KeyboardNavigationMode.Cycle);
+            bar.PreviewKeyDown += (sender, e) =>
+            {
+                if (e.Key == Key.Escape)
+                {
+                    e.Handled = true;
+                    answer(escape);
+                }
+                else if (e.Key == Key.Enter)
+                {
+                    e.Handled = true;
+                    var on = Keyboard.FocusedElement as Button;
+                    if (on != null && row.Children.Contains(on)) on.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+                    else answer(preferred);
+                }
+            };
+
+            var before = Keyboard.FocusedElement;
+            host.Show(bar);
+            try
+            {
+                bar.Dispatcher.BeginInvoke(new Action(delegate
+                {
+                    if (!answered && focus != null) focus.Focus();
+                }), System.Windows.Threading.DispatcherPriority.Loaded);
+                System.Windows.Threading.Dispatcher.PushFrame(frame);
+            }
+            finally
+            {
+                host.Hide();
+            }
+            // キーボードを、尋ねる前の所へ戻す（まだあって使えるなら）
+            var back = before as UIElement;
+            if (back != null && back.IsVisible && back.IsEnabled) back.Focus();
             return result;
         }
 

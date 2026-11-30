@@ -60,6 +60,10 @@ public sealed class FakeImapServer
     public bool IgnoreChanges;
     /// <summary>逆順の範囲（171:169 など）を空として扱う（2026-11-30。利用者のサーバー Courier-IMAP がそうで、選んだメールを移す・消すが「OK」のまま何もしなかった）。</summary>
     public bool ReversedRangeIsEmpty;
+    /// <summary>UNSELECT を持たない（Courier-IMAP と同じ。2026-11-30）。</summary>
+    public bool NoUnselect;
+    /// <summary>EXAMINE で開いている（読むだけで選んでいる）フォルダへの APPEND を断る（Courier-IMAP の「Current box is selected READ-ONLY」。2026-11-30）。</summary>
+    public bool AppendRefusesExamined;
     /// <summary>移す・写す先の名前を、サーバーの中で別のフォルダに読み替える（別名。2026-11-30。移す先と元が同じ入れ物だと、新しい番号で元に入り直す）。</summary>
     public readonly Dictionary<string, string> Redirect = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
     public readonly List<FakeBox> Boxes = new List<FakeBox>();
@@ -74,7 +78,7 @@ public sealed class FakeImapServer
 
     public string Capabilities()
     {
-        return "IMAP4rev1 AUTH=PLAIN SASL-IR UNSELECT" + (UidPlus ? " UIDPLUS" : string.Empty) + (Move ? " MOVE" : string.Empty);
+        return "IMAP4rev1 AUTH=PLAIN SASL-IR" + (NoUnselect ? string.Empty : " UNSELECT") + (UidPlus ? " UIDPLUS" : string.Empty) + (Move ? " MOVE" : string.Empty);
     }
 
     /// <summary>つないだ回数（つなぎを使い回しているかを見る）。</summary>
@@ -403,6 +407,11 @@ public sealed class FakeImapConnection : Stream
             case "APPEND":
                 {
                     var box = _server.Box(tokens[0]);
+                    if (_server.AppendRefusesExamined && _readOnly && ReferenceEquals(_selected, box))
+                    {
+                        Send(tag + " NO Current box is selected READ-ONLY.\r\n");
+                        return;
+                    }
                     var flags = tokens.Count > 2 && tokens[1].StartsWith("(") ? Flags(new[] { tokens[1] }) : new List<string>();
                     var mail = box.Add("appended", flags.ToArray());
                     var raw = line.Substring(line.IndexOf("}\r\n", StringComparison.Ordinal) + 3);

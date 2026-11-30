@@ -76,6 +76,7 @@ public static class Program
             EmptyTrashOnlyCounted();
             UnsolicitedFetch();
             DraftsList();
+            AppendAfterExamine();
             FlagsOnce();
             RoleMarks();
             Folders();
@@ -361,6 +362,34 @@ public static class Program
         trash.Add("arrived later");
         var count = MailClient.EmptyFolder(Account(), "secret", Store("empty"), "Trash", validity, uids, out authFailed, out problem);
         Check("ごみ箱を空にする: 数えた2通だけを消す", count == 2 && trash.Mails.Count == 1 && trash.Mails[0].Subject == "arrived later", problem);
+    }
+
+    /// <summary>
+    /// 下書きを読んだ（EXAMINE）あとに、同じつなぎで下書きのフォルダへ入れられる（2026-11-30。利用者の不具合: 下書きを編集して保存すると
+    /// 「APPEND … NO Current box is selected READ-ONLY」。Courier-IMAP は UNSELECT を持たず、読むだけで開いたフォルダへの APPEND を断る）。
+    /// </summary>
+    private static void AppendAfterExamine()
+    {
+        var server = Server(true, false);
+        server.NoUnselect = true;
+        server.AppendRefusesExamined = true;
+        server.Box("Drafts").Use = "\\Drafts";
+        var drafts = server.Box("Drafts");
+        drafts.Add("memo", "\\Draft", "\\Seen");
+        Use(server);
+        var account = Account();
+        var store = Store("append-after-examine");
+        bool marked, authFailed;
+        string problem;
+        var index = MailClient.Refresh(new List<MailAccount> { account }, store, item => "secret", null);
+        var validity = index[0].Drafts.Count > 0 ? index[0].Drafts[0].UidValidity : 0;
+        var read = MailClient.Read(account, "secret", store, "Drafts", drafts.Mails[0].Uid, validity, false, out marked, out authFailed, out problem);
+        var message = new MimeKit.MimeMessage();
+        message.Subject = "edited memo";
+        message.Body = new MimeKit.TextPart("plain") { Text = "body" };
+        var ok = MailClient.Append(account, "secret", "Drafts", message, MailKit.MessageFlags.Draft, out authFailed, out problem);
+        Check("書ける形で開いて入れても、CLOSE を送らない（削除の印のメールを消し去らない）", !server.Sent(" CLOSE") && !server.Sent(" EXPUNGE"), string.Join(" | ", server.Log.Skip(Math.Max(0, server.Log.Count - 4))));
+        Check("読むだけで開いた下書きのフォルダへ、同じつなぎで入れられる（UNSELECT の無いサーバー）", read != null && ok && drafts.Mails.Any(mail => mail.Subject == "edited memo"), problem + " | " + string.Join(" | ", server.Log.Skip(Math.Max(0, server.Log.Count - 8))));
     }
 
     /// <summary>

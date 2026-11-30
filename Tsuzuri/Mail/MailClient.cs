@@ -1515,7 +1515,12 @@ namespace Tsuzuri.Mail
                 // 日本語の本文などを 7bit に整えてから入れる（整えずに入れると、8bit のまま入り、受け付けないサーバーがある）
                 message.Prepare(EncodingConstraint.SevenBit);
                 var folder = client.GetFolder(fullName);
+                // 入れる先を、書ける形で開いてから入れる（2026-11-30。利用者の不具合: 下書きを編集して保存すると「Current box is selected READ-ONLY」で断られた。
+                // Courier-IMAP は UNSELECT を持たないので、読むだけで開いたフォルダ（EXAMINE）を閉じても、MailKit は手元で閉じたことにするだけで、サーバーでは選んだままになる。
+                // つなぎを使い回すので、そのあとの APPEND が、読むだけで選んでいるフォルダへのものとして断られた）
+                folder.Open(FolderAccess.ReadWrite);
                 folder.Append(new AppendRequest(message, flags));
+                folder.Close();
                 return true;
             }, false, out authFailed, out problem);
         }

@@ -167,6 +167,38 @@ public static class Program
             var expunged = MailClient.Expunge(Account(), "secret", Store("ignored-expunge" + name), "Trash", new List<uint> { 1, 2 }, trash.Validity, out authFailed, out problem);
             Check("できたと答えて消さないサーバー" + name + ": 失敗として知らせる", !expunged && problem != null && problem.Contains("2 通"), problem);
         }
+
+        // 移す先が、サーバーの上では元と同じ入れ物（別名）: 元の番号は無くなるが、新しい番号で元に入り直す
+        foreach (var setting in new[] { Tuple.Create(false, false), Tuple.Create(true, false), Tuple.Create(true, true) })
+        {
+            var server = Server(setting.Item1, setting.Item2);
+            var trash = server.Box("Trash");
+            trash.Add("one");
+            trash.Add("two");
+            trash.Add("three");
+            trash.Add("keep");
+            server.Box("Deleted Items");
+            server.Redirect["Deleted Items"] = "Trash";
+            Use(server);
+            bool authFailed;
+            string problem;
+            var name = "（UIDPLUS " + (setting.Item1 ? "あり" : "なし") + "・MOVE " + (setting.Item2 ? "あり" : "なし") + "）";
+            var moved = MailClient.Move(Account(), "secret", Store("alias-move" + name), "Trash", new List<uint> { 1, 2, 3 }, trash.Validity, "Deleted Items", out authFailed, out problem);
+            Check("移す先が元と同じ入れ物" + name + ": 失敗として知らせる", !moved && problem != null && problem.Contains("減っていません"), problem);
+        }
+        {
+            // ふつうに移せたときは、知らせない
+            var server = Server(true, true);
+            var trash = server.Box("Trash");
+            trash.Add("one");
+            trash.Add("two");
+            server.Box("Deleted Items");
+            Use(server);
+            bool authFailed;
+            string problem;
+            var moved = MailClient.Move(Account(), "secret", Store("alias-ok"), "Trash", new List<uint> { 1 }, trash.Validity, "Deleted Items", out authFailed, out problem);
+            Check("ふつうに移せたら、できたとする", moved, problem);
+        }
     }
 
     private static void ExpungeOnlyTheChosen()

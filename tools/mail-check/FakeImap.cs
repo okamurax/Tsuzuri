@@ -58,6 +58,8 @@ public sealed class FakeImapServer
     public uint OtherClientDeletes;
     /// <summary>移す・写す・印を付ける・消し去るに「できた」と答えるが、何もしない（2026-11-30。利用者のサーバーで、ごみ箱へ移したのに元のフォルダに残り、知らせも出なかった）。</summary>
     public bool IgnoreChanges;
+    /// <summary>移す・写す先の名前を、サーバーの中で別のフォルダに読み替える（別名。2026-11-30。移す先と元が同じ入れ物だと、新しい番号で元に入り直す）。</summary>
+    public readonly Dictionary<string, string> Redirect = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
     public readonly List<FakeBox> Boxes = new List<FakeBox>();
     public readonly List<string> Log = new List<string>();
 
@@ -369,7 +371,8 @@ public sealed class FakeImapConnection : Stream
                     }
                     if (command == "MOVE" && !_server.Move) throw new InvalidOperationException("MOVE without MOVE capability");
                     var targets = Pick(tokens[0], uid);
-                    var into = _server.Box(tokens[1]);
+                    string redirected;
+                    var into = _server.Box(_server.Redirect.TryGetValue(tokens[1], out redirected) ? redirected : tokens[1]);
                     foreach (var mail in targets)
                     {
                         var copy = into.Add(mail.Subject, mail.Flags.Where(flag => flag != "\\Deleted").ToArray());

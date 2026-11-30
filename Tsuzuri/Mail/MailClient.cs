@@ -957,6 +957,9 @@ namespace Tsuzuri.Mail
                 folder.Open(FolderAccess.ReadWrite);
                 Same(folder, validity);
                 var ids = Ids(uids);
+                // 移す前の、元のフォルダの（削除の印の無い）通数と、そのうちの選んだメールの数（移したあとに、その分だけ減ったかを見る）
+                var before = folder.Search(SearchQuery.NotDeleted).Count;
+                var present = folder.Search(SearchQuery.Uids(ids).And(SearchQuery.NotDeleted)).Count;
                 UniqueIdMap map;
                 if ((client.Capabilities & ImapCapabilities.Move) != 0) map = folder.MoveTo(ids, client.GetFolder(target));
                 else
@@ -968,6 +971,12 @@ namespace Tsuzuri.Mail
                     ExpungeOnly(client, folder, ids);
                 }
                 Gone(client, folder, ids, "「" + target + "」へ移した", map);
+                // 元の番号は無くなっても、新しい番号で元のフォルダに入り直していれば移っていない（移す先が、サーバーの上で元と同じ入れ物の別名のとき。
+                // 2026-11-30。利用者のサーバーで、ごみ箱へ移したメールが知らせもなく元のフォルダに戻って見えた）
+                var after = folder.Search(SearchQuery.NotDeleted).Count;
+                if (present > 0 && after > before - present)
+                    throw new InvalidOperationException("サーバーは「" + target + "」へ移したと答えましたが、元の「" + folder.FullName + "」のメールが減っていません（" + before + " 通 → " + after + " 通。移したのは " + present
+                                                        + " 通）。移す先と元が、サーバーの上で同じフォルダ（別名）なのかもしれません。移す先のフォルダを、ほかのメーラーかサーバーの設定の画面で確かめてください");
                 folder.Close();
                 return true;
             }, false, out authFailed, out problem);

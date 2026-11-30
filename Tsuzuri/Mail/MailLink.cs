@@ -58,29 +58,6 @@ namespace Tsuzuri.Mail
         /// <summary>読む欄の「カレンダーに登録」で日を選んだ（2026-11-29。アカウントの名前・メール・日。MainWindow が写しを保存して予定に入れる）。</summary>
         public event Action<string, MimeMessage, DateTime> CalendarRequested;
 
-        /// <summary>
-        /// メールを2度押した・見出しの「開く」を押した（2026-11-30）: 本文を「メールを読む画面」で見せる（MainWindow が書く画面と同じ場所に出す）。
-        /// アカウントの名前・フォルダの FullName・フォルダの名前・UID・UIDVALIDITY・メール。下書きは来ない（書く画面で開く）。
-        /// </summary>
-        public event Action<MailReading> ReadRequested;
-
-        /// <summary>「メールを読む画面」で見せるメール。</summary>
-        public sealed class MailReading
-        {
-            public string Account;
-            public string Folder;
-            public string FolderName;
-            public uint Uid;
-            public uint Validity;
-            public MimeMessage Message;
-        }
-
-        /// <summary>「メールを読む画面」のボタン（返信・全員に返信・転送など）から、そのメールへの頼み（一覧の右クリックと同じ。選んだメールには広げない）。</summary>
-        public void Act(string command, MailReading reading)
-        {
-            Command(new MailRequest { Command = command, Account = reading.Account, Folder = reading.Folder, Uid = reading.Uid, Validity = reading.Validity });
-        }
-
         public MailLink(Func<Window> owner)
         {
             _owner = owner;
@@ -94,7 +71,6 @@ namespace Tsuzuri.Mail
             };
             View.FolderToggled += SelectFolder;
             View.MailClicked += ClickMail;
-            View.MailOpened += OpenFull;
             View.MailCommand += Command;
             View.AttachmentRequested += Attachment;
             View.MoreRequested += (account, folder) =>
@@ -556,33 +532,6 @@ namespace Tsuzuri.Mail
             _selected.Clear();
             _selected[key] = request.Validity;
             OpenMail(account, folder, uid, request.Validity);
-        }
-
-        /// <summary>
-        /// メールを2度押した（2026-11-30。利用者の判断）: そのメールを選んで見出しを出し、本文を「メールを読む画面」で開く。下書きのフォルダのメールは、書く画面で続きを書く（「編集する」と同じ）。
-        /// </summary>
-        private void OpenFull(MailRequest request)
-        {
-            var account = Account(request.Account);
-            if (account == null) return;
-            var info = FolderInfo(request.Account, request.Folder);
-            if (info != null && info.Role == "drafts")
-            {
-                Command(new MailRequest { Command = "edit", Account = request.Account, Folder = request.Folder, Uid = request.Uid, Validity = request.Validity });
-                return;
-            }
-            // 開くメールだけを選ぶ（AI に渡す「選んだメール」が、読んでいるメールと同じになるように）
-            var key = MailListView.Key(request.Account, request.Folder, request.Uid);
-            _selected.Clear();
-            _selected[key] = request.Validity;
-            if (_body == null || _body.Key != key || _body.Validity != request.Validity) OpenMail(request.Account, request.Folder, request.Uid, request.Validity);
-            else Render();
-            var folderName = info != null ? info.Name : request.Folder;
-            WithMessage(account, request.Folder, request.Uid, request.Validity, message =>
-            {
-                var handler = ReadRequested;
-                if (handler != null) handler(new MailReading { Account = request.Account, Folder = request.Folder, FolderName = folderName, Uid = request.Uid, Validity = request.Validity, Message = message });
-            });
         }
 
         private void OpenMail(string account, string folder, uint uid, uint validity)

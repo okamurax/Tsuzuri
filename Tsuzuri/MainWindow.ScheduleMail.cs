@@ -28,8 +28,6 @@ namespace Tsuzuri
             public ScheduleItem Item;
             /// <summary>そのメールのメーラーのアカウントの名前（登録したとき。無ければ null）。AI に渡すかを決める。</summary>
             public string Account;
-            /// <summary>メーラーでメールを2度押して開いた「メールを読む画面」（2026-11-30）なら、そのサーバーのメール。カレンダーの写しなら null。</summary>
-            public MailLink.MailReading Reading;
         }
 
         private SavedMailSession _savedMail;
@@ -41,7 +39,7 @@ namespace Tsuzuri
         private bool MailOverlayRefuses()
         {
             if (!MailOverlayOpen) return false;
-            Status((_compose != null ? "メールを書く画面" : ReadingMailOpen ? "メールを読む画面" : "メールの写しを見る画面") + "を出している間は、文書の操作はできません。閉じてからしてください");
+            Status((_compose != null ? "メールを書く画面" : "メールの写しを見る画面") + "を出している間は、文書の操作はできません。閉じてからしてください");
             return true;
         }
 
@@ -245,55 +243,6 @@ namespace Tsuzuri
                 Keyboard.Focus(view);
                 if (!view.IsKeyboardFocusWithin) Keyboard.ClearFocus();   // 移せなくても、下の文書には残さない
             }), DispatcherPriority.Loaded);
-        }
-
-        /// <summary>
-        /// メーラーでメールを2度押した（2026-11-30。利用者の判断）: 本文を「メールを読む画面」で、書く画面と同じ場所（アウトラインと本文を覆う）に出す。
-        /// 形は写しを見る画面と同じ（MailSavedView）。返信・全員に返信・転送は、サーバーのそのメールへの頼みとしてメーラーに渡す（返信済みの印も付く）。閉じるとメーラーに戻る。
-        /// </summary>
-        private void OpenReading(MailLink.MailReading reading)
-        {
-            if (_drawing != null)
-            {
-                Status("図エディタを出している間は、メールを開けません。図を保存するか終了してから開いてください");
-                return;
-            }
-            if (_compose != null)
-            {
-                Status("メールを書く画面を出している間は、メールを開けません。書く画面を送るか閉じてから開いてください");
-                return;
-            }
-            if (_savedMail != null) EndSavedMail(_savedMail, false);
-            var view = new MailSavedView(reading.Message, null, "メール（" + reading.Account + " / " + reading.FolderName + "）", false);
-            var session = new SavedMailSession { View = view, Account = reading.Account, Reading = reading };
-            view.CloseRequested += delegate { EndSavedMail(session, false); };
-            view.ReplyRequested += all =>
-            {
-                EndSavedMail(session, false);
-                if (Mail != null) Mail.Act(all ? "replyAll" : "reply", reading);
-            };
-            view.ForwardRequested += delegate
-            {
-                EndSavedMail(session, false);
-                if (Mail != null) Mail.Act("forward", reading);
-            };
-            _savedMail = session;
-            HideMailUnderOverlay(true);
-            MailComposeHost.Child = view;
-            MailComposeHost.Visibility = Visibility.Visible;
-            PaintSideTabs();
-            Dispatcher.BeginInvoke(new Action(delegate
-            {
-                if (_savedMail != session) return;
-                Keyboard.Focus(view);
-                if (!view.IsKeyboardFocusWithin) Keyboard.ClearFocus();
-            }), DispatcherPriority.Loaded);
-        }
-
-        /// <summary>メーラーのメールを読む画面を出しているか（カレンダーの写しを見る画面ではない）。</summary>
-        private bool ReadingMailOpen
-        {
-            get { return _savedMail != null && _savedMail.Reading != null; }
         }
 
         /// <summary>写しを見る画面を閉じる。backToCalendar なら、出す前にカレンダーを出していればカレンダーに戻る。</summary>

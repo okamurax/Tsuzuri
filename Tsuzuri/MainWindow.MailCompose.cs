@@ -63,7 +63,7 @@ namespace Tsuzuri
             }
             if (_savedMail != null)
             {
-                Status((_savedMail.Reading != null ? "メールを読んでいる" : "カレンダーに登録したメールの写しを見ている") + "間は出せません。「閉じる」で閉じてから出してください");
+                Status("カレンダーに登録したメールの写しを見ている間は出せません。「閉じる」で閉じてから出してください");
                 return true;
             }
             return false;

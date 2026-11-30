@@ -71,8 +71,20 @@ public sealed class FakeImapServer
         return "IMAP4rev1 AUTH=PLAIN SASL-IR UNSELECT" + (UidPlus ? " UIDPLUS" : string.Empty) + (Move ? " MOVE" : string.Empty);
     }
 
+    /// <summary>つないだ回数（つなぎを使い回しているかを見る）。</summary>
+    public int Connections;
+
+    /// <summary>上げると、それまでのつなぎを全部切ったことにする（そのつなぎへの書き込みは失敗する）。</summary>
+    public int Generation;
+
+    public void DropAll()
+    {
+        Generation++;
+    }
+
     public Stream Open()
     {
+        Connections++;
         return new FakeImapConnection(this);
     }
 
@@ -91,10 +103,12 @@ public sealed class FakeImapConnection : Stream
     private bool _readOnly;
     private int _literal = -1;
     private string _pending;
+    private readonly int _generation;
 
     public FakeImapConnection(FakeImapServer server)
     {
         _server = server;
+        _generation = server.Generation;
         Send("* OK [CAPABILITY " + server.Capabilities() + "] fake ready\r\n");
     }
 
@@ -120,6 +134,7 @@ public sealed class FakeImapConnection : Stream
 
     public override void Write(byte[] buffer, int offset, int count)
     {
+        if (_generation != _server.Generation) throw new IOException("fake server dropped the connection");
         for (var i = 0; i < count; i++)
         {
             _input.Add(buffer[offset + i]);

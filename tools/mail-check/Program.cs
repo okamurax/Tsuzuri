@@ -65,6 +65,7 @@ public static class Program
         Directory.CreateDirectory(_root);
         try
         {
+            ReuseConnection();
             ExpungeOnlyTheChosen();
             MoveWithoutMove();
             WrongValidityDoesNothing();
@@ -101,6 +102,46 @@ public static class Program
     }
 
     /// <summary>完全に削除: UIDPLUS が無ければ消し去らず（印だけ）、あれば選んだメールだけを消し去る。ほかのメーラーが印を付けたメールは消さない。</summary>
+    /// <summary>
+    /// つなぎを使い回す（2026-11-30。利用者の不具合: 操作のたびにつなぎ直していたので、続けて操作するとサーバーがつなぎを受け付けなくなり、
+    /// ごみ箱へ移すのが「つなげない」で失敗して、メールが一覧に戻った）。続けた操作は1つのつなぎで済ませ、切れていたら・相手が替わったらつなぎ直す。
+    /// </summary>
+    private static void ReuseConnection()
+    {
+        var server = Server(true, true);
+        var inbox = server.Box("INBOX");
+        inbox.Add("one");
+        inbox.Add("two");
+        inbox.Add("three");
+        Use(server);
+        var account = Account();
+        var store = Store("reuse");
+        var sync = new Dictionary<string, HashSet<string>> { { account.Name, new HashSet<string> { "INBOX" } } };
+        bool authFailed;
+        string problem;
+        MailClient.Refresh(new List<MailAccount> { account }, store, item => "secret", sync);
+        var moved = MailClient.Move(account, "secret", store, "INBOX", new List<uint> { 1 }, inbox.Validity, "Trash", out authFailed, out problem);
+        var states = MailClient.Refresh(new List<MailAccount> { account }, store, item => "secret", sync);
+        Check("つなぎの使い回し: 移せた", moved, problem);
+        Check("つなぎの使い回し: 読み直しに出る", states[0].Problem == null, states[0].Problem);
+        Check("つなぎの使い回し: 読む・移す・読むを1つのつなぎでする", server.Connections == 1, server.Connections + " 回つないだ");
+
+        // パスワードが替わったら、前のつなぎは使わない
+        MailClient.Refresh(new List<MailAccount> { account }, store, item => "other", sync);
+        Check("つなぎの使い回し: パスワードが替わったらつなぎ直す", server.Connections == 2, server.Connections + " 回つないだ");
+
+        // 相手が切ったつなぎは使わずに、つなぎ直す
+        server.DropAll();
+        var again = MailClient.Move(account, "secret", store, "INBOX", new List<uint> { 2 }, inbox.Validity, "Trash", out authFailed, out problem);
+        Check("つなぎの使い回し: 切れていたらつなぎ直して移せる", again && inbox.Mails.All(mail => mail.Uid != 2), problem);
+
+        // 偽のサーバーを替えたら（試験の中だけ）、前のサーバーへのつなぎは使わない
+        var other = Server(true, true);
+        Use(other);
+        MailClient.Refresh(new List<MailAccount> { account }, Store("reuse-other"), item => "secret", sync);
+        Check("つなぎの使い回し: つなぐ先が替わったらつなぎ直す", other.Connections == 1, other.Connections + " 回つないだ");
+    }
+
     private static void ExpungeOnlyTheChosen()
     {
         foreach (var uidPlus in new[] { false, true })

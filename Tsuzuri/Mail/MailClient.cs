@@ -75,7 +75,7 @@ namespace Tsuzuri.Mail
     }
 
     /// <summary>
-    /// IMAP・SMTP でサーバーとやり取りする（2026-11-28。MailKit。SPEC 23章）。どの呼び出しも、つなぐ・ログイン・用事・切る、を1回でする（つなぎっぱなしにしない）。
+    /// IMAP・SMTP でサーバーとやり取りする（2026-11-28。MailKit。SPEC 23章）。IMAP のつなぎはアカウントごとに1つを使い回す（Session。2026-11-30）。SMTP は送るたびにつなぐ。
     /// 一度に1つだけ（Gate）。呼ぶのは裏のスレッドから。手元の一覧（MailStore）も、ここでサーバーに合わせて直す。
     /// </summary>
     public static class MailClient
@@ -108,17 +108,103 @@ namespace Tsuzuri.Mail
         private static ImapClient Connect(MailAccount account, string password)
         {
             if (TestImap != null) return TestImap();
-            var client = new ImapClient { Timeout = Timeout };
+            for (var attempt = 0; ; attempt++)
+            {
+                var client = new ImapClient { Timeout = Timeout };
+                try
+                {
+                    try
+                    {
+                        client.Connect(account.Host, account.Port, Security(account.Security, account.Port));
+                    }
+                    catch (Exception ex) when (attempt == 0 && (ex is System.Net.Sockets.SocketException || ex is TimeoutException || ex is IOException))
+                    {
+                        // つなぐ前の失敗（まだサーバーで何もしていない）だけ、少し待って1回だけつなぎ直す
+                        client.Dispose();
+                        Thread.Sleep(3000);
+                        continue;
+                    }
+                    client.Authenticate(account.User, password);
+                    return client;
+                }
+                catch
+                {
+                    client.Dispose();
+                    throw;
+                }
+            }
+        }
+
+        /// <summary>使い回しているつなぎ（アカウントの名前ごと）。触るのは Gate の中だけ。</summary>
+        private sealed class Kept
+        {
+            public ImapClient Client;
+            /// <summary>つないだ先・ユーザー・パスワード（替わったら使わない）。</summary>
+            public string Signature;
+            /// <summary>試験の偽のサーバーへのつなぎ方（替わったら使わない）。</summary>
+            public object Source;
+            public DateTime Used;
+        }
+
+        private static readonly Dictionary<string, Kept> KeptClients = new Dictionary<string, Kept>(StringComparer.Ordinal);
+
+        /// <summary>使わずに置いたつなぎを、これより長く置いたら使わない（5 分ごとの読み直しの間は保つ。サーバーが切るのは多くが 30 分）。</summary>
+        private static readonly TimeSpan KeepFor = TimeSpan.FromMinutes(10);
+
+        private static string Signature(MailAccount account, string password)
+        {
+            return string.Join("\u0001", account.Host ?? string.Empty, account.Port.ToString(CultureInfo.InvariantCulture), account.Security ?? string.Empty, account.User ?? string.Empty, password ?? string.Empty);
+        }
+
+        /// <summary>
+        /// 置いてあるつなぎを取り出す（まだつながっているかを NOOP で確かめる）。使えなければ切って、新しくつなぐ。Gate の中で呼ぶ。
+        /// （2026-11-30。利用者の不具合: 操作のたびにつなぎ直していたので、続けて操作するとサーバーがつなぎを受け付けなくなり、ごみ箱へ移すのが失敗してメールが一覧に戻った）
+        /// </summary>
+        private static ImapClient Take(MailAccount account, string password)
+        {
+            var name = account.Name ?? string.Empty;
+            Kept kept;
+            if (KeptClients.TryGetValue(name, out kept))
+            {
+                KeptClients.Remove(name);
+                if (kept.Signature == Signature(account, password) && ReferenceEquals(kept.Source, TestImap) && DateTime.UtcNow - kept.Used < KeepFor
+                    && kept.Client.IsConnected && kept.Client.IsAuthenticated)
+                {
+                    try
+                    {
+                        kept.Client.NoOp();
+                        return kept.Client;
+                    }
+                    catch (Exception)
+                    {
+                    }
+                }
+                Close(kept.Client);
+            }
+            return Connect(account, password);
+        }
+
+        /// <summary>用事の済んだつなぎを置いておく（次の用事で使う）。Gate の中で呼ぶ。</summary>
+        private static void Keep(MailAccount account, string password, ImapClient client)
+        {
+            var name = account.Name ?? string.Empty;
+            Kept old;
+            if (KeptClients.TryGetValue(name, out old) && old.Client != client) Close(old.Client);
+            KeptClients[name] = new Kept { Client = client, Signature = Signature(account, password), Source = TestImap, Used = DateTime.UtcNow };
+        }
+
+        /// <summary>置いてあるつなぎを全部切る（Tsuzuri を閉じるとき）。</summary>
+        public static void CloseAll()
+        {
+            if (!Gate.Wait(2000)) return;
             try
             {
-                client.Connect(account.Host, account.Port, Security(account.Security, account.Port));
-                client.Authenticate(account.User, password);
-                return client;
+                foreach (var kept in KeptClients.Values) Close(kept.Client);
+                KeptClients.Clear();
             }
-            catch
+            finally
             {
-                client.Dispose();
-                throw;
+                Gate.Release();
             }
         }
 
@@ -153,7 +239,7 @@ namespace Tsuzuri.Mail
             client.Dispose();
         }
 
-        /// <summary>つないで work をし、切る。はねられたら authFailed、ほかの失敗は problem（どちらも failed を返す）。</summary>
+        /// <summary>つないで（置いてあるつなぎを使い回して）work をする。はねられたら authFailed、ほかの失敗は problem（どちらも failed を返す）。</summary>
         private static T Session<T>(MailAccount account, string password, Func<ImapClient, T> work, T failed, out bool authFailed, out string problem)
         {
             authFailed = false;
@@ -162,8 +248,12 @@ namespace Tsuzuri.Mail
             ImapClient client = null;
             try
             {
-                client = Connect(account, password);
-                return work(client);
+                client = Take(account, password);
+                var result = work(client);
+                // 用事が済んだつなぎは置いておく（途中で失敗したつなぎは、どこまで進んだか分からないので使わずに切る）
+                Keep(account, password, client);
+                client = null;
+                return result;
             }
             catch (AuthenticationException)
             {

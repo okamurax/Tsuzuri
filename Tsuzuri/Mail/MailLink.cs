@@ -185,6 +185,7 @@ namespace Tsuzuri.Mail
                     {
                         if (_timer != null) _timer.Stop();
                         _timer = null;
+                        Task.Run(() => MailClient.CloseAll());   // 使い回しているつなぎを切る（画面を止めないように裏で）
                     };
             }
         }

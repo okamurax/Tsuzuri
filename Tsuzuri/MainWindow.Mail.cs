@@ -71,7 +71,8 @@ namespace Tsuzuri
 
             text.Append("Tsuzuri のメーラー: AI に渡すアカウントは ").Append(string.Join("・", allowed.Select(name => "「" + name + "」"))).Append("。");
             if (ComposeOpen) text.Append("メールを書く画面を出している（メールの宛先・件名・メールの本文は AI に渡していない）。");
-            if (SavedMailOpen) text.Append("カレンダーに登録したメールの写しを見る画面を出している（写しのファイルは「見えているもの」の段）。");
+            if (ReadingMailOpen) text.Append("メールを読む画面を出している（AI に渡すアカウントのメールなら、読んでいるメールは「見えているもの」の段）。");
+            else if (SavedMailOpen) text.Append("カレンダーに登録したメールの写しを見る画面を出している（写しのファイルは「見えているもの」の段）。");
             var mail = Mail;
             if (mail == null)
             {
@@ -86,7 +87,7 @@ namespace Tsuzuri
                 text.Append(allowed.Contains(openAccount)
                     ? "「メール」の一覧で開いているのは、アカウント「" + openAccount + "」のフォルダ「" + openFolder + "」"
                     : "「メール」の一覧で開いているのは、AI に渡さないアカウントのフォルダ（名前も中身も渡していない）");
-            else if (view == "星付き") text.Append("「メール」の一覧で開いているのは「星付き」（全部のアカウントの、星を付けたメールの一覧。フォルダではない）");
+            else if (view == "スター付き") text.Append("「メール」の一覧で開いているのは「スター付き」（全部のアカウントの、スターを付けたメールの一覧。フォルダではない）");
             else if (view == "探した結果") text.Append("「メール」の一覧に出しているのは、利用者が探した結果（フォルダではない）");
             else text.Append("「メール」の一覧では、何も開いていない");
 

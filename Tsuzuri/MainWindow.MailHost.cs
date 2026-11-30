@@ -96,20 +96,14 @@ namespace Tsuzuri
             if (Mail != null) return;
             Mail = new Tsuzuri.Mail.MailLink(() => this);
             Mail.ComposeHost = ShowCompose;   // 書く画面は、アウトラインと本文を覆って出す（MainWindow.MailCompose.cs）
-            Mail.CalendarRequested += RegisterMailOnCalendar;   // 読む欄の「カレンダーに登録」（MainWindow.ScheduleMail.cs）
+            Mail.CalendarRequested += RegisterMailOnCalendar;
+            Mail.ReadRequested += OpenReading;   // メールを2度押したら、本文を「メールを読む画面」で（2026-11-30。MainWindow.ScheduleMail.cs）   // 読む欄の「カレンダーに登録」（MainWindow.ScheduleMail.cs）
             // 列の幅は app.json に覚え、次に出したとき・次の起動で戻す（2026-11-29。全部の画面で共有）
             Mail.View.SetColumns(_settings.MailFolderWidth, _settings.MailListWidth);
             Mail.View.ColumnsChanged += (folder, list) =>
             {
                 _settings.MailFolderWidth = Math.Floor(folder);
                 _settings.MailListWidth = Math.Floor(list);
-                _settings.Save();
-            };
-            // 読む欄の上の星付きと下書きの段の高さも覚える（2026-11-30）
-            Mail.View.SetPinnedHeight(_settings.MailPinnedHeight);
-            Mail.View.PinnedChanged += height =>
-            {
-                _settings.MailPinnedHeight = Math.Floor(height);
                 _settings.Save();
             };
             var head = Mail.View.DetachHead();

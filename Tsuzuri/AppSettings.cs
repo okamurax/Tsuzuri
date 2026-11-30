@@ -50,10 +50,6 @@ namespace Tsuzuri
         [DataMember(Name = "mailListWidth", EmitDefaultValue = false)]
         public double MailListWidth { get; set; }
 
-        /// <summary>自前のメーラーの、読む欄の上の星付きと下書きの段の高さ（2026-11-30）。0 なら未保存で標準（300）。</summary>
-        [DataMember(Name = "mailPinnedHeight", EmitDefaultValue = false)]
-        public double MailPinnedHeight { get; set; }
-
         /// <summary>カレンダーの予定の保存先（2026-11-20。SPEC 22章）。空なら app.json の隣の schedule.md。%USERPROFILE% などの環境変数を使える。</summary>
         [DataMember(Name = "scheduleFile", EmitDefaultValue = false)]
         public string ScheduleFile { get; set; }
@@ -177,7 +173,6 @@ namespace Tsuzuri
             if (!(SearchResultHeight >= 40 && SearchResultHeight <= 4000)) SearchResultHeight = 132;   // NaN もここで直す
             if (!(MailFolderWidth >= 150 && MailFolderWidth <= 4000)) MailFolderWidth = 0;   // NaN・壊れた値は未保存に戻す
             if (!(MailListWidth >= 240 && MailListWidth <= 4000)) MailListWidth = 0;
-            if (!(MailPinnedHeight >= 90 && MailPinnedHeight <= 4000)) MailPinnedHeight = 0;
             if (!(AiShellSplit >= 0.15 && AiShellSplit <= 0.85)) AiShellSplit = 0.6;   // NaN もここで直す
 
             // 壊れた値や小さすぎる大きさは「未保存」に戻す。最小サイズ（640×400）を下回るものは使わない。

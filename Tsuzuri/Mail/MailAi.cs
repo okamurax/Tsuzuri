@@ -316,7 +316,7 @@ namespace Tsuzuri.Mail
             {
                 var marks = new List<string>();
                 if (!entry.Item.Seen) marks.Add("未読");
-                if (entry.Item.Flagged) marks.Add("星");
+                if (entry.Item.Flagged) marks.Add("スター");
                 if (entry.Item.Answered) marks.Add("返信済み");
                 if (entry.Item.Attached) marks.Add("添付");
                 output.Append(entry.Item.Date).Append('\t').Append(entry.Account.Name).Append('\t').Append(entry.Folder).Append('\t')

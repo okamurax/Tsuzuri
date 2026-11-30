@@ -12,6 +12,7 @@ namespace Tsuzuri.Views
     /// カレンダーに登録したメールの写しを見る画面（2026-11-29。SPEC 22・23章。利用者の判断）。メールを書く画面と同じ場所（アウトラインと本文を覆う）に、同じ形で出す。
     /// 見ているのはサーバーのメールではなく、登録したときに保存した写し（.eml）。上に件名・差出人・宛先・CC・日時・添付（保存）、真ん中に本文（HTML のメールは HTML で）、
     /// 上の段に「返信」「全員に返信」「転送」（読む欄と同じ形のボタン）と、題の右に「閉じる」。返信・転送は写しから書く画面を開く（送るのはサーバーに頼らないので、写しからでもできる）。
+    /// 2026-11-30 から、メーラーでメールを2度押したときの「メールを読む画面」にも使う（題を替え、「カレンダーから外す」を出さない。返信・転送はサーバーのメールに対してする。MainWindow.ScheduleMail.cs の OpenReading）。
     /// </summary>
     public sealed class MailSavedView : DockPanel
     {
@@ -31,7 +32,9 @@ namespace Tsuzuri.Views
         /// <summary>「カレンダーから外す」を押した。</summary>
         public event Action RemoveRequested;
 
-        public MailSavedView(MimeMessage message, string path)
+        /// <param name="heading">上の段の題（null ならカレンダーに登録した写しの題）。</param>
+        /// <param name="removable">「カレンダーから外す」を出す（カレンダーに登録した写しのとき）。</param>
+        public MailSavedView(MimeMessage message, string path, string heading = null, bool removable = true)
         {
             Message = message;
             FilePath = path;
@@ -50,7 +53,7 @@ namespace Tsuzuri.Views
             title.Children.Add(close);
             title.Children.Add(new TextBlock
             {
-                Text = "カレンダーに登録したメール（登録したときの写し。サーバーのメールではない）",
+                Text = heading ?? "カレンダーに登録したメール（登録したときの写し。サーバーのメールではない）",
                 FontSize = 13,
                 FontWeight = FontWeights.SemiBold,
                 Foreground = DarkUi.Res("SidebarTextActive"),
@@ -79,7 +82,7 @@ namespace Tsuzuri.Views
             // カレンダーから外す（2026-11-29。利用者の指摘。帯を2度押すとこの画面が出るので、ほかの予定の欄の「削除」に当たる入口が無かった）
             var remove = MailListView.ActionButton("\uE74D", "カレンダーから外す", () => { var handler = RemoveRequested; if (handler != null) handler(); });
             remove.ToolTip = "この予定をカレンダーから消して、カレンダーに戻る（Ctrl+Z で戻せる。写しのファイルは残す）";
-            buttons.Children.Add(remove);
+            if (removable) buttons.Children.Add(remove);
             DockPanel.SetDock(buttons, Dock.Left);
             actions.Children.Add(buttons);
             actions.Children.Add(_status);

@@ -13,6 +13,7 @@
     <Compile Include="../../Tsuzuri/Mail/MailStore.cs" />
     <Compile Include="../../Tsuzuri/Mail/MailCounts.cs" />
     <Compile Include="../../Tsuzuri/Mail/MailClient.cs" />
+    <Compile Include="../../Tsuzuri/Mail/MailLog.cs" />
     <Compile Include="../../Tsuzuri/Mail/MailCompose.cs" />
     <Compile Include="../../Tsuzuri/Mail/MailAi.cs" />
     <Compile Include="../../Tsuzuri/Mail/MailHtml.cs" />

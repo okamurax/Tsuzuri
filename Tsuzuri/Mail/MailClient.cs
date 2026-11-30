@@ -110,7 +110,7 @@ namespace Tsuzuri.Mail
             if (TestImap != null) return TestImap();
             for (var attempt = 0; ; attempt++)
             {
-                var client = new ImapClient { Timeout = Timeout };
+                var client = new ImapClient(new MailLog()) { Timeout = Timeout };
                 try
                 {
                     try

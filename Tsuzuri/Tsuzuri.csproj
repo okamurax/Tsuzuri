@@ -255,6 +255,7 @@
     <Compile Include="Mail\MailStore.cs" />
     <Compile Include="Mail\MailCounts.cs" />
     <Compile Include="Mail\MailClient.cs" />
+    <Compile Include="Mail\MailLog.cs" />
     <Compile Include="Mail\MailCompose.cs" />
     <Compile Include="Mail\MailAi.cs" />
     <Compile Include="Mail\MailHtml.cs" />

@@ -163,6 +163,7 @@ namespace Tsuzuri.Mail
             }
             _accounts = accounts;
             _store = store;
+            MailLog.File = Path.Combine(store, "imap-log.txt");   // サーバーとのやり取りの記録（パスワードは書かない）
             _loaded = true;
             foreach (var account in accounts) Password(account, true);
             Run(accounts, OpenFolders(null), false);

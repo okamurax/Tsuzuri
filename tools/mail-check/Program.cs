@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text;
 using MailKit.Net.Imap;
 using MailKit.Security;
 using MimeKit;
@@ -37,7 +38,7 @@ public static class Program
     {
         MailClient.TestImap = () =>
         {
-            var client = new ImapClient();
+            var client = new ImapClient(new MailLog());
             client.Connect(server.Open(), "fake", 143, SecureSocketOptions.None);
             client.Authenticate("me@example.invalid", "secret");
             return client;
@@ -67,6 +68,7 @@ public static class Program
         {
             ReuseConnection();
             ServerSaysDoneButKeeps();
+            ProtocolLog();
             ExpungeOnlyTheChosen();
             MoveWithoutMove();
             WrongValidityDoesNothing();
@@ -198,6 +200,34 @@ public static class Program
             string problem;
             var moved = MailClient.Move(Account(), "secret", Store("alias-ok"), "Trash", new List<uint> { 1 }, trash.Validity, "Deleted Items", out authFailed, out problem);
             Check("ふつうに移せたら、できたとする", moved, problem);
+        }
+    }
+
+    /// <summary>
+    /// サーバーとのやり取りの記録（2026-11-30。推し量っては直せない不具合のため）。頼んだ命令と答えが残り、パスワード（AUTHENTICATE PLAIN の中身）は残らない。
+    /// </summary>
+    private static void ProtocolLog()
+    {
+        var log = Path.Combine(Store("log"), "imap-log.txt");
+        MailLog.File = log;
+        try
+        {
+            var server = Server(true, true);
+            var trash = server.Box("Trash");
+            trash.Add("one");
+            server.Box("Deleted Items");
+            Use(server);
+            bool authFailed;
+            string problem;
+            MailClient.Move(Account(), "secret", Store("log-move"), "Trash", new List<uint> { 1 }, trash.Validity, "Deleted Items", out authFailed, out problem);
+            var text = File.Exists(log) ? File.ReadAllText(log) : string.Empty;
+            Check("記録: 移す命令とサーバーの答えが残る", text.Contains("MOVE") && text.Contains("S: "), text.Length > 300 ? text.Substring(0, 300) : text);
+            var secret = Convert.ToBase64String(Encoding.UTF8.GetBytes("\0me@example.invalid\0secret"));
+            Check("記録: パスワードを残さない", !text.Contains("secret") && !text.Contains(secret) && text.Contains("記録しない"));
+        }
+        finally
+        {
+            MailLog.File = null;
         }
     }
 

@@ -995,10 +995,10 @@ namespace Tsuzuri.Mail
             Task.Run(() =>
             {
                 int count;
-                uint next;
+                uint next, validity;
                 bool authFailed;
                 string problem;
-                var ok = MailClient.FolderStatus(account, password, folder, out count, out next, out authFailed, out problem);
+                var ok = MailClient.FolderStatus(account, password, folder, out count, out next, out validity, out authFailed, out problem);
                 dispatcher.BeginInvoke(new Action(() =>
                 {
                     if (!ok)
@@ -1015,7 +1015,7 @@ namespace Tsuzuri.Mail
                     {
                         bool failedLogin;
                         string why;
-                        return MailClient.DeleteFolder(account, pw, store, folder, count, next, out failedLogin, out why) ? null : Problem(account, failedLogin, why);
+                        return MailClient.DeleteFolder(account, pw, store, folder, count, next, validity, out failedLogin, out why) ? null : Problem(account, failedLogin, why);
                     }, "フォルダを消せませんでした", () =>
                     {
                         Forget(accountName, folder, null);
@@ -1060,6 +1060,8 @@ namespace Tsuzuri.Mail
                 var last = key.LastIndexOf('\u0001');
                 if (key.Substring(0, first) == account && rename(key.Substring(first + 1, last - first - 1)) != key.Substring(first + 1, last - first - 1)) _selected.Remove(key);
             }
+            // 探した結果の行も外す（古いフォルダの名前のまま残ると、開く・移すが失敗した。2026-11-30 の別のスレッドのレビュー）
+            if (_search != null) _search.Hits.RemoveAll(hit => hit.Account == account && rename(hit.Folder) != hit.Folder);
             if (_body != null)
             {
                 var first = _body.Key.IndexOf('\u0001');

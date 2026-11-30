@@ -227,6 +227,7 @@ public sealed class FakeImapConnection : Stream
                 {
                     var from = tokens[0];
                     var to = tokens[1];
+                    if (_server.Boxes.Any(item => string.Equals(item.Name, to, StringComparison.OrdinalIgnoreCase))) { Send(tag + " NO [ALREADYEXISTS] exists\r\n"); return; }
                     foreach (var box in _server.Boxes.Where(item => string.Equals(item.Name, from, StringComparison.OrdinalIgnoreCase) || item.Name.StartsWith(from + "/", StringComparison.OrdinalIgnoreCase)).ToList())
                         box.Name = to + box.Name.Substring(from.Length);
                     Send(tag + " OK renamed\r\n");

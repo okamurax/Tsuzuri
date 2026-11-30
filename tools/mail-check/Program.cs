@@ -281,16 +281,16 @@ public static class Program
         server.Box("Work/v1.2");
         moved = MailClient.RenameFolder(account, "secret", store, "Work/v1.2", "v1.3", out authFailed, out problem);
         Check("フォルダ: 名前だけ変える（名前の「.」で親を推し量らない）", moved == "Work/v1.3" && server.Boxes.Any(box => box.Name == "Work/v1.3"), moved + " / " + problem);
-        var deleted = MailClient.DeleteFolder(account, "secret", store, "Work", 0, 0, out authFailed, out problem);
+        var deleted = MailClient.DeleteFolder(account, "secret", store, "Work", 0, 0, 0, out authFailed, out problem);
         Check("フォルダ: 中にフォルダがあれば消さない", !deleted && server.Boxes.Any(box => box.Name == "Work"), problem);
         int keepCount;
-        uint keepNext;
-        MailClient.FolderStatus(account, "secret", "Keep", out keepCount, out keepNext, out authFailed, out problem);
-        deleted = MailClient.DeleteFolder(account, "secret", store, "Keep", 0, keepNext, out authFailed, out problem);
+        uint keepNext, keepValidity;
+        MailClient.FolderStatus(account, "secret", "Keep", out keepCount, out keepNext, out keepValidity, out authFailed, out problem);
+        deleted = MailClient.DeleteFolder(account, "secret", store, "Keep", 0, keepNext, keepValidity, out authFailed, out problem);
         Check("フォルダ: 中のメールの数が見た数と違えば消さない", !deleted && server.Boxes.Any(box => box.Name == "Keep"), problem);
-        deleted = MailClient.DeleteFolder(account, "secret", store, "Keep", keepCount, keepNext, out authFailed, out problem);
+        deleted = MailClient.DeleteFolder(account, "secret", store, "Keep", keepCount, keepNext, keepValidity, out authFailed, out problem);
         Check("フォルダ: 見た数のとおりなら消す", deleted && !server.Boxes.Any(box => box.Name == "Keep"), problem);
-        deleted = MailClient.DeleteFolder(account, "secret", store, "INBOX", 0, 0, out authFailed, out problem);
+        deleted = MailClient.DeleteFolder(account, "secret", store, "INBOX", 0, 0, 0, out authFailed, out problem);
         Check("フォルダ: 受信トレイは消さない", !deleted && server.Boxes.Any(box => box.Name == "INBOX"), problem);
     }
 
@@ -322,17 +322,17 @@ public static class Program
         Check("フォルダ: 作ったら購読する", made == "Plain" && server.Sent("SUBSCRIBE"), made + " / " + problem);
         // 入れ物だけのフォルダ（\Noselect）は、数えずに消せる
         server.Box("Shell").NoSelect = true;
-        var deleted = MailClient.DeleteFolder(account, "secret", store, "Shell", 0, 0, out authFailed, out problem);
+        var deleted = MailClient.DeleteFolder(account, "secret", store, "Shell", 0, 0, 0, out authFailed, out problem);
         Check("フォルダ: 入れ物だけのフォルダは数えずに消す", deleted && !server.Boxes.Any(box => box.Name == "Shell"), problem);
         // 数が同じでも、確かめたあとに新しいメールが届いていれば消さない（UIDNEXT も比べる）
         var box2 = server.Box("Busy");
         box2.Add("one");
         int count;
-        uint next;
-        MailClient.FolderStatus(account, "secret", "Busy", out count, out next, out authFailed, out problem);
+        uint next, busyValidity;
+        MailClient.FolderStatus(account, "secret", "Busy", out count, out next, out busyValidity, out authFailed, out problem);
         box2.Mails.Clear();
         box2.Add("new one");
-        deleted = MailClient.DeleteFolder(account, "secret", store, "Busy", count, next, out authFailed, out problem);
+        deleted = MailClient.DeleteFolder(account, "secret", store, "Busy", count, next, busyValidity, out authFailed, out problem);
         Check("フォルダ: 数が同じでも、確かめたあとに届いたメールがあれば消さない", !deleted && server.Boxes.Any(box => box.Name == "Busy"), problem);
         // 名前を変えたら、中のフォルダの手元の写しも消す
         server.Box("Tree");
@@ -355,6 +355,34 @@ public static class Program
         Check("フォルダ: 根の外には作らない", made == null && !rooted.Boxes.Any(box => box.Name == "Sent/X"), problem);
         made = MailClient.CreateFolder(account2, "secret", null, "B", out authFailed, out problem);
         Check("フォルダ: 一番上に作るのは根の直下", made == "Mail/B", made + " / " + problem);
+
+        // 別のスレッドのレビュー（2026-11-30）
+        var third = Server(true, true);
+        third.Box("Archive");
+        third.Box("Archive/Junk");
+        third.Box("Swap").Add("seen mail");
+        third.Box("Taken");
+        third.Box("Victim");
+        Use(third);
+        var account3 = Account();
+        // 確かめたあとに番号が振り直されて（UIDVALIDITY が変わって）中身が入れ替わったら、通数と UIDNEXT が同じでも消さない
+        int swapCount;
+        uint swapNext;
+        uint swapValidity;
+        MailClient.FolderStatus(account3, "secret", "Swap", out swapCount, out swapNext, out swapValidity, out authFailed, out problem);
+        var swap = third.Box("Swap");
+        swap.Validity = 999;
+        swap.Mails.Clear();
+        swap.Mails.Add(new FakeMail { Uid = swapNext - 1, Subject = "other mail" });
+        deleted = MailClient.DeleteFolder(account3, "secret", store, "Swap", swapCount, swapNext, swapValidity, out authFailed, out problem);
+        Check("フォルダ: 確かめたあとに番号が振り直されたら消さない", !deleted && third.Boxes.Any(box => box.Name == "Swap"), problem);
+        // 役のよくある名前のフォルダを、名前を変えずに一番上へ移さない（ごみ箱の役が移り、移したメールに完全な削除が効く）
+        moved = MailClient.MoveFolder(account3, "secret", store, "Archive/Junk", null, null, out authFailed, out problem);
+        Check("フォルダ: 役のよくある名前のフォルダを一番上へ移さない", moved == null && third.Boxes.Any(box => box.Name == "Archive/Junk"), problem);
+        // 名前の変更がサーバーで断られたら、購読を外さない
+        third.Log.Clear();
+        moved = MailClient.RenameFolder(account3, "secret", store, "Victim", "Taken", out authFailed, out problem);
+        Check("フォルダ: 名前の変更が断られたら購読を外さない", moved == null && !third.Sent("UNSUBSCRIBE"), problem);
     }
 
     /// <summary>HTML のメールの下ごしらえ（2026-11-29。読む欄の WebView2 に渡す前）: CSP を一番前に入れる・cid: を仮の場所に・外の画像を見分ける。</summary>

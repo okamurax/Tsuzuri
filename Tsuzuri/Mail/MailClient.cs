@@ -1230,25 +1230,28 @@ namespace Tsuzuri.Mail
                 }
                 var name = string.IsNullOrEmpty(newName) ? folder.Name : newName;
                 refused = NameProblem(name, separator);
-                if (refused == null && NamedRoleLevel(client, account, parent) && RoleLikeName(name) && !string.Equals(name, folder.Name, StringComparison.OrdinalIgnoreCase))
+                var sameLevel = folder.ParentFolder != null && string.Equals(parent.FullName, folder.ParentFolder.FullName, StringComparison.Ordinal);
+                // 名前を変えずに移すときも見る（「Archive/Trash」を一番上へ移すと、ごみ箱の役が移り、移したメールに完全な削除が効いた。2026-11-30 の別のスレッドのレビュー）
+                if (refused == null && NamedRoleLevel(client, account, parent) && RoleLikeName(name) && !(sameLevel && string.Equals(name, folder.Name, StringComparison.OrdinalIgnoreCase)))
                     refused = "「" + name + "」は送信済み・ごみ箱などの役のよくある名前なので、この段には置けません（役が移ることがあるため）";
                 if (refused == null && string.Equals(parent.FullName, folder.ParentFolder != null ? folder.ParentFolder.FullName : null, StringComparison.Ordinal) && name == folder.Name)
                     refused = "今と同じ場所・同じ名前です";
                 if (refused != null) return false;
                 olds.Add(folder.FullName);
                 olds.AddRange(Descendants(folder).Select(item => item.FullName));
-                foreach (var item in new[] { folder }.Concat(Descendants(folder)))
+                folder.Rename(parent, name);
+                moved = folder.FullName;
+                // 購読は移せたあとに付け替える（先に外すと、断られたときに購読だけ外れた。2026-11-30 の別のスレッドのレビュー）。前の名前の購読を外す
+                foreach (var old in olds)
                 {
                     try
                     {
-                        item.Unsubscribe();
+                        client.GetFolder(old).Unsubscribe();
                     }
                     catch (Exception)
                     {
                     }
                 }
-                folder.Rename(parent, name);
-                moved = folder.FullName;
                 foreach (var item in new[] { folder }.Concat(Descendants(folder)))
                 {
                     try
@@ -1267,19 +1270,20 @@ namespace Tsuzuri.Mail
         }
 
         /// <summary>フォルダの中のメールの数と、次に振る番号（UIDNEXT）。消す前の確かめに使う（入れ物だけのフォルダは 0・0）。</summary>
-        public static bool FolderStatus(MailAccount account, string password, string fullName, out int count, out uint uidNext, out bool authFailed, out string problem)
+        public static bool FolderStatus(MailAccount account, string password, string fullName, out int count, out uint uidNext, out uint validity, out bool authFailed, out string problem)
         {
             var result = Session(account, password, client =>
             {
                 var folder = client.GetFolder(fullName);
-                if ((folder.Attributes & (FolderAttributes.NoSelect | FolderAttributes.NonExistent)) != 0) return Tuple.Create(0, 0u);
+                if ((folder.Attributes & (FolderAttributes.NoSelect | FolderAttributes.NonExistent)) != 0) return Tuple.Create(0, 0u, 0u);
                 folder.Open(FolderAccess.ReadOnly);
-                var found = Tuple.Create(folder.Count, folder.UidNext.HasValue ? folder.UidNext.Value.Id : 0u);
+                var found = Tuple.Create(folder.Count, folder.UidNext.HasValue ? folder.UidNext.Value.Id : 0u, folder.UidValidity);
                 folder.Close();
                 return found;
             }, null, out authFailed, out problem);
             count = result != null ? result.Item1 : 0;
             uidNext = result != null ? result.Item2 : 0;
+            validity = result != null ? result.Item3 : 0;
             return result != null;
         }
 
@@ -1287,7 +1291,7 @@ namespace Tsuzuri.Mail
         /// フォルダを消す（中のメールも、ごみ箱に入らず消える）。消すのは、中にフォルダが無く、中のメールの数と次に振る番号（UIDNEXT）が、確かめたとき（FolderStatus）と同じときだけ
         /// （確かめたあとに届いた・入れ替わったメールまで消さないように）。入れ物だけのフォルダは数えずに消す。受信トレイ・役のあるフォルダは消さない。消したら手元の写しも消す。
         /// </summary>
-        public static bool DeleteFolder(MailAccount account, string password, string store, string fullName, int expectedCount, uint expectedUidNext, out bool authFailed, out string problem)
+        public static bool DeleteFolder(MailAccount account, string password, string store, string fullName, int expectedCount, uint expectedUidNext, uint expectedValidity, out bool authFailed, out string problem)
         {
             string refused = null;
             var ok = Session(account, password, client =>
@@ -1308,13 +1312,18 @@ namespace Tsuzuri.Mail
                     folder.Open(FolderAccess.ReadOnly);
                     var count = folder.Count;
                     var next = folder.UidNext.HasValue ? folder.UidNext.Value.Id : 0u;
+                    var validity = folder.UidValidity;
                     folder.Close();
-                    if (count != expectedCount || next != expectedUidNext)
+                    // UIDVALIDITY も比べる（番号が振り直されて中身が入れ替わると、通数と UIDNEXT が同じでも別のメールになる。2026-11-30 の別のスレッドのレビュー）
+                    if (count != expectedCount || next != expectedUidNext || validity != expectedValidity)
                     {
-                        refused = "確かめたあとに中のメールが変わったので（" + expectedCount + " 通 → " + count + " 通" + (next != expectedUidNext ? "。新しいメールが届いた" : string.Empty) + "）、消していません（もう一度してください）";
+                        refused = "確かめたあとに中のメールが変わったので（" + expectedCount + " 通 → " + count + " 通" + (next != expectedUidNext ? "。新しいメールが届いた" : string.Empty)
+                                  + (validity != expectedValidity ? "。番号が振り直された" : string.Empty) + "）、消していません（もう一度してください）";
                         return false;
                     }
                 }
+                folder.Delete();
+                // 購読は消せたあとに外す（先に外すと、消すのが断られたときに購読だけ外れた。2026-11-30 の別のスレッドのレビュー）
                 try
                 {
                     folder.Unsubscribe();
@@ -1322,7 +1331,6 @@ namespace Tsuzuri.Mail
                 catch (Exception)
                 {
                 }
-                folder.Delete();
                 return true;
             }, false, out authFailed, out problem);
             if (refused != null) problem = refused;

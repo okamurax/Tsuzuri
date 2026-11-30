@@ -225,7 +225,7 @@
                     Focusable="False"
                     Background="{StaticResource PageBackground}" />
 
-            <!-- 本文の左下のつまみ（2026-11-24。利用者の考え。MainWindow.SideTabs.cs）。カレンダー・ランチャー・COM のエクスプローラのアイコンを縦に3つ並べた、浮いた小さな板（3つ目は 2026-11-27）。
+            <!-- 本文の左下のつまみ（2026-11-24。利用者の考え。MainWindow.SideTabs.cs）。上からメーラー・カレンダー・ランチャー・COM のエクスプローラのアイコンを縦に4つ並べた、浮いた小さな板（COM のエクスプローラは 2026-11-27、メーラーは 2026-11-29。2026-11-30 に並びを今の順に。利用者の判断）。
                  Mattermost の左のチームの切り替えに寄せる（角の丸い板・角の丸いアイコンのボタン・載せると地・出しているものは青い地と左の縁の棒）。
                  本文・カレンダー・ランチャー・図エディタの上に重ねる（ZIndex 5。カレンダーをランチャーの上に出すときの StackHost は 4）。押すたびに開け閉めする。板の外の透けた所は押しても下に届く -->
             <Border x:Name="SideTabs" Grid.Column="2" Panel.ZIndex="5" HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="8,0,0,12"
@@ -235,7 +235,17 @@
                     <DropShadowEffect BlurRadius="12" ShadowDepth="2" Direction="270" Opacity="0.35" Color="Black" />
                 </Border.Effect>
                 <StackPanel>
-                    <Grid x:Name="CalendarTab" Width="32" Height="32" Cursor="Hand" Background="Transparent"
+                    <!-- 一番上: 自前のメーラー（2026-11-29。前は COM のエクスプローラの「メール」のタブ。MainWindow.MailHost.cs。2026-11-30 に4つ目から一番上へ。利用者の判断） -->
+                    <Grid x:Name="MailTab" Width="32" Height="32" Cursor="Hand" Background="Transparent"
+                          MouseLeftButtonDown="MailTab_Click" MouseEnter="SideTab_Hover" MouseLeave="SideTab_Hover">
+                        <Border x:Name="MailTabBack" CornerRadius="8" Background="Transparent" />
+                        <Border x:Name="MailTabBar" Width="3" Height="16" CornerRadius="1.5" HorizontalAlignment="Left" Margin="-5,0,0,0"
+                                Background="{StaticResource AccentBrush}" Visibility="Hidden" />
+                        <TextBlock x:Name="MailTabIcon" Text="&#xE715;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16"
+                                   HorizontalAlignment="Center" VerticalAlignment="Center"
+                                   Foreground="{StaticResource SidebarText}" IsHitTestVisible="False" />
+                    </Grid>
+                    <Grid x:Name="CalendarTab" Width="32" Height="32" Margin="0,4,0,0" Cursor="Hand" Background="Transparent"
                           MouseLeftButtonDown="CalendarTab_Click" MouseEnter="SideTab_Hover" MouseLeave="SideTab_Hover">
                         <Border x:Name="CalendarTabBack" CornerRadius="8" Background="Transparent" />
                         <!-- 出しているものの印: 左の縁の短い縦の棒（Mattermost のチームの切り替えと同じ） -->
@@ -264,28 +274,18 @@
                                    HorizontalAlignment="Center" VerticalAlignment="Center"
                                    Foreground="{StaticResource SidebarText}" IsHitTestVisible="False" />
                     </Grid>
-                    <!-- 4つ目: 自前のメーラー（2026-11-29。前は COM のエクスプローラの「メール」のタブ。MainWindow.MailHost.cs） -->
-                    <Grid x:Name="MailTab" Width="32" Height="32" Margin="0,4,0,0" Cursor="Hand" Background="Transparent"
-                          MouseLeftButtonDown="MailTab_Click" MouseEnter="SideTab_Hover" MouseLeave="SideTab_Hover">
-                        <Border x:Name="MailTabBack" CornerRadius="8" Background="Transparent" />
-                        <Border x:Name="MailTabBar" Width="3" Height="16" CornerRadius="1.5" HorizontalAlignment="Left" Margin="-5,0,0,0"
-                                Background="{StaticResource AccentBrush}" Visibility="Hidden" />
-                        <TextBlock x:Name="MailTabIcon" Text="&#xE715;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16"
-                                   HorizontalAlignment="Center" VerticalAlignment="Center"
-                                   Foreground="{StaticResource SidebarText}" IsHitTestVisible="False" />
-                    </Grid>
                 </StackPanel>
             </Border>
 
             <!-- COM のエクスプローラ（2026-11-27。利用者の判断。Excel と Outlook の一覧をタブで切り替える。MainWindow.Excel.cs の ShowComExplorer）。
                  ランチャーと同じく本文の場所いっぱいに重ねる。カレンダー・ランチャーとはいつもどれか1つだけ（同じ日に、本文の右に並べる形から変えた）。
-                 本文の左下のつまみ（3つ目）・Alt+X で出し入れする。図エディタの上にも重ねられる（ランチャーと同じ） -->
+                 本文の左下のつまみ（4つ目・一番下）・Alt+X で出し入れする。図エディタの上にも重ねられる（ランチャーと同じ） -->
             <Border x:Name="ComHost" Grid.Column="2" Visibility="Collapsed" Panel.ZIndex="3"
                     Focusable="True" FocusVisualStyle="{x:Null}"
                     Background="{StaticResource SidebarBackground}" />
 
             <!-- 自前のメーラー（2026-11-29。利用者の判断。MainWindow.MailHost.cs）。COM のエクスプローラと同じく本文の場所いっぱいに重ね、ほかとはいつもどれか1つだけ。
-                 本文の左下のつまみ（4つ目）・Alt+M で出し入れする -->
+                 本文の左下のつまみ（一番上）・Alt+M で出し入れする -->
             <Border x:Name="MailHost" Grid.Column="2" Visibility="Collapsed" Panel.ZIndex="3"
                     Focusable="True" FocusVisualStyle="{x:Null}"
                     Background="{StaticResource SidebarBackground}" />

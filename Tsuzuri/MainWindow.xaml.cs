@@ -141,7 +141,7 @@ namespace Tsuzuri
         {
             _settings = settings;
             InitializeComponent();
-            PaintSideTabs();   // 本文の左下のつまみ（カレンダー・ランチャー）の色と説明
+            PaintSideTabs();   // 本文の左下のつまみ（メーラー・カレンダー・ランチャー・COM のエクスプローラ）の色と説明
             RegisterWindow(session);
             UseInlineConfirm();   // 確かめは、別の窓でなくこの画面の中の帯で尋ねる（2026-11-30。MainWindow.Confirm.cs）
             DirtyText.Foreground = Theme.DirtyMark;
@@ -482,7 +482,7 @@ namespace Tsuzuri
 
             StatusText.Text = HasDocument
                 ? Active.FilePath
-                : "本文の左下の、下のつまみ（ランチャー。Alt+L）からファイルを選ぶか、「新規作成」で作ってください。";
+                : "本文の左下の、上から3つ目のつまみ（ランチャー。Alt+L）からファイルを選ぶか、「新規作成」で作ってください。";
         }
 
         private void OnClosing(object sender, CancelEventArgs e)

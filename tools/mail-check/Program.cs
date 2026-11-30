@@ -77,6 +77,7 @@ public static class Program
             UnsolicitedFetch();
             DraftsList();
             AppendAfterExamine();
+            HitsWithReversedRange();
             FlagsOnce();
             RoleMarks();
             Folders();
@@ -362,6 +363,36 @@ public static class Program
         trash.Add("arrived later");
         var count = MailClient.EmptyFolder(Account(), "secret", Store("empty"), "Trash", validity, uids, out authFailed, out problem);
         Check("ごみ箱を空にする: 数えた2通だけを消す", count == 2 && trash.Mails.Count == 1 && trash.Mails[0].Subject == "arrived later", problem);
+    }
+
+    /// <summary>
+    /// 逆順の範囲を空にするサーバー（Courier-IMAP）でも、スター付き・下書き・探した結果を全部読める（2026-11-30。利用者の不具合: SEARCH は「15 21 22」と答えたのに、
+    /// 新しい順のまま「UID FETCH 22:21,15」と頼んだので 15 の1通しか返らず、下書きは「7:6」で1通も返らなかった）。
+    /// </summary>
+    private static void HitsWithReversedRange()
+    {
+        var server = Server(true, true);
+        server.ReversedRangeIsEmpty = true;
+        server.Box("Drafts").Use = "\\Drafts";
+        var drafts = server.Box("Drafts");
+        drafts.Add("memo a", "\\Draft");
+        drafts.Add("memo b", "\\Draft");
+        var inbox = server.Box("INBOX");
+        inbox.Add("star 1", "\\Flagged");
+        inbox.Add("plain");
+        inbox.Add("star 2", "\\Flagged");
+        inbox.Add("star 3", "\\Flagged");
+        inbox.Add("find me");
+        inbox.Add("find me too");
+        Use(server);
+        var account = Account();
+        var states = MailClient.Refresh(new List<MailAccount> { account }, Store("reversed-hits"), item => "secret", null);
+        Check("逆順の範囲を空にするサーバー: スター付きを全部読める", states[0].Starred.Count == 3, string.Join(",", states[0].Starred.Select(hit => hit.Item.Subject)));
+        Check("逆順の範囲を空にするサーバー: 下書きを全部読める", states[0].Drafts.Count == 2, string.Join(",", states[0].Drafts.Select(hit => hit.Item.Subject)));
+        bool authFailed;
+        string problem;
+        var found = MailClient.Search(account, "secret", states[0].Folders, "find", out authFailed, out problem);
+        Check("逆順の範囲を空にするサーバー: 探した結果を全部読める", found != null && found.Count == 2, (found != null ? string.Join(",", found.Select(hit => hit.Item.Subject)) : "null") + " " + problem);
     }
 
     /// <summary>

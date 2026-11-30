@@ -498,7 +498,7 @@ namespace Tsuzuri.Mail
                     try
                     {
                         var byUid = hits.ToDictionary(hit => hit.Item.Uid);
-                        foreach (var summary in folder.Fetch(hits.Select(hit => new UniqueId(hit.Item.Uid)).ToList(), new FetchRequest(MessageSummaryItems.UniqueId | MessageSummaryItems.BodyStructure | MessageSummaryItems.PreviewText)))
+                        foreach (var summary in folder.Fetch(hits.Select(hit => hit.Item.Uid).OrderBy(uid => uid).Select(uid => new UniqueId(uid)).ToList(), new FetchRequest(MessageSummaryItems.UniqueId | MessageSummaryItems.BodyStructure | MessageSummaryItems.PreviewText)))
                         {
                             MailHit hit;
                             if (summary.UniqueId.Id != 0 && byUid.TryGetValue(summary.UniqueId.Id, out hit) && summary.PreviewText != null) hit.Item.Preview = Line(summary.PreviewText).Trim();
@@ -529,7 +529,9 @@ namespace Tsuzuri.Mail
             var asked = new HashSet<uint>(found.Select(uid => uid.Id));
             var seen = new HashSet<uint>();
             var hits = new List<MailHit>();
-            foreach (var summary in folder.Fetch(found, new FetchRequest(SummaryItems)))
+            // 小さい順に並べてから頼む（新しい順のまま頼むと「22:21」の逆順の範囲になり、Courier-IMAP はそれを空として扱って、一部しか返さなかった。2026-11-30。Ids と同じ）
+            var ascending = found.Select(uid => uid.Id).Distinct().OrderBy(uid => uid).Select(uid => new UniqueId(uid)).ToList();
+            foreach (var summary in folder.Fetch(ascending, new FetchRequest(SummaryItems)))
             {
                 var id = summary.UniqueId.Id;
                 if (id == 0 || !asked.Contains(id) || summary.Envelope == null || !seen.Add(id)) continue;

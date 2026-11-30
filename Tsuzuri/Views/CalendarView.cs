@@ -125,6 +125,9 @@ namespace Tsuzuri.Views
         private readonly ScrollViewer _scroll = new ScrollViewer();
         private readonly StackPanel _weeks = new StackPanel();
 
+        /// <summary>初めに今日の週へスクロールし終えた（それまでは週の継ぎ足しをしない）。</summary>
+        private bool _positioned;
+
         // 出している週（_firstWeek から _weekCount 週）と、その行（押した場所の日を求める）
         private DateTime _firstWeek;
         private int _weekCount;
@@ -327,8 +330,21 @@ namespace Tsuzuri.Views
             _weekCount = WeeksBefore + 1 + WeeksAfter;
             Rebuild();
 
-            // 並んでから、今週を上から2行目あたりに出す
-            Loaded += delegate { Dispatcher.BeginInvoke(new Action(ScrollToToday), DispatcherPriority.Loaded); };
+            // 並んでから、今週を上から2行目あたりに出す。初めて出したときだけ（2026-11-30 から MainWindow は閉じても捨てずに残すので、2回目からは閉じたときの位置のまま）。
+            // 位置を決め終わるまでは、上の端に近づいたときの週の継ぎ足し（OnScrollChanged）をしない（2026-11-30。利用者の不具合: 起動して初めて開くと、今日より2か月ほど前から出た。
+            // 並べた直後はスクロールが一番上（0）なので、継ぎ足しが走って今日へのスクロールのあとに「継ぎ足した分だけ下げる」が効き、元の一番上の週（8週前）が出ていた）。
+            // 配置が落ち着いてから（ContextIdle）もう一度今日へ合わせる（週の高さが後から決まることがあるため）
+            Loaded += delegate
+            {
+                if (_positioned) return;
+                Dispatcher.BeginInvoke(new Action(ScrollToToday), DispatcherPriority.Loaded);
+                Dispatcher.BeginInvoke(new Action(delegate
+                {
+                    _weeks.UpdateLayout();
+                    ScrollToToday();
+                    _positioned = true;
+                }), DispatcherPriority.ContextIdle);
+            };
         }
 
         // ---------------------------------------------------------------
@@ -389,7 +405,7 @@ namespace Tsuzuri.Views
         private void OnScrollChanged(object sender, ScrollChangedEventArgs e)
         {
             UpdateTitle();
-            if (_extending || _rows.Count == 0 || _scroll.ExtentHeight <= 0) return;
+            if (!_positioned || _extending || _rows.Count == 0 || _scroll.ExtentHeight <= 0) return;
 
             if (_scroll.VerticalOffset + _scroll.ViewportHeight > _scroll.ExtentHeight - ExtendMargin)
             {

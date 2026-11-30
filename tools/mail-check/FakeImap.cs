@@ -33,6 +33,8 @@ public sealed class FakeBox
     public string Name;
     /// <summary>LIST で返すサーバーの印（SPECIAL-USE。"\\Trash" など。無ければ null）。</summary>
     public string Use;
+    /// <summary>入れ物だけのフォルダ（\Noselect。SELECT・EXAMINE を断る）。</summary>
+    public bool NoSelect;
     public uint Validity = 100;
     public uint NextUid = 1;
     public List<FakeMail> Mails = new List<FakeMail>();
@@ -94,6 +96,13 @@ public sealed class FakeImapConnection : Stream
     {
         _server = server;
         Send("* OK [CAPABILITY " + server.Capabilities() + "] fake ready\r\n");
+    }
+
+    /// <summary>LIST の型（* はどれでも、% は「/」のほかどれでも）。</summary>
+    private static bool Matches(string pattern, string name)
+    {
+        var regex = "^" + System.Text.RegularExpressions.Regex.Escape(pattern).Replace("\\*", ".*").Replace("%", "[^/]*") + "$";
+        return System.Text.RegularExpressions.Regex.IsMatch(name, regex, System.Text.RegularExpressions.RegexOptions.IgnoreCase);
     }
 
     private void Send(string text)
@@ -176,15 +185,63 @@ public sealed class FakeImapConnection : Stream
                     var builder = new StringBuilder();
                     if (pattern.Length == 0) builder.Append("* LIST (\\Noselect) \"/\" \"\"\r\n");
                     else
-                        foreach (var box in _server.Boxes.Where(item => pattern == "*" || pattern == "%" || string.Equals(item.Name, pattern, StringComparison.OrdinalIgnoreCase)))
-                            builder.Append("* LIST (").Append("\\HasNoChildren").Append(box.Use != null ? " " + box.Use : string.Empty).Append(") \"/\" \"").Append(box.Name).Append("\"\r\n");
+                        foreach (var box in _server.Boxes.Where(item => Matches(pattern, item.Name)))
+                        {
+                            var children = _server.Boxes.Any(other => other.Name.StartsWith(box.Name + "/", StringComparison.OrdinalIgnoreCase));
+                            builder.Append("* LIST (").Append(children ? "\\HasChildren" : "\\HasNoChildren").Append(box.NoSelect ? " \\Noselect" : string.Empty).Append(box.Use != null ? " " + box.Use : string.Empty).Append(") \"/\" \"").Append(box.Name).Append("\"\r\n");
+                        }
                     Send(builder + tag + " OK list\r\n");
+                    return;
+                }
+            case "LSUB":
+                {
+                    // 購読の一覧（試験では、全部のフォルダを購読しているものとする）
+                    var pattern = tokens.Count > 1 ? tokens[1] : string.Empty;
+                    var builder = new StringBuilder();
+                    foreach (var box in _server.Boxes.Where(item => Matches(pattern, item.Name)))
+                        builder.Append("* LSUB () \"/\" \"").Append(box.Name).Append("\"\r\n");
+                    Send(builder + tag + " OK lsub\r\n");
+                    return;
+                }
+            case "SUBSCRIBE":
+            case "UNSUBSCRIBE":
+                Send(tag + " OK " + command.ToLowerInvariant() + "d\r\n");
+                return;
+            case "CREATE":
+                {
+                    var name = tokens[0].TrimEnd('/');
+                    if (_server.Boxes.Any(item => string.Equals(item.Name, name, StringComparison.OrdinalIgnoreCase))) { Send(tag + " NO [ALREADYEXISTS] exists\r\n"); return; }
+                    _server.Box(name);
+                    Send(tag + " OK created\r\n");
+                    return;
+                }
+            case "DELETE":
+                {
+                    var name = tokens[0];
+                    if (string.Equals(name, "INBOX", StringComparison.OrdinalIgnoreCase)) { Send(tag + " NO cannot delete INBOX\r\n"); return; }
+                    var removed = _server.Boxes.RemoveAll(item => string.Equals(item.Name, name, StringComparison.OrdinalIgnoreCase));
+                    Send(removed > 0 ? tag + " OK deleted\r\n" : tag + " NO no such mailbox\r\n");
+                    return;
+                }
+            case "RENAME":
+                {
+                    var from = tokens[0];
+                    var to = tokens[1];
+                    foreach (var box in _server.Boxes.Where(item => string.Equals(item.Name, from, StringComparison.OrdinalIgnoreCase) || item.Name.StartsWith(from + "/", StringComparison.OrdinalIgnoreCase)).ToList())
+                        box.Name = to + box.Name.Substring(from.Length);
+                    Send(tag + " OK renamed\r\n");
                     return;
                 }
             case "SELECT":
             case "EXAMINE":
                 {
-                    _selected = _server.Box(tokens[0]);
+                    var chosen = _server.Box(tokens[0]);
+                    if (chosen.NoSelect)
+                    {
+                        Send(tag + " NO cannot select\r\n");
+                        return;
+                    }
+                    _selected = chosen;
                     _readOnly = command == "EXAMINE";
                     Send("* FLAGS (\\Seen \\Answered \\Flagged \\Deleted \\Draft)\r\n* " + _selected.Mails.Count + " EXISTS\r\n* 0 RECENT\r\n"
                          + "* OK [UIDVALIDITY " + _selected.Validity + "] ok\r\n* OK [UIDNEXT " + _selected.NextUid + "] ok\r\n"

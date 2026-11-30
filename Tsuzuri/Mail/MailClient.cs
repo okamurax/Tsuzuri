@@ -26,6 +26,8 @@ namespace Tsuzuri.Mail
         public int Depth;
         /// <summary>中にメールを置けるフォルダか（置けない入れ物だけのフォルダもある）。</summary>
         public bool Selectable;
+        /// <summary>サーバーのフォルダの区切りの字（「/」「.」など。無ければ '\0'。2026-11-30。名前を変えたフォルダの中のフォルダを見分けるため）。</summary>
+        public char Separator;
         public int Unread;
         public int Count;
         /// <summary>
@@ -291,6 +293,7 @@ namespace Tsuzuri.Mail
                 string source;
                 var info = new MailFolderInfo
                 {
+                    Separator = folder.DirectorySeparator,
                     FullName = folder.FullName,
                     Name = RoleName(role) ?? folder.Name,
                     Selectable = selectable,
@@ -1071,6 +1074,273 @@ namespace Tsuzuri.Mail
                 Gate.Release();
             }
             return true;
+        }
+
+        // ---------------------------------------------------------------
+        // フォルダを作る・移す（名前を変える）・消す（2026-11-30。利用者の希望。tools/mail-check の Folders・FolderSafety で確かめる）
+        // 安全の決まり（2026-11-30 のレビュー）:
+        // ・受信トレイ・役のあるフォルダ（印か設定のもの）と、それを中に持つフォルダは、名前を変える・移すをしない（送信済み・下書き・ごみ箱が見つからなくなる）
+        // ・フォルダの根を設定していれば、根の外へ移す・根の外に作るをしない（一覧に出なくなり、戻す道が無くなる）
+        // ・一番上の段（と受信トレイ・根の直下）に、役のよくある名前（Trash・送信済み など）のフォルダを作る・名前を変えるをしない（印の無いサーバーで、役が新しいフォルダに移りうる）
+        // ・消すのは、中にフォルダが無く、中のメールの数と次に振る番号（UIDNEXT）が確かめたときと同じときだけ（入れ物だけのフォルダは数えない）
+        // ・作ったら購読し、名前を変えたら新しい名前で購読し直し、消したら購読を外す（購読したフォルダだけを出すメーラーのため。できなくても止めない）
+        // ---------------------------------------------------------------
+
+        /// <summary>親のフォルダ（null なら一番上。設定にフォルダの根があれば根の直下）。</summary>
+        private static IMailFolder ParentFolder(ImapClient client, MailAccount account, string parentFullName)
+        {
+            if (!string.IsNullOrEmpty(parentFullName)) return client.GetFolder(parentFullName);
+            if (!string.IsNullOrEmpty(account.Root)) return client.GetFolder(account.Root);
+            return client.GetFolder(client.PersonalNamespaces[0]);
+        }
+
+        /// <summary>フォルダの名前として使えるか（空・区切りの字・前後の空白は使えない）。使えなければわけ。</summary>
+        private static string NameProblem(string name, char separator)
+        {
+            if (string.IsNullOrWhiteSpace(name)) return "名前がありません";
+            if (name != name.Trim()) return "名前の前後に空白は付けられません";
+            if (separator != '\0' && name.IndexOf(separator) >= 0) return "名前に「" + separator + "」は使えません（サーバーのフォルダの区切りの字）";
+            if (name.IndexOfAny(new[] { '*', '%' }) >= 0) return "名前に「*」「%」は使えません";
+            return null;
+        }
+
+        /// <summary>parent の直下が、役をよくある名前で当てる段（一番上・受信トレイの直下・根の直下）か。</summary>
+        private static bool NamedRoleLevel(ImapClient client, MailAccount account, IMailFolder parent)
+        {
+            return string.IsNullOrEmpty(parent.FullName)
+                   || string.Equals(parent.FullName, client.Inbox.FullName, StringComparison.OrdinalIgnoreCase)
+                   || (!string.IsNullOrEmpty(account.Root) && string.Equals(parent.FullName, account.Root, StringComparison.OrdinalIgnoreCase));
+        }
+
+        /// <summary>役のよくある名前か（RoleRank と同じ一覧）。</summary>
+        private static bool RoleLikeName(string name)
+        {
+            var lower = (name ?? string.Empty).Trim().ToLowerInvariant();
+            return new[] { "drafts", "draft", "下書き", "sent", "sent items", "sent messages", "sent mail", "送信済み", "送信済みアイテム", "送信済みメール",
+                           "trash", "deleted items", "deleted messages", "ごみ箱", "ゴミ箱", "削除済みアイテム", "junk", "spam", "junk e-mail", "junk email", "迷惑メール" }.Contains(lower);
+        }
+
+        /// <summary>parent（その中に置く先）が根の下（か根そのもの）か。根を設定していなければ、いつも true。</summary>
+        private static bool InsideRoot(MailAccount account, IMailFolder parent)
+        {
+            if (string.IsNullOrEmpty(account.Root)) return true;
+            var separator = parent.DirectorySeparator;
+            return string.Equals(parent.FullName, account.Root, StringComparison.OrdinalIgnoreCase)
+                   || (separator != '\0' && parent.FullName.StartsWith(account.Root + separator, StringComparison.OrdinalIgnoreCase));
+        }
+
+        /// <summary>中のフォルダを全部（孫も。GetSubfolders の引数は「購読しているものだけ」で、中まで全部ではない）。</summary>
+        private static List<IMailFolder> Descendants(IMailFolder folder)
+        {
+            var found = new List<IMailFolder>();
+            foreach (var child in folder.GetSubfolders(false))
+            {
+                found.Add(child);
+                found.AddRange(Descendants(child));
+            }
+            return found;
+        }
+
+        /// <summary>folder か、その中のフォルダに、役（印か設定の特別なフォルダ）のあるものがあれば、その名前。無ければ null。</summary>
+        private static string RoleInside(ImapClient client, MailAccount account, IMailFolder folder)
+        {
+            var configured = new[] { account.Drafts, account.Sent, account.Trash, account.Junk }.Where(name => !string.IsNullOrEmpty(name)).ToList();
+            var all = new List<IMailFolder> { folder };
+            all.AddRange(Descendants(folder));
+            const FolderAttributes roles = FolderAttributes.Drafts | FolderAttributes.Sent | FolderAttributes.Trash | FolderAttributes.Junk | FolderAttributes.Archive | FolderAttributes.All | FolderAttributes.Flagged;
+            foreach (var item in all)
+            {
+                if ((item.Attributes & roles) != 0 || configured.Any(name => string.Equals(name, item.FullName, StringComparison.OrdinalIgnoreCase))
+                    || string.Equals(item.FullName, client.Inbox.FullName, StringComparison.OrdinalIgnoreCase))
+                    return item.FullName;
+            }
+            return null;
+        }
+
+        /// <summary>フォルダを作る（parentFullName の中。null なら一番上）。作ったフォルダの FullName（できなければ null。problem にわけ）。</summary>
+        public static string CreateFolder(MailAccount account, string password, string parentFullName, string name, out bool authFailed, out string problem)
+        {
+            string made = null;
+            string refused = null;
+            var ok = Session(account, password, client =>
+            {
+                var parent = ParentFolder(client, account, parentFullName);
+                refused = NameProblem(name, parent.DirectorySeparator);
+                if (refused == null && !InsideRoot(account, parent)) refused = "設定のフォルダの根（" + account.Root + "）の外には作れません（作っても一覧に出ないため）";
+                if (refused == null && NamedRoleLevel(client, account, parent) && RoleLikeName(name))
+                    refused = "「" + name + "」は送信済み・ごみ箱などの役のよくある名前なので、この段には作れません（役が新しいフォルダに移ることがあるため。別の名前にするか、ほかのフォルダの中に作ってください）";
+                if (refused != null) return false;
+                var created = parent.Create(name, true);
+                made = created.FullName;
+                try
+                {
+                    created.Subscribe();
+                }
+                catch (Exception)
+                {
+                }
+                return true;
+            }, false, out authFailed, out problem);
+            if (refused != null) problem = refused;
+            return ok ? made : null;
+        }
+
+        /// <summary>
+        /// フォルダを parentFullName の中（null なら一番上）へ移し、newName があれば名前も変える（IMAP の RENAME。中のフォルダも一緒に移る）。
+        /// 移した先の FullName（できなければ null）。手元に貯めた元のフォルダ（と中のフォルダ）の写しは消す（次に開いたとき新しい名前で読み直す）。
+        /// </summary>
+        public static string MoveFolder(MailAccount account, string password, string store, string fullName, string parentFullName, string newName, out bool authFailed, out string problem)
+        {
+            return MoveFolder(account, password, store, fullName, parentFullName, newName, false, out authFailed, out problem);
+        }
+
+        /// <summary>今の親のまま名前だけ変える（親を名前の区切りの字で推し量らない。「v1.2」のような名前のフォルダを動かさないように）。</summary>
+        public static string RenameFolder(MailAccount account, string password, string store, string fullName, string newName, out bool authFailed, out string problem)
+        {
+            return MoveFolder(account, password, store, fullName, null, newName, true, out authFailed, out problem);
+        }
+
+        private static string MoveFolder(MailAccount account, string password, string store, string fullName, string parentFullName, string newName, bool sameParent, out bool authFailed, out string problem)
+        {
+            string moved = null;
+            string refused = null;
+            var olds = new List<string>();
+            var ok = Session(account, password, client =>
+            {
+                var folder = client.GetFolder(fullName);
+                var role = RoleInside(client, account, folder);
+                if (role != null)
+                {
+                    refused = role == folder.FullName ? "受信トレイと役のあるフォルダは、名前を変える・移すことはできません"
+                                                      : "中に役のあるフォルダ（" + role + "）があるので、名前を変える・移すことはできません（送信済み・下書き・ごみ箱などが見つからなくなるため）";
+                    return false;
+                }
+                var parent = sameParent ? (folder.ParentFolder ?? ParentFolder(client, account, null)) : ParentFolder(client, account, parentFullName);
+                var separator = folder.DirectorySeparator;
+                if (string.Equals(parent.FullName, folder.FullName, StringComparison.OrdinalIgnoreCase)
+                    || (separator != '\0' && parent.FullName.StartsWith(folder.FullName + separator, StringComparison.OrdinalIgnoreCase)))
+                {
+                    refused = "自分の中へは移せません";
+                    return false;
+                }
+                if (!InsideRoot(account, parent))
+                {
+                    refused = "設定のフォルダの根（" + account.Root + "）の外へは移せません（移すと一覧に出なくなるため）";
+                    return false;
+                }
+                var name = string.IsNullOrEmpty(newName) ? folder.Name : newName;
+                refused = NameProblem(name, separator);
+                if (refused == null && NamedRoleLevel(client, account, parent) && RoleLikeName(name) && !string.Equals(name, folder.Name, StringComparison.OrdinalIgnoreCase))
+                    refused = "「" + name + "」は送信済み・ごみ箱などの役のよくある名前なので、この段には置けません（役が移ることがあるため）";
+                if (refused == null && string.Equals(parent.FullName, folder.ParentFolder != null ? folder.ParentFolder.FullName : null, StringComparison.Ordinal) && name == folder.Name)
+                    refused = "今と同じ場所・同じ名前です";
+                if (refused != null) return false;
+                olds.Add(folder.FullName);
+                olds.AddRange(Descendants(folder).Select(item => item.FullName));
+                foreach (var item in new[] { folder }.Concat(Descendants(folder)))
+                {
+                    try
+                    {
+                        item.Unsubscribe();
+                    }
+                    catch (Exception)
+                    {
+                    }
+                }
+                folder.Rename(parent, name);
+                moved = folder.FullName;
+                foreach (var item in new[] { folder }.Concat(Descendants(folder)))
+                {
+                    try
+                    {
+                        item.Subscribe();
+                    }
+                    catch (Exception)
+                    {
+                    }
+                }
+                return true;
+            }, false, out authFailed, out problem);
+            if (refused != null) problem = refused;
+            if (ok) foreach (var old in olds) DropLocal(store, account, old);
+            return ok ? moved : null;
+        }
+
+        /// <summary>フォルダの中のメールの数と、次に振る番号（UIDNEXT）。消す前の確かめに使う（入れ物だけのフォルダは 0・0）。</summary>
+        public static bool FolderStatus(MailAccount account, string password, string fullName, out int count, out uint uidNext, out bool authFailed, out string problem)
+        {
+            var result = Session(account, password, client =>
+            {
+                var folder = client.GetFolder(fullName);
+                if ((folder.Attributes & (FolderAttributes.NoSelect | FolderAttributes.NonExistent)) != 0) return Tuple.Create(0, 0u);
+                folder.Open(FolderAccess.ReadOnly);
+                var found = Tuple.Create(folder.Count, folder.UidNext.HasValue ? folder.UidNext.Value.Id : 0u);
+                folder.Close();
+                return found;
+            }, null, out authFailed, out problem);
+            count = result != null ? result.Item1 : 0;
+            uidNext = result != null ? result.Item2 : 0;
+            return result != null;
+        }
+
+        /// <summary>
+        /// フォルダを消す（中のメールも、ごみ箱に入らず消える）。消すのは、中にフォルダが無く、中のメールの数と次に振る番号（UIDNEXT）が、確かめたとき（FolderStatus）と同じときだけ
+        /// （確かめたあとに届いた・入れ替わったメールまで消さないように）。入れ物だけのフォルダは数えずに消す。受信トレイ・役のあるフォルダは消さない。消したら手元の写しも消す。
+        /// </summary>
+        public static bool DeleteFolder(MailAccount account, string password, string store, string fullName, int expectedCount, uint expectedUidNext, out bool authFailed, out string problem)
+        {
+            string refused = null;
+            var ok = Session(account, password, client =>
+            {
+                var folder = client.GetFolder(fullName);
+                if (folder.GetSubfolders(false).Count > 0)
+                {
+                    refused = "中にフォルダがあるので消しません（先に中のフォルダを移すか消してください）";
+                    return false;
+                }
+                if (RoleInside(client, account, folder) != null)
+                {
+                    refused = "受信トレイと役のあるフォルダは消せません";
+                    return false;
+                }
+                if ((folder.Attributes & (FolderAttributes.NoSelect | FolderAttributes.NonExistent)) == 0)
+                {
+                    folder.Open(FolderAccess.ReadOnly);
+                    var count = folder.Count;
+                    var next = folder.UidNext.HasValue ? folder.UidNext.Value.Id : 0u;
+                    folder.Close();
+                    if (count != expectedCount || next != expectedUidNext)
+                    {
+                        refused = "確かめたあとに中のメールが変わったので（" + expectedCount + " 通 → " + count + " 通" + (next != expectedUidNext ? "。新しいメールが届いた" : string.Empty) + "）、消していません（もう一度してください）";
+                        return false;
+                    }
+                }
+                try
+                {
+                    folder.Unsubscribe();
+                }
+                catch (Exception)
+                {
+                }
+                folder.Delete();
+                return true;
+            }, false, out authFailed, out problem);
+            if (refused != null) problem = refused;
+            if (ok) DropLocal(store, account, fullName);
+            return ok;
+        }
+
+        /// <summary>手元に貯めたそのフォルダの写しを消す（消せなくても止めない）。</summary>
+        private static void DropLocal(string store, MailAccount account, string fullName)
+        {
+            try
+            {
+                var path = MailStore.FolderPath(store, account, fullName);
+                if (Directory.Exists(path)) Directory.Delete(path, true);
+            }
+            catch (Exception)
+            {
+            }
         }
 
         /// <summary>メールをフォルダに入れる（送信済み・下書き）。</summary>

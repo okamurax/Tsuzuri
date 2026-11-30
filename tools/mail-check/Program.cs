@@ -72,6 +72,8 @@ public static class Program
             UnsolicitedFetch();
             FlagsOnce();
             RoleMarks();
+            Folders();
+            FolderSafety();
             AiCheck.Run(Check, Store, Use);
             HtmlPrepare();
             MarkdownBody();
@@ -245,6 +247,114 @@ public static class Program
             trash == null ? states[0].Problem : trash.FullName + " / " + trash.RoleSource + " / " + trash.Marks);
         Check("名前が同じだけのフォルダは、ふつうのフォルダとして名前のまま", plain != null && plain.Role == null && plain.Name == "Trash" && plain.Marks.Length == 0);
         Check("印の無いフォルダは、よくある名前から選んだと分かる", sent != null && sent.RoleSource == "よくある名前" && sent.Name == "送信済み" && sent.ServerName == "Sent" && sent.Marks.Length == 0);
+    }
+
+    /// <summary>
+    /// フォルダを作る・名前を変える・移す・消す（2026-11-30。利用者の希望）。消すのは、中にフォルダが無く、中のメールの数が画面で見た数と同じときだけ
+    /// （画面で見たあとに届いたメールまで、確かめずに消さないように）。移す先に自分の中は選べない。
+    /// </summary>
+    private static void Folders()
+    {
+        var server = Server(true, true);
+        server.Box("Projects");
+        server.Box("Projects/Old").Add("old mail");
+        server.Box("Keep").Add("a");
+        Use(server);
+        var account = Account();
+        var store = Store("folders");
+        bool authFailed;
+        string problem;
+        var made = MailClient.CreateFolder(account, "secret", null, "New", out authFailed, out problem);
+        Check("フォルダ: 一番上に作る", made == "New" && server.Boxes.Any(box => box.Name == "New"), made + " / " + problem);
+        made = MailClient.CreateFolder(account, "secret", "Projects", "Sub", out authFailed, out problem);
+        Check("フォルダ: 中に作る", made == "Projects/Sub" && server.Boxes.Any(box => box.Name == "Projects/Sub"), made + " / " + problem);
+        made = MailClient.CreateFolder(account, "secret", null, "a/b", out authFailed, out problem);
+        Check("フォルダ: 名前に区切りの字は使えない", made == null && !server.Boxes.Any(box => box.Name == "a/b" || box.Name == "a"), problem);
+
+        var moved = MailClient.MoveFolder(account, "secret", store, "New", "Projects", "Renamed", out authFailed, out problem);
+        Check("フォルダ: 移して名前を変える", moved == "Projects/Renamed" && server.Boxes.Any(box => box.Name == "Projects/Renamed") && !server.Boxes.Any(box => box.Name == "New"), moved + " / " + problem);
+        moved = MailClient.MoveFolder(account, "secret", store, "Projects", "Projects/Old", null, out authFailed, out problem);
+        Check("フォルダ: 自分の中へは移さない", moved == null && server.Boxes.Any(box => box.Name == "Projects"), problem);
+        moved = MailClient.MoveFolder(account, "secret", store, "Projects", null, "Work", out authFailed, out problem);
+        Check("フォルダ: 中のフォルダも一緒に移る", moved == "Work" && server.Boxes.Any(box => box.Name == "Work/Old") && server.Boxes.Any(box => box.Name == "Work/Sub"), moved + " / " + problem);
+
+        server.Box("Work/v1.2");
+        moved = MailClient.RenameFolder(account, "secret", store, "Work/v1.2", "v1.3", out authFailed, out problem);
+        Check("フォルダ: 名前だけ変える（名前の「.」で親を推し量らない）", moved == "Work/v1.3" && server.Boxes.Any(box => box.Name == "Work/v1.3"), moved + " / " + problem);
+        var deleted = MailClient.DeleteFolder(account, "secret", store, "Work", 0, 0, out authFailed, out problem);
+        Check("フォルダ: 中にフォルダがあれば消さない", !deleted && server.Boxes.Any(box => box.Name == "Work"), problem);
+        int keepCount;
+        uint keepNext;
+        MailClient.FolderStatus(account, "secret", "Keep", out keepCount, out keepNext, out authFailed, out problem);
+        deleted = MailClient.DeleteFolder(account, "secret", store, "Keep", 0, keepNext, out authFailed, out problem);
+        Check("フォルダ: 中のメールの数が見た数と違えば消さない", !deleted && server.Boxes.Any(box => box.Name == "Keep"), problem);
+        deleted = MailClient.DeleteFolder(account, "secret", store, "Keep", keepCount, keepNext, out authFailed, out problem);
+        Check("フォルダ: 見た数のとおりなら消す", deleted && !server.Boxes.Any(box => box.Name == "Keep"), problem);
+        deleted = MailClient.DeleteFolder(account, "secret", store, "INBOX", 0, 0, out authFailed, out problem);
+        Check("フォルダ: 受信トレイは消さない", !deleted && server.Boxes.Any(box => box.Name == "INBOX"), problem);
+    }
+
+    /// <summary>フォルダの操作の安全の決まり（2026-11-30 のレビュー）。</summary>
+    private static void FolderSafety()
+    {
+        bool authFailed;
+        string problem;
+        // 役のフォルダを中に持つフォルダは、名前を変える・移すをしない（設定や印の名前が変わり、送信済み・下書き・ごみ箱が見つからなくなる）
+        var server = Server(true, true);
+        server.Box("Holder");
+        server.Box("Holder/Sent").Use = "\\Sent";
+        server.Box("Mailbox");
+        server.Box("Mailbox/Drafts");
+        Use(server);
+        var account = Account();
+        account.Drafts = "Mailbox/Drafts";
+        var store = Store("folder-safety");
+        var moved = MailClient.RenameFolder(account, "secret", store, "Holder", "Other", out authFailed, out problem);
+        Check("フォルダ: 中に役の印のフォルダがあれば名前を変えない", moved == null && server.Boxes.Any(box => box.Name == "Holder/Sent"), problem);
+        moved = MailClient.MoveFolder(account, "secret", store, "Mailbox", "Holder", null, out authFailed, out problem);
+        Check("フォルダ: 中に設定の特別なフォルダがあれば移さない", moved == null && server.Boxes.Any(box => box.Name == "Mailbox/Drafts"), problem);
+        // 一番上に、役のよくある名前のフォルダを作らない（印の無いサーバーで、ごみ箱などの役が新しいフォルダに移りうる）
+        var made = MailClient.CreateFolder(account, "secret", null, "Junk", out authFailed, out problem);
+        Check("フォルダ: 一番上に役のよくある名前のフォルダは作らない", made == null && !server.Boxes.Any(box => box.Name == "Junk"), problem);
+        // 作ったら購読する（購読したフォルダだけを出すメーラーでも見えるように）
+        server.Log.Clear();
+        made = MailClient.CreateFolder(account, "secret", null, "Plain", out authFailed, out problem);
+        Check("フォルダ: 作ったら購読する", made == "Plain" && server.Sent("SUBSCRIBE"), made + " / " + problem);
+        // 入れ物だけのフォルダ（\Noselect）は、数えずに消せる
+        server.Box("Shell").NoSelect = true;
+        var deleted = MailClient.DeleteFolder(account, "secret", store, "Shell", 0, 0, out authFailed, out problem);
+        Check("フォルダ: 入れ物だけのフォルダは数えずに消す", deleted && !server.Boxes.Any(box => box.Name == "Shell"), problem);
+        // 数が同じでも、確かめたあとに新しいメールが届いていれば消さない（UIDNEXT も比べる）
+        var box2 = server.Box("Busy");
+        box2.Add("one");
+        int count;
+        uint next;
+        MailClient.FolderStatus(account, "secret", "Busy", out count, out next, out authFailed, out problem);
+        box2.Mails.Clear();
+        box2.Add("new one");
+        deleted = MailClient.DeleteFolder(account, "secret", store, "Busy", count, next, out authFailed, out problem);
+        Check("フォルダ: 数が同じでも、確かめたあとに届いたメールがあれば消さない", !deleted && server.Boxes.Any(box => box.Name == "Busy"), problem);
+        // 名前を変えたら、中のフォルダの手元の写しも消す
+        server.Box("Tree");
+        server.Box("Tree/Leaf");
+        foreach (var name in new[] { "Tree", "Tree/Leaf" }) Directory.CreateDirectory(MailStore.FolderPath(store, account, name));
+        moved = MailClient.RenameFolder(account, "secret", store, "Tree", "Grove", out authFailed, out problem);
+        Check("フォルダ: 名前を変えたら、中のフォルダの手元の写しも消す", moved == "Grove" && !Directory.Exists(MailStore.FolderPath(store, account, "Tree")) && !Directory.Exists(MailStore.FolderPath(store, account, "Tree/Leaf")), moved + " / " + problem);
+
+        // フォルダの根を設定していれば、根の外へ移す・根の外に作るをしない（一覧に出なくなり、戻す道が無くなる）
+        var rooted = Server(true, true);
+        rooted.Box("Mail");
+        rooted.Box("Mail/A");
+        rooted.Box("Sent").Use = "\\Sent";
+        Use(rooted);
+        var account2 = Account();
+        account2.Root = "Mail";
+        moved = MailClient.MoveFolder(account2, "secret", store, "Mail/A", "INBOX", null, out authFailed, out problem);
+        Check("フォルダ: 根の外へは移さない", moved == null && rooted.Boxes.Any(box => box.Name == "Mail/A"), problem);
+        made = MailClient.CreateFolder(account2, "secret", "Sent", "X", out authFailed, out problem);
+        Check("フォルダ: 根の外には作らない", made == null && !rooted.Boxes.Any(box => box.Name == "Sent/X"), problem);
+        made = MailClient.CreateFolder(account2, "secret", null, "B", out authFailed, out problem);
+        Check("フォルダ: 一番上に作るのは根の直下", made == "Mail/B", made + " / " + problem);
     }
 
     /// <summary>HTML のメールの下ごしらえ（2026-11-29。読む欄の WebView2 に渡す前）: CSP を一番前に入れる・cid: を仮の場所に・外の画像を見分ける。</summary>

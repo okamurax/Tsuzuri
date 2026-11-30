@@ -61,6 +61,8 @@ namespace Tsuzuri.Views
         /// <summary>移す先（"move" のとき）。</summary>
         public string Target;
         public bool UseSelection;
+        /// <summary>Shift を押しながら押した: 基点から押した行までの、一覧に出ている順のメール（キー・UIDVALIDITY。2026-11-30）。null なら範囲ではない。</summary>
+        public List<Tuple<string, uint>> Range;
     }
 
     /// <summary>探した結果（null なら探していない）。</summary>
@@ -127,6 +129,14 @@ namespace Tsuzuri.Views
         public event Action<string, string> MoreRequested;
         /// <summary>フォルダの「すべて既読にする」を押した。</summary>
         public event Action<string, string> MarkAllRequested;
+        /// <summary>フォルダを作る（アカウント・親の FullName。null なら一番上。2026-11-30）。</summary>
+        public event Action<string, string> CreateFolderRequested;
+        /// <summary>フォルダの名前を変える（アカウント・FullName）。</summary>
+        public event Action<string, string> RenameFolderRequested;
+        /// <summary>フォルダを移す（アカウント・FullName・移す先の親の FullName。一番上なら null）。</summary>
+        public event Action<string, string, string> MoveFolderRequested;
+        /// <summary>フォルダを消す（アカウント・FullName）。</summary>
+        public event Action<string, string> DeleteFolderRequested;
         /// <summary>探す（空ならやめる）。</summary>
         public event Action<string> SearchRequested;
 
@@ -411,9 +421,100 @@ namespace Tsuzuri.Views
             }
         }
 
+        /// <summary>
+        /// フォルダの右クリックの、フォルダを作る・名前を変える・移動・削除（2026-11-30。利用者の希望）。受信トレイと役のフォルダ（下書き・送信済み・迷惑メール・ごみ箱）は、
+        /// 名前を変える・移す・消すをしない（ほかのメーラーや設定が、その名前で使っているため）。
+        /// </summary>
+        private void AddFolderMenu(ContextMenu menu, string account, MailFolderInfo folder)
+        {
+            // 根を設定していれば、根の外のフォルダ（受信トレイ・根の外の役のフォルダ）の中には作らない（作っても一覧に出ない。サーバーでも断る）
+            var outside = !string.IsNullOrEmpty(_states.Where(entry => entry.Account.Name == account).Select(entry => entry.Account.Root).FirstOrDefault())
+                          && folder.FullName != _states.First(entry => entry.Account.Name == account).Account.Root
+                          && !IsInside(folder.FullName, _states.First(entry => entry.Account.Name == account).Account.Root, folder.Separator);
+            var create = new MenuItem { Header = "この中にフォルダを作る…", IsEnabled = !outside, ToolTip = outside ? "設定のフォルダの根の外には作れません（作っても一覧に出ないため）" : null };
+            ToolTipService.SetShowOnDisabled(create, true);
+            create.Click += delegate
+            {
+                var requested = CreateFolderRequested;
+                if (requested != null) requested(account, folder.FullName);
+            };
+            menu.Items.Add(create);
+            var state = _states.FirstOrDefault(entry => entry.Account.Name == account);
+            // 中に役のあるフォルダ（Gmail の [Gmail] など）を持つフォルダも、名前を変える・移すをしない（送信済み・下書き・ごみ箱が見つからなくなる。サーバーでも断る。2026-11-30 のレビュー）
+            var roleInside = state != null && state.Folders.Any(entry => entry.Role != null && IsInside(entry.FullName, folder.FullName, folder.Separator));
+            var fixedFolder = folder.Role != null || roleInside;
+            var why = folder.Role == "inbox" ? "受信トレイは" : folder.Role != null ? "役のあるフォルダ（下書き・送信済み・迷惑メール・ごみ箱）は" : "中に役のあるフォルダがあるので";
+            var rename = new MenuItem { Header = "名前を変える…", IsEnabled = !fixedFolder };
+            rename.Click += delegate
+            {
+                var requested = RenameFolderRequested;
+                if (requested != null) requested(account, folder.FullName);
+            };
+            var move = new MenuItem { Header = "移動", IsEnabled = !fixedFolder };
+            var root = state != null ? state.Account.Root : null;
+            if (!fixedFolder && state != null)
+            {
+                var top = new MenuItem { Header = "（一番上）" };
+                top.Click += delegate
+                {
+                    var requested = MoveFolderRequested;
+                    if (requested != null) requested(account, folder.FullName, null);
+                };
+                move.Items.Add(top);
+                foreach (var target in state.Folders)
+                {
+                    // 自分と自分の中・受信トレイのほかの役のフォルダへは移さない
+                    if (target.FullName == folder.FullName || IsInside(target.FullName, folder.FullName, folder.Separator) || (target.Role != null && target.Role != "inbox")) continue;
+                    // フォルダの根を設定していれば、根の外（受信トレイを含む）へは移さない（一覧に出なくなる。サーバーでも断る）
+                    if (!string.IsNullOrEmpty(root) && target.FullName != root && !IsInside(target.FullName, root, target.Separator)) continue;
+                    var to = target.FullName;
+                    var item = new MenuItem { Header = new string(' ', target.Depth * 3) + target.Name, ToolTip = to };
+                    item.Click += delegate
+                    {
+                        var requested = MoveFolderRequested;
+                        if (requested != null) requested(account, folder.FullName, to);
+                    };
+                    move.Items.Add(item);
+                }
+            }
+            var delete = new MenuItem { Header = "フォルダを削除…", IsEnabled = !fixedFolder };
+            delete.Click += delegate
+            {
+                var requested = DeleteFolderRequested;
+                if (requested != null) requested(account, folder.FullName);
+            };
+            if (fixedFolder)
+            {
+                foreach (var item in new[] { rename, move, delete }) { item.ToolTip = why + "、名前を変える・移す・消すことはできません"; ToolTipService.SetShowOnDisabled(item, true); }
+            }
+            menu.Items.Add(rename);
+            menu.Items.Add(move);
+            menu.Items.Add(delete);
+        }
+
+        /// <summary>name が parent の中のフォルダか（区切りの字はサーバーのもの）。</summary>
+        private static bool IsInside(string name, string parent, char separator)
+        {
+            return separator != '\0' && name.Length > parent.Length + 1 && name.StartsWith(parent, StringComparison.Ordinal) && name[parent.Length] == separator;
+        }
+
         private UIElement AccountHead(MailAccountState state)
         {
-            var panel = new StackPanel { Margin = new Thickness(14, 14, 10, 4) };
+            var panel = new StackPanel { Margin = new Thickness(14, 14, 10, 4), Background = Brushes.Transparent };
+            if (!state.AuthFailed && state.Folders.Count > 0)
+            {
+                // アカウントの見出しの右クリックで、一番上にフォルダを作る（2026-11-30）
+                var name = state.Account.Name;
+                var make = new MenuItem { Header = "フォルダを作る…" };
+                make.Click += delegate
+                {
+                    var requested = CreateFolderRequested;
+                    if (requested != null) requested(name, null);
+                };
+                var headMenu = new ContextMenu();
+                headMenu.Items.Add(make);
+                panel.ContextMenu = headMenu;
+            }
             panel.Children.Add(new TextBlock
             {
                 Text = state.Account.Name,
@@ -451,7 +552,7 @@ namespace Tsuzuri.Views
                 text += "\n役: " + folder.Name + "（" + (folder.RoleSource == "設定" ? "設定の「特別なフォルダ」で指定"
                                                          : folder.RoleSource == "サーバーの印" ? "サーバーの印から選んだ"
                                                          : "よくある名前から選んだ。違えば設定の「特別なフォルダ」で指定する") + "）";
-            return text + (folder.Selectable ? "\nメールをここへドラッグすると移す。右クリックで「すべて既読にする」など" : "\n入れ物だけのフォルダ（メールは無い）");
+            return text + (folder.Selectable ? "\nメールをここへドラッグすると移す。右クリックで「すべて既読にする」・フォルダを作る・名前を変える・移動・削除" : "\n入れ物だけのフォルダ（メールは無い）");
         }
 
         private UIElement FolderRow(string account, MailFolderInfo folder, bool chosen, bool marking, string icon)
@@ -511,27 +612,33 @@ namespace Tsuzuri.Views
                 var toggled = FolderToggled;
                 if (toggled != null) toggled(account, folder.FullName);
             };
-            if (starredRow || !folder.Selectable) return row;
+            if (starredRow) return row;
 
             var menu = new ContextMenu();
-            var all = new MenuItem { Header = "すべて既読にする", IsEnabled = folder.Unread > 0 && !marking };
-            all.Click += delegate
+            if (folder.Selectable)
             {
-                var requested = MarkAllRequested;
-                if (requested != null) requested(account, folder.FullName);
-            };
-            menu.Items.Add(all);
-            if (folder.Role == "trash")
-            {
-                var empty = new MenuItem { Header = "ごみ箱を空にする" };
-                empty.Click += delegate
+                var all = new MenuItem { Header = "すべて既読にする", IsEnabled = folder.Unread > 0 && !marking };
+                all.Click += delegate
                 {
-                    var requested = EmptyRequested;
+                    var requested = MarkAllRequested;
                     if (requested != null) requested(account, folder.FullName);
                 };
-                menu.Items.Add(empty);
+                menu.Items.Add(all);
+                if (folder.Role == "trash")
+                {
+                    var empty = new MenuItem { Header = "ごみ箱を空にする" };
+                    empty.Click += delegate
+                    {
+                        var requested = EmptyRequested;
+                        if (requested != null) requested(account, folder.FullName);
+                    };
+                    menu.Items.Add(empty);
+                }
+                menu.Items.Add(new Separator());
             }
+            AddFolderMenu(menu, account, folder);
             row.ContextMenu = menu;
+            if (!folder.Selectable) return row;
 
             // メールをドラッグして離すと、このフォルダへ移す（同じアカウントで、別のフォルダから来たときだけ）
             DragEventHandler over = (sender, e) =>
@@ -717,7 +824,7 @@ namespace Tsuzuri.Views
                 Background = chosen ? Brush("SelectionFill") : open ? Brush("CenterHover") : Brushes.Transparent,
                 Cursor = Cursors.Hand,
                 ToolTip = (item.Subject ?? string.Empty) + "\n" + (item.From ?? string.Empty) + "\n" + (item.Date ?? string.Empty)
-                          + "\n押すと右に本文を出す（未読ならサーバーでも既読にする）。Ctrl を押しながらで選びに足す・外す。↑↓で前後のメール、Delete で削除。右クリックで返信・移動・削除など。フォルダへドラッグすると移す",
+                          + "\n押すと右に本文を出す（未読ならサーバーでも既読にする）。Ctrl を押しながらで選びに足す・外す。Shift を押しながらで範囲を選ぶ。↑↓で前後のメール、Delete で削除。右クリックで返信・移動・削除など。フォルダへドラッグすると移す",
             };
             var line = new Border { Child = row, BorderBrush = Brush("BorderBrushSoft"), BorderThickness = new Thickness(0, 0, 0, 1) };
             row.MouseEnter += delegate { if (!chosen) row.Background = Brush("HoverFill"); };
@@ -735,7 +842,24 @@ namespace Tsuzuri.Views
                 if (_pressedKey != key) return;
                 _pressedKey = null;
                 var clicked = MailClicked;
-                if (clicked != null) clicked(new MailRequest { Account = account, Folder = folder, Uid = item.Uid, Validity = item.UidValidity, UseSelection = (Keyboard.Modifiers & ModifierKeys.Control) != 0 });
+                if (clicked == null) return;
+                // Shift: 基点（前に押した行。無ければ開いている行）から押した行までを選ぶ（2026-11-30。利用者の希望）
+                if ((Keyboard.Modifiers & ModifierKeys.Shift) != 0)
+                {
+                    // 基点が一覧に無ければ（フォルダを替えた・消えた）開いているメール、それも無ければ押した1通だけを選ぶ（開かない。2026-11-30 のレビュー）
+                    var from = _order.FindIndex(entry => Key(entry.Item1, entry.Item2, entry.Item3) == _anchorKey);
+                    if (from < 0) from = _order.FindIndex(entry => Key(entry.Item1, entry.Item2, entry.Item3) == _bodyKey);
+                    var to = _order.FindIndex(entry => Key(entry.Item1, entry.Item2, entry.Item3) == key);
+                    if (from < 0) from = to;
+                    if (to >= 0)
+                    {
+                        var range = _order.Skip(Math.Min(from, to)).Take(Math.Abs(to - from) + 1).Select(entry => Tuple.Create(Key(entry.Item1, entry.Item2, entry.Item3), entry.Item4)).ToList();
+                        clicked(new MailRequest { Account = account, Folder = folder, Uid = item.Uid, Validity = item.UidValidity, Range = range });
+                        return;
+                    }
+                }
+                _anchorKey = key;
+                clicked(new MailRequest { Account = account, Folder = folder, Uid = item.Uid, Validity = item.UidValidity, UseSelection = (Keyboard.Modifiers & ModifierKeys.Control) != 0 });
             };
             row.MouseMove += (source, e) =>
             {
@@ -765,6 +889,7 @@ namespace Tsuzuri.Views
                 var next = at < 0 ? 0 : Math.Max(0, Math.Min(_order.Count - 1, at + (e.Key == System.Windows.Input.Key.Down ? 1 : -1)));
                 if (next == at) return;
                 var target = _order[next];
+                _anchorKey = Key(target.Item1, target.Item2, target.Item3);   // ↑↓で開いたメールを、Shift の基点にする（2026-11-30 のレビュー）
                 var clicked = MailClicked;
                 if (clicked != null) clicked(new MailRequest { Account = target.Item1, Folder = target.Item2, Uid = target.Item3, Validity = target.Item4 });
             }
@@ -1058,6 +1183,8 @@ namespace Tsuzuri.Views
         /// <summary>WebView2 を使えなかった（以後は文字だけを出す）。</summary>
         private bool _htmlFailed;
         private MailBodyView _lastBody;
+        /// <summary>Shift での範囲選択の基点（最後に Shift なしで押したメールのキー）。</summary>
+        private string _anchorKey;
         /// <summary>今読む欄に出しているメール（何も出していなければ null）。</summary>
         private MailBodyView _shownBody;
         /// <summary>外部の画像を「表示する」を押したメール（キー。アプリを閉じるまで覚える）。</summary>

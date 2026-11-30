@@ -81,6 +81,10 @@ namespace Tsuzuri.Mail
                 Render();
             };
             View.MarkAllRequested += MarkAll;
+            View.CreateFolderRequested += CreateFolder;
+            View.RenameFolderRequested += RenameFolder;
+            View.MoveFolderRequested += (account, folder, parent) => MoveFolder(account, folder, parent, null);
+            View.DeleteFolderRequested += DeleteFolder;
             View.SearchRequested += Search;
             View.EmptyRequested += EmptyFolder;
         }
@@ -263,6 +267,17 @@ namespace Tsuzuri.Mail
                         if (state.Problem == null && before.TryGetValue(state.Account.Name, out old) && old >= 0) arrived += Math.Max(0, InboxUnread(state.Account.Name) - old);
                     }
                     if (quiet && arrived > 0) View.Notice("新しいメールが " + arrived + " 通あります（" + DateTime.Now.ToString("HH:mm", CultureInfo.InvariantCulture) + "）");
+                    // 読めたアカウントのサーバーに無くなったフォルダ（ほかで名前を変えた・消した。こちらの操作が済んだのに応答の前に切れた）は、開いている覚えから外す（2026-11-30 のレビュー）
+                    foreach (var key in _open.ToList())
+                    {
+                        var cut = key.IndexOf('\u0001');
+                        var state = states.FirstOrDefault(item => item.Account.Name == key.Substring(0, cut));
+                        if (state == null || state.Problem != null || state.Folders.Count == 0) continue;
+                        if (state.Folders.Any(folder => folder.FullName == key.Substring(cut + 1))) continue;
+                        _open.Remove(key);
+                        _pages.Remove(key);
+                        SaveOpenFolders();
+                    }
                     // 開いているフォルダは全部、手元の一覧から出し直す（読んでいる途中に開いたフォルダの「読んでいます」も、ここで外れる）
                     foreach (var key in _open.ToList())
                     {
@@ -492,6 +507,14 @@ namespace Tsuzuri.Mail
             var folder = request.Folder;
             var uid = request.Uid;
             var key = MailListView.Key(account, folder, uid);
+            if (request.Range != null)
+            {
+                // Shift: 範囲を選ぶ（2026-11-30）。まとめて効くのは1つのフォルダの中だけなので、押した行と同じフォルダのメールだけにする（探した結果・星付きで混ざっていても）
+                _selected.Clear();
+                foreach (var entry in request.Range.Where(entry => SameFolder(entry.Item1, account, folder))) _selected[entry.Item1] = entry.Item2;
+                Render();
+                return;
+            }
             if (request.UseSelection)
             {
                 // Ctrl: 選べるのは1つのフォルダの中だけ（別のフォルダのメールを足したら、そちらだけにする）
@@ -898,8 +921,202 @@ namespace Tsuzuri.Mail
             return authFailed ? (problem ?? "ログインできませんでした") + "。アカウントの見出しの「パスワードを入れる」で入れ直せます" : problem ?? "わけが分かりません";
         }
 
-        /// <summary>裏でサーバーを変え、終わったら（できなくても）そのアカウントを読み直して合わせる。work はできなければわけを返す。</summary>
-        private void Background(MailAccount account, Func<string, string, string> work, string failure)
+        // ---------------------------------------------------------------
+        // フォルダを作る・名前を変える・移す・消す（2026-11-30。利用者の希望。サーバーでの決まりは MailClient、tools/mail-check で確かめる）
+        // ---------------------------------------------------------------
+
+        private void CreateFolder(string accountName, string parent)
+        {
+            var account = Account(accountName);
+            if (account == null) return;
+            var name = AskFolderName("フォルダを作る", parent == null ? "アカウント「" + accountName + "」の一番上に作るフォルダの名前" : "「" + parent + "」の中に作るフォルダの名前", string.Empty);
+            if (name == null) return;
+            Background(account, (password, store) =>
+            {
+                bool authFailed;
+                string problem;
+                var made = MailClient.CreateFolder(account, password, parent, name, out authFailed, out problem);
+                return made != null ? null : Problem(account, authFailed, problem);
+            }, "フォルダを作れませんでした", () => View.Notice("フォルダ「" + name + "」を作りました"));
+        }
+
+        private void RenameFolder(string accountName, string folder)
+        {
+            var info = FolderInfo(accountName, folder);
+            var name = AskFolderName("フォルダの名前を変える", "「" + folder + "」の新しい名前", info != null ? info.ServerName ?? info.Name : string.Empty);
+            if (name == null) return;
+            MoveFolder(accountName, folder, null, name, true);
+        }
+
+        /// <summary>フォルダを parent の中（null なら一番上）へ移す。newName があれば名前も変える。移せたら、開いているフォルダの覚えを新しい名前に付け替える。</summary>
+        private void MoveFolder(string accountName, string folder, string parent, string newName, bool sameParent = false)
+        {
+            var account = Account(accountName);
+            var info = FolderInfo(accountName, folder);
+            if (account == null || info == null) return;
+            if (info.Role != null)
+            {
+                View.Notice("受信トレイと役のあるフォルダは、名前を変える・移すことはできません");
+                return;
+            }
+            string moved = null;
+            Background(account, (password, store) =>
+            {
+                bool authFailed;
+                string problem;
+                moved = sameParent ? MailClient.RenameFolder(account, password, store, folder, newName, out authFailed, out problem)
+                                   : MailClient.MoveFolder(account, password, store, folder, parent, newName, out authFailed, out problem);
+                return moved != null ? null : Problem(account, authFailed, problem);
+            }, newName != null ? "名前を変えられませんでした" : "フォルダを移せませんでした", () =>
+            {
+                Forget(accountName, folder, moved);
+                View.Notice((newName != null ? "名前を変えました: " : "フォルダを移しました: ") + folder + " → " + moved);
+            });
+        }
+
+        /// <summary>
+        /// フォルダを消す（中のメールも、ごみ箱に入らず消える）。先にサーバーで今の通数と次に振る番号を数え、その通数を見せて確かめ、
+        /// 消すときにもう一度サーバーで同じかを比べる（画面の古い通数で確かめない。確かめたあとに届いたメールまで消さない。2026-11-30 のレビュー）。
+        /// </summary>
+        private void DeleteFolder(string accountName, string folder)
+        {
+            var account = Account(accountName);
+            var info = FolderInfo(accountName, folder);
+            if (account == null || info == null) return;
+            if (info.Role != null)
+            {
+                View.Notice("受信トレイと役のあるフォルダは消せません");
+                return;
+            }
+            var password = Password(account, true);
+            if (password == null) return;
+            var dispatcher = View.Dispatcher;
+            View.Notice("フォルダ「" + folder + "」の中を数えています…");
+            Task.Run(() =>
+            {
+                int count;
+                uint next;
+                bool authFailed;
+                string problem;
+                var ok = MailClient.FolderStatus(account, password, folder, out count, out next, out authFailed, out problem);
+                dispatcher.BeginInvoke(new Action(() =>
+                {
+                    if (!ok)
+                    {
+                        View.Notice("フォルダを消せませんでした: " + Problem(account, authFailed, problem));
+                        return;
+                    }
+                    View.Notice(null);
+                    var text = "フォルダ「" + folder + "」を消しますか？" + (count > 0
+                        ? "\n\n中のメール " + count + " 通も、ごみ箱に入らず完全に消えます。元に戻せません。\n（残すなら「いいえ」で戻り、先にメールをほかのフォルダへ移してください）"
+                        : "\n\n中のメールはありません。") + "\n中にフォルダがあると消しません。";
+                    if (Tsuzuri.Views.Dialog.Show(Owner(), text, "フォルダを削除", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes) return;
+                    Background(account, (pw, store) =>
+                    {
+                        bool failedLogin;
+                        string why;
+                        return MailClient.DeleteFolder(account, pw, store, folder, count, next, out failedLogin, out why) ? null : Problem(account, failedLogin, why);
+                    }, "フォルダを消せませんでした", () =>
+                    {
+                        Forget(accountName, folder, null);
+                        View.Notice("フォルダ「" + folder + "」を消しました");
+                    });
+                }));
+            });
+        }
+
+        /// <summary>
+        /// 名前を変えた・移した・消したフォルダ（と中のフォルダ）の、開いている覚え・一覧・選び・読む欄を付け替える（moved が null なら外す）。
+        /// </summary>
+        private void Forget(string account, string folder, string moved)
+        {
+            var info = FolderInfo(account, folder);
+            var separator = info != null ? info.Separator : '/';
+            Func<string, string> rename = name =>
+            {
+                if (name == folder) return moved;
+                if (separator != '\0' && name.Length > folder.Length + 1 && name.StartsWith(folder, StringComparison.Ordinal) && name[folder.Length] == separator)
+                    return moved == null ? null : moved + name.Substring(folder.Length);
+                return name;
+            };
+            foreach (var key in _open.ToList())
+            {
+                var cut = key.IndexOf('\u0001');
+                if (key.Substring(0, cut) != account) continue;
+                var name = key.Substring(cut + 1);
+                var now = rename(name);
+                if (now == name) continue;
+                _open.Remove(key);
+                if (now != null) _open.Add(Key(account, now));
+            }
+            foreach (var key in _pages.Keys.ToList())
+            {
+                var cut = key.IndexOf('\u0001');
+                if (key.Substring(0, cut) == account && rename(key.Substring(cut + 1)) != key.Substring(cut + 1)) _pages.Remove(key);
+            }
+            foreach (var key in _selected.Keys.ToList())
+            {
+                var first = key.IndexOf('\u0001');
+                var last = key.LastIndexOf('\u0001');
+                if (key.Substring(0, first) == account && rename(key.Substring(first + 1, last - first - 1)) != key.Substring(first + 1, last - first - 1)) _selected.Remove(key);
+            }
+            if (_body != null)
+            {
+                var first = _body.Key.IndexOf('\u0001');
+                var last = _body.Key.LastIndexOf('\u0001');
+                if (_body.Key.Substring(0, first) == account && rename(_body.Key.Substring(first + 1, last - first - 1)) != _body.Key.Substring(first + 1, last - first - 1))
+                {
+                    _body = null;
+                    _bodyMessage = null;
+                }
+            }
+            SaveOpenFolders();
+            foreach (var key in _open.Where(key => key.StartsWith(account + "\u0001", StringComparison.Ordinal)).ToList())
+            {
+                LoadLocal(account, key.Substring(key.IndexOf('\u0001') + 1));
+                MailFolderPage page;
+                if (_pages.TryGetValue(key, out page) && page.Items.Count == 0) page.Loading = true;   // 写しを消したので、読み直すまで「メールはありません」と出さない
+            }
+        }
+
+        /// <summary>フォルダの名前を尋ねる（やめたら null）。</summary>
+        private string AskFolderName(string title, string label, string initial)
+        {
+            var box = new TextBox { Text = initial, Margin = new Thickness(0, 10, 0, 12), MinWidth = 320, MinHeight = 30, VerticalContentAlignment = VerticalAlignment.Center };
+            var ok = new Button { Content = "決める", IsDefault = true, Margin = new Thickness(8, 0, 0, 0) };
+            var cancel = new Button { Content = "やめる", IsCancel = true };
+            var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
+            buttons.Children.Add(cancel);
+            buttons.Children.Add(ok);
+            var panel = new StackPanel { Margin = new Thickness(22, 18, 22, 16) };
+            panel.Children.Add(new TextBlock { Text = label, TextWrapping = TextWrapping.Wrap, MaxWidth = 360 });
+            panel.Children.Add(box);
+            panel.Children.Add(buttons);
+            var window = new Window
+            {
+                Title = title,
+                Content = panel,
+                SizeToContent = SizeToContent.WidthAndHeight,
+                ResizeMode = ResizeMode.NoResize,
+                WindowStartupLocation = WindowStartupLocation.CenterOwner,
+                ShowInTaskbar = false,
+            };
+            DarkUi.Prepare(window);
+            var owner = Owner();
+            if (owner != null) window.Owner = owner;
+            ok.Click += delegate { window.DialogResult = true; };
+            window.Loaded += delegate
+            {
+                box.Focus();
+                box.SelectAll();
+            };
+            if (window.ShowDialog() != true) return null;
+            var name = box.Text.Trim();
+            return name.Length > 0 ? name : null;
+        }
+
+        /// <summary>裏でサーバーを変え、終わったら（できなくても）そのアカウントを読み直して合わせる。work はできなければわけを返す。できたら done（画面のスレッドで）。</summary>
+        private void Background(MailAccount account, Func<string, string, string> work, string failure, Action done = null)
         {
             var password = Password(account, true);
             if (password == null)
@@ -923,6 +1140,7 @@ namespace Tsuzuri.Mail
                 dispatcher.BeginInvoke(new Action(() =>
                 {
                     if (problem != null) View.Notice(failure + ": " + problem);
+                    else if (done != null) done();
                     AfterChange(account.Name);
                 }));
             });

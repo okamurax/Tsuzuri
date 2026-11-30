@@ -1,7 +1,9 @@
 using System.Collections.Generic;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Documents;
 using System.Windows.Input;
+using System.Windows.Media;
 using Tsuzuri.Views;
 
 namespace Tsuzuri
@@ -10,11 +12,60 @@ namespace Tsuzuri
     // 確かめを別の窓（ShowDialog）で出すと、Windows が Tsuzuri の全部の画面を使えなくし、見えなくしてある画面がバラけてちらつき、
     // 前に出る画面が替わってメーラーが閉じたように見えた。帯は下の帯（状態の段）のすぐ上に出し、答えるまで、この画面のほかの所（ツールバー・タブ・
     // 本文・AI の欄・メーラー。ブラウザの部品も）を押せなくし（見た目は変えない。ブラウザの部品だけは窓ごと使えなくする）、帯の外へのキーと Ctrl・Alt のキーを止め、画面を閉じるのも止める。
+    // 帯は、上の二段（ツールバーと画面の一覧）に重ねて出す（2026-11-30。利用者の指摘: 下に差し込むと、本文や AI の欄が押し上げられた。
+    // 差し込むと本文と AI の欄の高さが変わり、AI の端末は行の数が変わって Claude Code が描き直すので、重ねるほうが崩れにくい）。
+    // 上の二段の下には WebView2 が無いので、重ねても隠れない（AI の欄やメールの本文の WebView2 は、WPF の絵より必ず上に出るので、そこに重ねると帯が欠ける）。
+    // 文が長くて上の二段に入らないときだけ、今までどおり下の帯（状態の段）のすぐ上に差し込む。
     // 帯にできないとき（まだ出していない・見えなくしてある・閉じている最中・もう帯を出している）は、今までどおり別の窓で尋ねる（Views/DarkUi.cs の Dialog）。
     public partial class MainWindow
     {
         /// <summary>出している確かめの帯（無ければ null）。</summary>
         private UIElement _confirmBar;
+
+        /// <summary>帯を重ねているときの、重ねる層（差し込んだときは null）。</summary>
+        private ConfirmLayer _confirmLayer;
+
+        /// <summary>上の二段に重ねて帯を出す層（AdornerLayer に置く。下の部品の並びと大きさは変わらない）。</summary>
+        private sealed class ConfirmLayer : Adorner
+        {
+            private readonly UIElement _bar;
+            private readonly double _height;
+
+            public ConfirmLayer(UIElement adorned, UIElement bar, double height) : base(adorned)
+            {
+                _bar = bar;
+                _height = height;
+                AddVisualChild(bar);
+            }
+
+            protected override int VisualChildrenCount { get { return 1; } }
+
+            protected override Visual GetVisualChild(int index) { return _bar; }
+
+            protected override Size MeasureOverride(Size constraint)
+            {
+                _bar.Measure(new Size(AdornedElement.RenderSize.Width, _height));
+                return AdornedElement.RenderSize;
+            }
+
+            protected override Size ArrangeOverride(Size finalSize)
+            {
+                _bar.Arrange(new Rect(0, 0, finalSize.Width, _height));
+                return finalSize;
+            }
+        }
+
+        /// <summary>上に付いている段（ツールバーと画面の一覧）の高さの合計。</summary>
+        private static double TopBarsHeight(DockPanel root)
+        {
+            var height = 0.0;
+            for (var i = 0; i < root.Children.Count - 1; i++)
+            {
+                var child = root.Children[i];
+                if (child.Visibility == Visibility.Visible && DockPanel.GetDock(child) == Dock.Top) height += child.RenderSize.Height;
+            }
+            return height;
+        }
 
         /// <summary>帯を出している間、使えなくしたブラウザの部品（帯を外したら戻す）。</summary>
         private readonly List<UIElement> _confirmDisabled = new List<UIElement>();
@@ -82,10 +133,26 @@ namespace Tsuzuri
                     _confirmDisabled.Add(host);
                 }
             }
-            DockPanel.SetDock(bar, Dock.Bottom);
-            // 本文（最後の子。残りを埋める）より前に、下に付ける: ステータスバーのすぐ上に出る
-            root.Children.Insert(root.Children.Count - 1, bar);
             _confirmBar = bar;
+            var top = TopBarsHeight(root);
+            var border = bar as Border;
+            var layer = AdornerLayer.GetAdornerLayer(root);
+            bar.Measure(new Size(root.ActualWidth, double.PositiveInfinity));
+            if (layer != null && border != null && top > 0 && bar.DesiredSize.Height <= top)
+            {
+                // 上の二段に重ねる。縁の色の線は下側に付け、中身は縦の真ん中に置く
+                border.BorderThickness = new Thickness(0, 0, 0, 2);
+                var inner = border.Child as FrameworkElement;
+                if (inner != null) inner.VerticalAlignment = VerticalAlignment.Center;
+                _confirmLayer = new ConfirmLayer(root, bar, top);
+                layer.Add(_confirmLayer);
+            }
+            else
+            {
+                DockPanel.SetDock(bar, Dock.Bottom);
+                // 本文（最後の子。残りを埋める）より前に、下に付ける: ステータスバーのすぐ上に出る
+                root.Children.Insert(root.Children.Count - 1, bar);
+            }
             InputManager.Current.PreProcessInput += ConfirmKeys;
             Closing += RefuseCloseWhileConfirming;
         }
@@ -95,7 +162,13 @@ namespace Tsuzuri
             InputManager.Current.PreProcessInput -= ConfirmKeys;
             Closing -= RefuseCloseWhileConfirming;
             var root = Content as DockPanel;
-            if (root != null && _confirmBar != null) root.Children.Remove(_confirmBar);
+            if (_confirmLayer != null)
+            {
+                var layer = root != null ? AdornerLayer.GetAdornerLayer(root) : null;
+                if (layer != null) layer.Remove(_confirmLayer);
+                _confirmLayer = null;
+            }
+            else if (root != null && _confirmBar != null) root.Children.Remove(_confirmBar);
             _confirmBar = null;
             foreach (var child in _confirmDisabled) child.IsEnabled = true;
             _confirmDisabled.Clear();

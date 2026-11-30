@@ -638,9 +638,14 @@ namespace Tsuzuri.Mail
 
         /// <summary>出している一覧から消す（移した・消した）。</summary>
         /// <remarks>消すのは UIDVALIDITY が validity と同じメールだけ（SetLocal と同じわけ）。</remarks>
-        private void RemoveLocal(string account, string folder, List<uint> uids, uint validity)
+        private int RemoveLocal(string account, string folder, List<uint> uids, uint validity)
         {
             Func<MailItem, bool> match = item => item.UidValidity == validity && uids.Contains(item.Uid);
+            // 一覧の上の「全 N 通」も、消えたのが分かっているメールの分だけその場で減らす（前は読み直すまで減らなかった。2026-11-30 の利用者の指摘）。
+            // 知らないメールは数えない（減らしすぎない）。読み直せば、サーバーで数えた数に戻る
+            var removed = uids.Distinct().Count(uid => Item(account, folder, uid, validity) != null);
+            var counted = FolderInfo(account, folder);
+            if (counted != null) counted.Count = Math.Max(0, counted.Count - removed);
             MailFolderPage page;
             if (_pages.TryGetValue(Key(account, folder), out page)) page.Items = page.Items.Where(item => !match(item)).ToList();
             if (_search != null) _search.Hits.RemoveAll(hit => hit.Account == account && hit.Folder == folder && match(hit.Item));
@@ -656,6 +661,7 @@ namespace Tsuzuri.Mail
                     _bodyMessage = null;
                 }
             }
+            return removed;
         }
 
         /// <summary>選んでいるメール1通（AI に渡す今の状態のため）。</summary>
@@ -899,11 +905,15 @@ namespace Tsuzuri.Mail
         private void MoveMails(MailAccount account, string folder, List<uint> uids, uint validity, string target, string failure)
         {
             var unread = uids.Count(item => { var mail = Item(account.Name, folder, item); return mail != null && mail.UidValidity == validity && !mail.Seen; });
-            RemoveLocal(account.Name, folder, uids, validity);
+            var moved = RemoveLocal(account.Name, folder, uids, validity);
             var from = FolderInfo(account.Name, folder);
             if (from != null) from.Unread = Math.Max(0, from.Unread - unread);
             var to = FolderInfo(account.Name, target);
-            if (to != null) to.Unread += unread;
+            if (to != null)
+            {
+                to.Unread += unread;
+                to.Count += moved;
+            }
             Render();
             Background(account, (password, store) =>
             {

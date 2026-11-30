@@ -44,12 +44,41 @@ namespace Tsuzuri
         private void HideMail()
         {
             if (!MailOpen) return;
+            NoteMailHidden();
             var hadFocus = MailHost.IsKeyboardFocusWithin;
             MailHost.Visibility = Visibility.Collapsed;
             PaintSideTabs();
             // 中にキーボードがあったら、下（図エディタを出していればそれ、無ければエディタ）へ戻す
             if (hadFocus && _drawing != null) _drawing.View.FocusCanvas();
             else if (hadFocus && Active != null) Active.TextArea.Focus();
+        }
+
+        /// <summary>
+        /// メーラーを閉じたときに、どこから閉じたかを mail-ui-log.txt（%LOCALAPPDATA%\Tsuzuri）に書く（2026-11-30。利用者の不具合: ごみ箱のメールを全部消したら
+        /// メーラーが閉じてエディタに戻った。閉じる道が10か所あり、コードを読んでも分からなかったので、呼んだ順を残す）。100 KB を超えたら前の分を捨てる。
+        /// </summary>
+        private static void NoteMailHidden()
+        {
+            try
+            {
+                var frames = new System.Diagnostics.StackTrace(1, false).GetFrames() ?? new System.Diagnostics.StackFrame[0];
+                var names = new System.Collections.Generic.List<string>();
+                foreach (var frame in frames)
+                {
+                    var method = frame.GetMethod();
+                    if (method == null || method.DeclaringType == null) continue;
+                    names.Add(method.DeclaringType.Name + "." + method.Name);
+                    if (names.Count >= 12) break;
+                }
+                var path = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Tsuzuri", "mail-ui-log.txt");
+                var info = new System.IO.FileInfo(path);
+                if (info.Exists && info.Length > 100 * 1024) info.Delete();
+                System.IO.File.AppendAllText(path, DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + " メーラーを閉じた: " + string.Join(" ← ", names) + "\n", new System.Text.UTF8Encoding(false));
+            }
+            catch (Exception)
+            {
+                // 書けなくても閉じる
+            }
         }
 
         private void MailTab_Click(object sender, MouseButtonEventArgs e)

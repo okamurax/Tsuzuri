@@ -819,6 +819,8 @@ namespace Tsuzuri
         /// <summary>
         /// claude がその会話を残しているか（%USERPROFILE%\.claude\projects\フォルダの名前\番号.jsonl があるか）。
         /// claude は最初に話しかけるまで会話を書かない。調べられなければ true（今までどおり開き直してみる）。
+        /// 会話のファイルは projects の一段下（フォルダの名前の中）にしか置かれないので、一段目のフォルダだけを見る（2026-11-30。前は下の全部の階層を探していて、
+        /// 会話が増えるほど（サブエージェントの記録なども下にある）、画面を初めて見せたときの戻しが遅くなった）。
         /// </summary>
         private static bool ClaudeConversationExists(string session)
         {
@@ -831,7 +833,9 @@ namespace Tsuzuri
                 var projects = Path.Combine(home, "projects");
                 if (!Directory.Exists(projects)) return true;
 
-                return Directory.EnumerateFiles(projects, session + ".jsonl", SearchOption.AllDirectories).Any();
+                var name = session + ".jsonl";
+                if (File.Exists(Path.Combine(projects, name))) return true;
+                return Directory.EnumerateDirectories(projects).Any(folder => File.Exists(Path.Combine(folder, name)));
             }
             catch (Exception)
             {

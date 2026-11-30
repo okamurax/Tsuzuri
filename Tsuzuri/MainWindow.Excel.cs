@@ -706,6 +706,7 @@ namespace Tsuzuri
             if (_calendar != null && !CloseCalendar()) return;
             if (_launcher != null) CloseLauncher();
             HideMail();   // メーラーともどれか1つだけ（2026-11-29）
+            MeasureSideTab(_excelList == null ? "COM のエクスプローラ（作る）" : "COM のエクスプローラ（残しておいたもの）");
             EnsureOfficeTabs();
             ComHost.Visibility = Visibility.Visible;
             PaintSideTabs();

@@ -88,7 +88,8 @@ namespace Tsuzuri
             HideMail();   // メーラーとも（2026-11-29）
 
             if (_calendarKept != null && !string.Equals(_calendarKept.FilePath, ScheduleFilePath, StringComparison.OrdinalIgnoreCase))
-                _calendarKept = null;   // 保存先が替わった。外すと Unloaded で見張りも止まる
+                _calendarKept = null;
+            MeasureSideTab(_calendarKept == null ? "カレンダー（作る）" : "カレンダー（残しておいたもの）");   // 保存先が替わった。外すと Unloaded で見張りも止まる
             if (_calendarKept == null)
             {
                 var heights = ReadWeekHeights();

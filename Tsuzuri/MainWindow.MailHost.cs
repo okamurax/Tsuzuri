@@ -30,6 +30,7 @@ namespace Tsuzuri
             if (_calendar != null && !CloseCalendar()) return;
             if (_launcher != null) CloseLauncher();
             HideComExplorer();
+            MeasureSideTab(Mail == null ? "メーラー（作る）" : "メーラー（残しておいたもの）");
             EnsureMail();
             MailHost.Visibility = Visibility.Visible;
             PaintSideTabs();

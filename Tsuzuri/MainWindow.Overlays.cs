@@ -63,6 +63,7 @@ namespace Tsuzuri
             HideComExplorer();   // COM のエクスプローラともどれか1つだけ（2026-11-27）
             HideMail();   // メーラーとも（2026-11-29）
 
+            MeasureSideTab(_launcherKept == null ? "ランチャー（作る）" : "ランチャー（残しておいたもの）");
             if (_launcherKept == null)
             {
                 _launcherKept = new LauncherView(_settings, OpenFromLauncher, Status, folder =>

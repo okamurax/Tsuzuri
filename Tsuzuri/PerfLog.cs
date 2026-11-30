@@ -1,5 +1,9 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
+using System.Linq;
+using System.Reflection;
+using System.Windows.Threading;
 using System.IO;
 using System.Text;
 
@@ -108,6 +112,76 @@ namespace Tsuzuri
             _stepGen2 = GC.CollectionCount(2);
             StepLine.Clear();
             StepLine.Append(DateTime.Now.ToString("HH:mm:ss.fff")).Append(" [ページ移動] ").Append(label).Append(" |");
+            WatchOperations();
+        }
+
+        // ---------------------------------------------------------------
+        // 移っている間に、画面のスレッドで重かった処理（2026-11-30）。タブの切り替えで、入れ替えは数十 ms なのに「落ち着き」まで 0.3〜1 秒かかることがあり、
+        // その間に何が動いているかが分からなかった。Dispatcher の処理ごとに時間を測り、15ms 以上かかったものを名前ごとにまとめて行の終わりに書く。
+        // 名前は処理の関数（Dispatcher の中の _method。取れなければ「?」）。配置と描画は MediaContext の処理として出る。
+        // ---------------------------------------------------------------
+
+        private const double HeavyMilliseconds = 15;
+        private static readonly FieldInfo OperationMethod = typeof(DispatcherOperation).GetField("_method", BindingFlags.Instance | BindingFlags.NonPublic);
+        private static readonly Dictionary<DispatcherOperation, double> Running = new Dictionary<DispatcherOperation, double>();
+        private static readonly Dictionary<string, double[]> Heavy = new Dictionary<string, double[]>();
+        private static Dispatcher _watched;
+
+        private static void WatchOperations()
+        {
+            StopWatchingOperations();
+            Running.Clear();
+            Heavy.Clear();
+            _watched = Dispatcher.FromThread(System.Threading.Thread.CurrentThread);
+            if (_watched == null) return;
+            _watched.Hooks.OperationStarted += OperationStarted;
+            _watched.Hooks.OperationCompleted += OperationEnded;
+            _watched.Hooks.OperationAborted += OperationEnded;
+        }
+
+        private static void StopWatchingOperations()
+        {
+            if (_watched == null) return;
+            _watched.Hooks.OperationStarted -= OperationStarted;
+            _watched.Hooks.OperationCompleted -= OperationEnded;
+            _watched.Hooks.OperationAborted -= OperationEnded;
+            _watched = null;
+        }
+
+        private static void OperationStarted(object sender, DispatcherHookEventArgs e)
+        {
+            if (e.Operation != null) Running[e.Operation] = Now;
+        }
+
+        private static void OperationEnded(object sender, DispatcherHookEventArgs e)
+        {
+            double started;
+            if (e.Operation == null || !Running.TryGetValue(e.Operation, out started)) return;
+            Running.Remove(e.Operation);
+            var took = Now - started;
+            if (took < HeavyMilliseconds) return;
+            var name = OperationName(e.Operation);
+            double[] total;
+            if (!Heavy.TryGetValue(name, out total)) Heavy[name] = total = new double[2];
+            total[0] += took;
+            total[1] += 1;
+        }
+
+        private static string OperationName(DispatcherOperation operation)
+        {
+            try
+            {
+                var method = OperationMethod != null ? OperationMethod.GetValue(operation) as Delegate : null;
+                if (method == null || method.Method == null) return "?";
+                var type = method.Method.DeclaringType;
+                // 名前の無い関数（delegate { }）は、作った側の型の名前が入る（MainWindow+<>c__DisplayClass… など）。外側の型と関数の名前にする
+                while (type != null && type.DeclaringType != null && type.Name.StartsWith("<", StringComparison.Ordinal)) type = type.DeclaringType;
+                return (type != null ? type.Name : "?") + "." + method.Method.Name + "(" + operation.Priority + ")";
+            }
+            catch (Exception)
+            {
+                return "?";
+            }
         }
 
         /// <summary>1つの段にかかった時間（started は Start() の値）。</summary>
@@ -135,6 +209,14 @@ namespace Tsuzuri
         public static void EndSteps()
         {
             if (!Stepping) return;
+
+            StopWatchingOperations();
+            if (Heavy.Count > 0)
+            {
+                StepLine.Append(" 重い処理:");
+                foreach (var pair in Heavy.OrderByDescending(each => each.Value[0]).Take(8))
+                    StepLine.Append(' ').Append(pair.Key).Append('=').Append(pair.Value[0].ToString("0")).Append("ms×").Append(pair.Value[1]);
+            }
 
             StepLine.Append(" 計=").Append((Now - _stepStart).ToString("0.0")).Append("ms")
                 .Append(" GC=").Append(GC.CollectionCount(0) - _stepGen0).Append('/').Append(GC.CollectionCount(1) - _stepGen1).Append('/').Append(GC.CollectionCount(2) - _stepGen2);

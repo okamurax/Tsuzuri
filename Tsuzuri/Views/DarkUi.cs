@@ -3,6 +3,7 @@ using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
@@ -470,31 +471,35 @@ namespace Tsuzuri.Views
                 frame.Continue = false;
             };
 
-            var row = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(16, 0, 0, 0) };
+            // 文とボタンをひとまとまりにして、帯の真ん中に寄せる（ボタンを押しやすい所に。2026-11-30 の利用者の指摘。前はボタンが右端だった）
+            var row = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(24, 0, 0, 0) };
             Button focus = null;
             foreach (var kind in kinds)
             {
                 var chosen = kind;
-                var button = new Button { Content = Label(kind), Margin = new Thickness(8, 0, 0, 0), MinWidth = 88 };
+                // 既定のボタン（青い地）は、別の窓と同じく IsDefault で見分ける（暗い見た目は帯ごとに当てる。下の DarkUi.Apply）
+                var button = new Button { Content = Label(kind), Margin = new Thickness(8, 0, 0, 0), MinWidth = 96, IsDefault = kind == preferred };
                 button.Click += delegate { answer(chosen); };
                 if (kind == preferred) focus = button;
                 row.Children.Add(button);
             }
-            var line = new DockPanel { LastChildFill = true };
-            DockPanel.SetDock(row, Dock.Right);
-            line.Children.Add(row);
-            var body = Body((string.IsNullOrEmpty(caption) || caption == "Tsuzuri" ? string.Empty : "【" + caption + "】") + (text ?? string.Empty), image, 0);
+            var body = Body((string.IsNullOrEmpty(caption) || caption == "Tsuzuri" ? string.Empty : "【" + caption + "】") + (text ?? string.Empty), image, 720);
+            var line = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center };
             line.Children.Add(body);
+            line.Children.Add(row);
             var glyph = Glyph(image);
             var bar = new Border
             {
                 Background = DarkUi.Res("SidebarBackground"),
                 BorderBrush = glyph != null ? glyph.Item2 : DarkUi.Res("AccentBrush"),
                 BorderThickness = new Thickness(0, 2, 0, 0),
-                Padding = new Thickness(18, 12, 14, 12),
+                Padding = new Thickness(18, 12, 18, 12),
                 Child = new ScrollViewer { Content = line, MaxHeight = 320, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Focusable = false },
                 Focusable = false,
             };
+            // ボタン・字の見た目を、別の窓と同じ暗いものにする（本体の窓には当たっていないので、帯の中だけに当てる。2026-11-30 の利用者の指摘。前は標準の白いボタンだった）
+            DarkUi.Apply(bar);
+            bar.SetValue(TextElement.FontSizeProperty, 13.0);
             KeyboardNavigation.SetTabNavigation(bar, KeyboardNavigationMode.Cycle);
             KeyboardNavigation.SetDirectionalNavigation(bar, KeyboardNavigationMode.Cycle);
             bar.PreviewKeyDown += (sender, e) =>

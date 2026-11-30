@@ -105,6 +105,13 @@ namespace Tsuzuri
                 _settings.MailListWidth = Math.Floor(list);
                 _settings.Save();
             };
+            // 読む欄の上の星付きと下書きの段の高さも覚える（2026-11-30）
+            Mail.View.SetPinnedHeight(_settings.MailPinnedHeight);
+            Mail.View.PinnedChanged += height =>
+            {
+                _settings.MailPinnedHeight = Math.Floor(height);
+                _settings.Save();
+            };
             var head = Mail.View.DetachHead();
             var bar = new DockPanel { LastChildFill = true };
             DockPanel.SetDock(head, Dock.Right);

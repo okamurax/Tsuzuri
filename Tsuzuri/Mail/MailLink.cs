@@ -264,6 +264,9 @@ namespace Tsuzuri.Mail
                         if (at >= 0) MailCounts.Merge(_states[at].Folders, state.Folders);
                         // 読めなかったアカウントは、前に読めたフォルダを残す（つながらないだけで一覧が消えないように）
                         if (state.Problem != null && at >= 0 && state.Folders.Count == 0) state.Folders = _states[at].Folders;
+                        // 星と下書きの段も、読めなかったときは前の分を残す（つながらないだけで段が空にならないように。2026-11-30）
+                        if (state.Problem != null && at >= 0 && state.Starred.Count == 0) state.Starred = _states[at].Starred;
+                        if (state.Problem != null && at >= 0 && state.Drafts.Count == 0) state.Drafts = _states[at].Drafts;
                         if (at >= 0) _states[at] = state;
                         int old;
                         if (state.Problem == null && before.TryGetValue(state.Account.Name, out old) && old >= 0) arrived += Math.Max(0, InboxUnread(state.Account.Name) - old);
@@ -317,6 +320,7 @@ namespace Tsuzuri.Mail
             }
             if (_search != null) foreach (var hit in _search.Hits) add(MailListView.Key(hit.Account, hit.Folder, hit.Item.Uid), hit.Item.UidValidity);
             foreach (var hit in Starred) add(MailListView.Key(hit.Account, hit.Folder, hit.Item.Uid), hit.Item.UidValidity);
+            foreach (var hit in Drafts) add(MailListView.Key(hit.Account, hit.Folder, hit.Item.Uid), hit.Item.UidValidity);
             Func<string, uint, bool> alive = (key, validity) => { HashSet<uint> set; return live.TryGetValue(key, out set) && set.Contains(validity); };
             foreach (var gone in _selected.Where(pair => !alive(pair.Key, pair.Value)).Select(pair => pair.Key).ToList()) _selected.Remove(gone);
             if (_body != null && !alive(_body.Key, _body.Validity))
@@ -620,6 +624,12 @@ namespace Tsuzuri.Mail
             get { return _states.SelectMany(state => state.Starred); }
         }
 
+        /// <summary>下書きの段のメール（全部のアカウントの下書きのフォルダ。2026-11-30）。</summary>
+        private IEnumerable<MailHit> Drafts
+        {
+            get { return _states.SelectMany(state => state.Drafts); }
+        }
+
         /// <summary>出している一覧（開いたフォルダと探した結果）のメールを直し、フォルダの未読の数を unreadChange だけ動かす。</summary>
         /// <remarks>
         /// 直すのは UIDVALIDITY が validity と同じメールだけ（番号が振り直されたあとに古い頼みが終わって、同じ UID の別のメールの表示を変えないように。2026-11-28 の5回目のレビュー）。
@@ -633,6 +643,7 @@ namespace Tsuzuri.Mail
             if (_search != null)
                 foreach (var hit in _search.Hits.Where(entry => entry.Account == account && entry.Folder == folder && match(entry.Item))) change(hit.Item);
             foreach (var hit in Starred.Where(entry => entry.Account == account && entry.Folder == folder && match(entry.Item)).ToList()) change(hit.Item);
+            foreach (var hit in Drafts.Where(entry => entry.Account == account && entry.Folder == folder && match(entry.Item)).ToList()) change(hit.Item);
             var info = FolderInfo(account, folder);
             if (info != null && unreadChange != 0) info.Unread = Math.Max(0, info.Unread + unreadChange);
         }
@@ -651,6 +662,7 @@ namespace Tsuzuri.Mail
             if (_pages.TryGetValue(Key(account, folder), out page)) page.Items = page.Items.Where(item => !match(item)).ToList();
             if (_search != null) _search.Hits.RemoveAll(hit => hit.Account == account && hit.Folder == folder && match(hit.Item));
             foreach (var state in _states) state.Starred.RemoveAll(hit => hit.Account == account && hit.Folder == folder && match(hit.Item));
+            foreach (var state in _states) state.Drafts.RemoveAll(hit => hit.Account == account && hit.Folder == folder && match(hit.Item));
             foreach (var uid in uids)
             {
                 var key = MailListView.Key(account, folder, uid);
@@ -731,7 +743,9 @@ namespace Tsuzuri.Mail
                 if (hit != null) return hit.Item;
             }
             var starred = Starred.FirstOrDefault(entry => entry.Account == account && entry.Folder == folder && same(entry.Item));
-            return starred != null ? starred.Item : null;
+            if (starred != null) return starred.Item;
+            var draft = Drafts.FirstOrDefault(entry => entry.Account == account && entry.Folder == folder && same(entry.Item));
+            return draft != null ? draft.Item : null;
         }
 
         // ---------------------------------------------------------------

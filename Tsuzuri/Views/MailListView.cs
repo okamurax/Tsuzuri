@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Media;
 using Tsuzuri.Mail;
@@ -95,6 +96,18 @@ namespace Tsuzuri.Views
         private readonly StackPanel _mails = new StackPanel();
         private readonly ScrollViewer _mailScroll = new ScrollViewer();
         private readonly ContentControl _reader = new ContentControl();
+
+        // 右の列の上の、星付きと下書きの段（2026-11-30。利用者の希望: 星を「やること」、下書きを「メモ」に使っていて、受信トレイを見ている間もいつも見たい）。
+        // 上下2段で、それぞれの段の中だけがスクロールする（数が増えても読む欄の高さは変わらない）。読む欄との境を掴んで高さを変え、MainWindow が app.json に覚える。
+        private readonly Grid _right = new Grid();
+        private readonly StackPanel _starList = new StackPanel();
+        private readonly StackPanel _draftList = new StackPanel();
+        private readonly TextBlock _starCount = new TextBlock();
+        private readonly TextBlock _draftCount = new TextBlock();
+        private const double PinnedDefault = 300;
+
+        /// <summary>星付きと下書きの段の高さを変え終えた（高さ）。MainWindow が app.json に覚える。</summary>
+        public event Action<double> PinnedChanged;
         private readonly TextBlock _listTitle = new TextBlock();
         private readonly TextBlock _listCount = new TextBlock();
         private readonly StackPanel _head;
@@ -251,10 +264,42 @@ namespace Tsuzuri.Views
             Grid.SetColumn(center, 1);
             _columns.Children.Add(center);
 
-            // 右: 読む欄
+            // 右: 上に星付きと下書きの段（上下2段）、境の仕切り、下に読む欄（2026-11-30）
+            _right.RowDefinitions.Add(new RowDefinition { Height = new GridLength(PinnedDefault), MinHeight = 90 });
+            _right.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            _right.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star), MinHeight = 160 });
+            var pinned = new Grid { Background = Brush("PageBackground") };
+            pinned.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+            pinned.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+            var starSection = PinnedSection("\uE735", "星付き", _starCount, _starList, "星を付けたメール（全部のアカウントの、ごみ箱と迷惑メールのほかのフォルダから）。押すと下に本文を出す。★を押すと星を外す");
+            var draftSection = PinnedSection("\uE70F", "下書き", _draftCount, _draftList, "下書きのフォルダのメール（全部のアカウント。新しく保存した順）。押すと下に本文を出し、「編集する」で直せる");
+            Grid.SetRow(draftSection, 1);
+            pinned.Children.Add(starSection);
+            pinned.Children.Add(draftSection);
+            _right.Children.Add(pinned);
+            var split = new GridSplitter
+            {
+                Height = 5,
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                VerticalAlignment = VerticalAlignment.Center,
+                ResizeDirection = GridResizeDirection.Rows,
+                ResizeBehavior = GridResizeBehavior.PreviousAndNext,
+                Background = Brush("BorderBrushSoft"),
+                Focusable = false,
+                ToolTip = "掴んで、星付きと下書きの段の高さを変える",
+            };
+            split.DragCompleted += delegate
+            {
+                var handler = PinnedChanged;
+                if (handler != null) handler(_right.RowDefinitions[0].ActualHeight);
+            };
+            Grid.SetRow(split, 1);
+            _right.Children.Add(split);
             var right = new Border { Child = _reader, Background = Brush("PageBackground") };
-            Grid.SetColumn(right, 2);
-            _columns.Children.Add(right);
+            Grid.SetRow(right, 2);
+            _right.Children.Add(right);
+            Grid.SetColumn(_right, 2);
+            _columns.Children.Add(_right);
 
             // 列の幅を変える仕切り（線の上の見えない取っ手）
             foreach (var splitter in new[] { Splitter(0), Splitter(1) })
@@ -286,6 +331,129 @@ namespace Tsuzuri.Views
             if (style != null) button.Style = style;
             button.Click += delegate { click(); };
             return button;
+        }
+
+        /// <summary>覚えていた、星付きと下書きの段の高さに戻す（0 なら標準のまま）。</summary>
+        public void SetPinnedHeight(double height)
+        {
+            if (height > 0) _right.RowDefinitions[0].Height = new GridLength(height);
+        }
+
+        /// <summary>星付き・下書きの段の1つ（見出しの段と、中だけがスクロールする一覧）。</summary>
+        private static UIElement PinnedSection(string icon, string title, TextBlock count, StackPanel list, string tip)
+        {
+            var head = new DockPanel { Margin = new Thickness(12, 6, 12, 4), Background = Brushes.Transparent, ToolTip = tip };
+            var mark = new TextBlock { Text = icon, FontFamily = Icons, FontSize = 12, Foreground = icon == "\uE735" ? Brushes.Gold : Brush("TextMuted"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 0) };
+            DockPanel.SetDock(mark, Dock.Left);
+            count.FontSize = 12;
+            count.Foreground = Brush("TextMuted");
+            count.VerticalAlignment = VerticalAlignment.Center;
+            DockPanel.SetDock(count, Dock.Right);
+            head.Children.Add(mark);
+            head.Children.Add(count);
+            head.Children.Add(new TextBlock { Text = title, FontSize = 13, FontWeight = FontWeights.SemiBold, Foreground = Brush("TextPrimary"), VerticalAlignment = VerticalAlignment.Center });
+            var scroll = new ScrollViewer { Content = list, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Focusable = false };
+            var section = new DockPanel { LastChildFill = true };
+            DockPanel.SetDock(head, Dock.Top);
+            section.Children.Add(head);
+            section.Children.Add(new Border { Child = scroll, BorderBrush = Brush("BorderBrushSoft"), BorderThickness = new Thickness(0, 1, 0, 0) });
+            return new Border { Child = section, BorderBrush = Brush("BorderBrushSoft"), BorderThickness = new Thickness(0, 0, 0, 1) };
+        }
+
+        /// <summary>星付きと下書きの段を出し直す（全部のアカウントから。星付きは星の付いているものだけを日の新しい順に、下書きは保存した新しい順に）。</summary>
+        private void ShowPinned(List<MailAccountState> states)
+        {
+            var many = states.Count > 1;
+            var stars = states.SelectMany(each => each.Starred).Where(hit => hit.Item.Flagged).OrderByDescending(hit => hit.Item.Date, StringComparer.Ordinal).ToList();
+            _starCount.Text = stars.Count + " 通";
+            _starList.Children.Clear();
+            foreach (var hit in stars) _starList.Children.Add(PinnedRow(hit, false, many));
+            if (stars.Count == 0) _starList.Children.Add(SmallNote("星を付けたメールはありません（メールの ☆ を押すと付く）"));
+            var drafts = states.SelectMany(each => each.Drafts).ToList();
+            _draftCount.Text = drafts.Count + " 通";
+            _draftList.Children.Clear();
+            foreach (var hit in drafts) _draftList.Children.Add(PinnedRow(hit, true, many));
+            if (drafts.Count == 0) _draftList.Children.Add(SmallNote("下書きはありません"));
+        }
+
+        private static UIElement SmallNote(string text)
+        {
+            return new TextBlock { Text = text, FontSize = 12, Foreground = Brush("TextMuted"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(14, 8, 12, 8) };
+        }
+
+        /// <summary>
+        /// 星付き・下書きの段の1行（1行だけ）。星付きは「差出人 - 件名」、下書きは「件名（無ければ（件名なし））- 本文の頭」と日時。押すと下の読む欄に本文を出す。
+        /// 星付きの行の★を押すと星を外す。アカウントが2つ以上なら、右にアカウントの名前も出す。
+        /// </summary>
+        private UIElement PinnedRow(MailHit hit, bool draft, bool many)
+        {
+            var item = hit.Item;
+            var account = hit.Account;
+            var folder = hit.Folder;
+            var key = Key(account, folder, item.Uid);
+            var open = key == _bodyKey;
+            var unread = !draft && !item.Seen;
+
+            var line = new DockPanel();
+            if (!draft)
+            {
+                var star = new TextBlock { Text = "\uE735", FontFamily = Icons, FontSize = 12, Foreground = Brushes.Gold, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0), Cursor = Cursors.Hand, ToolTip = "星を外す" };
+                star.MouseLeftButtonDown += (source, e) =>
+                {
+                    e.Handled = true;
+                    if (e.ClickCount > 1) return;
+                    Command("unflag", account, folder, item.Uid, item.UidValidity, null, false);
+                };
+                DockPanel.SetDock(star, Dock.Left);
+                line.Children.Add(star);
+            }
+            var date = new TextBlock { Text = ShortDate(item.Date), FontSize = 11.5, Foreground = unread ? Brush("AccentText") : Brush("TextMuted"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 0, 0) };
+            DockPanel.SetDock(date, Dock.Right);
+            line.Children.Add(date);
+            if (many)
+            {
+                var where = new TextBlock { Text = account, FontSize = 11, Foreground = Brush("TextMuted"), MaxWidth = 90, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 0, 0) };
+                DockPanel.SetDock(where, Dock.Right);
+                line.Children.Add(where);
+            }
+            var subject = string.IsNullOrEmpty(item.Subject) ? "（件名なし）" : item.Subject;
+            var head = draft ? subject : (ShortFrom(item.From).Length > 0 ? ShortFrom(item.From) : "（差出人なし）");
+            var tail = draft ? (item.Preview ?? string.Empty) : subject;
+            var text = new TextBlock { FontSize = 12.5, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
+            text.Inlines.Add(new Run(head) { Foreground = unread || draft ? Brush("TextPrimary") : Brush("SidebarText"), FontWeight = unread ? FontWeights.SemiBold : FontWeights.Normal });
+            if (tail.Length > 0) text.Inlines.Add(new Run("  " + tail) { Foreground = Brush("TextMuted") });
+            line.Children.Add(text);
+
+            var row = new Border
+            {
+                Child = line,
+                Padding = new Thickness(12, 5, 12, 5),
+                Background = open ? Brush("SelectionFill") : Brushes.Transparent,
+                Cursor = Cursors.Hand,
+                ToolTip = subject + "\n" + (draft ? "宛先: " + (item.To ?? string.Empty) : item.From ?? string.Empty) + "\n" + (item.Date ?? string.Empty) + "\n" + account + " / " + hit.FolderName
+                          + "\n押すと下に本文を出す" + (draft ? "（「編集する」で直せる）" : string.Empty),
+            };
+            row.MouseEnter += delegate { if (!open) row.Background = Brush("HoverFill"); };
+            row.MouseLeave += delegate { if (!open) row.Background = Brushes.Transparent; };
+            row.MouseLeftButtonUp += (source, e) =>
+            {
+                e.Handled = true;
+                var clicked = MailClicked;
+                if (clicked == null) return;
+                _anchorKey = key;
+                clicked(new MailRequest { Account = account, Folder = folder, Uid = item.Uid, Validity = item.UidValidity });
+            };
+            return row;
+        }
+
+        /// <summary>一覧の日時の短い形（今日なら時刻、今年なら月/日、ほかは年/月/日）。</summary>
+        private static string ShortDate(string value)
+        {
+            DateTime when;
+            if (!DateTime.TryParseExact(value ?? string.Empty, "yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out when)) return string.Empty;
+            return when.Date == DateTime.Today ? when.ToString("HH:mm", CultureInfo.InvariantCulture)
+                   : when.Year == DateTime.Today.Year ? when.ToString("M/d", CultureInfo.InvariantCulture)
+                   : when.ToString("yyyy/M/d", CultureInfo.InvariantCulture);
         }
 
         /// <summary>覚えていた列の幅に戻す（0 なら標準のまま）。読む欄は残りを取る。</summary>
@@ -380,6 +548,7 @@ namespace Tsuzuri.Views
             _bodyKey = body != null ? body.Key : null;
             ShowFolders(states, folderKey, marking);
             ShowList(states, folderKey, page, search);
+            ShowPinned(states);
             // 読む欄は、出すメールと中身が変わったときだけ作り直す（選びや星を変えた・裏で読み直しただけで作り直すと、本文の読んでいた位置と選んだ文字が消えた。2026-11-28 のレビュー）
             var stamp = body == null ? null : string.Join("\u0001", body.Key, body.Validity, body.Loaded, body.Draft, body.Subject, body.From, body.To, body.Cc, body.Date,
                                                          (body.Text ?? string.Empty).GetHashCode(), (body.Html ?? string.Empty).GetHashCode(), string.Join("\u0002", body.Attachments));

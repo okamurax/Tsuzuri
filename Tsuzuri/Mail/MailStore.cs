@@ -33,6 +33,10 @@ namespace Tsuzuri.Mail
         public uint UidValidity { get; set; }
         public string MessageId { get; set; }
         public long Size { get; set; }
+
+        /// <summary>本文の頭（下書きの段だけで読む。件名の無い下書きを見分けるため。index.json には書かない。2026-11-30）。</summary>
+        [ScriptIgnore]
+        public string Preview { get; set; }
     }
 
     /// <summary>1つのフォルダの手元の一覧（index.json）。</summary>

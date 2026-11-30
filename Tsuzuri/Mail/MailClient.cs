@@ -55,6 +55,8 @@ namespace Tsuzuri.Mail
         public bool AuthFailed;
         /// <summary>星（\Flagged）の付いたメール（ごみ箱と迷惑メールのほかの全部のフォルダから。一覧の一番上の「★ 星」の段に出す）。</summary>
         public List<MailHit> Starred = new List<MailHit>();
+        /// <summary>下書きのフォルダのメール（削除の印の無いもの。新しい順に 200 通まで。読む欄の上の「下書き」の段に出す。2026-11-30）。</summary>
+        public List<MailHit> Drafts = new List<MailHit>();
 
         public string FolderOf(string role)
         {
@@ -297,10 +299,12 @@ namespace Tsuzuri.Mail
                 bool authFailed;
                 string problem;
                 var starred = new List<MailHit>();
+                var drafts = new List<MailHit>();
                 var folders = Session(account, secret, client =>
                 {
                     var found = Folders(client, account);
                     starred.AddRange(Starred(client, account, found));
+                    drafts.AddRange(Drafts(client, account, found));
                     HashSet<string> wanted;
                     if (sync != null && sync.TryGetValue(account.Name, out wanted))
                         foreach (var name in wanted)
@@ -313,6 +317,7 @@ namespace Tsuzuri.Mail
                 }, null, out authFailed, out problem);
                 state.AuthFailed = authFailed;
                 state.Starred = starred;
+                state.Drafts = drafts;
                 if (folders != null) state.Folders = folders;
                 else state.Problem = authFailed ? problem : "つなげませんでした（" + problem + "）";
             }
@@ -464,20 +469,49 @@ namespace Tsuzuri.Mail
             return hits;
         }
 
+        /// <summary>下書きのフォルダのメール（削除の印の無いもの）を、新しい順に 200 通まで（2026-11-30。読む欄の上の「下書き」の段）。下書きのフォルダが無い・読めなければ空。</summary>
+        private static List<MailHit> Drafts(ImapClient client, MailAccount account, List<MailFolderInfo> folders)
+        {
+            var info = folders.FirstOrDefault(item => item.Role == "drafts" && item.Selectable);
+            if (info == null || info.Count == 0) return new List<MailHit>();
+            try
+            {
+                var folder = client.GetFolder(info.FullName);
+                folder.Open(FolderAccess.ReadOnly);
+                var validity = folder.UidValidity;
+                var found = folder.Search(SearchQuery.NotDeleted).OrderByDescending(uid => uid.Id).Take(200).ToList();
+                // 本文の頭も読む（件名の無い下書き＝メモを見分けるため）。サーバーに PREVIEW が無ければ、MailKit が本文の頭だけを読んで作る
+                var hits = found.Count > 0 ? Hits(folder, account, info, validity, found, SummaryItems | MessageSummaryItems.PreviewText) : new List<MailHit>();
+                folder.Close();
+                return hits.OrderByDescending(hit => hit.Item.Uid).ToList();
+            }
+            catch (Exception ex) when (!(ex is IOException) && !(ex is AuthenticationException))
+            {
+                return new List<MailHit>();
+            }
+        }
+
         /// <summary>
         /// 見つけたメールの見出しを読む。頼んだ UID で、見出しのそろったものだけを、1通1行で（サーバーが混ぜて返す、ほかのメールの印の知らせを行にしない。
         /// 中身の欠けた行が探した結果・星付きに混ざった。2026-11-28 のレビュー）。
         /// </summary>
         private static List<MailHit> Hits(IMailFolder folder, MailAccount account, MailFolderInfo info, uint validity, IList<UniqueId> found)
         {
+            return Hits(folder, account, info, validity, found, SummaryItems);
+        }
+
+        private static List<MailHit> Hits(IMailFolder folder, MailAccount account, MailFolderInfo info, uint validity, IList<UniqueId> found, MessageSummaryItems items)
+        {
             var asked = new HashSet<uint>(found.Select(uid => uid.Id));
             var seen = new HashSet<uint>();
             var hits = new List<MailHit>();
-            foreach (var summary in folder.Fetch(found, new FetchRequest(SummaryItems)))
+            foreach (var summary in folder.Fetch(found, new FetchRequest(items)))
             {
                 var id = summary.UniqueId.Id;
                 if (id == 0 || !asked.Contains(id) || summary.Envelope == null || !seen.Add(id)) continue;
-                hits.Add(Hit(account, info, validity, summary));
+                var hit = Hit(account, info, validity, summary);
+                if ((items & MessageSummaryItems.PreviewText) != 0) hit.Item.Preview = Line(summary.PreviewText ?? string.Empty).Trim();
+                hits.Add(hit);
             }
             return hits;
         }

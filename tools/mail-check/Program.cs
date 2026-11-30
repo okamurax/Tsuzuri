@@ -75,6 +75,7 @@ public static class Program
             WrongValidityDoesNothing();
             EmptyTrashOnlyCounted();
             UnsolicitedFetch();
+            DraftsList();
             FlagsOnce();
             RoleMarks();
             Folders();
@@ -360,6 +361,30 @@ public static class Program
         trash.Add("arrived later");
         var count = MailClient.EmptyFolder(Account(), "secret", Store("empty"), "Trash", validity, uids, out authFailed, out problem);
         Check("ごみ箱を空にする: 数えた2通だけを消す", count == 2 && trash.Mails.Count == 1 && trash.Mails[0].Subject == "arrived later", problem);
+    }
+
+    /// <summary>
+    /// 読み直すと、下書きのフォルダのメール（削除の印の無いもの）が、アカウントの Drafts に新しい順で入る（2026-11-30。読む欄の上の「下書き」の段に出すため）。
+    /// ほかのフォルダのメールは入れない。
+    /// </summary>
+    private static void DraftsList()
+    {
+        var server = Server(true, true);
+        server.Box("Drafts").Use = "\\Drafts";
+        var drafts = server.Box("Drafts");
+        drafts.Add("old memo", "\\Draft");
+        drafts.Add("gone memo", "\\Draft", "\\Deleted");
+        drafts.Add("new memo", "\\Draft").Body = "memo first line";
+        server.Box("INBOX").Add("not a draft");
+        Use(server);
+        var account = Account();
+        var states = MailClient.Refresh(new List<MailAccount> { account }, Store("drafts"), item => "secret", null);
+        var subjects = states[0].Drafts.Select(hit => hit.Item.Subject).ToList();
+        Check("下書きの段: 下書きのフォルダの、削除の印の無いメールを新しい順に", states[0].Problem == null && subjects.SequenceEqual(new[] { "new memo", "old memo" })
+              && states[0].Drafts.All(hit => hit.Folder == "Drafts" && hit.UidValidity != 0), string.Join(",", subjects) + " " + states[0].Problem);
+        var newest = states[0].Drafts.FirstOrDefault();
+        Check("下書きの段: 本文の頭も読む（件名の無い下書きを見分けるため）", newest != null && (newest.Item.Preview ?? string.Empty).StartsWith("memo first line", StringComparison.Ordinal),
+              (newest != null ? newest.Item.Preview : null) + " | " + string.Join(" | ", server.Log.Where(line => line.Contains("FETCH")).Take(6)));
     }
 
     /// <summary>サーバーが頼んでいないメールの知らせを混ぜて返しても、一覧・探した結果・星付きに混ぜない。2回目の合わせも止まらない。</summary>

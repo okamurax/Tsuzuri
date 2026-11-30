@@ -308,6 +308,15 @@ public sealed class FakeImapConnection : Stream
                             builder.Append(" ENVELOPE (\"Mon, 02 Nov 2026 10:00:00 +0900\" \"").Append(mail.Subject).Append("\" ((NIL NIL \"").Append(mail.From.Split('@')[0]).Append("\" \"").Append(mail.From.Split('@')[1])
                                    .Append("\")) NIL NIL ((NIL NIL \"me\" \"example.invalid\")) NIL NIL NIL \"<m").Append(mail.Uid).Append("@example.invalid>\")");
                         if (items.Contains("BODYSTRUCTURE")) builder.Append(" BODYSTRUCTURE (\"TEXT\" \"PLAIN\" (\"CHARSET\" \"utf-8\") NIL NIL \"7BIT\" 4 1 NIL NIL NIL NIL)");
+                        // 本文の頭（MailKit の PreviewText は、サーバーに PREVIEW が無いと BODY.PEEK[TEXT]<0.512> で読む。2026-11-30）
+                        var partial = System.Text.RegularExpressions.Regex.Match(items, @"BODY(?:\.PEEK)?\[TEXT\]<(\d+)\.(\d+)>");
+                        if (partial.Success)
+                        {
+                            var text = mail.Body + "\r\n";
+                            var start = Math.Min(int.Parse(partial.Groups[1].Value), text.Length);
+                            var slice = text.Substring(start, Math.Min(int.Parse(partial.Groups[2].Value), text.Length - start));
+                            builder.Append(" BODY[TEXT]<").Append(start).Append("> {").Append(Encoding.UTF8.GetByteCount(slice)).Append("}\r\n").Append(slice);
+                        }
                         if (items.Contains("BODY.PEEK[]") || items.Contains("BODY[]"))
                         {
                             var raw = mail.Raw();

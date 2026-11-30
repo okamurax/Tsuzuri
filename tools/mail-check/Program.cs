@@ -69,6 +69,7 @@ public static class Program
             ReuseConnection();
             ServerSaysDoneButKeeps();
             ProtocolLog();
+            ReversedRange();
             ExpungeOnlyTheChosen();
             MoveWithoutMove();
             WrongValidityDoesNothing();
@@ -228,6 +229,57 @@ public static class Program
         finally
         {
             MailLog.File = null;
+        }
+    }
+
+    /// <summary>
+    /// 逆順の範囲を空として扱うサーバー（2026-11-30。利用者のサーバー Courier-IMAP。一覧の新しい順に選んだ番号を 171:169 と送り、移す・消すが「OK」のまま何もしなかった。
+    /// 確かめの検索も同じ逆順で送ったので、すり抜けて知らせも出なかった）。番号は小さい順に送り、確かめは送った範囲に頼らない。
+    /// </summary>
+    private static void ReversedRange()
+    {
+        foreach (var setting in new[] { Tuple.Create(false, false), Tuple.Create(true, false), Tuple.Create(true, true) })
+        {
+            var name = "（UIDPLUS " + (setting.Item1 ? "あり" : "なし") + "・MOVE " + (setting.Item2 ? "あり" : "なし") + "）";
+            {
+                var server = Server(setting.Item1, setting.Item2);
+                server.ReversedRangeIsEmpty = true;
+                var trash = server.Box("Trash");
+                for (var i = 0; i < 5; i++) trash.Add("mail" + i);
+                var deleted = server.Box("Deleted Items");
+                Use(server);
+                bool authFailed;
+                string problem;
+                var moved = MailClient.Move(Account(), "secret", Store("reversed-move" + name), "Trash", new List<uint> { 5, 4, 3, 1 }, trash.Validity, "Deleted Items", out authFailed, out problem);
+                Check("逆順の範囲を空にするサーバー" + name + ": 新しい順に選んだ4通を移せる", moved && trash.Mails.Where(mail => !mail.Flags.Contains("\\Deleted")).Select(mail => mail.Uid).SequenceEqual(new uint[] { 2 }) && deleted.Mails.Count == 4,
+                      problem ?? "残り（削除の印の無いもの） " + string.Join(",", trash.Mails.Where(mail => !mail.Flags.Contains("\\Deleted")).Select(mail => mail.Uid)) + "・移す先 " + deleted.Mails.Count);
+            }
+            {
+                var server = Server(setting.Item1, setting.Item2);
+                server.ReversedRangeIsEmpty = true;
+                var trash = server.Box("Trash");
+                for (var i = 0; i < 3; i++) trash.Add("mail" + i);
+                Use(server);
+                bool authFailed;
+                string problem;
+                var expunged = MailClient.Expunge(Account(), "secret", Store("reversed-expunge" + name), "Trash", new List<uint> { 3, 2, 1 }, trash.Validity, out authFailed, out problem);
+                var gone = setting.Item1 ? trash.Mails.Count == 0 : trash.Mails.All(mail => mail.Flags.Contains("\\Deleted"));
+                Check("逆順の範囲を空にするサーバー" + name + ": 新しい順に選んだ3通を完全に削除できる", expunged && gone, problem);
+            }
+        }
+        {
+            // 確かめを、送った範囲に頼らない: 番号の並べ方に関わらず、何もしないサーバーなら知らせる
+            var server = Server(true, true);
+            server.ReversedRangeIsEmpty = true;
+            server.IgnoreChanges = true;
+            var trash = server.Box("Trash");
+            for (var i = 0; i < 3; i++) trash.Add("mail" + i);
+            server.Box("Deleted Items");
+            Use(server);
+            bool authFailed;
+            string problem;
+            var moved = MailClient.Move(Account(), "secret", Store("reversed-ignored"), "Trash", new List<uint> { 3, 2, 1 }, trash.Validity, "Deleted Items", out authFailed, out problem);
+            Check("逆順の範囲を空にして何もしないサーバー: 失敗として知らせる", !moved && problem != null, problem);
         }
     }
 

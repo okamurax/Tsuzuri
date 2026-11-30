@@ -680,7 +680,9 @@ namespace Tsuzuri.Mail
 
         private static IList<UniqueId> Ids(IEnumerable<uint> uids)
         {
-            return uids.Select(uid => new UniqueId(uid)).ToList();
+            // 小さい順に、重なりなく（一覧の新しい順のまま渡すと「171:169」の逆順の範囲になり、Courier-IMAP はそれを空として扱って、移す・消すが「OK」のまま何もしなかった。
+            // 2026-11-30。利用者のサーバーで、選んだメールの一部しか移らなかった）
+            return uids.Distinct().OrderBy(uid => uid).Select(uid => new UniqueId(uid)).ToList();
         }
 
         // ---------------------------------------------------------------
@@ -958,8 +960,10 @@ namespace Tsuzuri.Mail
                 Same(folder, validity);
                 var ids = Ids(uids);
                 // 移す前の、元のフォルダの（削除の印の無い）通数と、そのうちの選んだメールの数（移したあとに、その分だけ減ったかを見る）
-                var before = folder.Search(SearchQuery.NotDeleted).Count;
-                var present = folder.Search(SearchQuery.Uids(ids).And(SearchQuery.NotDeleted)).Count;
+                // 選んだメールの数も、送る範囲に頼らず、フォルダ全部の一覧と手元で突き合わせる（範囲の読み方がサーバーで違っても数え違えない）
+                var beforeLive = folder.Search(SearchQuery.NotDeleted);
+                var before = beforeLive.Count;
+                var present = beforeLive.Count(id => uids.Contains(id.Id));
                 UniqueIdMap map;
                 if ((client.Capabilities & ImapCapabilities.Move) != 0) map = folder.MoveTo(ids, client.GetFolder(target));
                 else
@@ -1009,7 +1013,9 @@ namespace Tsuzuri.Mail
         /// </summary>
         private static void Gone(ImapClient client, IMailFolder folder, IList<UniqueId> ids, string what, UniqueIdMap map)
         {
-            var left = folder.Search(SearchQuery.Uids(ids).And(SearchQuery.NotDeleted));
+            // 送った範囲で探し直さず、フォルダ全部の（削除の印の無い）一覧と手元で突き合わせる（範囲の読み方がサーバーで違うと、確かめもすり抜けた。2026-11-30）
+            var asked = new HashSet<uint>(ids.Select(id => id.Id));
+            var left = folder.Search(SearchQuery.NotDeleted).Where(id => asked.Contains(id.Id)).ToList();
             if (left.Count == 0) return;
             var supports = "MOVE " + ((client.Capabilities & ImapCapabilities.Move) != 0 ? "あり" : "なし") + "・UIDPLUS " + ((client.Capabilities & ImapCapabilities.UidPlus) != 0 ? "あり" : "なし");
             var arrived = map != null && map.Destination != null && map.Destination.Count > 0 ? "・移す先に入ったとサーバーが答えた数 " + map.Destination.Count : string.Empty;

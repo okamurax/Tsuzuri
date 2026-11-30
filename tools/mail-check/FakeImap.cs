@@ -58,6 +58,8 @@ public sealed class FakeImapServer
     public uint OtherClientDeletes;
     /// <summary>移す・写す・印を付ける・消し去るに「できた」と答えるが、何もしない（2026-11-30。利用者のサーバーで、ごみ箱へ移したのに元のフォルダに残り、知らせも出なかった）。</summary>
     public bool IgnoreChanges;
+    /// <summary>逆順の範囲（171:169 など）を空として扱う（2026-11-30。利用者のサーバー Courier-IMAP がそうで、選んだメールを移す・消すが「OK」のまま何もしなかった）。</summary>
+    public bool ReversedRangeIsEmpty;
     /// <summary>移す・写す先の名前を、サーバーの中で別のフォルダに読み替える（別名。2026-11-30。移す先と元が同じ入れ物だと、新しい番号で元に入り直す）。</summary>
     public readonly Dictionary<string, string> Redirect = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
     public readonly List<FakeBox> Boxes = new List<FakeBox>();
@@ -447,6 +449,7 @@ public sealed class FakeImapConnection : Stream
             Func<string, uint> number = text => text == "*" ? uint.MaxValue : uint.Parse(text, CultureInfo.InvariantCulture);
             var low = number(range[0]);
             var high = range.Length > 1 ? number(range[1]) : low;
+            if (low > high && _server.ReversedRangeIsEmpty) continue;
             if (low > high)
             {
                 var swap = low;

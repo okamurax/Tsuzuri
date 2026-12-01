@@ -6,7 +6,7 @@ namespace Tsuzuri.Markdown
     /// <summary>
     /// 画面の状態（SPEC 4章・7章。2026-10-25）。終了したとき（app.json）とブックマークを登録したとき（state.json）に覚え、
     /// 起動したとき・ブックマークを開いたときに、そのとおりに戻す。
-    /// 開いていたページの並びと、それぞれのカーソル・スクロール・検索欄、フォーカス、ランチャー、AI の欄。
+    /// 開いていたページの並びと、それぞれのカーソル・スクロール・検索欄、フォーカス、ランチャー、つまみで出していたもの、AI の欄。
     /// </summary>
     [DataContract]
     public sealed class ScreenState
@@ -22,6 +22,13 @@ namespace Tsuzuri.Markdown
         /// <summary>ランチャー（とファイラー）を開いていたか。</summary>
         [DataMember(Name = "launcher", EmitDefaultValue = false)]
         public bool Launcher { get; set; }
+
+        /// <summary>
+        /// 本文の左下のつまみで出していたもの（2026-12-01。利用者の希望: 起動し直しても、つまみのオンオフを戻す）。"calendar"・"mail"・"com"。ランチャーは Launcher。無ければ null。
+        /// 起動したときだけ戻す（ブックマークを開いたときは戻さない。ブックマークでメーラーが開け閉めされないように）。
+        /// </summary>
+        [DataMember(Name = "sideTab", EmitDefaultValue = false)]
+        public string SideTab { get; set; }
 
         /// <summary>AI の欄を出していたか。出していれば、戻すときに欄を出す（会話のタブは app.json の aiTabs から claude --resume で戻す）。</summary>
         [DataMember(Name = "ai", EmitDefaultValue = false)]

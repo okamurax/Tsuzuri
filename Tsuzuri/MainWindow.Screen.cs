@@ -47,6 +47,7 @@ namespace Tsuzuri
                 Pages = new List<PageState>(),
                 Focus = Math.Max(0, _stack.IndexOf(Active)),
                 Launcher = _launcher != null,
+                SideTab = OpenSideTab(),
                 Ai = AiPane.Visibility == Visibility.Visible,
             };
 
@@ -199,6 +200,27 @@ namespace Tsuzuri
             if (screen.Ai != aiShown) ToggleAi();
         }
 
+        /// <summary>つまみで出しているもの（ランチャーのほか。"calendar"・"mail"・"com"。無ければ null）。</summary>
+        private string OpenSideTab()
+        {
+            if (_calendar != null) return "calendar";
+            if (MailOpen) return "mail";
+            if (ComExplorerOpen) return "com";
+            return null;
+        }
+
+        /// <summary>
+        /// 起動したとき、終了したときにつまみで出していたもの（カレンダー・メーラー・COM のエクスプローラ）を出す（2026-12-01。利用者の希望）。
+        /// ランチャーは RestorePanels が戻す。どれも出していなければ何もしない。出せない（図エディタを出している等）ときは、それぞれが知らせて出さない。
+        /// </summary>
+        private void RestoreSideTab(ScreenState screen)
+        {
+            if (screen == null || string.IsNullOrEmpty(screen.SideTab) || OpenSideTab() != null) return;
+            if (screen.SideTab == "calendar") ToggleCalendar();
+            else if (screen.SideTab == "mail") ShowMail();
+            else if (screen.SideTab == "com") ShowComExplorer();
+        }
+
         /// <summary>
         /// 起動したとき、終了したときの画面に戻す（OpenLastFile から）。戻せなければ false（前のファイルのルートを開く）。
         /// 開いていたページが無くても、ランチャーと AI の欄は戻す。
@@ -220,14 +242,20 @@ namespace Tsuzuri
             {
                 _wordPressRestoring = true;   // 読み込み終わるまで、この画面の覚えを書き換えない（ReopenWordPressPost）
                 RestorePanels(screen);
+                RestoreSideTab(screen);
                 ReopenWordPressPost(screen.WordPressSite, screen.WordPressPost);
                 return true;
             }
 
             var result = RestoreScreen(screen, false);
-            if (result == ScreenRestored) return true;
+            if (result == ScreenRestored)
+            {
+                RestoreSideTab(screen);
+                return true;
+            }
 
             RestorePanels(screen);
+            RestoreSideTab(screen);
             return result == ScreenOpenFailed;
         }
 

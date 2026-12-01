@@ -82,6 +82,9 @@ namespace Tsuzuri
             PaintSideTabs();
         }
 
+        /// <summary>前に覚えた、つまみで出しているもの（変わったときだけ画面の状態を覚え直す）。</summary>
+        private string _sideTabRemembered;
+
         /// <summary>つまみの色と説明。出しているものは選んだ色、マウスが載ればその色。それぞれ自分を出しているかだけで決める（相手の下に隠れていても、出していれば選んだ色）。</summary>
         private void PaintSideTabs()
         {
@@ -102,6 +105,14 @@ namespace Tsuzuri
                 : "カレンダーを閉じる（Alt+C）";
             LauncherTab.ToolTip = launcherOpen ? "ランチャーを閉じる（Alt+L）" : "ランチャーを出す（Alt+L）。ランチャーとファイラーを本文の場所に重ねて出す";
             ComTab.ToolTip = comOpen ? "COM のエクスプローラを閉じる（Alt+X）" : "COM のエクスプローラを出す（Alt+X）。開いている Excel と Outlook の一覧を、本文の場所に重ねて出す";
+            // 出しているものが変わったら、画面の状態を覚え直す（起動し直しても戻すため。2026-12-01。落ちても前の分に戻らないよう、終了を待たずに書く）
+            var shown = launcherOpen ? "launcher" : OpenSideTab();
+            if (shown != _sideTabRemembered)
+            {
+                _sideTabRemembered = shown;
+                if (_screenReady) ScheduleRememberScreens();
+            }
+
             MailTab.ToolTip = (mailOpen ? "メールを閉じる（Alt+M）" : "メールを出す（Alt+M）。Tsuzuri のメーラーを、本文の場所に重ねて出す") + MailBadgeTip();
         }
 

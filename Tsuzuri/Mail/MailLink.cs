@@ -145,6 +145,7 @@ namespace Tsuzuri.Mail
             if (accounts == null)
             {
                 _accounts = null;
+                MailBadge.Shared.Retain(null);   // アカウントが無ければ、つまみのバッジも出さない
                 View.ShowSetup(problem);
                 return;
             }
@@ -163,6 +164,7 @@ namespace Tsuzuri.Mail
             }
             _accounts = accounts;
             _store = store;
+            MailBadge.Shared.Retain(accounts.Select(account => account.Name));   // mail.json から外したアカウントの数を、つまみのバッジから外す
             MailLog.File = Path.Combine(store, "imap-log.txt");   // サーバーとのやり取りの記録（パスワードは書かない）
             _loaded = true;
             foreach (var account in accounts) Password(account, true);
@@ -186,6 +188,7 @@ namespace Tsuzuri.Mail
                     {
                         if (_timer != null) _timer.Stop();
                         _timer = null;
+                        MailBadge.Shared.Forget(this);   // つまみのバッジの数は、ほかの画面のメーラーか裏の見回りが持ってくる
                         Task.Run(() => MailClient.CloseAll());   // 使い回しているつなぎを切る（画面を止めないように裏で）
                     };
             }
@@ -390,6 +393,20 @@ namespace Tsuzuri.Mail
                       (account, folder) => _marking.Contains(Key(account, folder)),
                       key => _selected.ContainsKey(key),
                       _body, _search);
+            ReportBadge();
+        }
+
+        /// <summary>
+        /// つまみ「メール」のバッジへ、アカウントごとの受信トレイの未読の数を知らせる（2026-12-01）。出し直すたびに呼ぶ（読み直した・既読にした・移した・消した）。
+        /// 数えられていない受信トレイ（読めなかった）は知らせない（前の数を残す）。
+        /// </summary>
+        private void ReportBadge()
+        {
+            foreach (var state in _states)
+            {
+                var inbox = state.Folders.FirstOrDefault(item => item.Role == "inbox");
+                if (inbox != null) MailBadge.Shared.Report(this, state.Account.Name, inbox.Unread, inbox.Observed, MailClient.Observe);
+            }
         }
 
         /// <summary>フォルダをまだ選んでいなければ、初めのアカウントの受信トレイを選ぶ（読み直したあと）。</summary>

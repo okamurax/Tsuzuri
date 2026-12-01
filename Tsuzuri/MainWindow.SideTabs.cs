@@ -102,7 +102,7 @@ namespace Tsuzuri
                 : "カレンダーを閉じる（Alt+C）";
             LauncherTab.ToolTip = launcherOpen ? "ランチャーを閉じる（Alt+L）" : "ランチャーを出す（Alt+L）。ランチャーとファイラーを本文の場所に重ねて出す";
             ComTab.ToolTip = comOpen ? "COM のエクスプローラを閉じる（Alt+X）" : "COM のエクスプローラを出す（Alt+X）。開いている Excel と Outlook の一覧を、本文の場所に重ねて出す";
-            MailTab.ToolTip = mailOpen ? "メールを閉じる（Alt+M）" : "メールを出す（Alt+M）。Tsuzuri のメーラーを、本文の場所に重ねて出す";
+            MailTab.ToolTip = (mailOpen ? "メールを閉じる（Alt+M）" : "メールを出す（Alt+M）。Tsuzuri のメーラーを、本文の場所に重ねて出す") + MailBadgeTip();
         }
 
         /// <summary>ふだんは地なしで薄い字、載せると地を付けて白、出しているものは青い地（AccentFill）に青いアイコンと左の縁の棒（Mattermost に寄せる）。</summary>

@@ -88,6 +88,7 @@ public static class Program
             CacheByValidity();
             FirstReadCaches();
             Counts();
+            Badge();
             Smtp();
             StoreLoad();
             Names();
@@ -836,6 +837,56 @@ public static class Program
         var stale = new MailFolderInfo { FullName = "INBOX", Unread = after.Unread, Observed = after.Observed };
         Check("開いている最中に読み直した: 古い数を使わない", !MailCounts.Apply(stale, 2, observed) && stale.Unread == 1, stale.Unread.ToString());
         Check("サーバーの未読の数と同じ", after.Unread == inbox.Mails.Count(mail => !mail.Flags.Contains("\\Seen")));
+    }
+
+    /// <summary>
+    /// つまみ「メール」のバッジ（2026-12-01）: 受信トレイの未読だけを数える・全部のアカウントの合計・古い画面の数で新しい数を戻さない・
+    /// メーラーが手元で既読にした数を、ほかの画面の古い読み直しの数で戻さない・アカウントを外したら数から外す。
+    /// </summary>
+    private static void Badge()
+    {
+        var server = Server(true, true);
+        var inbox = server.Box("INBOX");
+        inbox.Add("a");
+        inbox.Add("b");
+        inbox.Add("c", "\\Seen");
+        server.Box("Trash").Add("not counted");
+        Use(server);
+        var account = Account();
+        long observed;
+        bool authFailed;
+        string problem;
+        var unread = MailClient.InboxUnread(account, "secret", out observed, out authFailed, out problem);
+        Check("バッジ: 受信トレイの未読だけを数える（2）", unread == 2 && observed > 0 && !authFailed, problem ?? unread.ToString());
+
+        var badge = new MailBadge();
+        var changes = 0;
+        badge.Changed += () => changes++;
+        badge.Apply("one", unread, observed);
+        badge.Apply("two", 3, MailClient.Observe());
+        Check("バッジ: 全部のアカウントの合計（5）", badge.Total == 5 && changes == 2, badge.Total.ToString());
+        Check("バッジ: 古い数は使わない", !badge.Apply("one", 9, observed) && badge.Total == 5, badge.Total.ToString());
+
+        // 画面 A と B のメーラー。B が読み直した（数えた順番 r）。A がそのあと手元で既読にした（順番は r のまま、数だけ減る）
+        object a = new object(), b = new object();
+        var r = MailClient.Observe();
+        badge.Report(a, "one", 4, r, MailClient.Observe);
+        badge.Report(b, "one", 4, r, MailClient.Observe);
+        Check("バッジ: メーラーの読み直しの数を使う（4+3）", badge.Total == 7, badge.Total.ToString());
+        badge.Report(a, "one", 3, r, MailClient.Observe);
+        Check("バッジ: 手元で既読にした数を使う（3+3）", badge.Total == 6, badge.Total.ToString());
+        badge.Report(b, "one", 4, r, MailClient.Observe);
+        Check("バッジ: ほかの画面が古い数を出し直しても戻さない", badge.Total == 6, badge.Total.ToString());
+        Check("バッジ: 知らせてくるメーラーがある", badge.HasReporters);
+        badge.Report(b, "one", 1, MailClient.Observe(), MailClient.Observe);
+        Check("バッジ: あとで読み直した数を使う（1+3）", badge.Total == 4, badge.Total.ToString());
+
+        badge.Retain(new[] { "one" });
+        Check("バッジ: 外したアカウントの数を外す（1）", badge.Total == 1, badge.Total.ToString());
+        badge.Forget(a);
+        badge.Forget(b);
+        Check("バッジ: 画面を閉じたら知らせてくるメーラーは無い", !badge.HasReporters);
+        Check("バッジ: 字", MailBadge.Label(0) == null && MailBadge.Label(7) == "7" && MailBadge.Label(100) == "99+");
     }
 
     /// <summary>送る: 送れた・断られた・送れたか分からない、を言い分ける。</summary>

@@ -294,6 +294,7 @@ namespace Tsuzuri
             RebuildStack(false);
 
             CreateFiler();
+            HookMailBadge();   // つまみ「メール」の未読の数（2026-12-01）
 
             // 開けないときのダイアログをこのウィンドウに付けたいので、出てから開く。
             // AI の会話のタブは、窓が出て落ち着いてから戻す（2026-10-28）。窓が出る前に作った端末（WebView2）は、

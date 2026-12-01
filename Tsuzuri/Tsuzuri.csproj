@@ -189,6 +189,9 @@
     <Compile Include="MainWindow.MailHost.cs">
       <DependentUpon>MainWindow.xaml</DependentUpon>
     </Compile>
+    <Compile Include="MainWindow.MailBadge.cs">
+      <DependentUpon>MainWindow.xaml</DependentUpon>
+    </Compile>
     <Compile Include="MainWindow.MailCompose.cs">
       <DependentUpon>MainWindow.xaml</DependentUpon>
     </Compile>
@@ -257,6 +260,7 @@
     <Compile Include="Mail\MailSettings.cs" />
     <Compile Include="Mail\MailStore.cs" />
     <Compile Include="Mail\MailCounts.cs" />
+    <Compile Include="Mail\MailBadge.cs" />
     <Compile Include="Mail\MailClient.cs" />
     <Compile Include="Mail\MailLog.cs" />
     <Compile Include="Mail\MailCompose.cs" />

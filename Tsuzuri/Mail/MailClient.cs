@@ -329,6 +329,25 @@ namespace Tsuzuri.Mail
         }
 
         /// <summary>
+        /// 受信トレイの未読の数だけを数える（つまみ「メール」のバッジ。どの画面もメーラーを出していないときの裏の見回り。2026-12-01）。
+        /// フォルダの一覧も手元の一覧も読まない（STATUS を1つ送るだけ）。数えられなければ -1（observed は数えた順番。MailClient.Observe）。
+        /// </summary>
+        public static int InboxUnread(MailAccount account, string password, out long observed, out bool authFailed, out string problem)
+        {
+            long counted = 0;
+            var unread = Session(account, password, client =>
+            {
+                var inbox = client.Inbox;
+                if (inbox == null) return -1;
+                inbox.Status(StatusItems.Unread);
+                counted = Observe();
+                return inbox.Unread;
+            }, -1, out authFailed, out problem);
+            observed = counted;
+            return unread;
+        }
+
+        /// <summary>
         /// フォルダの一覧を木の順に（親のすぐ下に子。兄弟は 受信トレイ・下書き・送信済み・迷惑メール・ごみ箱・ほかは名前の順）。
         /// 根を指定していれば、根の下のフォルダだけを、根の下を一番上の段にして出す（受信トレイは必ず出す）。
         /// </summary>

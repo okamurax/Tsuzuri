@@ -244,6 +244,13 @@
                         <TextBlock x:Name="MailTabIcon" Text="&#xE715;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16"
                                    HorizontalAlignment="Center" VerticalAlignment="Center"
                                    Foreground="{StaticResource SidebarText}" IsHitTestVisible="False" />
+                        <!-- 受信トレイの未読の数（2026-12-01。iPhone のバッジのように右上に重ねる。0 なら出さない。MainWindow.MailBadge.cs） -->
+                        <Border x:Name="MailTabBadge" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,-4,-4,0"
+                                MinWidth="16" Height="16" CornerRadius="8" Padding="4,0" Background="#E5484D"
+                                Visibility="Collapsed" IsHitTestVisible="False">
+                            <TextBlock x:Name="MailTabBadgeText" FontSize="10" FontWeight="SemiBold" Foreground="White"
+                                       HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
                     </Grid>
                     <Grid x:Name="CalendarTab" Width="32" Height="32" Margin="0,4,0,0" Cursor="Hand" Background="Transparent"
                           MouseLeftButtonDown="CalendarTab_Click" MouseEnter="SideTab_Hover" MouseLeave="SideTab_Hover">

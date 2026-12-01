@@ -21,6 +21,7 @@ namespace Tsuzuri
 
         protected override void OnStartup(StartupEventArgs e)
         {
+            PerfLog.BootEntered();   // 起動の時間を測る始まり（perfLog のときだけ書く。2026-12-01）
             base.OnStartup(e);
 
             bool first;
@@ -92,14 +93,18 @@ namespace Tsuzuri
             // 打ってから画面に出るまでの時間を測る（2026-11-04。perfLog が true のときだけ）。
             PerfLog.Enabled = settings.PerfLog;
             if (PerfLog.Enabled) CompositionTarget.Rendering += delegate { PerfLog.Rendered(); };
+            PerfLog.BeginBoot();
 
             var window = new Tsuzuri.MainWindow(settings);
             MainWindow = window;
+            var showing = PerfLog.Start();
             window.Show();
+            PerfLog.BootStep("出す", showing);
 
             // カレンダーの予定の通知を Windows の通知で出す（2026-11-22。カレンダーを開いていなくても、動いている間は出す）
             ScheduleNotifier.Start(() => Tsuzuri.MainWindow.SchedulePathOf(settings), Tsuzuri.MainWindow.ShowCalendarFromNotice);
             Exit += delegate { ScheduleNotifier.Stop(); };
+            PerfLog.BootMark("OnStartup終わり");
         }
 
         /// <summary>画面のスレッドで漏れた例外の時刻（短い間に何度も起きたら、続けずに落とす）。</summary>

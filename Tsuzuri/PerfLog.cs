@@ -232,6 +232,142 @@ namespace Tsuzuri
             }
         }
 
+        // ---------------------------------------------------------------
+        // 起動にかかる時間（2026-12-01。利用者: 起動が遅い。スプラッシュを出すか、速くするかを決める前に、どこに時間がかかっているかを測る）。
+        // 1回の起動を「[起動]」の1行にまとめる。数はどれも App.OnStartup に入ってからの経過（ms）で、「入口まで」だけはプロセスが始まってから
+        // OnStartup に入るまで（.NET と WPF を読み込み、機械語にする時間）。画面の数の段は「画面N:」を頭に付ける（N は画面の番号。1 が最初の画面）。
+        // 起動のあいだに画面のスレッドで 15ms 以上かかった処理も、名前ごとにまとめて行の終わりに書く（タブの切り替えの行と同じ見方）。
+        // 終わりは、最初の画面の Loaded のあと、画面のスレッドが2度手すきになったとき（ほかの画面の作り直しと、AI の会話のタブの戻しのあと）。
+        // ---------------------------------------------------------------
+
+        private static readonly StringBuilder BootLine = new StringBuilder();
+        private static double _bootEntered = -1;
+        private static bool _booting;
+        private static readonly Dictionary<DispatcherOperation, double> BootRunning = new Dictionary<DispatcherOperation, double>();
+        private static readonly Dictionary<string, double[]> BootHeavy = new Dictionary<string, double[]>();
+        private static Dispatcher _bootWatched;
+
+        /// <summary>App.OnStartup の頭で呼ぶ（app.json を読む前なので、perfLog に関わらず時刻だけ取る）。</summary>
+        public static void BootEntered()
+        {
+            _bootEntered = Now;
+        }
+
+        /// <summary>perfLog を読んだあとで呼ぶ。ここまで（設定を読む）を書き、画面のスレッドの重い処理を見始める。</summary>
+        public static void BeginBoot()
+        {
+            if (!Enabled || _bootEntered < 0) return;
+
+            _booting = true;
+            BootLine.Clear();
+            BootLine.Append(DateTime.Now.ToString("HH:mm:ss.fff")).Append(" [起動] |");
+            try
+            {
+                var sinceProcess = (DateTime.Now - Process.GetCurrentProcess().StartTime).TotalMilliseconds;
+                BootLine.Append(" 入口まで=").Append((sinceProcess - (Now - _bootEntered)).ToString("0")).Append("ms");
+            }
+            catch (Exception)
+            {
+                // プロセスの開始の時刻が取れなくても、ほかは測る
+            }
+            BootLine.Append(" 設定=").Append((Now - _bootEntered).ToString("0.0")).Append("ms");
+
+            BootRunning.Clear();
+            BootHeavy.Clear();
+            _bootWatched = Dispatcher.FromThread(System.Threading.Thread.CurrentThread);
+            if (_bootWatched == null) return;
+            _bootWatched.Hooks.OperationStarted += BootOperationStarted;
+            _bootWatched.Hooks.OperationCompleted += BootOperationEnded;
+            _bootWatched.Hooks.OperationAborted += BootOperationEnded;
+        }
+
+        public static bool Booting
+        {
+            get { return Enabled && _booting; }
+        }
+
+        /// <summary>途中の印（OnStartup に入ってからの経過）。</summary>
+        public static void BootMark(string name)
+        {
+            if (!Booting) return;
+            BootLine.Append(' ').Append(name).Append('@').Append((Now - _bootEntered).ToString("0"));
+        }
+
+        /// <summary>1つの段にかかった時間（started は Start() の値）。</summary>
+        public static void BootStep(string name, double started)
+        {
+            if (!Booting) return;
+            BootLine.Append(' ').Append(name).Append('=').Append((Now - started).ToString("0.0")).Append("ms");
+        }
+
+        /// <summary>補足（数など）。</summary>
+        public static void BootNote(string name, object value)
+        {
+            if (!Booting) return;
+            BootLine.Append(' ').Append(name).Append('=').Append(value);
+        }
+
+        /// <summary>画面のスレッドが2度手すきになったら書き出して終わる（最初の画面の Loaded から呼ぶ）。</summary>
+        public static void EndBootWhenIdle(Dispatcher dispatcher)
+        {
+            if (!Booting) return;
+            dispatcher.BeginInvoke(new Action(delegate
+            {
+                // 1度目の手すきのあとに、ほかの画面を前に出す・AI の会話のタブを戻す処理が同じ手すきの順で並んでいるので、もう1度待つ
+                dispatcher.BeginInvoke(new Action(EndBoot), DispatcherPriority.ApplicationIdle);
+            }), DispatcherPriority.ApplicationIdle);
+        }
+
+        private static void EndBoot()
+        {
+            if (!Booting) return;
+
+            _booting = false;
+            if (_bootWatched != null)
+            {
+                _bootWatched.Hooks.OperationStarted -= BootOperationStarted;
+                _bootWatched.Hooks.OperationCompleted -= BootOperationEnded;
+                _bootWatched.Hooks.OperationAborted -= BootOperationEnded;
+                _bootWatched = null;
+            }
+            if (BootHeavy.Count > 0)
+            {
+                BootLine.Append(" 重い処理:");
+                foreach (var pair in BootHeavy.OrderByDescending(each => each.Value[0]).Take(10))
+                    BootLine.Append(' ').Append(pair.Key).Append('=').Append(pair.Value[0].ToString("0")).Append("ms×").Append(pair.Value[1]);
+            }
+            BootLine.Append(" 計=").Append((Now - _bootEntered).ToString("0")).Append("ms")
+                .Append(" GC=").Append(GC.CollectionCount(0)).Append('/').Append(GC.CollectionCount(1)).Append('/').Append(GC.CollectionCount(2));
+
+            try
+            {
+                File.AppendAllText(FilePath, BootLine.ToString() + Environment.NewLine, Encoding.UTF8);
+            }
+            catch (Exception)
+            {
+                // 書けなくても動作は止めない。
+            }
+        }
+
+        private static void BootOperationStarted(object sender, DispatcherHookEventArgs e)
+        {
+            if (e.Operation != null) BootRunning[e.Operation] = Now;
+        }
+
+        private static void BootOperationEnded(object sender, DispatcherHookEventArgs e)
+        {
+            double started;
+            if (e.Operation == null || !BootRunning.TryGetValue(e.Operation, out started)) return;
+            BootRunning.Remove(e.Operation);
+            var took = Now - started;
+            if (took < HeavyMilliseconds) return;
+            var name = OperationName(e.Operation);
+            double[] total;
+            if (!BootHeavy.TryGetValue(name, out total)) BootHeavy[name] = total = new double[2];
+            total[0] += took;
+            total[1] += 1;
+        }
+
         /// <summary>今の時計（ミリ秒）。かかった時間を測るときの始まりに使う。</summary>
         public static double Start()
         {

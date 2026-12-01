@@ -304,7 +304,7 @@ Windows で `powershell -NoProfile -ExecutionPolicy Bypass -File tools\excel-gua
 
 | ファイル | 中身 |
 |---|---|
-| `app.json` | ウィンドウの位置、仕切りの位置、前回開いていたファイル、ランチャーの登録、カレンダーの予定の保存先（`scheduleFile`）と週の高さ（全部の週は `calendarRowHeight`、広げた週は `calendarWeekHeights`）、開いていた画面（タブ）・AI の会話のタブなど。自動で作る。仮想マシンで画面がちらつくときは、終了してから `"softwareRendering": true` にすると GPU を使わずに描く。`"perfLog": true` にすると、打ってから画面に出るまでの時間と、ページを移るときの時間を exe の隣の `perf.log` に書く（遅さの原因を探すため） |
+| `app.json` | ウィンドウの位置、仕切りの位置、前回開いていたファイル、ランチャーの登録、カレンダーの予定の保存先（`scheduleFile`）と週の高さ（全部の週は `calendarRowHeight`、広げた週は `calendarWeekHeights`）、開いていた画面（タブ）・AI の会話のタブなど。自動で作る。仮想マシンで画面がちらつくときは、終了してから `"softwareRendering": true` にすると GPU を使わずに描く。`"perfLog": true` にすると、打ってから画面に出るまでの時間と、ページを移るとき・起動のときの時間を exe の隣の `perf.log` に書く（遅さの原因を探すため） |
 | `wordpress.json` | WordPress の接続先とアプリケーションパスワード。WordPress を使うときだけ自分で書く |
 | `google.json` | Google カレンダーへ送るときの OAuth クライアントの ID と秘密。使うときだけ自分で書く |
 | `google-token.dat` | Google のログインの更新用の鍵（DPAPI で暗号）。初めて送ったときに作る |

@@ -146,9 +146,12 @@ namespace Tsuzuri
         private MainWindow(AppSettings settings, MainWindow opener, WindowSession session)
         {
             _settings = settings;
+            var building = PerfLog.Start();
             InitializeComponent();
+            var parts = PerfLog.Start();
             PaintSideTabs();   // 本文の左下のつまみ（メーラー・カレンダー・ランチャー・COM のエクスプローラ）の色と説明
             RegisterWindow(session);
+            if (PerfLog.Booting) PerfLog.BootNote("画面" + _windowNumber + ":部品", (parts - building).ToString("0.0") + "ms");
             UseInlineConfirm();   // 確かめは、別の窓でなくこの画面の中の帯で尋ねる（2026-11-30。MainWindow.Confirm.cs）
             DirtyText.Foreground = Theme.DirtyMark;
 
@@ -293,8 +296,11 @@ namespace Tsuzuri
 
             RebuildStack(false);
 
+            var filer = PerfLog.Start();
             CreateFiler();
+            PerfLog.BootStep("画面" + _windowNumber + ":ファイラー", filer);
             HookMailBadge();   // つまみ「メール」の未読の数（2026-12-01）
+            PerfLog.BootStep("画面" + _windowNumber + ":組み立て計", building);
 
             // 開けないときのダイアログをこのウィンドウに付けたいので、出てから開く。
             // AI の会話のタブは、窓が出て落ち着いてから戻す（2026-10-28）。窓が出る前に作った端末（WebView2）は、
@@ -309,18 +315,30 @@ namespace Tsuzuri
 
                 if (!IsPrimary)
                 {
+                    var restoring = PerfLog.Start();
                     if (!RestoreLastScreen()) ShowRest();
                     MarkScreenReady();
+                    PerfLog.BootStep("画面" + _windowNumber + ":戻す", restoring);
                     return;
                 }
 
+                PerfLog.BootMark("画面" + _windowNumber + ":Loaded");
+                var step = PerfLog.Start();
                 CleanWordPressTemp();   // 前の起動で読み込んだ WordPress の記事は、閉じたらそれで終わり（SPEC 20章）。開き直す前に消す
+                PerfLog.BootStep("WordPressの片付け", step);
+                step = PerfLog.Start();
                 OpenLastFile();
                 MarkScreenReady();
+                PerfLog.BootStep("画面" + _windowNumber + ":戻す", step);
+                step = PerfLog.Start();
+                var others = _settings.Windows.Count;
                 RestoreOtherWindows();
+                PerfLog.BootStep("ほかの画面" + others + "つ", step);
+                PerfLog.EndBootWhenIdle(Dispatcher);
             };
             ContentRendered += delegate
             {
+                PerfLog.BootMark("画面" + _windowNumber + ":初めの描画");
                 if (!_aiRestorePending) return;
 
                 Dispatcher.BeginInvoke(new Action(RestoreAiTabsWhenShown), DispatcherPriority.ApplicationIdle);
@@ -352,7 +370,9 @@ namespace Tsuzuri
             }
 
             _aiRestorePending = false;
+            var started = PerfLog.Start();
             if (RestoreAiTabs() && AiPane.Visibility != Visibility.Visible) ShowAiPane();
+            PerfLog.BootStep("画面" + _windowNumber + ":AIの会話のタブ", started);
         }
 
         /// <summary>

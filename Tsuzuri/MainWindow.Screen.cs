@@ -216,9 +216,11 @@ namespace Tsuzuri
         private void RestoreSideTab(ScreenState screen)
         {
             if (screen == null || string.IsNullOrEmpty(screen.SideTab) || OpenSideTab() != null) return;
+            var started = PerfLog.Start();
             if (screen.SideTab == "calendar") ToggleCalendar();
             else if (screen.SideTab == "mail") ShowMail();
             else if (screen.SideTab == "com") ShowComExplorer();
+            PerfLog.BootStep("画面" + _windowNumber + ":つまみ" + screen.SideTab, started);
         }
 
         /// <summary>
@@ -247,7 +249,9 @@ namespace Tsuzuri
                 return true;
             }
 
+            var started = PerfLog.Start();
             var result = RestoreScreen(screen, false);
+            PerfLog.BootStep("画面" + _windowNumber + ":ページ", started);
             if (result == ScreenRestored)
             {
                 RestoreSideTab(screen);

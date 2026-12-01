@@ -89,6 +89,7 @@ public static class Program
             FirstReadCaches();
             Counts();
             Badge();
+            Attribution();
             Smtp();
             StoreLoad();
             Names();
@@ -887,6 +888,22 @@ public static class Program
         badge.Forget(b);
         Check("バッジ: 画面を閉じたら知らせてくるメーラーは無い", !badge.HasReporters);
         Check("バッジ: 字", MailBadge.Label(0) == null && MailBadge.Label(7) == "7" && MailBadge.Label(100) == "99+");
+    }
+
+    /// <summary>返信の引用の頭の行は Gmail（日本語）の形（2026-12-01）。「さんが書きました」は付けない。</summary>
+    private static void Attribution()
+    {
+        var local = new DateTime(2026, 12, 1, 10, 5, 0);
+        var message = new MimeMessage();
+        message.Date = new DateTimeOffset(local, TimeZoneInfo.Local.GetUtcOffset(local));
+        message.From.Add(new MailboxAddress("山田 太郎", "taro@example.invalid"));
+        var line = MailCompose.Attribution(message);
+        Check("引用の頭: Gmail の形", line == "2026年12月1日(火) 10:05 山田 太郎 <taro@example.invalid>:", line);
+        var plain = new MimeMessage { Date = DateTimeOffset.MinValue };   // 新しく作ると今の日時が入るので、日時の無いメールにする
+        plain.From.Add(new MailboxAddress(string.Empty, "x@example.invalid"));
+        Check("引用の頭: 名前も日時も無ければアドレスだけ", MailCompose.Attribution(plain) == "x@example.invalid:", MailCompose.Attribution(plain));
+        var block = MailCompose.QuoteBlock(Account(), message);
+        Check("引用の頭: さんが書きました を付けない", !block.Contains("さんが書きました") && block.Contains(line + "\n> "), block);
     }
 
     /// <summary>送る: 送れた・断られた・送れたか分からない、を言い分ける。</summary>

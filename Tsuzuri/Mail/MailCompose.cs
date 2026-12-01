@@ -71,11 +71,24 @@ namespace Tsuzuri.Mail
             return string.IsNullOrEmpty(account.Signature) ? string.Empty : "\n-- \n" + account.Signature.Replace("\r\n", "\n") + "\n";
         }
 
-        /// <summary>返信の本文の後ろに付ける、署名と元のメールの引用（「〜 に 〜 さんが書きました:」と「> 」の行）。</summary>
+        /// <summary>
+        /// 返信の本文の後ろに付ける、署名と元のメールの引用（「2026年12月1日(火) 10:00 山田太郎 &lt;taro@example.com&gt;:」と「> 」の行）。
+        /// 頭の行は Gmail（日本語）に合わせる（2026-12-01。利用者の判断。前は「日時 に 差出人 さんが書きました:」で、差出人が会社名のときに「さん」が合わなかった）。
+        /// </summary>
         public static string QuoteBlock(MailAccount account, MimeMessage message)
         {
             var quoted = string.Join("\n", MailClient.BodyText(message).Split('\n').Select(line => "> " + line));
-            return "\n\n" + Signature(account) + "\n" + When(message) + " に " + MailClient.AddressText(message.From) + " さんが書きました:\n" + quoted + "\n";
+            return "\n\n" + Signature(account) + "\n" + Attribution(message) + "\n" + quoted + "\n";
+        }
+
+        /// <summary>引用の頭の行（Gmail の日本語の形。「2026年12月1日(火) 10:00 山田太郎 &lt;taro@example.com&gt;:」。日時が無ければ差出人だけ）。</summary>
+        public static string Attribution(MimeMessage message)
+        {
+            var who = string.Join(", ", message.From.Mailboxes.Select(box =>
+                string.IsNullOrWhiteSpace(box.Name) ? box.Address : MailClient.Line(box.Name) + " <" + box.Address + ">"));
+            var when = message.Date == DateTimeOffset.MinValue ? string.Empty
+                : message.Date.ToLocalTime().ToString("yyyy年M月d日(ddd) HH:mm", CultureInfo.GetCultureInfo("ja-JP")) + " ";
+            return when + who + ":";
         }
 
         /// <summary>返信の References（元の References に、元の Message-ID を足す）。</summary>

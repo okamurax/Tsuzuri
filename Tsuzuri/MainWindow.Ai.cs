@@ -1004,10 +1004,34 @@ namespace Tsuzuri
         /// </summary>
         private void AiSplitter_DragDelta(object sender, System.Windows.Controls.Primitives.DragDeltaEventArgs e)
         {
+            // つかんだときの幅と、そこからマウスが動いた分で決める（2026-12-01。幅を区切りに寄せるので、少しずつの動きを足していくと、寄せた幅から動かなくなる）
             var current = AiColumn.ActualWidth;
-            var room = Math.Max(0, EditorColumn.ActualWidth - EditorColumn.MinWidth);
-            var width = Math.Max(200, Math.Min(current + room, current - e.HorizontalChange));
+            var max = current + Math.Max(0, EditorColumn.ActualWidth - EditorColumn.MinWidth);
+            var wanted = _aiDragStartWidth - (Mouse.GetPosition(this).X - _aiDragStartX);
+            var width = Math.Max(200, Math.Min(max, SnapSplitter(wanted)));
             AiColumn.Width = new GridLength(Math.Floor(width));
+        }
+
+        /// <summary>AI の欄の仕切りをつかんだときの、欄の幅とマウスの位置。</summary>
+        private double _aiDragStartWidth;
+        private double _aiDragStartX;
+
+        private void AiSplitter_DragStarted(object sender, System.Windows.Controls.Primitives.DragStartedEventArgs e)
+        {
+            _aiDragStartWidth = AiColumn.ActualWidth;
+            _aiDragStartX = Mouse.GetPosition(this).X;
+        }
+
+        /// <summary>
+        /// 仕切りを動かすときに寄せる間隔（2026-12-01。利用者の希望: 画面（タブ）ごとの仕切りの位置を、目分量でなく同じ位置にそろえたい）。
+        /// 幅を SplitterSnap の倍数に寄せる。Shift を押しながら動かすと寄せない（細かく決めたいとき）。
+        /// </summary>
+        private const double SplitterSnap = 20;
+
+        private static double SnapSplitter(double width)
+        {
+            if ((Keyboard.Modifiers & ModifierKeys.Shift) != 0) return width;
+            return Math.Round(width / SplitterSnap) * SplitterSnap;
         }
 
         /// <summary>仕切りをダブルクリックしたら、エディタと AI の欄を同じ幅にする（2026-11-11）。</summary>

@@ -153,7 +153,7 @@
 
             <GridSplitter Grid.Column="1" Width="4"
                           HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
-                          DragCompleted="Layout_DragCompleted" />
+                          DragDelta="SidebarSplitter_DragDelta" DragCompleted="Layout_DragCompleted" />
 
             <!-- スタック表示のホスト (SPEC 6章)。本文へのドロップ = リンク挿入 (SPEC 9章) -->
             <Border x:Name="StackHost" Grid.Column="2"
@@ -300,7 +300,7 @@
             <!-- AI の欄 (SPEC 19章)。「AI」で出し入れする。中は会話のタブごとの端末（Views/TerminalView。WebView2 の xterm.js と ConPTY）で、PowerShell の中で Claude Code が動く -->
             <!-- AI の欄の仕切り（2026-11-27）。GridSplitter だと両隣の列（COM のエクスプローラの列）を変えてしまうので、Thumb で AI の欄の幅だけを変える（本文の列が残りを取る） -->
             <Thumb x:Name="AiSplitter" Grid.Column="3" Width="4" Visibility="Collapsed" Style="{StaticResource SplitterThumb}"
-                   DragDelta="AiSplitter_DragDelta" DragCompleted="AiSplitter_DragCompleted" MouseDoubleClick="AiSplitter_MouseDoubleClick" />
+                   DragStarted="AiSplitter_DragStarted" DragDelta="AiSplitter_DragDelta" DragCompleted="AiSplitter_DragCompleted" MouseDoubleClick="AiSplitter_MouseDoubleClick" />
 
             <Border x:Name="AiPane" Grid.Column="4" Visibility="Collapsed" Background="{StaticResource PageBackground}">
                 <DockPanel>

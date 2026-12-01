@@ -654,6 +654,18 @@ namespace Tsuzuri
         // 仕切りの位置（SPEC 3章）
         // ---------------------------------------------------------------
 
+        /// <summary>
+        /// サイドバー（アウトライン）と本文の仕切りを動かしている: 幅を SplitterSnap の倍数に寄せる（2026-12-01。Shift を押しながらなら寄せない）。
+        /// GridSplitter はつかんだときの幅と動いた分から毎回決め直すので、そのあとで寄せればよい。本文の列は残りを取る。
+        /// </summary>
+        private void SidebarSplitter_DragDelta(object sender, DragDeltaEventArgs e)
+        {
+            if (!SidebarColumn.Width.IsAbsolute) return;
+            var max = SidebarColumn.ActualWidth + Math.Max(0, EditorColumn.ActualWidth - EditorColumn.MinWidth);
+            var width = Math.Max(SidebarColumn.MinWidth, Math.Min(max, SnapSplitter(SidebarColumn.Width.Value)));
+            SidebarColumn.Width = new GridLength(Math.Floor(width));
+        }
+
         /// <summary>サイドバーとファイラーまわりの仕切り。位置を覚えておく。</summary>
         private void Layout_DragCompleted(object sender, DragCompletedEventArgs e)
         {

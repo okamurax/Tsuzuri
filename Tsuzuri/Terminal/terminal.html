@@ -85,6 +85,18 @@
     const webgl = new WebglAddon.WebglAddon();
     webgl.onContextLoss(() => webgl.dispose());
     term.loadAddon(webgl);
+    // 字の絵の置き場（テクスチャアトラス）のページがまとめ直されたあと、日本語の字がところどころ空白で描かれた（2026-12-01。利用者の不具合:
+    // 入力欄の「って表示するようにして」の「っ」「表」「す」「し」が抜けて見えた。抜けた所は空白で、字の幅は残っていた）。
+    // ページが減った（まとめ直した）ら、次の描画の前に置き場を作り直して全部描き直す。作り直しでもページが減るので、続けては作り直さない
+    let rebuilding = false;
+    webgl.onRemoveTextureAtlasCanvas(() => {
+      if (rebuilding) return;
+      rebuilding = true;
+      requestAnimationFrame(() => {
+        try { webgl.clearTextureAtlas(); term.refresh(0, term.rows - 1); } catch (e) { }
+        setTimeout(() => { rebuilding = false; }, 1000);
+      });
+    });
   } catch (e) { }
 
   fit.fit();

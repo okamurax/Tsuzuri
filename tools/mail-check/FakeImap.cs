@@ -13,6 +13,10 @@ public sealed class FakeMail
     public uint Uid;
     public string Subject = "subject";
     public string From = "sender@example.invalid";
+    /// <summary>宛先（ENVELOPE で返す）。</summary>
+    public string To = "me@example.invalid";
+    /// <summary>CC（ENVELOPE で返す。無ければ null）。</summary>
+    public string Cc;
     public HashSet<string> Flags = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
     public string Body = "body";
     /// <summary>APPEND で受け取ったメールの元の形（あればそれを返す）。</summary>
@@ -312,7 +316,9 @@ public sealed class FakeImapConnection : Stream
                         if (items.Contains("RFC822.SIZE")) builder.Append(" RFC822.SIZE ").Append(Encoding.UTF8.GetByteCount(mail.Raw()));
                         if (items.Contains("ENVELOPE"))
                             builder.Append(" ENVELOPE (\"Mon, 02 Nov 2026 10:00:00 +0900\" \"").Append(mail.Subject).Append("\" ((NIL NIL \"").Append(mail.From.Split('@')[0]).Append("\" \"").Append(mail.From.Split('@')[1])
-                                   .Append("\")) NIL NIL ((NIL NIL \"me\" \"example.invalid\")) NIL NIL NIL \"<m").Append(mail.Uid).Append("@example.invalid>\")");
+                                   .Append("\")) NIL NIL ((NIL NIL \"").Append(mail.To.Split('@')[0]).Append("\" \"").Append(mail.To.Split('@')[1]).Append("\")) ")
+                                   .Append(mail.Cc == null ? "NIL" : "((NIL NIL \"" + mail.Cc.Split('@')[0] + "\" \"" + mail.Cc.Split('@')[1] + "\"))")
+                                   .Append(" NIL NIL \"<m").Append(mail.Uid).Append("@example.invalid>\")");
                         if (items.Contains("BODYSTRUCTURE")) builder.Append(" BODYSTRUCTURE (\"TEXT\" \"PLAIN\" (\"CHARSET\" \"utf-8\") NIL NIL \"7BIT\" 4 1 NIL NIL NIL NIL)");
                         // 本文の頭（MailKit の PreviewText は、サーバーに PREVIEW が無いと BODY.PEEK[TEXT]<0.512> で読む。2026-11-30）
                         var partial = System.Text.RegularExpressions.Regex.Match(items, @"BODY(?:\.PEEK)?\[TEXT\]<(\d+)\.(\d+)>");

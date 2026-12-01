@@ -308,7 +308,7 @@ namespace Tsuzuri.Mail
                     var found = Folders(client, account);
                     starred.AddRange(Starred(client, account, found));
                     drafts.AddRange(Drafts(client, account, found, out draftsProblem));
-                    HashSet<string> wanted;
+                    HashSet<string> wanted = null;
                     if (sync != null && sync.TryGetValue(account.Name, out wanted))
                         foreach (var name in wanted)
                         {
@@ -316,6 +316,19 @@ namespace Tsuzuri.Mail
                             if (info == null || !info.Selectable) continue;
                             SyncFolder(client.GetFolder(name), MailStore.FolderPath(store, account, name));
                         }
+                    // 送信済みは、開いていなくても見出しを手元に持つ（2026-12-01。宛先の候補に、送ったことのある相手を出すため。MailAddresses）。
+                    // 初めは全部の見出しを読み、あとは増えた分だけ。断られても（ほかの読み直しは済んでいる）候補が減るだけなので、ほかを止めない
+                    var sentFolder = found.FirstOrDefault(item => item.Role == "sent" && item.Selectable);
+                    if (sentFolder != null && (wanted == null || !wanted.Contains(sentFolder.FullName)))
+                    {
+                        try
+                        {
+                            SyncFolder(client.GetFolder(sentFolder.FullName), MailStore.FolderPath(store, account, sentFolder.FullName));
+                        }
+                        catch (ImapCommandException)
+                        {
+                        }
+                    }
                     return found;
                 }, null, out authFailed, out problem);
                 state.AuthFailed = authFailed;
@@ -718,6 +731,7 @@ namespace Tsuzuri.Mail
                 Date = when.HasValue ? when.Value.ToLocalTime().ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture) : string.Empty,
                 From = envelope != null && envelope.From != null ? Line(AddressText(envelope.From)) : string.Empty,
                 To = envelope != null && envelope.To != null ? Line(AddressText(envelope.To)) : string.Empty,
+                Cc = envelope != null && envelope.Cc != null && envelope.Cc.Count > 0 ? Line(AddressText(envelope.Cc)) : null,
                 Subject = envelope != null ? Line(envelope.Subject ?? string.Empty) : string.Empty,
                 MessageId = envelope != null ? envelope.MessageId : null,
                 Size = summary.Size.HasValue ? (long)summary.Size.Value : 0,

@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 using MimeKit;
@@ -159,7 +160,8 @@ namespace Tsuzuri.Views
             _account.Height = 28;
             _account.HorizontalAlignment = HorizontalAlignment.Left;
             _subject.FontWeight = FontWeights.SemiBold;
-            _to.ToolTip = _cc.ToolTip = _bcc.ToolTip = "アドレスを「,」で区切って並べる（名前 <address@example.com> の形でもよい）";
+            _to.ToolTip = _cc.ToolTip = _bcc.ToolTip = "アドレスを「,」で区切って並べる（名前 <address@example.com> の形でもよい）。打ち始めると、やり取りしたことのあるアドレスを下に出す（↑↓で選び、Enter か Tab で入れる）";
+            foreach (var box in new[] { _to, _cc, _bcc }) HookSuggest(box);
             // 添付（無ければ、ドラッグでも添付できることを薄く出す）
             var filesRow = new Border
             {
@@ -244,6 +246,167 @@ namespace Tsuzuri.Views
                 ShowFiles();
             };
             ShowFiles();
+        }
+
+        // ---------------------------------------------------------------
+        // 宛先の候補（2026-12-01。利用者の希望: Gmail と同じく、宛先・CC・BCC に打ち始めたら、やり取りしたことのあるアドレスを絞って出す）。
+        // 候補は Mail/MailAddresses.cs が手元の一覧から作る（MainWindow が裏で作って Addresses に入れる。入るまでは出さない）。
+        // カーソルのある1つのアドレス（「,」の間）の、頭からカーソルまでの字で絞る。↑↓で選び、Enter か Tab で入れ、Esc で閉じる。押しても入る。
+        // ---------------------------------------------------------------
+
+        private MailAddresses _addresses;
+        private readonly Popup _suggest = new Popup { Placement = PlacementMode.Bottom, StaysOpen = false, AllowsTransparency = true, Focusable = false };
+        private readonly StackPanel _suggestRows = new StackPanel();
+        private List<MailContact> _suggested = new List<MailContact>();
+        private int _suggestIndex;
+        private TextBox _suggestFor;
+        private bool _suggestPicking;
+
+        /// <summary>宛先の候補（裏で作り終えたら MainWindow が入れる）。</summary>
+        public MailAddresses Addresses
+        {
+            get { return _addresses; }
+            set
+            {
+                _addresses = value;
+                // 作っている間に打ち始めていたら、すぐ出す
+                var focused = new[] { _to, _cc, _bcc }.FirstOrDefault(box => box.IsKeyboardFocused);
+                if (focused != null) ShowSuggest(focused);
+            }
+        }
+
+        private void HookSuggest(TextBox box)
+        {
+            box.TextChanged += delegate
+            {
+                if (!_suggestPicking && box.IsKeyboardFocused) ShowSuggest(box);
+            };
+            box.LostKeyboardFocus += delegate
+            {
+                if (_suggestFor == box) CloseSuggest();
+            };
+            box.PreviewKeyDown += (sender, e) =>
+            {
+                if (!_suggest.IsOpen || _suggestFor != box || _suggested.Count == 0) return;
+                switch (e.Key)
+                {
+                    case Key.Down:
+                        MarkSuggest((_suggestIndex + 1) % _suggested.Count);
+                        e.Handled = true;
+                        break;
+                    case Key.Up:
+                        MarkSuggest((_suggestIndex + _suggested.Count - 1) % _suggested.Count);
+                        e.Handled = true;
+                        break;
+                    case Key.Enter:
+                    case Key.Tab:
+                        if (Keyboard.Modifiers != ModifierKeys.None) return;
+                        PickSuggest(box, _suggested[_suggestIndex]);
+                        e.Handled = true;
+                        break;
+                    case Key.Escape:
+                        CloseSuggest();
+                        e.Handled = true;
+                        break;
+                }
+            };
+        }
+
+        private void ShowSuggest(TextBox box)
+        {
+            if (_addresses == null || _busy)
+            {
+                CloseSuggest();
+                return;
+            }
+            var text = box.Text ?? string.Empty;
+            var caret = box.CaretIndex;
+            int start, end;
+            MailAddresses.Segment(text, caret, out start, out end);
+            var typed = text.Substring(start, Math.Max(0, caret - start)).Trim();
+            var found = typed.Length == 0 ? new List<MailContact>() : _addresses.Find(typed, MailAddresses.Entered(text, caret));
+            if (found.Count == 0)
+            {
+                CloseSuggest();
+                return;
+            }
+
+            _suggested = found;
+            _suggestFor = box;
+            _suggestRows.Children.Clear();
+            foreach (var contact in found)
+            {
+                var line = new TextBlock { TextTrimming = TextTrimming.CharacterEllipsis };
+                if (!string.IsNullOrEmpty(contact.Name))
+                {
+                    line.Inlines.Add(new System.Windows.Documents.Run(contact.Name) { Foreground = DarkUi.Res("TextPrimary") });
+                    line.Inlines.Add(new System.Windows.Documents.Run("  " + contact.Address) { Foreground = DarkUi.Res("TextMuted") });
+                }
+                else line.Inlines.Add(new System.Windows.Documents.Run(contact.Address) { Foreground = DarkUi.Res("TextPrimary") });
+                var row = new Border { Padding = new Thickness(10, 4, 10, 4), Child = line, Background = Brushes.Transparent, Cursor = Cursors.Hand };
+                row.ToolTip = contact.Tier == 0 ? "送ったことのある相手（" + contact.Sent + " 回）"
+                              : contact.Tier == 1 ? "返信したことのある相手（" + contact.Replied + " 回）"
+                              : "受け取っただけの相手（" + contact.Received + " 通）";
+                var picked = contact;
+                // 押したら入れる（キーボードは欄に残したまま。押すと欄からキーボードが離れて閉じるので、押した瞬間に入れる）
+                row.PreviewMouseLeftButtonDown += (sender, e) =>
+                {
+                    e.Handled = true;
+                    PickSuggest(box, picked);
+                };
+                row.MouseEnter += delegate { MarkSuggest(found.IndexOf(picked)); };
+                _suggestRows.Children.Add(row);
+            }
+            MarkSuggest(0);
+
+            if (_suggest.Child == null)
+            {
+                _suggest.Child = new Border
+                {
+                    Background = DarkUi.Res("SidebarBackground"),
+                    BorderBrush = DarkUi.Res("BorderBrushSoft"),
+                    BorderThickness = new Thickness(1),
+                    Padding = new Thickness(0, 4, 0, 4),
+                    Child = _suggestRows,
+                };
+            }
+            ((Border)_suggest.Child).MinWidth = Math.Min(420, Math.Max(240, box.ActualWidth));
+            ((Border)_suggest.Child).MaxWidth = Math.Max(420, box.ActualWidth);
+            _suggest.PlacementTarget = box;
+            _suggest.IsOpen = true;
+        }
+
+        private void MarkSuggest(int index)
+        {
+            if (index < 0 || index >= _suggestRows.Children.Count) return;
+            _suggestIndex = index;
+            for (var i = 0; i < _suggestRows.Children.Count; i++)
+                ((Border)_suggestRows.Children[i]).Background = i == index ? DarkUi.Res("HoverFill") : Brushes.Transparent;
+        }
+
+        private void PickSuggest(TextBox box, MailContact contact)
+        {
+            int caret;
+            var text = MailAddresses.Replace(box.Text, box.CaretIndex, contact, out caret);
+            _suggestPicking = true;
+            try
+            {
+                box.Text = text;
+                box.CaretIndex = Math.Min(caret, text.Length);
+            }
+            finally
+            {
+                _suggestPicking = false;
+            }
+            CloseSuggest();
+            box.Focus();
+        }
+
+        private void CloseSuggest()
+        {
+            _suggest.IsOpen = false;
+            _suggestFor = null;
+            _suggested = new List<MailContact>();
         }
 
         /// <summary>

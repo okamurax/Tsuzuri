@@ -1787,6 +1787,10 @@ namespace Tsuzuri.Mail
                     }
                     // 片付けが済むまで、アプリを終わらせない（本体の画面が最後の窓でも、閉じた瞬間に控えの途中で止まらないように。2026-11-28 の見直し）
                     Hold(true);
+                    // 宛先の候補に、送った相手をすぐ足す（送信済みが手元に読まれる前でも。2026-12-01）。宛先はここで取り出す（裏では、送信済みへの控えがメールを読んでいる）
+                    var recipients = MailAddresses.Recipients(message);
+                    var messageId = message.MessageId;
+                    Task.Run(() => MailAddresses.Record(store, messageId, recipients));
                     window.Finish();
                     View.Notice("送りました（" + DateTime.Now.ToString("HH:mm", CultureInfo.InvariantCulture) + "）。送信済みへの控えなどを続けています…");
                     if (draft.ReplyFolder != null && same) SetLocal(account.Name, draft.ReplyFolder, new List<uint> { draft.ReplyUid }, draft.ReplyValidity, item => item.Answered = true, 0);

@@ -159,6 +159,7 @@ namespace Tsuzuri
             var view = new MailComposeView(accounts, draft, editor.Frame, () => editor.Text, locked => editor.IsReadOnly = locked, folder);
             var session = new ComposeSession { View = view, Editor = editor, Root = root };
             view.DrawingRequested += delegate { InsertDrawingInto(editor); };
+            LoadAddressSuggestions(view, accounts);
             view.Closed += delegate { EndCompose(session); };
             _compose = session;
             view.IsOpen = true;
@@ -182,6 +183,34 @@ namespace Tsuzuri
                 }
             }), DispatcherPriority.Loaded);
             return view;
+        }
+
+        /// <summary>
+        /// 宛先の候補を裏で作り、書く画面に渡す（2026-12-01。Mail/MailAddresses.cs。手元の一覧を全部読むので、画面を止めないように）。
+        /// 作れなければ候補を出さないだけ（宛先は手で打てる）。
+        /// </summary>
+        private void LoadAddressSuggestions(MailComposeView view, List<MailAccount> accounts)
+        {
+            var list = accounts.ToList();
+            System.Threading.Tasks.Task.Run(() =>
+            {
+                MailAddresses book = null;
+                try
+                {
+                    string store, problem;
+                    bool missing;
+                    MailSettings.Load(out store, out missing, out problem);
+                    book = MailAddresses.Build(store, list);
+                }
+                catch (Exception)
+                {
+                }
+                if (book == null) return;
+                Dispatcher.BeginInvoke(new Action(delegate
+                {
+                    if (view.IsOpen) view.Addresses = book;
+                }));
+            });
         }
 
         /// <summary>書く画面が閉じた（送れた・保存できた・捨てると決めた）。画面から外し、作業用のフォルダを消す。</summary>

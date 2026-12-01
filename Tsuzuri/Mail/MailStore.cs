@@ -16,6 +16,8 @@ namespace Tsuzuri.Mail
         public string Date { get; set; }
         public string From { get; set; }
         public string To { get; set; }
+        /// <summary>CC（2026-12-01 から。宛先の候補に使う。それより前に読んだメールには無い）。</summary>
+        public string Cc { get; set; }
         public string Subject { get; set; }
         public bool Seen { get; set; }
         /// <summary>返信済み（\Answered）。</summary>

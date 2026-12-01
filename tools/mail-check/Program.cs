@@ -89,6 +89,7 @@ public static class Program
             FirstReadCaches();
             Counts();
             Badge();
+            Addresses();
             Attribution();
             Quote();
             Smtp();
@@ -109,6 +110,87 @@ public static class Program
         }
         Console.WriteLine(_failed == 0 ? "全部 OK" : "NG: " + _failed);
         return _failed == 0 ? 0 : 1;
+    }
+
+    /// <summary>
+    /// 宛先の候補（2026-12-01。MailAddresses）。送信済みは開いていなくても見出しを読む・CC も覚える・送った人＞返信した人＞受け取っただけの人の順・
+    /// 返事を受け付けないアドレスと自分は出さない・送った覚えから出す・漢字の名前の途中でも合う・欄のカーソルのある1つだけを置き換える。
+    /// </summary>
+    private static void Addresses()
+    {
+        var server = Server(true, true);
+        var inbox = server.Box("INBOX");
+        var alice = inbox.Add("from alice", "\\Answered");
+        alice.From = "alice@example.invalid";
+        inbox.Add("from bob 1").From = "bob@example.invalid";
+        inbox.Add("from bob 2").From = "bob@example.invalid";
+        inbox.Add("news").From = "noreply@example.invalid";
+        var sent = server.Box("Sent");
+        sent.Use = "\\Sent";
+        sent.NextUid = 100;   // Message-ID が受信トレイのメールと重ならないように（偽のサーバーは UID から作る）
+        var mine = sent.Add("to carol");
+        mine.From = "me@example.invalid";
+        mine.To = "carol@example.invalid";
+        mine.Cc = "dave@example.invalid";
+        var again = sent.Add("to carol again");
+        again.From = "me@example.invalid";
+        again.To = "carol@example.invalid";
+        Use(server);
+        var account = Account();
+        var store = Store("addresses");
+        var sync = new Dictionary<string, HashSet<string>> { { account.Name, new HashSet<string> { "INBOX" } } };
+        MailClient.Refresh(new List<MailAccount> { account }, store, item => "secret", sync);
+
+        var sentIndex = MailStore.Load(MailStore.FolderPath(store, account, "Sent"));
+        Check("宛先の候補: 開いていない送信済みも見出しを読む", sentIndex.Messages != null && sentIndex.Messages.Count == 2, sentIndex.Messages == null ? "null" : sentIndex.Messages.Count.ToString());
+        Check("宛先の候補: CC も覚える", sentIndex.Messages != null && sentIndex.Messages.Any(item => item.Cc == "dave@example.invalid"), string.Join(" / ", (sentIndex.Messages ?? new List<MailItem>()).Select(item => item.Cc ?? "null")));
+
+        var book = MailAddresses.Build(store, new List<MailAccount> { account });
+        var all = book.Find("example", null, 20).Select(contact => contact.Address).ToList();
+        Check("宛先の候補: 送った人・返信した人・受け取っただけの人の順（noreply と自分は出さない）",
+              all.SequenceEqual(new[] { "carol@example.invalid", "dave@example.invalid", "alice@example.invalid", "bob@example.invalid" }), string.Join(", ", all));
+        var carol = book.All.FirstOrDefault(contact => contact.Address == "carol@example.invalid");
+        Check("宛先の候補: 送った回数を数える", carol != null && carol.Sent == 2 && carol.Tier == 0, carol == null ? "null" : carol.Sent.ToString());
+        Check("宛先の候補: 語の頭で絞る", book.Find("da", null).Select(contact => contact.Address).SequenceEqual(new[] { "dave@example.invalid" }));
+        Check("宛先の候補: 語の途中では合わない（英字）", book.Find("ave", null).Count == 0);
+        Check("宛先の候補: 入っているアドレスは出さない", book.Find("example", new[] { "CAROL@example.invalid" }, 20).All(contact => contact.Address != "carol@example.invalid"));
+
+        // Tsuzuri から送った覚え（送信済みに入る前）と、漢字の名前
+        MailAddresses.Record(store, "<sent-1@example.invalid>", new List<string> { "Erin Example <erin@example.invalid>" });
+        var other = MailStore.FolderPath(store, account, "Archive");
+        Directory.CreateDirectory(other);
+        MailStore.Save(other, new MailFolderIndex
+        {
+            UidValidity = 1,
+            Messages = new List<MailItem> { new MailItem { Uid = 1, Date = "2026-11-01 10:00", From = "山田 太郎 <yamada@example.invalid>", To = "me@example.invalid", MessageId = "<y1@example.invalid>" } },
+        });
+        book = MailAddresses.Build(store, new List<MailAccount> { account });
+        var erin = book.Find("erin", null).FirstOrDefault();
+        Check("宛先の候補: 送った覚えから出す（名前も）", erin != null && erin.Name == "Erin Example" && erin.Tier == 0 && erin.Text == "Erin Example <erin@example.invalid>", erin == null ? "null" : erin.Text);
+        Check("宛先の候補: 漢字の名前の途中で合う", book.Find("太郎", null).Any(contact => contact.Address == "yamada@example.invalid") && book.Find("山田太", null).Any(contact => contact.Address == "yamada@example.invalid"));
+        Check("宛先の候補: 全角の英字でも合う", book.Find("ｙａｍａ", null).Any(contact => contact.Address == "yamada@example.invalid"));
+        MailAddresses.Record(store, "<sent-1@example.invalid>", new List<string> { "erin@example.invalid" });
+        book = MailAddresses.Build(store, new List<MailAccount> { account });
+        Check("宛先の候補: 同じメールの覚えは2度数えない", book.All.First(contact => contact.Address == "erin@example.invalid").Sent == 1);
+
+        // 欄の置き換え
+        int caret;
+        var contactBob = book.All.First(contact => contact.Address == "bob@example.invalid");
+        var text = MailAddresses.Replace("alice@example.invalid, bo", 24, contactBob, out caret);
+        Check("宛先の候補: 終わりのアドレスを置き換える", text == "alice@example.invalid, bob@example.invalid, " && caret == text.Length, text);
+        text = MailAddresses.Replace("ca, bob@example.invalid", 2, carol, out caret);
+        Check("宛先の候補: 途中のアドレスを置き換える（後ろは残す）", text == "carol@example.invalid, bob@example.invalid" && caret == "carol@example.invalid, ".Length, text + " @" + caret);
+        var quoted = "\"Doe, John\" <john@example.invalid>, ca";
+        int start, end;
+        MailAddresses.Segment(quoted, quoted.Length, out start, out end);
+        Check("宛先の候補: 引用符の中の「,」で区切らない", quoted.Substring(start).Trim() == "ca", quoted.Substring(start));
+        var entered = MailAddresses.Entered(quoted, quoted.Length);
+        Check("宛先の候補: 入っているアドレスを読む", entered.SequenceEqual(new[] { "john@example.invalid" }), string.Join(", ", entered));
+        var yamada = book.All.First(contact => contact.Address == "yamada@example.invalid");
+        var back = MailAddresses.Parse(yamada.Text + ", " + erin.Text);
+        Check("宛先の候補: 入れた形を読み直せる（漢字の名前・空白のある名前）", back.Count == 2 && back[0].Name == "山田 太郎" && back[0].Address == "yamada@example.invalid" && back[1].Name == "Erin Example",
+              string.Join(" / ", back.Select(box => box.Name + "|" + box.Address)));
+        Check("宛先の候補: 返事を受け付けないアドレス", MailAddresses.NoReply("no-reply@example.invalid") && MailAddresses.NoReply("noreply+abc@example.invalid") && MailAddresses.NoReply("mailer-daemon@example.invalid") && !MailAddresses.NoReply("nori@example.invalid"));
     }
 
     /// <summary>完全に削除: UIDPLUS が無ければ消し去らず（印だけ）、あれば選んだメールだけを消し去る。ほかのメーラーが印を付けたメールは消さない。</summary>

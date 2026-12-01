@@ -528,8 +528,11 @@ namespace Tsuzuri.Mail
                 if (original == null) return "error\t" + why + "（下書きは作っていない）";
                 List<MailboxAddress> to, cc;
                 MailCompose.ReplyRecipients(account, original, all, out to, out cc);
+                // 元のメールは、書く画面の返信と同じく、HTML のまま引用にして本文の下に付ける（2026-12-01。MailQuote）。署名は本文と引用の間
+                var markdown = content.TrimEnd('\n') + "\n" + MailCompose.Signature(account);
                 message = MailCompose.Build(account, MailCompose.Join(to), MailCompose.Join(cc), MailCompose.Prefixed(original.Subject, "Re:"),
-                                            content.TrimEnd('\n') + MailCompose.QuoteBlock(account, original), original.MessageId, MailCompose.References(original), out why);
+                                            markdown, original.MessageId, MailCompose.References(original), out why);
+                if (message != null) MailCompose.SetBody(message, markdown, MailQuote.ForReply(original));
                 where = "「" + MailClient.Line(original.Subject ?? string.Empty) + "」への" + (all ? "全員への" : string.Empty) + "返信";
             }
             else

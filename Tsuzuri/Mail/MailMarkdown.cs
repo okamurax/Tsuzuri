@@ -284,14 +284,16 @@ namespace Tsuzuri.Mail
         /// <summary>メールの HTML の外枠（読みやすい既定の見た目。受け手のメーラーで消えても読めるよう、飾りは控えめに）。</summary>
         private static string Wrap(string body)
         {
+            // 書いた本文の見た目は、本文の枠（tsuzuri-body）の中だけに効かせる（2026-12-01。返信・転送で元のメールの HTML をそのまま下に付けるので、
+            // 表の罫線・引用の線などが元のメールの表（並べるための表が多い）にまで付かないように。MailQuote）
             return "<!DOCTYPE html>\r\n<html><head><meta charset=\"utf-8\"><style>\r\n"
-                   + "body{font-family:'Segoe UI','Yu Gothic UI','Meiryo',sans-serif;font-size:14px;line-height:1.6;color:#222;}\r\n"
-                   + "blockquote{margin:0 0 0 4px;padding:0 0 0 12px;border-left:3px solid #ccc;color:#555;}\r\n"
-                   + "pre{background:#f4f4f4;padding:8px 10px;border-radius:4px;overflow:auto;}\r\n"
-                   + "code{font-family:Consolas,'Courier New',monospace;font-size:13px;}\r\n"
-                   + "table{border-collapse:collapse;}th,td{border:1px solid #ccc;padding:4px 8px;}th{background:#f4f4f4;}\r\n"
-                   + "img{max-width:100%;}\r\n"
-                   + "</style></head><body>\r\n" + body + "</body></html>\r\n";
+                   + ".tsuzuri-body{font-family:'Segoe UI','Yu Gothic UI','Meiryo',sans-serif;font-size:14px;line-height:1.6;color:#222;}\r\n"
+                   + ".tsuzuri-body blockquote{margin:0 0 0 4px;padding:0 0 0 12px;border-left:3px solid #ccc;color:#555;}\r\n"
+                   + ".tsuzuri-body pre{background:#f4f4f4;padding:8px 10px;border-radius:4px;overflow:auto;}\r\n"
+                   + ".tsuzuri-body code{font-family:Consolas,'Courier New',monospace;font-size:13px;}\r\n"
+                   + ".tsuzuri-body table{border-collapse:collapse;}.tsuzuri-body th,.tsuzuri-body td{border:1px solid #ccc;padding:4px 8px;}.tsuzuri-body th{background:#f4f4f4;}\r\n"
+                   + ".tsuzuri-body img{max-width:100%;}\r\n"
+                   + "</style></head><body>\r\n<div class=\"tsuzuri-body\">\r\n" + body + "</div>\r\n</body></html>\r\n";
         }
     }
 }

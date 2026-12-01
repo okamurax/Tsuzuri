@@ -90,6 +90,7 @@ public static class Program
             Counts();
             Badge();
             Attribution();
+            Quote();
             Smtp();
             StoreLoad();
             Names();
@@ -902,8 +903,86 @@ public static class Program
         var plain = new MimeMessage { Date = DateTimeOffset.MinValue };   // 新しく作ると今の日時が入るので、日時の無いメールにする
         plain.From.Add(new MailboxAddress(string.Empty, "x@example.invalid"));
         Check("引用の頭: 名前も日時も無ければアドレスだけ", MailCompose.Attribution(plain) == "x@example.invalid:", MailCompose.Attribution(plain));
-        var block = MailCompose.QuoteBlock(Account(), message);
-        Check("引用の頭: さんが書きました を付けない", !block.Contains("さんが書きました") && block.Contains(line + "\n> "), block);
+        var quote = MailQuote.ForReply(message);
+        Check("引用の頭: さんが書きました を付けない", !quote.Text.Contains("さんが書きました") && quote.Text.StartsWith(line + "\n> ") && quote.Heading == line, quote.Text);
+    }
+
+    /// <summary>
+    /// 返信・転送の引用（2026-12-01。利用者の判断: Gmail と同じく元のメールの HTML のまま付ける）。前は元のメールを文字にして本文の Markdown に入れ、
+    /// 表・画像が消え、「*」「#」「----」などが Markdown として読み直されて崩れた。下書きに保存して開き直しても、本文と引用に分かれて戻るか。
+    /// </summary>
+    private static void Quote()
+    {
+        var original = new MimeMessage();
+        original.From.Add(new MailboxAddress("送り主", "from@example.invalid"));
+        original.To.Add(new MailboxAddress(string.Empty, "me@example.invalid"));
+        original.Subject = "見積もり";
+        var builder = new BodyBuilder
+        {
+            TextBody = "*重要* です\n# 番号 1\n署名\n----",
+            HtmlBody = "<html><head><style>p{color:red}</style><script>alert(1)</script></head><body class=\"x\"><table><tr><td>表の中</td></tr></table><p>*重要* です</p><img src=\"cid:pic@x\"></body></html>",
+        };
+        var pic = builder.LinkedResources.Add("pic.png", new byte[] { 1, 2, 3 });
+        pic.ContentId = "pic@x";
+        original.Body = builder.ToMessageBody();
+
+        var quote = MailQuote.ForReply(original);
+        Check("引用: 元の HTML のまま（表が残る）", quote.Html.Contains("<table><tr><td>表の中</td></tr></table>"), quote.Html);
+        Check("引用: Markdown として読み直さない（* が斜体にならない）", quote.Html.Contains("<p>*重要* です</p>") && !quote.Html.Contains("<em>"), quote.Html);
+        Check("引用: 元の head の style・台本は入れない（書いた本文の見た目を変えない）", !quote.Html.Contains("color:red") && !quote.Html.Contains("<script"), quote.Html);
+        Check("引用: 埋め込みの画像の写しを付ける", quote.Resources.Count == 1 && quote.Resources[0].ContentId == "pic@x");
+        Check("引用: 文字の引用は「> 」付きの元の文字", quote.Text.Contains("\n> *重要* です\n> # 番号 1\n> 署名\n> ----"), quote.Text);
+
+        // 送る形（書く画面の Build と同じ順）: 本文を HTML と文字にし、引用を付け、画像を入れる
+        var markdown = "了解しました。\n\n-- \n署名";
+        var folder = Store("quote-folder");
+        var body = MailMarkdown.Render(markdown, folder);
+        var sent = new MimeMessage();
+        sent.From.Add(new MailboxAddress(string.Empty, "me@example.invalid"));
+        quote.AttachTo(body, markdown, sent);
+        var send = new BodyBuilder();
+        MailMarkdown.Fill(send, body);
+        quote.AddResources(send);
+        sent.Headers.Add(MailMarkdown.MarkdownHeader, "1");
+        sent.Body = send.ToMessageBody();
+        MimeMessage loaded;
+        using (var memory = new MemoryStream())
+        {
+            sent.WriteTo(memory);
+            memory.Position = 0;
+            loaded = MimeMessage.Load(memory);
+        }
+        var html = loaded.HtmlBody ?? string.Empty;
+        Check("引用: HTML は書いた本文のあとに元の HTML", html.IndexOf("了解しました", StringComparison.Ordinal) >= 0 && html.IndexOf("了解しました", StringComparison.Ordinal) < html.IndexOf("表の中", StringComparison.Ordinal), html);
+        Check("引用: 書いた本文の見た目は本文の枠の中だけ（元の表に罫線を付けない）", html.Contains(".tsuzuri-body table") && !html.Contains("\ntable{") && html.Contains("<div class=\"tsuzuri-body\">"), html);
+        Check("引用: 文字の部分は本文のあとに「> 」の引用", (loaded.TextBody ?? string.Empty).Replace("\r\n", "\n").StartsWith(markdown + "\n\n" + quote.Heading + "\n> *重要*"), loaded.TextBody);
+        Check("引用: 埋め込みの画像が入っている", MailHtml.Inline(loaded).ContainsKey("pic@x"));
+
+        // 下書きに保存して開き直す: 本文と引用に分かれて戻る
+        string back;
+        var reopened = MailQuote.FromDraft(loaded, out back);
+        Check("引用: 開き直すと本文だけがエディタに戻る", back == markdown, back);
+        Check("引用: 開き直しても HTML の引用はそのまま", reopened != null && reopened.Html == quote.Html, reopened != null ? reopened.Html : "null");
+        Check("引用: 開き直しても頭の行と画像が戻る", reopened != null && reopened.Heading == quote.Heading && reopened.Resources.Count == 1, reopened != null ? reopened.Heading : "null");
+        Check("引用: 開き直しても文字の引用は同じ", reopened != null && reopened.Text == quote.Text.TrimEnd('\n'), reopened != null ? reopened.Text : "null");
+
+        // 引用の無い下書き・印の合わない下書きは、全部を本文に
+        var plain = new MimeMessage { Body = new TextPart("plain") { Text = "ただの下書き" } };
+        Check("引用: 印の無い下書きは全部が本文", MailQuote.FromDraft(plain, out back) == null && back == "ただの下書き", back);
+        plain.Headers.Add(MailQuote.Header, "999");
+        Check("引用: 長さの合わない印は使わない", MailQuote.FromDraft(plain, out back) == null && back == "ただの下書き", back);
+
+        // 文字だけのメールの返信: 字をそのまま（Markdown にしない・タグにしない）
+        var text = new MimeMessage();
+        text.From.Add(new MailboxAddress(string.Empty, "x@example.invalid"));
+        text.Body = new TextPart("plain") { Text = "<b>太字ではない</b>\n*星*" };
+        var textQuote = MailQuote.ForReply(text);
+        Check("引用: 文字だけのメールは字のまま", textQuote.Html.Contains("&lt;b&gt;太字ではない&lt;/b&gt;<br>*星*") && !textQuote.Html.Contains("<em>"), textQuote.Html);
+
+        // 転送: 字下げしない・頭に差出人など
+        var forward = MailQuote.ForForward(original);
+        Check("転送: 頭に差出人・件名、元の HTML は字下げしない", forward.Heading.StartsWith("---------- 転送するメール ----------\n差出人: ") && forward.Heading.Contains("件名: 見積もり")
+              && forward.Html.Contains("表の中") && !forward.Html.Contains("<blockquote") && forward.Resources.Count == 1, forward.Html);
     }
 
     /// <summary>送る: 送れた・断られた・送れたか分からない、を言い分ける。</summary>

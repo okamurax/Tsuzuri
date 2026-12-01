@@ -112,6 +112,12 @@ public static class AiCheck
         var replied = drafts.Mails.LastOrDefault();
         check("AI: 全員への返信の下書き（差出人へ、CC も）", reply.StartsWith("ok\t", StringComparison.Ordinal) && replied != null && replied.Stored.Contains("boss@example.invalid")
               && replied.Stored.Contains("team@example.invalid") && replied.Stored.Contains("In-Reply-To") && replied.Stored.Contains("Re:") && !smtpUsed, reply);
+        var repliedMessage = replied != null ? MimeMessage.Load(new MemoryStream(Encoding.UTF8.GetBytes(replied.Stored))) : null;
+        string repliedBody = null;
+        var repliedQuote = repliedMessage != null ? MailQuote.FromDraft(repliedMessage, out repliedBody) : null;
+        check("AI: 返信の下書きは、書く画面の返信と同じく元のメールを HTML の引用で下に付ける（開き直すと本文と引用に分かれる）",
+              repliedQuote != null && repliedBody != null && repliedBody.StartsWith("了解しました", StringComparison.Ordinal) && repliedBody.Contains("sig line")
+              && (repliedMessage.HtmlBody ?? string.Empty).Contains("data-tsuzuri-quote") && MailMarkdown.IsOurs(repliedMessage), repliedBody);
         check("AI: 返信しても元のメールに返信済みの印を付けない（送っていない）", !second.Flags.Contains("\\Answered"));
 
         // 返信の宛先の決まり（画面の書く窓と同じ MailCompose）

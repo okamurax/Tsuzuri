@@ -267,6 +267,7 @@
     <Compile Include="Mail\MailAi.cs" />
     <Compile Include="Mail\MailHtml.cs" />
     <Compile Include="Mail\MailMarkdown.cs" />
+    <Compile Include="Mail\MailQuote.cs" />
     <Compile Include="Mail\MailInstructions.cs" />
     <Compile Include="Mail\MailLink.cs" />
     <Compile Include="Views\MailListView.cs" />

@@ -26,6 +26,10 @@ namespace Tsuzuri.Views
         public string Subject = string.Empty;
         /// <summary>本文（Markdown）。</summary>
         public string Body = string.Empty;
+        /// <summary>
+        /// 返信・転送で下に付ける元のメール（2026-12-01。元のメールの HTML のまま。書く画面では直せず、本文の下に見えるだけ。送るときに付ける。MailQuote）。無ければ null。
+        /// </summary>
+        public MailQuote Quote;
         /// <summary>元のメールから引き継ぐ添付（転送・下書きの編集）。</summary>
         public List<MimeEntity> Entities = new List<MimeEntity>();
         /// <summary>
@@ -221,6 +225,7 @@ namespace Tsuzuri.Views
 
             Children.Add(foot);
             Children.Add(head);
+            if (draft.Quote != null) Children.Add(QuotePanel(draft.Quote));
             Children.Add(editor);
 
             // ファイルを見出しの欄・添付の段へ落としたら添付にする（本文へ落としたものは、エディタが取り込んでリンクを入れる。画像は本文の中の画像になる）
@@ -239,6 +244,61 @@ namespace Tsuzuri.Views
                 ShowFiles();
             };
             ShowFiles();
+        }
+
+        /// <summary>
+        /// 本文の下の、返信・転送で付ける元のメール（2026-12-01。利用者の判断: 引用は直さないので、見えるだけでよい）。
+        /// 頭の行（日時と差出人、転送なら差出人・日時・件名・宛先）を出し、押すと元のメールの字を開く（直せない）。送るときは元のメールの見た目（HTML）のまま付く。
+        /// </summary>
+        private static FrameworkElement QuotePanel(MailQuote quote)
+        {
+            var text = new TextBox
+            {
+                Text = quote.Text,
+                IsReadOnly = true,
+                IsReadOnlyCaretVisible = false,
+                TextWrapping = TextWrapping.Wrap,
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                BorderThickness = new Thickness(0),
+                Background = Brushes.Transparent,
+                Foreground = DarkUi.Res("TextMuted"),
+                Padding = new Thickness(16, 4, 16, 8),
+                Height = 220,
+                Visibility = Visibility.Collapsed,
+            };
+            var firstLine = (quote.Heading ?? string.Empty).Split('\n')[0];
+            var toggle = new Button
+            {
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                HorizontalContentAlignment = HorizontalAlignment.Left,
+                Padding = new Thickness(16, 6, 16, 6),
+                BorderThickness = new Thickness(0),
+                Background = Brushes.Transparent,
+                Foreground = DarkUi.Res("TextMuted"),
+                Cursor = Cursors.Hand,
+                ToolTip = "送るときは、この元のメールを元の見た目（HTML）のまま本文の下に付けます。ここでは直せません",
+            };
+            Action paint = () => toggle.Content = (text.Visibility == Visibility.Visible ? "▾ " : "▸ ") + "元のメールを下に付けます（ここでは直せません）  " + firstLine;
+            paint();
+            toggle.Click += delegate
+            {
+                text.Visibility = text.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
+                paint();
+            };
+            var tool = Application.Current != null ? Application.Current.TryFindResource("ToolButton") as Style : null;
+            if (tool != null) toggle.Style = tool;
+            var panel = new StackPanel();
+            panel.Children.Add(toggle);
+            panel.Children.Add(text);
+            var border = new Border
+            {
+                BorderBrush = DarkUi.Res("BorderBrushSoft"),
+                BorderThickness = new Thickness(0, 1, 0, 0),
+                Background = DarkUi.Res("SidebarBackground"),
+                Child = panel,
+            };
+            DockPanel.SetDock(border, Dock.Bottom);
+            return border;
         }
 
         private static TextBox Field()

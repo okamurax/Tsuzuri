@@ -1463,11 +1463,6 @@ namespace Tsuzuri.Mail
             return MailCompose.Prefixed(subject, prefix);
         }
 
-        private static string When(MimeMessage message)
-        {
-            return MailCompose.When(message);
-        }
-
         /// <summary>
         /// 返信の宛先。宛先は Reply-To（無ければ差出人）から自分を除いたもの。全部が自分なら（自分が送ったメールへの返信）、元の宛先を宛先にする（2026-11-28 のレビュー。前は自分宛てになった）。
         /// 全員に返信は、元の宛先と CC を CC に足す（自分と、重なりは除く）。
@@ -1484,7 +1479,9 @@ namespace Tsuzuri.Mail
                 To = MailCompose.Join(to),
                 Cc = MailCompose.Join(cc),
                 Subject = MailCompose.Prefixed(message.Subject, "Re:"),
-                Body = MailCompose.QuoteBlock(account, message),
+                // 元のメールは本文に入れず、HTML のまま引用にして、送るときに下に付ける（2026-12-01。利用者の判断。MailQuote）。本文は空の行と署名
+                Body = "\n\n" + MailCompose.Signature(account),
+                Quote = MailQuote.ForReply(message),
                 InReplyTo = message.MessageId,
                 References = MailCompose.References(message),
                 ReplyFolder = folder,
@@ -1495,23 +1492,16 @@ namespace Tsuzuri.Mail
 
         private MailDraft Forward(MailAccount account, MimeMessage message)
         {
-            // Tsuzuri で書いたメール（送ったメール・カレンダーの写し）なら、本文の元の字（Markdown）と、埋め込んだ画像を書く画面の添付フォルダへ戻す（2026-11-29 のレビュー。
-            // 前は埋め込みの画像が添付に入らず、転送すると画像が落ちた）。本文から添付にしたファイルは、二重にならないよう添付の札から外す
-            var ours = MailMarkdown.IsOurs(message);
-            var head = "---------- 転送するメール ----------\n"
-                       + "差出人: " + MailClient.AddressText(message.From) + "\n"
-                       + "日時: " + When(message) + "\n"
-                       + "件名: " + MailClient.Line(message.Subject ?? string.Empty) + "\n"
-                       + "宛先: " + MailClient.AddressText(message.To) + "\n"
-                       + (message.Cc.Count > 0 ? "CC: " + MailClient.AddressText(message.Cc) + "\n" : string.Empty);
+            // 元のメールは本文に入れず、HTML のまま（埋め込みの画像も）引用にして、送るときに下に付ける（2026-12-01。利用者の判断。MailQuote。
+            // 前は文字にして本文に入れ、Tsuzuri で書いたメールは Markdown の元の字と画像を書く画面へ戻していた）。添付は全部引き継ぐ
             return new MailDraft
             {
                 Account = account.Name,
                 AccountIdentity = Identity(account),
                 Subject = Prefixed(message.Subject, "Fwd:"),
-                Body = "\n\n" + Signature(account) + "\n" + head + "\n" + (ours ? (message.TextBody ?? string.Empty).Replace("\r\n", "\n") : MailClient.BodyText(message)) + "\n",
-                Entities = ours ? CloneParts(message).Where(part => !part.Headers.Contains(MailMarkdown.FileHeader)).ToList() : CloneParts(message),
-                Ours = ours ? message : null,
+                Body = "\n\n" + Signature(account),
+                Quote = MailQuote.ForForward(message),
+                Entities = CloneParts(message),
             };
         }
 
@@ -1519,6 +1509,9 @@ namespace Tsuzuri.Mail
         {
             // Tsuzuri の書く画面で書いた下書きは、文字の部分（Markdown の元の字）を本文にし、埋め込んだ画像・本文から添付にしたファイルは書く画面の添付フォルダへ戻す（MainWindow が MailMarkdown.Restore で）
             var ours = MailMarkdown.IsOurs(message);
+            // 返信・転送の引用を付けた下書きは、本文と引用に分けて戻す（引用は書く画面では直せず、送るときにまた下に付く。MailQuote）
+            string markdown = null;
+            var quote = ours ? MailQuote.FromDraft(message, out markdown) : null;
             return new MailDraft
             {
                 Account = account.Name,
@@ -1527,7 +1520,8 @@ namespace Tsuzuri.Mail
                 Cc = Join(message.Cc.Mailboxes),
                 Bcc = Join(message.Bcc.Mailboxes),
                 Subject = MailClient.Line(message.Subject ?? string.Empty),
-                Body = ours ? (message.TextBody ?? string.Empty).Replace("\r\n", "\n") : MailClient.BodyText(message),
+                Body = ours ? markdown : MailClient.BodyText(message),
+                Quote = quote,
                 Entities = ours ? CloneParts(message).Where(part => !part.Headers.Contains(MailMarkdown.FileHeader)).ToList() : CloneParts(message),
                 Ours = ours ? message : null,
                 InReplyTo = message.InReplyTo,
@@ -1660,7 +1654,9 @@ namespace Tsuzuri.Mail
                         return null;
                     }
                 }
-                var content = string.Join("\u0001", SendIdentity(account), window.To, window.Cc, window.Bcc, message.Subject, window.Body,
+                // 返信・転送の引用（元のメールの HTML）を下に付ける（2026-12-01。MailQuote）
+                if (draft.Quote != null) draft.Quote.AttachTo(body, window.Body, message);
+                var content = string.Join("\u0001", SendIdentity(account), window.To, window.Cc, window.Bcc, message.Subject, window.Body, draft.Quote != null ? Hash(System.Text.Encoding.UTF8.GetBytes(draft.Quote.Html)) : string.Empty,
                                           string.Join("\u0002", window.Entities.Select((entity, index) => MailClient.AttachmentName(entity, index))),
                                           string.Join("\u0002", files.Select(file => file.Item1 + "|" + Hash(file.Item2))),
                                           string.Join("\u0002", body.Parts.Select(part => part.Name + "|" + Hash(part.Bytes))));
@@ -1680,6 +1676,7 @@ namespace Tsuzuri.Mail
                 draft.MessageContent = content;
                 var builder = new BodyBuilder();
                 MailMarkdown.Fill(builder, body);
+                if (draft.Quote != null) draft.Quote.AddResources(builder);
                 message.Headers.Add(MailMarkdown.MarkdownHeader, "1");
                 foreach (var entity in window.Entities) builder.Attachments.Add(entity);
                 foreach (var file in files) builder.Attachments.Add(Path.GetFileName(file.Item1), file.Item2);

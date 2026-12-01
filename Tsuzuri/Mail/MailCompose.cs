@@ -71,17 +71,7 @@ namespace Tsuzuri.Mail
             return string.IsNullOrEmpty(account.Signature) ? string.Empty : "\n-- \n" + account.Signature.Replace("\r\n", "\n") + "\n";
         }
 
-        /// <summary>
-        /// 返信の本文の後ろに付ける、署名と元のメールの引用（「2026年12月1日(火) 10:00 山田太郎 &lt;taro@example.com&gt;:」と「> 」の行）。
-        /// 頭の行は Gmail（日本語）に合わせる（2026-12-01。利用者の判断。前は「日時 に 差出人 さんが書きました:」で、差出人が会社名のときに「さん」が合わなかった）。
-        /// </summary>
-        public static string QuoteBlock(MailAccount account, MimeMessage message)
-        {
-            var quoted = string.Join("\n", MailClient.BodyText(message).Split('\n').Select(line => "> " + line));
-            return "\n\n" + Signature(account) + "\n" + Attribution(message) + "\n" + quoted + "\n";
-        }
-
-        /// <summary>引用の頭の行（Gmail の日本語の形。「2026年12月1日(火) 10:00 山田太郎 &lt;taro@example.com&gt;:」。日時が無ければ差出人だけ）。</summary>
+        /// <summary>返信の引用の頭の行（Gmail の日本語の形。2026-12-01。利用者の判断。前は「日時 に 差出人 さんが書きました:」で、差出人が会社名のときに「さん」が合わなかった。「2026年12月1日(火) 10:00 山田太郎 &lt;taro@example.com&gt;:」。日時が無ければ差出人だけ）。</summary>
         public static string Attribution(MimeMessage message)
         {
             var who = string.Join(", ", message.From.Mailboxes.Select(box =>
@@ -117,6 +107,23 @@ namespace Tsuzuri.Mail
             if (!MailboxAddress.TryParse(account.Address, out from)) return null;
             from.Name = account.DisplayName ?? string.Empty;
             return from;
+        }
+
+        /// <summary>
+        /// 本文（Markdown）と引用から、メールの中身（文字と HTML、引用の埋め込みの画像）を作って入れる（AI の返信の下書き。2026-12-01）。
+        /// 書く画面で書いたメールと同じ印（X-Tsuzuri-Markdown・X-Tsuzuri-Quote）を付けるので、Tsuzuri で下書きを開き直すと、本文と引用に分かれて戻る。
+        /// 本文の中の手元のファイルへのリンクは送らない（添付フォルダが無い）。
+        /// </summary>
+        public static void SetBody(MimeMessage message, string markdown, MailQuote quote)
+        {
+            var body = MailMarkdown.Render(markdown, null);
+            if (quote != null) quote.AttachTo(body, markdown, message);
+            var builder = new BodyBuilder();
+            MailMarkdown.Fill(builder, body);
+            if (quote != null) quote.AddResources(builder);
+            message.Headers.Remove(MailMarkdown.MarkdownHeader);
+            message.Headers.Add(MailMarkdown.MarkdownHeader, "1");
+            message.Body = builder.ToMessageBody();
         }
 
         /// <summary>

@@ -1023,15 +1023,18 @@ namespace Tsuzuri
         }
 
         /// <summary>
-        /// 仕切りを動かすときに寄せる間隔（2026-12-01。利用者の希望: 画面（タブ）ごとの仕切りの位置を、目分量でなく同じ位置にそろえたい）。
-        /// 幅を SplitterSnap の倍数に寄せる。Shift を押しながら動かすと寄せない（細かく決めたいとき）。
+        /// 仕切りを動かすときに寄せる位置（2026-12-01。利用者の希望: 画面（タブ）ごとの仕切りの位置を、目分量でなく同じ位置にそろえたい）。
+        /// 幅が SplitterSnap の倍数の近く（前後 SplitterCatch 以内）に来たときだけ、その倍数に吸い付ける。ほかの所では手の動きのまま動く
+        /// （2026-12-02。利用者の指摘: いつも 20px ごとに寄せていたら、カクカクして強すぎた）。Shift を押しながら動かすと寄せない。
         /// </summary>
-        private const double SplitterSnap = 20;
+        private const double SplitterSnap = 50;
+        private const double SplitterCatch = 6;
 
         private static double SnapSplitter(double width)
         {
             if ((Keyboard.Modifiers & ModifierKeys.Shift) != 0) return width;
-            return Math.Round(width / SplitterSnap) * SplitterSnap;
+            var nearest = Math.Round(width / SplitterSnap) * SplitterSnap;
+            return Math.Abs(width - nearest) <= SplitterCatch ? nearest : width;
         }
 
         /// <summary>仕切りをダブルクリックしたら、エディタと AI の欄を同じ幅にする（2026-11-11）。</summary>

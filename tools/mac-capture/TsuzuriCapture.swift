@@ -101,8 +101,9 @@ func serveShot(_ token: String, _ request: String) {
     let wantedTitle = parts.count > 2 ? clean(parts[2]) : ""
     if !CGPreflightScreenCaptureAccess() {
         _ = CGRequestScreenCaptureAccess()
-        write("Mac の「画面収録」の許可が無い。システム設定 → プライバシーとセキュリティ → 画面収録 で TsuzuriCapture を許可して、もう一度押す\n", token + ".error.txt")
-        return
+        write("Mac の「画面収録」の許可が無い。システム設定 → プライバシーとセキュリティ → 画面収録 で TsuzuriCapture を許可して、10 秒ほどおいてもう一度押す\n", token + ".error.txt")
+        // 許可はプロセスが起動したときのものが残り、許可したあとも起動し直すまで効かない。終われば launchd（KeepAlive）が起動し直す（2026-12-03）
+        exit(0)
     }
     let list = windows()
     let found = list.first { $0.id == wantedId }

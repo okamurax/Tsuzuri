@@ -14,7 +14,7 @@ namespace Tsuzuri
 {
     // MainWindow の一部: AI の会話ごとの「プロジェクトフォルダ」と「固定したカーソル」（2026-11-22。SPEC 19章。利用者の考え）。
     //
-    // AI の欄の下端（渡した状態の行の下）に2段置き、選んでいる会話のタブの分を出す。どちらもタブごとに持ち、次の起動でも戻す（AiTabState）。
+    // AI の欄の下端（渡した状態の行の下）に2段置き（その下に「画面」の段。MainWindow.Capture.cs）、選んでいる会話のタブの分を出す。どちらもタブごとに持ち、次の起動でも戻す（AiTabState）。
     // ・プロジェクトフォルダ: この会話で扱うプロジェクトのフォルダ（2026-11-24 に「フォルダ」から改名。開いている文書のフォルダ・会話を始めたフォルダと取り違えないため）。開いている文書（cmd.md など）とは別の所でソフトを作るときに入れる。
     //   話しかけるたびに今の状態の頭に1行で書く（入っていなくても「指定なし」と毎回。1行だけなので軽く、会話が長くなって前の話を縮めても忘れない）
     // ・カーソル: 「今の位置で固定」で、エディタの今のカーソル（ファイル・ページ・行）をその会話に固定する。固定していれば、その会話には
@@ -133,6 +133,9 @@ namespace Tsuzuri
             _aiPinButton = button("今の位置で固定", null, 1);
             _aiPinButton.Click += delegate { ToggleAiPin(); };
 
+            // 画面（「画面を渡す」。2026-12-03。MainWindow.Capture.cs）
+            AddCaptureRow(_aiPinRows, label, buttonStyle);
+
             parent.Children.Insert(parent.Children.IndexOf(AiContextText) + 1, _aiPinRows);
         }
 
@@ -155,6 +158,7 @@ namespace Tsuzuri
                 _aiPinRefreshing = false;
             }
             ShowAiProjectState();
+            ShowCaptureTarget();   // ほかの画面で選び直していることがある
 
             var muted = TryFindResource("TextMuted") as Brush ?? Brushes.Gray;
             var pin = tab != null ? tab.Pin : null;

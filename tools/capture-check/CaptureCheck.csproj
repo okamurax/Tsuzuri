@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- 「画面を渡す」の確かめ（tools/capture-check.sh から動かす。2026-12-03）。本体の Capture/MacCapture.cs と、本物の Mac の受け口（tools/mac-capture）で動かす -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../Tsuzuri/Capture/MacCapture.cs" />
+  </ItemGroup>
+</Project>

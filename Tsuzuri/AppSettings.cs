@@ -54,6 +54,14 @@ namespace Tsuzuri
         [DataMember(Name = "mailPinnedHeight", EmitDefaultValue = false)]
         public double MailPinnedHeight { get; set; }
 
+        /// <summary>「画面を渡す」で撮る画面（2026-12-03。SPEC 19章）。選んでいなければ null。全部の画面・会話で共有。</summary>
+        [DataMember(Name = "captureWindow", EmitDefaultValue = false)]
+        public Tsuzuri.Capture.CaptureWindow CaptureWindow { get; set; }
+
+        /// <summary>「画面を渡す」の Mac の受け口のフォルダ（Windows から見た場所）。空なら \\Mac\Home\Library\Application Support\TsuzuriCapture。</summary>
+        [DataMember(Name = "captureFolder", EmitDefaultValue = false)]
+        public string CaptureFolder { get; set; }
+
         /// <summary>カレンダーの予定の保存先（2026-11-20。SPEC 22章）。空なら app.json の隣の schedule.md。%USERPROFILE% などの環境変数を使える。</summary>
         [DataMember(Name = "scheduleFile", EmitDefaultValue = false)]
         public string ScheduleFile { get; set; }

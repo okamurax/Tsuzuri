@@ -121,6 +121,7 @@ B のリンクを踏む     [A帯][B帯][C]
 - 欄の下端に、最後に渡した状態と、Claude が読むファイルのボタンを出す。Claude Code が自分で読むもの（全体とフォルダの CLAUDE.md・記憶の MEMORY.md）と、Tsuzuri が渡すもの（指示・今の状態・図の書き方・フックの設定）を段で分ける。押すと .md は Tsuzuri で（添付フォルダを作らずに）、.json はメモ帳で開く
 - 最初に話しかけると、AI（Haiku）がその文から短い題を付け、タブの見出しに「#1  題」と出す。ほかの会話へ頼むときの宛先は今までどおり #1・#2
 - 欄の下端の「プロジェクトフォルダ」に、その会話で扱うプロジェクトのフォルダを入れておくと、話しかけるたびに「開いている文書のフォルダとは別に、プロジェクトはここ」と伝える。プロジェクトフォルダは、ランチャーのファイラーの上の「このフォルダをプロジェクトフォルダにする」で入れる。「カーソル」の「今の位置で固定」を押すと、エディタの今のカーソルをその会話に固定し、以後その会話には固定した位置を話題として渡す（エディタの今の位置は参考として添える）。1つの文書の別々のページの話を、2つの会話で同時に進めるため。どちらも会話のタブごとに持ち、次の起動でも戻す
+- 欄の下端の「画面」で、Mac の画面（Coherence なら Windows のアプリの画面も同じ一覧に出る）を一度「選ぶ」と、あとは「渡す」を押すたびにその画面を撮って、選んでいる会話に画像として付ける（送るのは自分。ほかの画面の裏にあっても撮れる。Dock にしまった画面は撮れない。クリップボードの中身は撮った画像に替わる）。撮るのは Mac に入れる小さな受け口で、Mac のターミナルで `bash tools/mac-capture/install.sh` を一度動かし、初めて撮るときに「画面収録」を許可する。受け口とは Parallels の共有フォルダ（Mac のホーム）を通してやり取りする
 - カレンダーがあることと予定の保存先も最初に伝えてある。カレンダーを開いていれば、出している週・選んでいる日（日を押す・なぞる・Shift+押す）・選んでいる予定も渡るので、「この週の空いている日は？」「選んだ日に〜を入れて」で通じる
 - 会話はタブで複数持てる。次に起動したときは、前の会話のタブを戻す
 - 開いている Excel（Windows のデスクトップ版）を読み書きできる。Claude は開いているブックのどのシートも読み（扱い始めに一度、書式・結合・図形・グラフなどを含むシートの概要を読む）、値を書くほか、COM の台本（PowerShell）で書式・行や列・並べ替え・グラフなども操作する。Excel を変える前には許可を求め、保存はしない（保存は自分でする。元に戻したければ保存せずに閉じる）。ランチャーのファイラーの下の段に、開いているブックとシートの一覧があり、シートを選ぶ（いくつでも。エクスプローラーと同じ選び方で、押すとそれだけを選び、Ctrl を押しながらで足す・外す、Shift を押しながらで範囲。ブックの行は、そのブックのシート全部。何もない所を押すと全部外す）と、それが Claude への「このシート」になる（名前だけが渡り、中身は渡らない）。保存していない変更があるブックには「※」が付く。Claude が変えた分は Excel の Ctrl+Z では戻らず、それより前に手でした編集の Ctrl+Z の履歴も消える。Excel で手作業しているシートや選んでいるセルは渡らない
@@ -244,7 +245,7 @@ Tsuzuri には埋め込んでいません（公開しているリポジトリに
 - Windows 10 以降（x64 / ARM64）
 - .NET Framework 4.8
 - WebView2 ランタイム（AI の欄と、HTML のメールの表示で使う。Windows 11 には入っている）
-- 任意: Claude Code（AI の欄）、MinGit（変更の記録）、Excel（デスクトップ版。AI の欄で読み書きする）、Outlook（classic。AI の欄でメールを探す・読む・下書きを作る）
+- 任意: Claude Code（AI の欄）、Parallels の Mac（AI の欄の「画面」で Mac・Coherence の画面を撮る。Mac 側に `tools/mac-capture` を入れる）、MinGit（変更の記録）、Excel（デスクトップ版。AI の欄で読み書きする）、Outlook（classic。AI の欄でメールを探す・読む・下書きを作る）
 
 ## ビルド
 
@@ -286,6 +287,8 @@ Mac では、XAML を除いた C# のコンパイルだけを `bash tools/check-
 `bash tools/page-fuzz.sh demo` で、名前を付けた例だけを出します。壊れが1つでもあれば NG で終わります（直せないものは known として数えるだけ。TODO.md）。
 `PageDocument.cs`・`TableModel.cs`・`MainWindow.Pages.cs` の作成と解除を変えたら回してください（コミットの前のフックも回します）。作成と解除は `tools/page-fuzz/Program.cs` に写してあるので、そちらも合わせます。
 
+`bash tools/capture-check.sh`（Mac で）で、AI の欄の「画面」の Mac の受け口（`tools/mac-capture`）を作業用のフォルダで動かし、本体の `Capture/MacCapture.cs` で、画面の一覧・撮る・番号が変わったときの探し直し・無い画面を断る・止まった受け口や応えない受け口を断るかを確かめます。`Tsuzuri/Capture/` か `tools/mac-capture/` を変えたら回してください。
+
 `bash tools/ai-guard.sh` で、AI に渡さない場所（目印 `.tsuzuri-no-ai`）の下を Claude が読み書きしようとしたら断り、ほかは通すかを確かめます。`Tsuzuri/Markdown/AiGuard.cs` を変えたら回してください。
 
 `bash tools/schedule-file.sh` で、カレンダーの予定の保存先（`schedule.md`）を読んで書き直しても変わらないか、何日かにまたがる予定・メモ・崩れた行を正しく読むか、繰り返しの回が正しいかを確かめます。`bash tools/schedule-fuzz.sh [回数] [種]` は、でたらめな予定・崩れた .md・繰り返しの決まりを大量に作って同じことを確かめます（繰り返しの回は、別に書いた素朴な数え方と比べる）。`Tsuzuri/Markdown/Schedule*.cs` を変えたら両方回してください。
@@ -304,7 +307,7 @@ Windows で `powershell -NoProfile -ExecutionPolicy Bypass -File tools\excel-gua
 
 | ファイル | 中身 |
 |---|---|
-| `app.json` | ウィンドウの位置、仕切りの位置、前回開いていたファイル、ランチャーの登録、カレンダーの予定の保存先（`scheduleFile`）と週の高さ（全部の週は `calendarRowHeight`、広げた週は `calendarWeekHeights`）、開いていた画面（タブ）・AI の会話のタブなど。自動で作る。仮想マシンで画面がちらつくときは、終了してから `"softwareRendering": true` にすると GPU を使わずに描く。`"perfLog": true` にすると、打ってから画面に出るまでの時間と、ページを移るとき・起動のときの時間を exe の隣の `perf.log` に書く（遅さの原因を探すため） |
+| `app.json` | ウィンドウの位置、仕切りの位置、前回開いていたファイル、ランチャーの登録、AI の欄の「画面」で撮る画面（`captureWindow`）と Mac の受け口のフォルダ（`captureFolder`。空なら `\\Mac\Home\Library\Application Support\TsuzuriCapture`）、カレンダーの予定の保存先（`scheduleFile`）と週の高さ（全部の週は `calendarRowHeight`、広げた週は `calendarWeekHeights`）、開いていた画面（タブ）・AI の会話のタブなど。自動で作る。仮想マシンで画面がちらつくときは、終了してから `"softwareRendering": true` にすると GPU を使わずに描く。`"perfLog": true` にすると、打ってから画面に出るまでの時間と、ページを移るとき・起動のときの時間を exe の隣の `perf.log` に書く（遅さの原因を探すため） |
 | `wordpress.json` | WordPress の接続先とアプリケーションパスワード。WordPress を使うときだけ自分で書く |
 | `google.json` | Google カレンダーへ送るときの OAuth クライアントの ID と秘密。使うときだけ自分で書く |
 | `google-token.dat` | Google のログインの更新用の鍵（DPAPI で暗号）。初めて送ったときに作る |
@@ -331,13 +334,14 @@ Tsuzuri/
 ├ Export/                Word への書き出し
 ├ WordPress/             WordPress の REST API、HTML → Markdown の変換、送る HTML（WordPressHtml）
 ├ Sync/                  Google カレンダーへ送る（ログイン・カレンダーの API・送る形）
+├ Capture/               AI の欄の「画面」で、Mac の受け口に画面の一覧と撮るのを頼む（共有フォルダのファイルで）
 ├ Mail/                  自前のメーラー（IMAP でつなぐ・手元に貯める・画面とのやり取り・AI の頼みに答える（mail.ps1）。MailKit）
 ├ Ai/                    AI に読ませる図の書き方（drawing-format.md）と、AI が使う台本（SSH の askpass・ネットワーク機器への入り方・共通ターミナル・Excel を読み書きする）
 ├ Terminal/              AI の欄の端末の画面（xterm.js）
 └ ConPty/                AI の欄の端末で使う ConPTY（conpty.dll・OpenConsole.exe）
 TableEditor/             表エディタ（WPF。本体から DLL として読み込む）
 DrawingEditor/           図エディタ（WPF。本体から DLL として読み込む）
-tools/                   Mac でのコンパイル確認、WordPress の変換の確かめ（wp-check）、部分解析の確かめ（parse-fuzz）、アウトラインの操作の確かめ（struct-fuzz）、崩れた文書での読み書きの確かめ（page-fuzz）、AI に渡さない場所の確かめ（ai-guard）、カレンダーの予定の保存先と Google へ送る形の確かめ（schedule-file・schedule-fuzz）、テキストファイルの読み書きの確かめ（text-file）、自前のメーラーの確かめ（mail-check。偽の IMAP・SMTP のサーバー）、検索の置換の確かめ（replace-fuzz）、Excel の読み書きの excel.ps1 の確かめ（excel-client-test）と台本の書き方の確かめ（excel-guard-test）、コミット前のフック、アイコンの生成
+tools/                   Mac でのコンパイル確認、WordPress の変換の確かめ（wp-check）、部分解析の確かめ（parse-fuzz）、アウトラインの操作の確かめ（struct-fuzz）、崩れた文書での読み書きの確かめ（page-fuzz）、AI に渡さない場所の確かめ（ai-guard）、カレンダーの予定の保存先と Google へ送る形の確かめ（schedule-file・schedule-fuzz）、テキストファイルの読み書きの確かめ（text-file）、自前のメーラーの確かめ（mail-check。偽の IMAP・SMTP のサーバー）、検索の置換の確かめ（replace-fuzz）、AI の欄の「画面」の Mac の受け口（mac-capture。Swift）とその確かめ（capture-check）、Excel の読み書きの excel.ps1 の確かめ（excel-client-test）と台本の書き方の確かめ（excel-guard-test）、コミット前のフック、アイコンの生成
 sample/                  動作確認用の文書
 ```
 

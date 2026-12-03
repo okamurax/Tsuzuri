@@ -132,6 +132,30 @@ namespace Tsuzuri.Views
         public event Action<string, string> FolderToggled;
         /// <summary>メールを押した（UseSelection は Ctrl を押しながら＝選びに足す・外す。Validity はその行を出したときの UIDVALIDITY）。</summary>
         public event Action<MailRequest> MailClicked;
+        /// <summary>一覧のメールをダブルクリックした（2026-12-03。大きく見る画面を出す。下書きなら書く画面）。</summary>
+        public event Action<MailRequest> MailOpened;
+
+        /// <summary>前に押したメールの行と時刻（ダブルクリックを見分ける）。</summary>
+        private string _lastDownKey;
+        private int _lastDownTick;
+
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        private static extern uint GetDoubleClickTime();
+
+        private static int DoubleClickTime
+        {
+            get
+            {
+                try
+                {
+                    return (int)GetDoubleClickTime();
+                }
+                catch (Exception)
+                {
+                    return 500;
+                }
+            }
+        }
         /// <summary>メールへの頼み。</summary>
         public event Action<MailRequest> MailCommand;
         /// <summary>添付を開く・保存する（添付の番号・開くか）。</summary>
@@ -978,7 +1002,7 @@ namespace Tsuzuri.Views
                 Background = chosen ? Brush("SelectionFill") : open ? Brush("CenterHover") : Brushes.Transparent,
                 Cursor = Cursors.Hand,
                 ToolTip = (item.Subject ?? string.Empty) + "\n" + (item.From ?? string.Empty) + "\n" + (item.Date ?? string.Empty)
-                          + "\n押すと右に本文を出す（未読ならサーバーでも既読にする）。Ctrl を押しながらで選びに足す・外す。Shift を押しながらで範囲を選ぶ。↑↓で前後のメール、Delete で削除。右クリックで返信・移動・削除など。フォルダへドラッグすると移す",
+                          + "\n押すと右に本文を出す（未読ならサーバーでも既読にする）。ダブルクリックで大きく見る（下書きなら書く画面で開く）。Ctrl を押しながらで選びに足す・外す。Shift を押しながらで範囲を選ぶ。↑↓で前後のメール、Delete で削除。右クリックで返信・移動・削除など。フォルダへドラッグすると移す",
             };
             var line = new Border { Child = row, BorderBrush = Brush("BorderBrushSoft"), BorderThickness = new Thickness(0, 0, 0, 1) };
             row.MouseEnter += delegate { if (!chosen) row.Background = Brush("HoverFill"); };
@@ -987,6 +1011,20 @@ namespace Tsuzuri.Views
             {
                 e.Handled = true;
                 _mailScroll.Focus();
+                // ダブルクリックで、メールを大きく見る画面を出す（2026-12-03。利用者の希望）。1回目の押しで本文を読んで一覧を作り直すと、2回目は別の行の部品に来るので、
+                // ClickCount だけに頼らず、同じメールの行を Windows のダブルクリックの間に2度押したかも自分で見る
+                var now = Environment.TickCount;
+                var twice = e.ClickCount == 2 || (_lastDownKey == key && unchecked(now - _lastDownTick) >= 0 && unchecked(now - _lastDownTick) <= DoubleClickTime);
+                _lastDownKey = key;
+                _lastDownTick = now;
+                if (twice && Keyboard.Modifiers == ModifierKeys.None)
+                {
+                    _lastDownKey = null;
+                    _pressedKey = null;
+                    var opened = MailOpened;
+                    if (opened != null) opened(new MailRequest { Account = account, Folder = folder, Uid = item.Uid, Validity = item.UidValidity });
+                    return;
+                }
                 _pressedKey = e.ClickCount > 1 ? null : key;
                 _pressedAt = e.GetPosition(row);
             };

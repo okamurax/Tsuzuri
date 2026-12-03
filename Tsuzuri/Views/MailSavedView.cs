@@ -9,7 +9,7 @@ using Tsuzuri.Mail;
 namespace Tsuzuri.Views
 {
     /// <summary>
-    /// カレンダーに登録したメールの写しを見る画面（2026-11-29。SPEC 22・23章。利用者の判断）。メールを書く画面と同じ場所（アウトラインと本文を覆う）に、同じ形で出す。
+    /// カレンダーに登録したメールの写しを見る画面（2026-11-29。SPEC 22・23章。利用者の判断）。メールを書く画面と同じ場所（本文の場所を覆う。2026-12-03 からアウトラインは覆わない）に、同じ形で出す。メーラーの一覧でダブルクリックしたメールを大きく見るときも、この画面を使う（2026-12-03。題を替え、「カレンダーから外す」を出さない）。
     /// 見ているのはサーバーのメールではなく、登録したときに保存した写し（.eml）。上に件名・差出人・宛先・CC・日時・添付（保存）、真ん中に本文（HTML のメールは HTML で）、
     /// 上の段に「返信」「全員に返信」「転送」（読む欄と同じ形のボタン）と、題の右に「閉じる」。返信・転送は写しから書く画面を開く（送るのはサーバーに頼らないので、写しからでもできる）。
     /// </summary>
@@ -31,7 +31,10 @@ namespace Tsuzuri.Views
         /// <summary>「カレンダーから外す」を押した。</summary>
         public event Action RemoveRequested;
 
-        public MailSavedView(MimeMessage message, string path)
+        /// <param name="path">カレンダーの写しのファイル（メーラーのメールを大きく見るときは null）。</param>
+        /// <param name="heading">上の段の題（null ならカレンダーの写しの題）。</param>
+        /// <param name="removable">「カレンダーから外す」を出すか（カレンダーの写しだけ）。</param>
+        public MailSavedView(MimeMessage message, string path, string heading = null, bool removable = true)
         {
             Message = message;
             FilePath = path;
@@ -40,6 +43,14 @@ namespace Tsuzuri.Views
             // キーボードを受けられるようにする（中のボタンは Focusable でないので、受けないと、下に隠れた文書のエディタにキーボードが残った。2026-11-29 のレビュー）
             Focusable = true;
             FocusVisualStyle = null;
+            // Esc で閉じる（2026-12-03）
+            PreviewKeyDown += (sender, e) =>
+            {
+                if (e.Key != System.Windows.Input.Key.Escape || System.Windows.Input.Keyboard.Modifiers != System.Windows.Input.ModifierKeys.None) return;
+                e.Handled = true;
+                var handler = CloseRequested;
+                if (handler != null) handler();
+            };
 
             // 上の段: 題と、右に「閉じる」
             var title = new DockPanel { LastChildFill = true };
@@ -50,7 +61,7 @@ namespace Tsuzuri.Views
             title.Children.Add(close);
             title.Children.Add(new TextBlock
             {
-                Text = "カレンダーに登録したメール（登録したときの写し。サーバーのメールではない）",
+                Text = heading ?? "カレンダーに登録したメール（登録したときの写し。サーバーのメールではない）",
                 FontSize = 13,
                 FontWeight = FontWeights.SemiBold,
                 Foreground = DarkUi.Res("SidebarTextActive"),
@@ -79,7 +90,7 @@ namespace Tsuzuri.Views
             // カレンダーから外す（2026-11-29。利用者の指摘。帯を2度押すとこの画面が出るので、ほかの予定の欄の「削除」に当たる入口が無かった）
             var remove = MailListView.ActionButton("\uE74D", "カレンダーから外す", () => { var handler = RemoveRequested; if (handler != null) handler(); });
             remove.ToolTip = "この予定をカレンダーから消して、カレンダーに戻る（Ctrl+Z で戻せる。写しのファイルは残す）";
-            buttons.Children.Add(remove);
+            if (removable) buttons.Children.Add(remove);
             DockPanel.SetDock(buttons, Dock.Left);
             actions.Children.Add(buttons);
             actions.Children.Add(_status);

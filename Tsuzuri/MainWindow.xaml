@@ -218,9 +218,10 @@
                     Focusable="False"
                     Background="{StaticResource SidebarBackground}" />
 
-            <!-- メールを書く画面（2026-11-29。SPEC 23章。MainWindow.MailCompose.cs）。図エディタと同じくアウトラインと本文をまとめて覆い、メーラー・左下のつまみの上に重ねる。
-                 書く画面から出した図エディタは、この上に重ねる（そのときだけ DrawingHost の ZIndex を上げる） -->
-            <Border x:Name="MailComposeHost" Grid.Column="0" Grid.ColumnSpan="3" Visibility="Collapsed" Panel.ZIndex="6"
+            <!-- メールを書く画面（2026-11-29。SPEC 23章。MainWindow.MailCompose.cs）と、メールを見る画面（カレンダーの写し・メーラーでダブルクリックしたメール。MainWindow.ScheduleMail.cs）。
+                 本文の場所（メーラー・カレンダーと同じ列）を覆い、メーラー・左下のつまみの上に重ねる（2026-12-03。利用者の判断: つまみで出すものと同じく、左のアウトラインは覆わない。前はアウトラインも覆っていた）。
+                 書く画面から出した図エディタは、この上に重ねる（そのときだけ DrawingHost の ZIndex を上げる。図エディタはアウトラインも覆う） -->
+            <Border x:Name="MailComposeHost" Grid.Column="2" Visibility="Collapsed" Panel.ZIndex="6"
                     KeyboardNavigation.TabNavigation="Cycle" KeyboardNavigation.ControlTabNavigation="Cycle"
                     Focusable="False"
                     Background="{StaticResource PageBackground}" />

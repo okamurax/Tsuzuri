@@ -572,7 +572,8 @@ namespace Tsuzuri
 
             // カレンダー・ランチャー・COM のエクスプローラを出している間は、下の本文を動かすだけで、キーボードは上の画面に戻す（覆われて見えない本文に打ち込まないため。2026-11-24。
             // ランチャーが外を押しても閉じなくなったので）
-            if (CalendarOnTop) _calendar.Focus();
+            if (MailOverlayOpen) FocusMailOverlay();   // メールを書く画面・見る画面（2026-12-03 からアウトラインは覆わない）も同じく、キーボードを上の画面に戻す
+            else if (CalendarOnTop) _calendar.Focus();
             else if (_launcher != null) Keyboard.Focus(LauncherHost);
             else if (ComExplorerOpen) Keyboard.Focus(ComHost);   // COM のエクスプローラも同じ（2026-11-27）
             else if (MailOpen) Keyboard.Focus(MailHost);   // メーラーも同じ（2026-11-29）
@@ -586,6 +587,17 @@ namespace Tsuzuri
         /// </summary>
         private void OutlineItem_DoubleClick(object sender, MouseButtonEventArgs e)
         {
+            // メールを書く画面・見る画面を出している間は閉じない（下のメーラーも閉じない）。キーボードは上の画面に戻す（2026-12-03 のレビュー。前は覆われた本文に移った）
+            if (MailOverlayOpen)
+            {
+                // 三角の押し・親の項目に来た押しは、ふだんどおり（開け閉めを止めない）
+                if (e.ClickCount == 2 && !IsExpanderClick(e.OriginalSource as DependencyObject) && NearestTreeViewItem(e.OriginalSource as DependencyObject) == sender)
+                {
+                    e.Handled = true;
+                    FocusMailOverlay();
+                }
+                return;
+            }
             if ((_calendar == null && _launcher == null && !ComExplorerOpen && !MailOpen) || e.ClickCount != 2) return;
             if (IsExpanderClick(e.OriginalSource as DependencyObject)) return;
 

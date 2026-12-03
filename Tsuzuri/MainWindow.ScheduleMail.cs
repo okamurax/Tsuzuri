@@ -15,8 +15,10 @@ namespace Tsuzuri
     // MainWindow の一部: メールをカレンダーに登録する・登録したメールの写しを見る（2026-11-29。SPEC 22・23章。利用者の判断）。
     // ・メーラーの読む欄の「カレンダーに登録」で日を選ぶと、そのメールの写し（.eml）を予定のファイルの添付フォルダの mail\ に保存し、その日の予定を足す（<!-- mail: mail/… -->）。
     //   サーバーのメールとは結ばない（一方通行。サーバーで消えても動いても、写しを開く）。
-    // ・カレンダーでその帯を2度押すと、写しを見る画面を、メールを書く画面と同じ場所（アウトラインと本文を覆う）に出す。返信・転送はそこから書く画面を開く。
+    // ・カレンダーでその帯を2度押すと、写しを見る画面を、メールを書く画面と同じ場所（本文の場所を覆う。2026-12-03 からアウトラインは覆わない）に出す。返信・転送はそこから書く画面を開く。
     //   出すときはカレンダーを閉じ、写しを見る画面を「閉じる」とカレンダーに戻る。
+    // ・メーラーの一覧でメールをダブルクリックしても、同じ画面でそのメールを大きく見る（2026-12-03。利用者の希望。SavedMailSession.Server。写しではなくサーバーのメール）。
+    //   返信・転送は一覧の右クリックと同じ（返信済みの印も付く）。「閉じる」・Esc でメーラーに戻る。
     public partial class MainWindow
     {
         private sealed class SavedMailSession
@@ -28,6 +30,8 @@ namespace Tsuzuri
             public ScheduleItem Item;
             /// <summary>そのメールのメーラーのアカウントの名前（登録したとき。無ければ null）。AI に渡すかを決める。</summary>
             public string Account;
+            /// <summary>メーラーの一覧でダブルクリックしたメールを大きく見ている（写しではない）なら、そのメール（アカウント・フォルダ・UID・UIDVALIDITY）。カレンダーの写しなら null。</summary>
+            public MailRequest Server;
         }
 
         private SavedMailSession _savedMail;
@@ -39,17 +43,17 @@ namespace Tsuzuri
         private bool MailOverlayRefuses()
         {
             if (!MailOverlayOpen) return false;
-            Status((_compose != null ? "メールを書く画面" : "メールの写しを見る画面") + "を出している間は、文書の操作はできません。閉じてからしてください");
+            Status((_compose != null ? "メールを書く画面" : _savedMail != null && _savedMail.Server != null ? "メールを大きく見る画面" : "メールの写しを見る画面") + "を出している間は、文書の操作はできません。閉じてからしてください");
             return true;
         }
 
-        /// <summary>カレンダーに登録したメールの写しを見る画面を出しているか。</summary>
+        /// <summary>カレンダーに登録したメールの写しを見る画面か、メーラーのメールを大きく見る画面（_savedMail.Server が null でない）を出しているか。</summary>
         private bool SavedMailOpen
         {
             get { return _savedMail != null; }
         }
 
-        /// <summary>メールを書く画面か、写しを見る画面を出しているか（どちらもアウトラインと本文を覆い、ほかのものを出さない）。</summary>
+        /// <summary>メールを書く画面か、写しを見る画面・大きく見る画面を出しているか（どれも本文の場所を覆い、ほかのものを出さない）。</summary>
         private bool MailOverlayOpen
         {
             get { return _compose != null || _savedMail != null; }
@@ -243,6 +247,54 @@ namespace Tsuzuri
                 Keyboard.Focus(view);
                 if (!view.IsKeyboardFocusWithin) Keyboard.ClearFocus();   // 移せなくても、下の文書には残さない
             }), DispatcherPriority.Loaded);
+        }
+
+        /// <summary>メーラーの一覧でダブルクリックしたメールを、本文の場所に大きく出す（2026-12-03。MailLink.LargeRequested）。</summary>
+        private void OpenLargeMail(MailRequest request, MimeMessage message, string heading)
+        {
+            if (DrawingBusy()) return;
+            if (_compose != null)
+            {
+                Status("メールを書いている間は出せません。送るか「閉じる」で書く画面を閉じてから出してください");
+                return;
+            }
+            if (_savedMail != null) EndSavedMail(_savedMail, false);
+            if (!MailOpen) return;   // 読んでいる間にメーラーを閉じた
+
+            var view = new MailSavedView(message, null, heading, false);
+            var session = new SavedMailSession { View = view, Account = request.Account, Server = request };
+            view.CloseRequested += delegate { EndSavedMail(session, false); };
+            view.ReplyRequested += all =>
+            {
+                EndSavedMail(session, false);
+                if (Mail != null) Mail.Act(request, all ? "replyAll" : "reply");
+            };
+            view.ForwardRequested += delegate
+            {
+                EndSavedMail(session, false);
+                if (Mail != null) Mail.Act(request, "forward");
+            };
+            _savedMail = session;
+            HideMailUnderOverlay(true);
+            MailComposeHost.Child = view;
+            MailComposeHost.Visibility = Visibility.Visible;
+            PaintSideTabs();
+            Dispatcher.BeginInvoke(new Action(delegate
+            {
+                if (_savedMail != session) return;
+                Keyboard.Focus(view);
+            }), DispatcherPriority.Loaded);
+        }
+
+        /// <summary>アウトラインを押したあとなどに、キーボードをメールを書く画面・見る画面へ戻す（2026-12-03。アウトラインを覆わなくなったので、押すとアウトラインに移る）。</summary>
+        private void FocusMailOverlay()
+        {
+            if (_compose != null)
+            {
+                if (_compose.View.IsKeyboardFocusWithin) return;
+                _compose.Editor.TextArea.Focus();
+            }
+            else if (_savedMail != null) Keyboard.Focus(_savedMail.View);
         }
 
         /// <summary>写しを見る画面を閉じる。backToCalendar なら、出す前にカレンダーを出していればカレンダーに戻る。</summary>

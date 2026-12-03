@@ -95,8 +95,9 @@ namespace Tsuzuri
         {
             if (Mail != null) return;
             Mail = new Tsuzuri.Mail.MailLink(() => this);
-            Mail.ComposeHost = ShowCompose;   // 書く画面は、アウトラインと本文を覆って出す（MainWindow.MailCompose.cs）
+            Mail.ComposeHost = ShowCompose;   // 書く画面は、本文の場所を覆って出す（MainWindow.MailCompose.cs。2026-12-03 からアウトラインは覆わない）
             Mail.CalendarRequested += RegisterMailOnCalendar;   // 読む欄の「カレンダーに登録」（MainWindow.ScheduleMail.cs）
+            Mail.LargeRequested += OpenLargeMail;   // 一覧のメールをダブルクリック: 本文の場所に大きく見る（MainWindow.ScheduleMail.cs。2026-12-03）
             // 列の幅は app.json に覚え、次に出したとき・次の起動で戻す（2026-11-29。全部の画面で共有）
             Mail.View.SetColumns(_settings.MailFolderWidth, _settings.MailListWidth);
             Mail.View.ColumnsChanged += (folder, list) =>

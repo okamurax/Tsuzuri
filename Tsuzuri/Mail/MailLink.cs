@@ -51,12 +51,15 @@ namespace Tsuzuri.Mail
         private const int CheckMinutes = 5;
 
         /// <summary>
-        /// 書く画面を出す（2026-11-29。MainWindow がアウトラインと本文を覆って出す。MainWindow.MailCompose.cs）。出せなければ null（MainWindow が知らせる）。
+        /// 書く画面を出す（2026-11-29。MainWindow が本文の場所を覆って出す（2026-12-03 からアウトラインは覆わない）。MainWindow.MailCompose.cs）。出せなければ null（MainWindow が知らせる）。
         /// </summary>
         public Func<List<MailAccount>, MailDraft, MailComposeView> ComposeHost;
 
         /// <summary>読む欄の「カレンダーに登録」で日を選んだ（2026-11-29。アカウントの名前・メール・日。MainWindow が写しを保存して予定に入れる）。</summary>
         public event Action<string, MimeMessage, DateTime> CalendarRequested;
+
+        /// <summary>一覧のメールをダブルクリックした: 大きく見る画面を出す（2026-12-03。メール・題。MainWindow.ScheduleMail.cs が本文の場所に出す）。</summary>
+        public event Action<MailRequest, MimeMessage, string> LargeRequested;
 
         public MailLink(Func<Window> owner)
         {
@@ -71,6 +74,7 @@ namespace Tsuzuri.Mail
             };
             View.FolderToggled += SelectFolder;
             View.MailClicked += ClickMail;
+            View.MailOpened += OpenLarge;
             View.MailCommand += Command;
             View.AttachmentRequested += Attachment;
             View.MoreRequested += (account, folder) =>
@@ -553,6 +557,47 @@ namespace Tsuzuri.Mail
             _selected.Clear();
             _selected[key] = request.Validity;
             OpenMail(account, folder, uid, request.Validity);
+        }
+
+        /// <summary>
+        /// 一覧のメールをダブルクリックした（2026-12-03。利用者の希望）: 本文の場所に大きく見る画面を出す。下書きなら、書く画面で開く（右クリックの「編集する」と同じ）。
+        /// 1回目の押しで、もう選んで読む欄に出している（読んだ本文があれば使い回す）。
+        /// </summary>
+        private void OpenLarge(MailRequest request)
+        {
+            var account = Account(request.Account);
+            if (account == null) return;
+            if (request.Validity == 0)
+            {
+                View.Notice("このメールの番号が分かりません。フォルダを押して読み直してから、もう一度してください");
+                return;
+            }
+            var info = FolderInfo(request.Account, request.Folder);
+            if (info != null && info.Role == "drafts")
+            {
+                Command(new MailRequest { Command = "edit", Account = request.Account, Folder = request.Folder, Uid = request.Uid, Validity = request.Validity });
+                return;
+            }
+            // 選んでいるのは、大きく見るメールだけにする（1回目の押しで Ctrl・Shift を押していても。AI に渡す「選んだメール」と食い違わないように。2026-12-03 のレビュー）
+            var key = MailListView.Key(request.Account, request.Folder, request.Uid);
+            if (_selected.Count != 1 || !_selected.ContainsKey(key))
+            {
+                _selected.Clear();
+                _selected[key] = request.Validity;
+                Render();
+            }
+            var heading = "メール（" + request.Account + " · " + (info != null ? info.Name : request.Folder) + "）";
+            WithMessage(account, request.Folder, request.Uid, request.Validity, message =>
+            {
+                var handler = LargeRequested;
+                if (handler != null) handler(request, message, heading);
+            });
+        }
+
+        /// <summary>大きく見る画面の「返信」などを、一覧の右クリックと同じく行う（"reply"・"replyAll"・"forward"）。</summary>
+        public void Act(MailRequest request, string command)
+        {
+            Command(new MailRequest { Command = command, Account = request.Account, Folder = request.Folder, Uid = request.Uid, Validity = request.Validity });
         }
 
         private void OpenMail(string account, string folder, uint uid, uint validity)

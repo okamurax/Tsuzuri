@@ -14,7 +14,7 @@ using Tsuzuri.Views;
 namespace Tsuzuri
 {
     // MainWindow の一部: メールを書く画面（2026-11-29。SPEC 23章。利用者の判断。前は別の窓）。
-    // 図エディタと同じく、アウトラインと本文をまとめて覆って出す（MailComposeHost）。右の AI の欄は見えたまま使える。
+    // 本文の場所を覆って出す（MailComposeHost。2026-12-03 からアウトラインは覆わない。前は図エディタと同じくアウトラインも覆っていた）。右の AI の欄は見えたまま使える。
     // 本文は文書と同じエディタ（MarkdownView）で書く。そのために、書くたびに手元に作業用のフォルダを作り、その中の mail.md と添付フォルダ（.mail.md）を開く:
     //   %LOCALAPPDATA%\Tsuzuri\mail-compose\<日時>-<印>\mail.md
     // 画像の貼り付け・ファイルの取り込み・図（ツールバーの「図を追加」・下の帯の「図を足す」）は、文書と同じくその添付フォルダに置く。送るときに MailMarkdown が HTML にして埋め込む。
@@ -63,7 +63,7 @@ namespace Tsuzuri
             }
             if (_savedMail != null)
             {
-                Status("カレンダーに登録したメールの写しを見ている間は出せません。「閉じる」で閉じてから出してください");
+                Status((_savedMail.Server != null ? "メールを大きく見ている間" : "カレンダーに登録したメールの写しを見ている間") + "は出せません。「閉じる」で閉じてから出してください");
                 return true;
             }
             return false;

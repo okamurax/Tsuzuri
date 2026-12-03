@@ -61,6 +61,6 @@ cat > "$plist" <<PLIST
 PLIST
 launchctl bootstrap "$domain" "$plist"
 
-echo "入れました（$app）。"
+echo "入れました（${app}）。"
 echo "初めて撮るときに「画面収録」の許可を求められます。出なければ、システム設定 → プライバシーとセキュリティ → 画面収録 で TsuzuriCapture を許可してください。"
 echo "Windows からは \\\\Mac\\Home\\Library\\Application Support\\TsuzuriCapture に見えます（違う場所なら app.json の captureFolder に書く）。"

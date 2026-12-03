@@ -18,7 +18,7 @@ namespace Tsuzuri
 
         private MailAi _mailAi;
 
-        /// <summary>mail.ps1 の頼みに答える（パイプのスレッドから。画面のスレッドは使わない。設定は頼みのたびに mail.json から読む）。</summary>
+        /// <summary>mail.ps1 の頼みに答える（パイプのスレッドから。画面のスレッドは、書いているメールを読む・直すときだけ使う。設定は頼みのたびに mail.json から読む）。</summary>
         private string ServeMail(string request)
         {
             var ai = _mailAi;
@@ -31,9 +31,48 @@ namespace Tsuzuri
                     var accounts = MailSettings.Load(out store, out missing, out problem);
                     return new MailAiSetup { Accounts = accounts, Store = store, Password = MailSettings.Password, Problem = problem };
                 }, OutlookBridge.IsRunnable, UnpackForMail);
+                // 書いているメールを読む・直す（2026-12-03。mail.ps1 -Compose・-ComposeSet。この画面の書く画面だけ）
+                // 画面のスレッドを待つのは 20 秒まで（その間に始まらなければ何もしない。台本が「答えが無い」で終わったあとに、遅れて直さないように。2026-12-03 のレビュー）。
+                ai.ComposeRead = () =>
+                {
+                    // 書く画面が無ければ null。時間内に始まらなければ NoAnswer（null と見分けるため、無いときは false を返させる）
+                    var result = Dispatcher.Invoke(new Func<object>(() => _compose != null ? (object)_compose.View.Snapshot() : false), TimeSpan.FromSeconds(20));
+                    return result == null ? ComposeSnapshot.NoAnswer : result as ComposeSnapshot;
+                };
+                ai.ComposeApply = edit =>
+                {
+                    // 直せたら空の字（時間内に始まらなかった null と見分ける）
+                    var result = Dispatcher.Invoke(new Func<string>(() => ApplyComposeEdit(edit) ?? string.Empty), TimeSpan.FromSeconds(20)) as string;
+                    return result == null ? ComposeApplyTimedOut : result.Length == 0 ? null : result;
+                };
                 _mailAi = ai;
             }
             return ai.Serve(request);
+        }
+
+        /// <summary>直す頼みに、画面のスレッドが時間内に応えなかった（何もしていない）。</summary>
+        private const string ComposeApplyTimedOut = "画面が応えなかった（20 秒）";
+
+        /// <summary>AI が書いているメールを直す（画面のスレッドで。直せたら null、直せなければわけ）。本文は1回の書き換えにするので、Ctrl+Z 1回で戻る。</summary>
+        private string ApplyComposeEdit(ComposeEdit edit)
+        {
+            var session = _compose;
+            if (session == null) return "書く画面を閉じていた";
+            if (session.View.IsBusy) return "書く画面は送っている（か保存している）途中";
+            if (session.View.AccountName != edit.Account) return "差出人のアカウントが替わっていた（もう一度 -Compose で読んでから）";
+            if (!string.Equals(session.View.Snapshot().Version, edit.Version, StringComparison.OrdinalIgnoreCase)) return "-Compose で読んだあとに、書く画面の中身が変わっている（もう一度 -Compose で読み直してから）";
+            // 図エディタを書く画面の上に重ねている間は、本文を替えない（保存した図のリンクを、カーソルの位置に入れるため。本文を全部替えるとカーソルがずれる。2026-12-03 のレビュー）
+            if (_drawing != null && edit.Body != null) return "図エディタを書く画面の上に重ねているので、本文は直せない（利用者が図を保存するか閉じてから）";
+            session.View.SetFields(edit.To, edit.Cc, edit.Bcc, edit.Subject);
+            if (edit.Body != null)
+            {
+                var document = session.Editor.Document;
+                var body = edit.Body.Replace("\r\n", "\n");
+                if (document.Text.Contains("\r\n")) body = body.Replace("\n", "\r\n");
+                if (document.Text != body) document.Replace(0, document.TextLength, body);
+            }
+            session.View.Note("AI が" + string.Join("・", edit.Fields()) + "を直しました（送ってはいません。見直してから送ってください。Ctrl+Z で戻せます）");
+            return null;
         }
 
         /// <summary>メールの添付の ZIP を展開して、結果に書く文を返す（Outlook の添付と同じ決まり。ZipUnpacker）。</summary>
@@ -65,12 +104,22 @@ namespace Tsuzuri
             var allowed = accounts != null ? new HashSet<string>(accounts.Where(account => account.Ai).Select(account => account.Name), StringComparer.Ordinal) : new HashSet<string>(StringComparer.Ordinal);
             if (allowed.Count == 0)
             {
-                text.Append("Tsuzuri のメーラー: AI に渡すアカウントは無い（どのアカウントのメールも渡していない。扱うには、利用者が Tsuzuri のメーラーの「設定」でアカウントごとに「AI に渡す」を入れる）\n");
+                text.Append("Tsuzuri のメーラー: AI に渡すアカウントは無い（どのアカウントのメールも渡していない。扱うには、利用者が Tsuzuri のメーラーの「設定」でアカウントごとに「AI に渡す」を入れる）");
+                if (ComposeOpen) text.Append("。メールを書く画面を出している（書いているメールは読めない・直せない）");
+                text.Append('\n');
                 return;
             }
 
             text.Append("Tsuzuri のメーラー: AI に渡すアカウントは ").Append(string.Join("・", allowed.Select(name => "「" + name + "」"))).Append("。");
-            if (ComposeOpen) text.Append("メールを書く画面を出している（メールの宛先・件名・メールの本文は AI に渡していない）。");
+            if (ComposeOpen)
+            {
+                // 書いているメール（2026-12-03）: 差出人が AI に渡すアカウントなら、mail.ps1 で読める・直せる。中身はここに書かない
+                // 条件は MailAi.Composing と同じ（差出人と、返信・転送・下書きの元のアカウントの両方が AI に渡すもの）
+                var snapshot = _compose.View.Snapshot();
+                text.Append(allowed.Contains(snapshot.Account) && (snapshot.Origin == null || allowed.Contains(snapshot.Origin))
+                    ? "メールを書く画面を出している（書いているメールの差出人はアカウント「" + snapshot.Account + "」。中身はここには書いていない。-Compose で読み、-ComposeSet で直せる）。"
+                    : "メールを書く画面を出している（差出人か、返信・転送・下書きの元のメールが AI に渡さないアカウントのものなので、書いているメールは読めない・直せない）。");
+            }
             if (_savedMail != null && _savedMail.Server != null)
                 text.Append(MailAccountForAi(_savedMail.Server.Account)
                     ? "メールを大きく見る画面を出している（どのメールかは「見えているもの」の段）。"
@@ -128,10 +177,11 @@ namespace Tsuzuri
             if (accounts == null || !accounts.Any(account => account.Ai)) return;
             if (tab == null || string.IsNullOrEmpty(tab.Name))
             {
-                text.Append("Tsuzuri のメーラーの作業ファイル: どの会話からの頼みか分からなかったので渡せていない（メーラーの下書きを作るのはやめ、利用者に伝える。探す・読むのはよい）\n");
+                text.Append("Tsuzuri のメーラーの作業ファイル: どの会話からの頼みか分からなかったので渡せていない（メーラーの下書きを作るのと、書いているメールを直すのはやめ、利用者に伝える。探す・読むのはよい）\n");
                 return;
             }
-            text.Append("Tsuzuri のメーラーの作業ファイル（この会話専用）: 下書きは「").Append(Path.Combine(AiFolder, "mail-draft-" + AiExcelFileSuffix(tab.Name) + ".txt")).Append("」\n");
+            text.Append("Tsuzuri のメーラーの作業ファイル（この会話専用）: 下書きは「").Append(Path.Combine(AiFolder, "mail-draft-" + AiExcelFileSuffix(tab.Name) + ".txt"))
+                .Append("」、書いているメールを直すのは「").Append(Path.Combine(AiFolder, "mail-compose-" + AiExcelFileSuffix(tab.Name) + ".txt")).Append("」\n");
         }
     }
 }

@@ -504,6 +504,60 @@ namespace Tsuzuri.Views
         public List<string> Paths { get { return _paths.ToList(); } }
         public List<MimeEntity> Entities { get { return _entities.ToList(); } }
 
+        /// <summary>
+        /// AI に渡す今の中身（2026-12-03。Mail/MailComposeAi.cs）。差出人のアカウントが AI に渡すものかは、MailAi が確かめる。
+        /// </summary>
+        public ComposeSnapshot Snapshot()
+        {
+            var snapshot = new ComposeSnapshot
+            {
+                Account = AccountName ?? string.Empty,
+                From = _account.SelectedItem as string ?? string.Empty,
+                To = _to.Text.Trim(),
+                Cc = _cc.Text.Trim(),
+                Bcc = _bcc.Text.Trim(),
+                Subject = _subject.Text.Trim(),
+                Body = _bodyText(),
+                Busy = _busy,
+                // 返信・転送・開いた下書きは、元のメールのアカウントの中身（引用・添付・初めの宛先）を引き継ぐ（2026-12-03 のレビュー）
+                Origin = Draft.Quote != null || Draft.Entities.Count > 0 || Draft.DraftFolder != null || Draft.InReplyTo != null ? Draft.Account : null,
+            };
+            for (var i = 0; i < _entities.Count; i++) snapshot.Attachments.Add(MailClient.AttachmentName(_entities[i], i));
+            foreach (var path in _paths) snapshot.Attachments.Add(Path.GetFileName(path));
+            if (Draft.Quote != null)
+            {
+                snapshot.QuoteHeading = Draft.Quote.Heading;
+                snapshot.QuoteText = Draft.Quote.Text;
+            }
+            return snapshot;
+        }
+
+        /// <summary>AI が宛先・CC・BCC・件名を直す（null の欄は変えない）。選んで置き換えるので、欄ごとに Ctrl+Z で戻せる。</summary>
+        public void SetFields(string to, string cc, string bcc, string subject)
+        {
+            CloseSuggest();
+            _suggestPicking = true;   // 宛先の候補を出さない
+            try
+            {
+                Replace(_to, to);
+                Replace(_cc, cc);
+                Replace(_bcc, bcc);
+                Replace(_subject, subject);
+            }
+            finally
+            {
+                _suggestPicking = false;
+            }
+        }
+
+        private static void Replace(TextBox box, string value)
+        {
+            if (value == null || box.Text == value) return;
+            box.SelectAll();
+            box.SelectedText = value;
+            box.Select(box.Text.Length, 0);
+        }
+
         /// <summary>書き始めてから何か変えたか（閉じるときに尋ねるか）。</summary>
         public bool IsChanged
         {

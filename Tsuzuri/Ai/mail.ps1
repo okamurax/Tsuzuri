@@ -16,7 +16,14 @@
 #       lines "To: ...", "Cc: ..." and "Subject: ..." first, an empty line, then the body.
 #   powershell -NoProfile -ExecutionPolicy Bypass -File mail.ps1 -Draft -ReplyTo "<ID>" [-Account "<name>"] -Folder "<folder>" [-All]
 #       saves a reply (-All: reply to all) to that mail as a draft, with the whole file as the text put above the quoted mail.
-#   -Account can be left out when only one account is passed to the AI.
+#   powershell -NoProfile -ExecutionPolicy Bypass -File mail.ps1 -Compose
+#       the mail being written in the compose screen of this window (sender account, To, Cc, Bcc, Subject, attachments, the quoted mail, the Markdown body).
+#       Only when the sender account is passed to the AI. The app writes it to a file and this prints its path.
+#   powershell -NoProfile -ExecutionPolicy Bypass -File mail.ps1 -ComposeSet
+#       changes the mail being written from mail-compose-<name>.txt next to this script (UTF-8; removed once applied, kept when nothing was changed):
+#       lines "To: ...", "Cc: ...", "Bcc: ..." and "Subject: ..." first (only the lines given are changed; an empty value clears it), then an empty line and
+#       the whole new body (no empty line: the body is kept). It does not send.
+#   -Account can be left out when only one account is passed to the AI (-Compose and -ComposeSet take no -Account).
 #
 # It goes through the pipe of the window (TSUZURI_AI_PIPE). Exit code 1 when it failed.
 # A wrong call (two modes, an unknown parameter, a missing -Folder or -Id, a bad date) fails before sending anything.
@@ -29,6 +36,8 @@ param(
     [switch]$Read,
     [switch]$Draft,
     [switch]$Attachment,
+    [switch]$Compose,
+    [switch]$ComposeSet,
     [string]$Account = '',
     [string]$Folder = '',
     [string]$Id = '',
@@ -53,9 +62,12 @@ function Fail([string]$message) { [Console]::Error.WriteLine($message); exit 1 }
 function B64([string]$value) { return [Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes($value)) }
 
 # check the arguments before touching any file: a wrong call fails here and sends nothing
-$modes = @($Folders, $Search, $Read, $Draft, $Attachment) | Where-Object { $_ }
-if (@($modes).Count -ne 1) { Fail 'give exactly one of -Folders, -Search, -Read, -Attachment and -Draft. Nothing was sent' }
+$modes = @($Folders, $Search, $Read, $Draft, $Attachment, $Compose, $ComposeSet) | Where-Object { $_ }
+if (@($modes).Count -ne 1) { Fail 'give exactly one of -Folders, -Search, -Read, -Attachment, -Draft, -Compose and -ComposeSet. Nothing was sent' }
 $given = $PSBoundParameters
+if (($Compose -or $ComposeSet) -and @($given.Keys | Where-Object { $_ -ne 'Compose' -and $_ -ne 'ComposeSet' }).Count -gt 0) {
+    Fail '-Compose and -ComposeSet take no other parameter (they work on the compose screen of this window). Nothing was sent'
+}
 if (-not $Search) {
     foreach ($name in 'Text', 'From', 'Subject', 'Since', 'Until', 'Limit', 'Local') { if ($given.ContainsKey($name)) { Fail ('-' + $name + ' is only for -Search. Nothing was sent') } }
 }
@@ -110,6 +122,17 @@ function Restore {
 }
 
 $content = $null
+if ($ComposeSet) {
+    if (-not $name) { Fail 'TSUZURI_AI_NAME is not set: open a new conversation tab in the AI pane (a conversation started before this feature needs a restart)' }
+    $File = Join-Path $work ('mail-compose-' + $name + '.txt')
+    if (-not (Test-Path -LiteralPath $File)) { Fail ('file not found: ' + $File + ' (write it first)') }
+    try {
+        $content = [System.IO.File]::ReadAllText($File, $utf8)
+    } catch {
+        Fail ('could not read ' + $File + ' as UTF-8: ' + $_.Exception.Message + '. Nothing was changed (the file is kept)')
+    }
+    if (-not $content.Trim()) { Fail ($File + ' is empty. Nothing was changed (the file is kept)') }
+}
 if ($Draft) {
     if (-not $name) { Fail 'TSUZURI_AI_NAME is not set: open a new conversation tab in the AI pane (a conversation started before this feature needs a restart)' }
     $File = Join-Path $work ('mail-draft-' + $name + '.txt')
@@ -153,6 +176,10 @@ try {
         $request = 'mail-read' + $tab + (B64 $Account) + $tab + (B64 $Folder) + $tab + (B64 $Id) + $tab + 'end'
     } elseif ($Attachment) {
         $request = 'mail-attachment' + $tab + (B64 $Account) + $tab + (B64 $Folder) + $tab + (B64 $Id) + $tab + (B64 ([string]$Index)) + $tab + 'end'
+    } elseif ($Compose) {
+        $request = 'mail-compose' + $tab + 'end'
+    } elseif ($ComposeSet) {
+        $request = 'mail-compose-set' + $tab + (B64 $content) + $tab + 'end'
     } else {
         $request = 'mail-draft' + $tab + (B64 $Account) + $tab + (B64 $Folder) + $tab + (B64 $ReplyTo) + $tab + (B64 $(if ($All) { '1' } else { '0' })) + $tab + (B64 $content) + $tab + 'end'
     }
@@ -182,6 +209,7 @@ if ($parts[0] -ne 'ok' -and $parts[0] -ne 'error') { Fail ('an answer from the e
 $message = if ($parts.Count -gt 1) { $parts[1] } else { '' }
 if ($parts[0] -eq 'ok') {
     if (-not $message) { Fail 'an answer from the editor without a message' }
+    if ($ComposeSet) { Remove-Item -LiteralPath $File -ErrorAction SilentlyContinue }
     [Console]::Out.WriteLine($message)
     exit 0
 }

@@ -137,6 +137,76 @@ public static class AiCheck
                                          && t == "a@example.invalid" && c == "b@example.invalid" && s == "x" && b == "line1\nline2", why);
         check("AI: Subject の無い下書きは断る", !MailAi.SplitDraft("To: a@example.invalid\n\nbody", out t, out c, out s, out b, out why));
 
+        // 書いているメール（2026-12-03。-Compose・-ComposeSet）
+        ComposeSnapshot composing = null;
+        ComposeEdit applied = null;
+        ai.ComposeRead = () => composing;
+        ai.ComposeApply = edit => { applied = edit; return null; };
+        var noCompose = ai.Serve(Request("mail-compose"));
+        check("AI: 書く画面を出していなければ読めない", noCompose.StartsWith("error\t", StringComparison.Ordinal) && noCompose.Contains("書く画面を出していない"), noCompose);
+        composing = new ComposeSnapshot { Account = "private", From = "other", To = "x@example.invalid", Subject = "secret", Body = "hidden body" };
+        var hiddenCompose = ai.Serve(Request("mail-compose"));
+        check("AI: AI に渡さないアカウントで書いているメールは読めない（名前も出さない）", hiddenCompose.StartsWith("error\t", StringComparison.Ordinal) && !hiddenCompose.Contains("private") && !hiddenCompose.Contains("hidden body"), hiddenCompose);
+        var hiddenSet = ai.Serve(Request("mail-compose-set", "Subject: x"));
+        check("AI: AI に渡さないアカウントで書いているメールは直せない", hiddenSet.StartsWith("error\t", StringComparison.Ordinal) && applied == null, hiddenSet);
+        composing = new ComposeSnapshot { Account = "work", From = "Me <me@example.invalid>", To = "client@example.invalid", Subject = "見積もり", Body = "お世話になっております。\n\n![図](.mail.md/a.png)\n", QuoteHeading = "2026年11月2日(月) 10:00 client <client@example.invalid>:", QuoteText = "2026年11月2日(月) 10:00 client <client@example.invalid>:\n> 元の本文" };
+        composing.Attachments.Add("見積.pdf");
+        var composeRead = ai.Serve(Request("mail-compose"));
+        var composeText = composeRead.StartsWith("ok\t", StringComparison.Ordinal) ? File.ReadAllText(FileOf(composeRead), Encoding.UTF8) : composeRead;
+        check("AI: 書いているメールを読む（宛先・件名・添付・引用・本文）", composeText.Contains("Version: " + composing.Version) && composeText.Contains("宛先: client@example.invalid") && composeText.Contains("件名: 見積もり") && composeText.Contains("見積.pdf") && composeText.Contains("> 元の本文")
+              && composeText.EndsWith("お世話になっております。\n\n![図](.mail.md/a.png)\n", StringComparison.Ordinal), composeText);
+        var set = ai.Serve(Request("mail-compose-set", "Version: " + composing.Version + "\r\nTo: a@example.invalid, B <b@example.invalid>\r\nSubject: 見積もりの件\r\n\r\n新しい本文\r\n"));
+        check("AI: 書いているメールを直す（書いた欄と本文だけ）", set.StartsWith("ok\t", StringComparison.Ordinal) && applied != null && applied.To == "a@example.invalid, B <b@example.invalid>" && applied.Subject == "見積もりの件"
+              && applied.Cc == null && applied.Bcc == null && applied.Body == "新しい本文\n" && applied.Account == "work", set);
+        applied = null;
+        ai.Serve(Request("mail-compose-set", "Version: " + composing.Version + "\nCc:\nSubject: only"));
+        check("AI: 空の行が無ければ本文は変えない・空の値は空にする", applied != null && applied.Body == null && applied.Cc == "" && applied.Subject == "only");
+        applied = null;
+        var badHeader = ai.Serve(Request("mail-compose-set", "From: x@example.invalid\n\nbody"));
+        check("AI: 差出人など知らない頭の行は断る（何も直さない）", badHeader.StartsWith("error\t", StringComparison.Ordinal) && applied == null, badHeader);
+        var badAddress = ai.Serve(Request("mail-compose-set", "To: not an address\n\nbody"));
+        check("AI: 読めないアドレスは断る（何も直さない）", badAddress.StartsWith("error\t", StringComparison.Ordinal) && applied == null, badAddress);
+        var twice = ai.Serve(Request("mail-compose-set", "Subject: a\nSubject: b"));
+        check("AI: 同じ頭の行が2つなら断る", twice.StartsWith("error\t", StringComparison.Ordinal) && applied == null, twice);
+        // 2026-12-03 のレビューで見つかった場面（直す前に NG を確かめた）
+        applied = null;
+        var version = composing.Version;
+        ai.Serve(Request("mail-compose-set", "Version: " + version + "\nSubject: keep body\n"));
+        check("AI: 頭の行だけのファイルの終わりの改行で、本文を消さない", applied != null && applied.Body == null && applied.Subject == "keep body", applied == null ? "null" : "body=" + (applied.Body == null ? "null" : "\"" + applied.Body + "\""));
+        applied = null;
+        ai.Serve(Request("mail-compose-set", "Version: " + version + "\r\nSubject: keep body\r\n\r\n\r\n"));
+        check("AI: 空の行のあとが空なら、本文は変えない", applied != null && applied.Body == null);
+        applied = null;
+        var noAt = ai.Serve(Request("mail-compose-set", "Version: " + version + "\nTo: foo\n"));
+        check("AI: @ の無いアドレスは断る（送るときと同じ）", noAt.StartsWith("error\t", StringComparison.Ordinal) && applied == null, noAt);
+        var staleSet = ai.Serve(Request("mail-compose-set", "Version: 0000\nSubject: x\n"));
+        check("AI: 読んだあとに書く画面が変わっていたら直さない", staleSet.StartsWith("error\t", StringComparison.Ordinal) && applied == null && staleSet.Contains("-Compose"), staleSet);
+        var noVersion = ai.Serve(Request("mail-compose-set", "Subject: x\n"));
+        check("AI: 読んだときの印の無いファイルは断る", noVersion.StartsWith("error\t", StringComparison.Ordinal) && applied == null, noVersion);
+        var inherited = new ComposeSnapshot { Account = "work", Origin = "private", From = "Me", To = "secret@example.invalid", Subject = "Re: 秘密", Body = "b", QuoteHeading = "h", QuoteText = "h\n> 渡さないアカウントの本文" };
+        applied = null;
+        var versionLine = composeText.Split('\n').First(line => line.StartsWith("Version:", StringComparison.Ordinal));
+        var copied = ai.Serve(Request("mail-compose-set", versionLine + "\nSubject: copied\n"));
+        check("AI: -Compose の Version の行を丸ごと写しても直せる", copied.StartsWith("ok\t", StringComparison.Ordinal) && applied != null && applied.Subject == "copied", copied + " / " + versionLine);
+        ai.ComposeRead = () => ComposeSnapshot.NoAnswer;
+        var slow = ai.Serve(Request("mail-compose"));
+        check("AI: 画面が応えなければ、書く画面が無いとは言わない", slow.StartsWith("error\t", StringComparison.Ordinal) && slow.Contains("応えなかった") && !slow.Contains("出していない"), slow);
+        ai.ComposeRead = () => composing;
+        var keep = composing;
+        composing = inherited;
+        var leak = ai.Serve(Request("mail-compose"));
+        check("AI: 渡さないアカウントのメールへの返信は、差出人を替えても読めない", leak.StartsWith("error\t", StringComparison.Ordinal) && !leak.Contains("private") && !leak.Contains("秘密"), leak);
+        composing = keep;
+
+        applied = null;
+        composing.Busy = true;
+        var busy = ai.Serve(Request("mail-compose-set", "Version: " + composing.Version + "\nSubject: x"));
+        check("AI: 送っている途中は直さない", busy.StartsWith("error\t", StringComparison.Ordinal) && applied == null, busy);
+        composing.Busy = false;
+        ai.ComposeApply = edit => "書く画面を閉じていた";
+        var gone = ai.Serve(Request("mail-compose-set", "Version: " + composing.Version + "\nSubject: x"));
+        check("AI: 直す前に閉じていたら、直していないと答える", gone.StartsWith("error\t", StringComparison.Ordinal) && gone.Contains("何もしていない"), gone);
+
         // AI に渡すアカウントが無ければ、何もしない
         var off = new MailAi(aiFolder, () => new MailAiSetup { Accounts = new List<MailAccount> { hidden }, Store = root, Password = account => "secret" }, name => false, null);
         var offAnswer = off.Serve(Request("mail-folders", ""));

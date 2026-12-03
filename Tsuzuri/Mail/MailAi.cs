@@ -30,7 +30,13 @@ namespace Tsuzuri.Mail
     public sealed class MailAi
     {
         /// <summary>結果のファイルの頭（DeleteOld で片付ける）。</summary>
-        private static readonly string[] ResultPrefixes = { "mail-folders-", "mail-search-", "mail-read-", "mail-attachment-" };
+        private static readonly string[] ResultPrefixes = { "mail-folders-", "mail-search-", "mail-read-", "mail-attachment-", "mail-compose-" };
+
+        /// <summary>書いているメールの今の中身（書く画面を出していなければ null）。MainWindow が画面のスレッドで取る（2026-12-03。MailComposeAi）。</summary>
+        public Func<ComposeSnapshot> ComposeRead;
+
+        /// <summary>書いているメールを直す（直せたら null、直せなければわけ）。MainWindow が画面のスレッドで直す。</summary>
+        public Func<ComposeEdit, string> ComposeApply;
 
         /// <summary>添付を保存する置き場所（AI のフォルダの下。頼みごとに別のフォルダ）。</summary>
         public const string AttachmentsFolder = "mail-attachments";
@@ -107,9 +113,64 @@ namespace Tsuzuri.Mail
                     return fields.Count == 4 ? ServeAttachment(setup, allowed, fields[0].Trim(), fields[1].Trim(), fields[2].Trim(), fields[3].Trim()) : Malformed();
                 case "mail-draft":
                     return fields.Count == 5 ? ServeDraft(setup, allowed, fields) : Malformed();
+                case "mail-compose":
+                    return fields.Count == 0 ? ServeComposeRead(allowed) : Malformed();
+                case "mail-compose-set":
+                    return fields.Count == 1 ? ServeComposeSet(allowed, fields[0]) : Malformed();
                 default:
                     return "error\t知らない頼み。何もしていない";
             }
+        }
+
+        /// <summary>書いているメールを、AI に渡してよいか（書く画面を出していて、差出人が AI に渡すアカウント）。渡せなければ null（why にわけ）。</summary>
+        private ComposeSnapshot Composing(List<MailAccount> allowed, out string why)
+        {
+            why = null;
+            var snapshot = ComposeRead != null ? ComposeRead() : null;
+            if (ReferenceEquals(snapshot, ComposeSnapshot.NoAnswer))
+            {
+                why = "error\t画面が応えなかった（20 秒）。少し待ってから1回だけやり直し、だめなら利用者に伝える。何もしていない";
+                return null;
+            }
+            if (snapshot == null)
+            {
+                why = "error\tこの画面でメールを書く画面を出していない（書いているメールが無い）。何もしていない";
+                return null;
+            }
+            // 差出人と、中身を引き継いだ元のアカウント（返信・転送・下書き）の両方が、AI に渡すアカウントであること（2026-12-03 のレビュー。
+            // 渡さないアカウントのメールに返信してから差出人を替えると、引用・添付の名前・初めの宛先が渡った）
+            if (!allowed.Any(account => account.Name == snapshot.Account) || (snapshot.Origin != null && !allowed.Any(account => account.Name == snapshot.Origin)))
+            {
+                // AI に渡さないアカウントは、名前も言わない
+                why = "error\t書いているメールは、差出人か、返信・転送・下書きの元のメールが AI に渡さないアカウントのものなので、読めない・直せない（扱うかは利用者が決める）。何もしていない";
+                return null;
+            }
+            return snapshot;
+        }
+
+        private string ServeComposeRead(List<MailAccount> allowed)
+        {
+            string why;
+            var snapshot = Composing(allowed, out why);
+            if (snapshot == null) return why;
+            return WriteResult("mail-compose-read-", MailComposeAi.Describe(snapshot), "書いているメール");
+        }
+
+        private string ServeComposeSet(List<MailAccount> allowed, string content)
+        {
+            ComposeEdit edit;
+            string problem;
+            if (!MailComposeAi.Parse(content, out edit, out problem)) return "error\t" + problem;
+            string why;
+            var snapshot = Composing(allowed, out why);
+            if (snapshot == null) return why;
+            if (snapshot.Busy) return "error\t書く画面は送っている（か保存している）途中なので直せない。終わってから、利用者に確かめる。何もしていない";
+            if (!string.Equals(edit.Version, snapshot.Version, StringComparison.OrdinalIgnoreCase))
+                return "error\t-Compose で読んだあとに、書く画面の中身が変わっている（利用者が書き足した・別のメールを書き始めた など）。もう一度 -Compose で読み直し、その中身をもとに直す。何もしていない";
+            edit.Account = snapshot.Account;
+            var failed = ComposeApply != null ? ComposeApply(edit) : "直す仕組みが無い";
+            if (failed != null) return "error\t" + OneLine(failed) + "。何もしていない";
+            return "ok\t書く画面の" + string.Join("・", edit.Fields()) + "を直した（送ってはいない。利用者が見直して送る。本文は Ctrl+Z で戻せる）";
         }
 
         private static string Malformed()
@@ -648,6 +709,7 @@ namespace Tsuzuri.Mail
                     foreach (var file in Directory.GetFiles(aiFolder, "mail-*.txt"))
                     {
                         var name = Path.GetFileName(file);
+                        // mail-compose- は、読んだ結果（mail-compose-read-）と、直さずに残った直すファイル（mail-compose-<会話の名前>.txt）の両方
                         if (!ResultPrefixes.Any(prefix => name.StartsWith(prefix, StringComparison.Ordinal)) && !name.StartsWith("mail-draft-", StringComparison.Ordinal)) continue;
                         try
                         {

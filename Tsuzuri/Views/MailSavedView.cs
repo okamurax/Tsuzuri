@@ -82,7 +82,7 @@ namespace Tsuzuri.Views
             Children.Add(top);
 
             // 操作の段（読む欄と同じ形のボタン。2026-11-29 の利用者の指摘。前は下の帯の飾りの無いボタンだった）
-            var actions = new DockPanel { Margin = new Thickness(16, 10, 16, 4), LastChildFill = true };
+            var actions = new DockPanel { Margin = new Thickness(16, 6, 16, 2), LastChildFill = true };   // 2026-12-04 に見出しを詰めた（利用者の指摘: 本文が下に行き過ぎ）
             var buttons = new StackPanel { Orientation = Orientation.Horizontal };
             buttons.Children.Add(MailListView.ActionButton("\uE97A", "返信", () => { var handler = ReplyRequested; if (handler != null) handler(false); }));
             buttons.Children.Add(MailListView.ActionButton("\uEE35", "全員に返信", () => { var handler = ReplyRequested; if (handler != null) handler(true); }));
@@ -173,7 +173,7 @@ namespace Tsuzuri.Views
         /// <summary>本文の上の段（左に外部の画像の知らせと「表示する」、右に切り替え）。</summary>
         private static UIElement Strip(string notice, string toggle, Action onToggle, Action onRemote = null)
         {
-            var strip = new DockPanel { Margin = new Thickness(24, 8, 24, 8), LastChildFill = false };
+            var strip = new DockPanel { Margin = new Thickness(24, 4, 24, 4), LastChildFill = false };
             var switcher = new Button { Content = toggle, Padding = new Thickness(8, 2, 8, 2) };
             var style = Application.Current != null ? Application.Current.TryFindResource("ToolButton") as Style : null;
             if (style != null) switcher.Style = style;
@@ -238,7 +238,7 @@ namespace Tsuzuri.Views
                 BorderThickness = new Thickness(0),
                 Background = Brushes.Transparent,
                 Foreground = DarkUi.Res("TextPrimary"),
-                Padding = new Thickness(2, 6, 2, 6),
+                Padding = new Thickness(2, 3, 2, 3),
                 FontWeight = strong ? FontWeights.SemiBold : FontWeights.Normal,
             };
             head.Children.Add(Line(Label(label), box));
@@ -256,7 +256,7 @@ namespace Tsuzuri.Views
             {
                 BorderBrush = DarkUi.Res("BorderBrushSoft"),
                 BorderThickness = new Thickness(0, 0, 0, 1),
-                Padding = new Thickness(16, 2, 16, 2),
+                Padding = new Thickness(16, 0, 16, 0),
                 Child = row,
             };
         }

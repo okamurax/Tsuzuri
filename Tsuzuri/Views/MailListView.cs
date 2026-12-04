@@ -1212,7 +1212,7 @@ namespace Tsuzuri.Views
             var panel = new StackPanel { Orientation = Orientation.Horizontal };
             panel.Children.Add(new TextBlock { Text = glyph, FontFamily = Icons, FontSize = 13, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 0) });
             panel.Children.Add(new TextBlock { Text = text, VerticalAlignment = VerticalAlignment.Center });
-            var button = new Button { Content = panel, Padding = new Thickness(10, 5, 10, 5), Margin = new Thickness(0, 0, 4, 4), Focusable = false };
+            var button = new Button { Content = panel, Padding = new Thickness(10, 3, 10, 3), Margin = new Thickness(0, 0, 4, 2), Focusable = false };
             var style = Application.Current != null ? Application.Current.TryFindResource("ToolButton") as Style : null;
             if (style != null) button.Style = style;
             if (click != null) button.Click += delegate { click(); };

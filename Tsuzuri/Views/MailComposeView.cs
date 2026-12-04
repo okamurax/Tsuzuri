@@ -153,11 +153,11 @@ namespace Tsuzuri.Views
                 {
                     BorderBrush = DarkUi.Res("BorderBrushSoft"),
                     BorderThickness = new Thickness(0, 0, 0, 1),
-                    Padding = new Thickness(16, field == _account ? 6 : 2, 16, field == _account ? 6 : 2),
+                    Padding = new Thickness(16, field == _account ? 3 : 0, 16, field == _account ? 3 : 0),   // 2026-12-04 に詰めた（利用者の指摘: 本文が下に行き過ぎ）
                     Child = row,
                 });
             }
-            _account.Height = 28;
+            _account.Height = 26;
             _account.HorizontalAlignment = HorizontalAlignment.Left;
             _subject.FontWeight = FontWeights.SemiBold;
             _to.ToolTip = _cc.ToolTip = _bcc.ToolTip = "アドレスを「,」で区切って並べる（名前 <address@example.com> の形でもよい）。打ち始めると、やり取りしたことのあるアドレスを下に出す（↑↓で選び、Enter か Tab で入れる）";
@@ -167,7 +167,7 @@ namespace Tsuzuri.Views
             {
                 BorderBrush = DarkUi.Res("BorderBrushSoft"),
                 BorderThickness = new Thickness(0, 0, 0, 1),
-                Padding = new Thickness(16, 6, 16, 4),
+                Padding = new Thickness(16, 3, 16, 3),
                 Child = _files,
                 Background = Brushes.Transparent,
                 AllowDrop = true,
@@ -466,7 +466,7 @@ namespace Tsuzuri.Views
 
         private static TextBox Field()
         {
-            return new TextBox { Padding = new Thickness(2, 6, 2, 6), BorderThickness = new Thickness(0), Background = Brushes.Transparent };
+            return new TextBox { Padding = new Thickness(2, 3, 2, 3), BorderThickness = new Thickness(0), Background = Brushes.Transparent };
         }
 
         /// <summary>初めのキーボードの置き場（宛先が空なら宛先、あれば本文）。MainWindow が、本文のエディタへ移す前に尋ねる。</summary>

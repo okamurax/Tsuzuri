@@ -42,6 +42,17 @@ namespace Tsuzuri
             return window;
         }
 
+        /// <summary>
+        /// つまみ・Alt+キー: 出していれば（しまって（最小化して）いなければ）しまう（ウィンドウの × と同じ。2026-12-04。利用者の希望: もう一度押したらしまう）。
+        /// 出していない・しまっているなら show で出す（前に出す）。しまったら true。
+        /// </summary>
+        private static bool HideIfShown(AppWindow window)
+        {
+            if (window == null || !window.IsVisible || window.WindowState == WindowState.Minimized) return false;
+            window.Close();   // AppWindow は × で隠すだけ（CanHide が断れば隠さない）
+            return true;
+        }
+
         /// <summary>アプリのウィンドウを出す。activate が false なら前に出さない（起動したときに戻す）。</summary>
         private static void ShowAppWindow(AppWindow window, bool activate)
         {

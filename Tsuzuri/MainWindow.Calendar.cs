@@ -66,6 +66,7 @@ namespace Tsuzuri
         /// <summary>つまみ・Alt+C: カレンダーのウィンドウを出す（出していれば前に出す。閉じるのはウィンドウの ×）。</summary>
         private void ToggleCalendar()
         {
+            if (HideIfShown(_calendarWindow)) return;
             ShowCalendarWindow(true);
         }
 

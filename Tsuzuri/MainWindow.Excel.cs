@@ -698,6 +698,7 @@ namespace Tsuzuri
         /// <summary>つまみ・Alt+X: COM のエクスプローラのウィンドウを出す（出していれば前に出す）。</summary>
         private void ToggleComExplorer()
         {
+            if (HideIfShown(_comWindow)) return;
             ShowComExplorer(true);
         }
 

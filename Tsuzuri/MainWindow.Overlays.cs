@@ -66,6 +66,7 @@ namespace Tsuzuri
         /// </summary>
         private void ToggleLauncher()
         {
+            if (HideIfShown(_launcherWindow)) return;
             ShowLauncherWindow(true);
         }
 

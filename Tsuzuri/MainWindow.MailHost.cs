@@ -26,6 +26,7 @@ namespace Tsuzuri
         /// <summary>つまみ・Alt+M: メーラーのウィンドウを出す（出していれば前に出す）。</summary>
         private void ToggleMail()
         {
+            if (HideIfShown(_mailWindow)) return;   // 書く画面を出していれば、書く画面の「閉じる」と同じ
             ShowMail(true);
         }
 

@@ -106,6 +106,7 @@ namespace Tsuzuri
         /// <summary>つまみ（一番下）: 図エディタのウィンドウを出す（図を開いていなければ、開き方の案内を出す）。</summary>
         private void ToggleDrawingWindow()
         {
+            if (HideIfShown(_drawingWindow)) return;   // 図を開いていれば、図エディタの「終了」と同じ（変えていれば保存するかを尋ねる）
             EnsureDrawingWindow();
             if (_drawing == null) _drawingWindow.SetContent(_drawingEmpty);
             ShowAppWindow(_drawingWindow, true);

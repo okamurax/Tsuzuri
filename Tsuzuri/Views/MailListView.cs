@@ -95,17 +95,14 @@ namespace Tsuzuri.Views
         private readonly StackPanel _folders = new StackPanel { Margin = new Thickness(0, 6, 0, 10) };
         private readonly StackPanel _mails = new StackPanel();
         private readonly ScrollViewer _mailScroll = new ScrollViewer();
-        private readonly ContentControl _reader = new ContentControl();
-
-        // 右の列の上の、星付きと下書きの段（2026-11-30。利用者の希望: 星を「やること」、下書きを「メモ」に使っていて、受信トレイを見ている間もいつも見たい）。
-        // 上から星付き、続けて下書きを、間を空けずに1つの並びに詰める（2026-11-30 の利用者の指摘。初めは2段に分け、それぞれの中でスクロールしていた）。
-        // 段の中だけがスクロールする（数が増えても読む欄の高さは変わらない）。読む欄との境を掴んで高さを変え、MainWindow が app.json に覚える。
-        private readonly Grid _right = new Grid();
-        private readonly StackPanel _pinnedList = new StackPanel();
-        private const double PinnedDefault = 300;
-
-        /// <summary>星付きと下書きの段の高さを変え終えた（高さ）。MainWindow が app.json に覚える。</summary>
+        // 一覧の頭の、スター付きと下書きの段（2026-11-30。利用者の希望: 星を「やること」、下書きを「メモ」に使っていて、いつも見たい）。
+        // 2026-12-04 から、真ん中の一覧の中に、上からスター付き・下書き・開いているフォルダの順に1つのスクロールで並べる（利用者の判断: Gmail のように。前は右の列の上の段）。
+        /// <summary>星付きと下書きの段の高さを変え終えた（2026-12-04 から段が無くなったので起きない。MainWindow のつなぎのために残す）。</summary>
+#pragma warning disable 0067
         public event Action<double> PinnedChanged;
+#pragma warning restore 0067
+        /// <summary>開いているフォルダの名前と数の見出し（一覧の中、スター付き・下書きの下に置く）。</summary>
+        private readonly DockPanel _titleRow = new DockPanel { Margin = new Thickness(12, 14, 12, 6) };
         private readonly TextBlock _listTitle = new TextBlock();
         private readonly TextBlock _listCount = new TextBlock();
         private readonly StackPanel _head;
@@ -191,10 +188,9 @@ namespace Tsuzuri.Views
             DockPanel.SetDock(_noticeBar, Dock.Top);
             Children.Add(_noticeBar);
 
-            // 3列: フォルダ | 一覧 | 読む欄
+            // 2列: フォルダ | 一覧（2026-12-04。利用者の判断: Gmail のように、読む欄（プレビュー）はやめて一覧を広くする。読むのはダブルクリックの大きく見る画面）
             _columns.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(230), MinWidth = 150 });
-            _columns.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(380), MinWidth = 240 });
-            _columns.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star), MinWidth = 260 });
+            _columns.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star), MinWidth = 360 });
 
             // 左: フォルダ
             var folderScroll = new ScrollViewer { Content = _folders, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Focusable = false };
@@ -265,10 +261,9 @@ namespace Tsuzuri.Views
             _listCount.Foreground = Brush("TextMuted");
             _listCount.VerticalAlignment = VerticalAlignment.Bottom;
             _listCount.Margin = new Thickness(8, 0, 0, 1);
-            var title = new DockPanel { Margin = new Thickness(14, 0, 12, 8) };
             DockPanel.SetDock(_listCount, Dock.Right);
-            title.Children.Add(_listCount);
-            title.Children.Add(_listTitle);
+            _titleRow.Children.Add(_listCount);
+            _titleRow.Children.Add(_listTitle);
 
             _mailScroll.Content = _mails;
             _mailScroll.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
@@ -278,46 +273,14 @@ namespace Tsuzuri.Views
             _mailScroll.PreviewKeyDown += ListKeyDown;
             var middle = new DockPanel { Background = Brush("PageBackground") };
             DockPanel.SetDock(searchFrame, Dock.Top);
-            DockPanel.SetDock(title, Dock.Top);
             middle.Children.Add(searchFrame);
-            middle.Children.Add(title);
             middle.Children.Add(new Border { BorderBrush = Brush("BorderBrushSoft"), BorderThickness = new Thickness(0, 1, 0, 0), Child = _mailScroll });
-            var center = new Border { Child = middle, BorderBrush = Brush("BorderBrushSoft"), BorderThickness = new Thickness(0, 0, 1, 0) };
+            var center = new Border { Child = middle };
             Grid.SetColumn(center, 1);
             _columns.Children.Add(center);
 
-            // 右: 上に星付きと下書きの段（上下2段）、境の仕切り、下に読む欄（2026-11-30）
-            _right.RowDefinitions.Add(new RowDefinition { Height = new GridLength(PinnedDefault), MinHeight = 90 });
-            _right.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            _right.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star), MinHeight = 160 });
-            var pinned = new ScrollViewer { Content = _pinnedList, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Focusable = false, Background = Brush("PageBackground") };
-            _right.Children.Add(pinned);
-            var split = new GridSplitter
-            {
-                Height = 5,
-                HorizontalAlignment = HorizontalAlignment.Stretch,
-                VerticalAlignment = VerticalAlignment.Center,
-                ResizeDirection = GridResizeDirection.Rows,
-                ResizeBehavior = GridResizeBehavior.PreviousAndNext,
-                Background = Brush("BorderBrushSoft"),
-                Focusable = false,
-                ToolTip = "掴んで、スター付きと下書きの段の高さを変える",
-            };
-            split.DragCompleted += delegate
-            {
-                var handler = PinnedChanged;
-                if (handler != null) handler(_right.RowDefinitions[0].ActualHeight);
-            };
-            Grid.SetRow(split, 1);
-            _right.Children.Add(split);
-            var right = new Border { Child = _reader, Background = Brush("PageBackground") };
-            Grid.SetRow(right, 2);
-            _right.Children.Add(right);
-            Grid.SetColumn(_right, 2);
-            _columns.Children.Add(_right);
-
             // 列の幅を変える仕切り（線の上の見えない取っ手）
-            foreach (var splitter in new[] { Splitter(0), Splitter(1) })
+            foreach (var splitter in new[] { Splitter(0) })
             {
                 splitter.DragCompleted += delegate
                 {
@@ -327,7 +290,6 @@ namespace Tsuzuri.Views
                 _columns.Children.Add(splitter);
             }
             Children.Add(_columns);
-            ShowReaderEmpty("メールを選ぶと、ここに本文が出ます");
         }
 
         private static void Raise(Action handler)
@@ -349,9 +311,9 @@ namespace Tsuzuri.Views
         }
 
         /// <summary>覚えていた、星付きと下書きの段の高さに戻す（0 なら標準のまま）。</summary>
+        /// <summary>星付きと下書きの段の高さ（2026-12-04 から段が無くなったので何もしない）。</summary>
         public void SetPinnedHeight(double height)
         {
-            if (height > 0) _right.RowDefinitions[0].Height = new GridLength(height);
         }
 
         /// <summary>スター付き・下書きの見出し（名前・数。アイコンは付けない。2026-11-30 の利用者の指摘）。</summary>
@@ -365,90 +327,26 @@ namespace Tsuzuri.Views
             return head;
         }
 
-        /// <summary>星付きと下書きを出し直す（全部のアカウントから。上から星付きを日の新しい順に、続けて下書きを保存した新しい順に、間を空けずに）。</summary>
+        /// <summary>
+        /// 一覧の頭に、スター付きと下書きを並べる（全部のアカウントから。上からスター付きを日の新しい順に、続けて下書きを保存した新しい順に。2026-12-04 から一覧の中）。
+        /// 行は開いているフォルダの行と同じ形（2行・操作のボタン付き）。↑↓・Shift の範囲は、開いているフォルダの行だけで数える。
+        /// </summary>
         private void ShowPinned(List<MailAccountState> states)
         {
-            var many = states.Count > 1;
             var stars = states.SelectMany(each => each.Starred).Where(hit => hit.Item.Flagged).OrderByDescending(hit => hit.Item.Date, StringComparer.Ordinal).ToList();
             var drafts = states.SelectMany(each => each.Drafts).ToList();
-            _pinnedList.Children.Clear();
-            _pinnedList.Children.Add(PinnedHead("スター付き", stars.Count, "スターを付けたメール（全部のアカウントの、ごみ箱と迷惑メールのほかのフォルダから）。押すと下に本文を出す。★を押すとスターを外す", true));
-            foreach (var hit in stars) _pinnedList.Children.Add(PinnedRow(hit, false, many));
-            if (stars.Count == 0) _pinnedList.Children.Add(SmallNote("スターを付けたメールはありません（メールの ☆ を押すと付く）"));
-            _pinnedList.Children.Add(PinnedHead("下書き", drafts.Count, "下書きのフォルダのメール（全部のアカウント。新しく保存した順）。押すと下に本文を出し、「編集する」で直せる", false));
-            foreach (var hit in drafts) _pinnedList.Children.Add(PinnedRow(hit, true, many));
-            foreach (var state in states.Where(each => each.DraftsProblem != null)) _pinnedList.Children.Add(SmallNote((states.Count > 1 ? state.Account.Name + ": " : string.Empty) + state.DraftsProblem));
-            if (drafts.Count == 0 && !states.Any(each => each.DraftsProblem != null)) _pinnedList.Children.Add(SmallNote("下書きはありません"));
+            _mails.Children.Add(PinnedHead("スター付き", stars.Count, "スターを付けたメール（全部のアカウントの、ごみ箱と迷惑メールのほかのフォルダから）。★を押すとスターを外す", true));
+            foreach (var hit in stars) _mails.Children.Add(MailRow(hit.Account, hit.Folder, hit.Account + " / " + hit.FolderName, hit.Item, false));
+            if (stars.Count == 0) _mails.Children.Add(SmallNote("スターを付けたメールはありません（メールの ☆ を押すと付く）"));
+            _mails.Children.Add(PinnedHead("下書き", drafts.Count, "下書きのフォルダのメール（全部のアカウント。新しく保存した順）。ダブルクリックか「編集する」で直す", false));
+            foreach (var hit in drafts) _mails.Children.Add(MailRow(hit.Account, hit.Folder, hit.Account + " / " + hit.FolderName, hit.Item, false));
+            foreach (var state in states.Where(each => each.DraftsProblem != null)) _mails.Children.Add(SmallNote((states.Count > 1 ? state.Account.Name + ": " : string.Empty) + state.DraftsProblem));
+            if (drafts.Count == 0 && !states.Any(each => each.DraftsProblem != null)) _mails.Children.Add(SmallNote("下書きはありません"));
         }
 
         private static UIElement SmallNote(string text)
         {
             return new TextBlock { Text = text, FontSize = 12, Foreground = Brush("TextMuted"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(14, 2, 12, 4) };
-        }
-
-        /// <summary>
-        /// 星付き・下書きの段の1行（1行だけ）。星付きは「差出人 - 件名」、下書きは「件名（無ければ（件名なし））- 本文の頭」と日時。押すと下の読む欄に本文を出す。
-        /// 星付きの行の★を押すと星を外す。アカウントが2つ以上なら、右にアカウントの名前も出す。
-        /// </summary>
-        private UIElement PinnedRow(MailHit hit, bool draft, bool many)
-        {
-            var item = hit.Item;
-            var account = hit.Account;
-            var folder = hit.Folder;
-            var key = Key(account, folder, item.Uid);
-            var open = key == _bodyKey;
-            var unread = !draft && !item.Seen;
-
-            var line = new DockPanel();
-            if (!draft)
-            {
-                var star = new TextBlock { Text = "\uE735", FontFamily = Icons, FontSize = 12, Foreground = Brushes.Gold, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0), Cursor = Cursors.Hand, ToolTip = "スターを外す" };
-                star.MouseLeftButtonDown += (source, e) =>
-                {
-                    e.Handled = true;
-                    if (e.ClickCount > 1) return;
-                    Command("unflag", account, folder, item.Uid, item.UidValidity, null, false);
-                };
-                DockPanel.SetDock(star, Dock.Left);
-                line.Children.Add(star);
-            }
-            var date = new TextBlock { Text = ShortDate(item.Date), FontSize = 11.5, Foreground = unread ? Brush("AccentText") : Brush("TextMuted"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 0, 0) };
-            DockPanel.SetDock(date, Dock.Right);
-            line.Children.Add(date);
-            if (many)
-            {
-                var where = new TextBlock { Text = account, FontSize = 11, Foreground = Brush("TextMuted"), MaxWidth = 90, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 0, 0) };
-                DockPanel.SetDock(where, Dock.Right);
-                line.Children.Add(where);
-            }
-            var subject = string.IsNullOrEmpty(item.Subject) ? "（件名なし）" : item.Subject;
-            var head = draft ? subject : (ShortFrom(item.From).Length > 0 ? ShortFrom(item.From) : "（差出人なし）");
-            var tail = draft ? (item.Preview ?? string.Empty) : subject;
-            var text = new TextBlock { FontSize = 12.5, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
-            text.Inlines.Add(new Run(head) { Foreground = unread || draft ? Brush("TextPrimary") : Brush("SidebarText"), FontWeight = unread ? FontWeights.SemiBold : FontWeights.Normal });
-            if (tail.Length > 0) text.Inlines.Add(new Run("  " + tail) { Foreground = Brush("TextMuted") });
-            line.Children.Add(text);
-
-            var row = new Border
-            {
-                Child = line,
-                Padding = new Thickness(12, 5, 12, 5),
-                Background = open ? Brush("SelectionFill") : Brushes.Transparent,
-                Cursor = Cursors.Hand,
-                ToolTip = subject + "\n" + (draft ? "宛先: " + (item.To ?? string.Empty) : item.From ?? string.Empty) + "\n" + (item.Date ?? string.Empty) + "\n" + account + " / " + hit.FolderName
-                          + "\n押すと下に本文を出す" + (draft ? "（「編集する」で直せる）" : string.Empty),
-            };
-            row.MouseEnter += delegate { if (!open) row.Background = Brush("HoverFill"); };
-            row.MouseLeave += delegate { if (!open) row.Background = Brushes.Transparent; };
-            row.MouseLeftButtonUp += (source, e) =>
-            {
-                e.Handled = true;
-                var clicked = MailClicked;
-                if (clicked == null) return;
-                _anchorKey = key;
-                clicked(new MailRequest { Account = account, Folder = folder, Uid = item.Uid, Validity = item.UidValidity });
-            };
-            return row;
         }
 
         /// <summary>一覧の日時の短い形（今日なら時刻、今年なら月/日、ほかは年/月/日）。</summary>
@@ -464,8 +362,7 @@ namespace Tsuzuri.Views
         /// <summary>覚えていた列の幅に戻す（0 なら標準のまま）。読む欄は残りを取る。</summary>
         public void SetColumns(double folder, double list)
         {
-            if (folder > 0) _columns.ColumnDefinitions[0].Width = new GridLength(folder);
-            if (list > 0) _columns.ColumnDefinitions[1].Width = new GridLength(list);
+            if (folder > 0) _columns.ColumnDefinitions[0].Width = new GridLength(folder);   // 一覧は残りを取る（2026-12-04 から読む欄が無い）
         }
 
         private static GridSplitter Splitter(int column)
@@ -518,7 +415,6 @@ namespace Tsuzuri.Views
             text.Margin = new Thickness(14, 10, 10, 10);
             text.TextWrapping = TextWrapping.Wrap;
             _folders.Children.Add(text);
-            ShowReaderEmpty("アカウントを足すと、ここにメールが出ます");
         }
 
         // ---------------------------------------------------------------
@@ -528,8 +424,6 @@ namespace Tsuzuri.Views
         private List<MailAccountState> _states = new List<MailAccountState>();
         private Func<string, bool> _selected = key => false;
 
-        /// <summary>読む欄に今出しているものの印（同じなら作り直さない）。</summary>
-        private string _readerStamp;
 
         /// <summary>一覧を、開いた行の所まで動かしたメール（開くメールが変わったときだけ動かす。描き直すたびに動かすと、一覧を自分で動かせなかった）。</summary>
         private string _scrolledKey;
@@ -540,6 +434,8 @@ namespace Tsuzuri.Views
         /// <summary>一覧に並べている行（キーごと。右クリックで選び直したあと、作り直した行でメニューを開くため）。</summary>
         private readonly Dictionary<string, Border> _rows = new Dictionary<string, Border>(StringComparer.Ordinal);
         private string _bodyKey;
+        /// <summary>Shift での範囲選択の基点・↑↓の今の行（最後に Shift なしで押したメールのキー）。</summary>
+        private string _anchorKey;
 
         /// <summary>
         /// 画面を出し直す。folderKey は選んでいるフォルダ（アカウント \u0001 フォルダ。StarredKey なら「★ 星付き」。null なら選んでいない）、page はそのフォルダのメール、
@@ -553,14 +449,6 @@ namespace Tsuzuri.Views
             _bodyKey = body != null ? body.Key : null;
             ShowFolders(states, folderKey, marking);
             ShowList(states, folderKey, page, search);
-            ShowPinned(states);
-            // 読む欄は、出すメールと中身が変わったときだけ作り直す（選びや星を変えた・裏で読み直しただけで作り直すと、本文の読んでいた位置と選んだ文字が消えた。2026-11-28 のレビュー）
-            var stamp = body == null ? null : string.Join("\u0001", body.Key, body.Validity, body.Loaded, body.Draft, body.Subject, body.From, body.To, body.Cc, body.Date,
-                                                         (body.Text ?? string.Empty).GetHashCode(), (body.Html ?? string.Empty).GetHashCode(), string.Join("\u0002", body.Attachments));
-            if (stamp != null && stamp == _readerStamp) return;
-            _readerStamp = stamp;
-            if (body != null) ShowReader(body);
-            else ShowReaderEmpty("メールを選ぶと、ここに本文が出ます");
         }
 
         public static string Key(string account, string folder, uint uid)
@@ -859,12 +747,17 @@ namespace Tsuzuri.Views
             _mails.Children.Clear();
             _order.Clear();
             _rows.Clear();
+            var titleParent = _titleRow.Parent as Panel;
+            if (titleParent != null) titleParent.Children.Remove(_titleRow);
+            // 探した結果と「スター付き」のフォルダのほかは、頭にスター付きと下書きを並べ、その下に開いているフォルダ（2026-12-04）
+            if (search == null && folderKey != StarredKey) ShowPinned(states);
+            _mails.Children.Add(_titleRow);
             if (search != null)
             {
                 _listTitle.Text = "「" + search.Text + "」";
                 _listCount.Text = search.Running ? "探しています…" : search.Hits.Count + " 通";
                 if (search.Problem != null) _mails.Children.Add(Note(search.Problem));
-                foreach (var hit in search.Hits) _mails.Children.Add(MailRow(hit.Account, hit.Folder, hit.Account + " / " + hit.FolderName, hit.Item));
+                foreach (var hit in search.Hits) _mails.Children.Add(MailRow(hit.Account, hit.Folder, hit.Account + " / " + hit.FolderName, hit.Item, true));
                 if (!search.Running && search.Hits.Count == 0 && search.Problem == null) _mails.Children.Add(Note("見つかりませんでした"));
                 return;
             }
@@ -873,7 +766,7 @@ namespace Tsuzuri.Views
                 var hits = states.SelectMany(each => each.Starred).Where(hit => hit.Item.Flagged).OrderByDescending(hit => hit.Item.Date, StringComparer.Ordinal).ToList();
                 _listTitle.Text = "スター付き";
                 _listCount.Text = hits.Count + " 通";
-                foreach (var hit in hits) _mails.Children.Add(MailRow(hit.Account, hit.Folder, hit.Account + " / " + hit.FolderName, hit.Item));
+                foreach (var hit in hits) _mails.Children.Add(MailRow(hit.Account, hit.Folder, hit.Account + " / " + hit.FolderName, hit.Item, true));
                 if (hits.Count == 0) _mails.Children.Add(Note("スターを付けたメールはありません（メールの ☆ を押すと付く）"));
                 return;
             }
@@ -898,7 +791,7 @@ namespace Tsuzuri.Views
             }
             if (page.Problem != null) _mails.Children.Add(Note(page.Problem));
             var count = Math.Min(page.Shown, page.Items.Count);
-            for (var i = 0; i < count; i++) _mails.Children.Add(MailRow(account, name, null, page.Items[i]));
+            for (var i = 0; i < count; i++) _mails.Children.Add(MailRow(account, name, null, page.Items[i], true));
             if (page.Items.Count > count)
             {
                 var more = Link("さらに出す（あと " + (page.Items.Count - count) + " 通）", () =>
@@ -916,13 +809,14 @@ namespace Tsuzuri.Views
         private string _pressedKey;
 
         /// <summary>
-        /// メールの行（2行）: 1行目に差出人（未読は白の太字）と日時と星、2行目に件名と印（添付・返信済み）。未読は左の端に青い線。
-        /// place があれば（探した結果・星付き）、2行目の右にアカウントとフォルダも出す。
+        /// メールの行（2行。2026-12-04 に Gmail のように並べ替えた。利用者の判断）: 1行目に差出人（未読は白の太字）・件名・印（返信済み・添付）・日時・星、
+        /// 2行目に操作のボタン（返信・全員に返信・転送・カレンダーに登録・未読にする／既読にする・移動・削除。下書きは編集する・移動・削除。前は右の読む欄の上にあった）。未読は左の端に青い線。
+        /// place があれば（探した結果・スター付き・下書き）、1行目の日時の左にアカウントとフォルダも出す。counted が false なら ↑↓・Shift の範囲に数えない（頭のスター付き・下書き）。
         /// </summary>
-        private UIElement MailRow(string account, string folder, string place, MailItem item)
+        private UIElement MailRow(string account, string folder, string place, MailItem item, bool counted)
         {
             var key = Key(account, folder, item.Uid);
-            _order.Add(Tuple.Create(account, folder, item.Uid, item.UidValidity));
+            if (counted) _order.Add(Tuple.Create(account, folder, item.Uid, item.UidValidity));
             var open = key == _bodyKey;
             // 選んだ色は選びに入っているメールだけ（開いているが選びから外したメールは薄い色。Delete で消えるものと色を合わせる。2026-11-28 のレビュー）
             var chosen = _selected(key);
@@ -963,46 +857,51 @@ namespace Tsuzuri.Views
             DockPanel.SetDock(date, Dock.Right);
             first.Children.Add(star);
             first.Children.Add(date);
+            if (place != null)
+            {
+                var where = new TextBlock { Text = place, FontSize = 11, Foreground = Brush("TextMuted"), Margin = new Thickness(8, 0, 0, 0), MaxWidth = 170, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
+                DockPanel.SetDock(where, Dock.Right);
+                first.Children.Add(where);
+            }
+            if (item.Attached) first.Children.Add(Mark("", "添付あり（ダブルクリックして大きく見る画面で、開く・保存する）"));
+            if (item.Answered) first.Children.Add(Mark("", "返信済み"));
             var sender = ShortFrom(item.From);
-            first.Children.Add(new TextBlock
+            var fromText = new TextBlock
             {
                 Text = sender.Length > 0 ? sender : "（差出人なし）",
                 FontSize = 13,
+                Width = 180,
                 FontWeight = unread ? FontWeights.SemiBold : FontWeights.Normal,
                 Foreground = unread || chosen ? Brush("SidebarTextActive") : Brush("TextPrimary"),
                 TextTrimming = TextTrimming.CharacterEllipsis,
-            });
-
-            var second = new DockPanel { Margin = new Thickness(0, 3, 0, 0) };
-            if (place != null)
-            {
-                var where = new TextBlock { Text = place, FontSize = 11, Foreground = Brush("TextMuted"), Margin = new Thickness(8, 0, 0, 0), MaxWidth = 150, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
-                DockPanel.SetDock(where, Dock.Right);
-                second.Children.Add(where);
-            }
-            if (item.Attached) second.Children.Add(Mark("", "添付あり（右の読む欄に、添付の名前と「開く」「保存」が出る）"));
-            if (item.Answered) second.Children.Add(Mark("", "返信済み"));
-            second.Children.Add(new TextBlock
+                VerticalAlignment = VerticalAlignment.Center,
+            };
+            DockPanel.SetDock(fromText, Dock.Left);
+            first.Children.Add(fromText);
+            first.Children.Add(new TextBlock
             {
                 Text = string.IsNullOrEmpty(item.Subject) ? "（件名なし）" : item.Subject,
-                FontSize = 12.5,
+                FontSize = 13,
+                Margin = new Thickness(12, 0, 0, 0),
+                FontWeight = unread ? FontWeights.SemiBold : FontWeights.Normal,
                 Foreground = unread ? Brush("TextPrimary") : Brush("SidebarText"),
                 TextTrimming = TextTrimming.CharacterEllipsis,
+                VerticalAlignment = VerticalAlignment.Center,
             });
 
             var lines = new StackPanel();
             lines.Children.Add(first);
-            lines.Children.Add(second);
+            lines.Children.Add(RowButtons(account, folder, item));
             var row = new Border
             {
                 Child = lines,
-                Padding = new Thickness(13, 8, 12, 8),
+                Padding = new Thickness(13, 7, 12, 5),
                 BorderBrush = unread ? Brush("AccentBrush") : Brushes.Transparent,
                 BorderThickness = new Thickness(3, 0, 0, 0),
                 Background = chosen ? Brush("SelectionFill") : open ? Brush("CenterHover") : Brushes.Transparent,
                 Cursor = Cursors.Hand,
                 ToolTip = (item.Subject ?? string.Empty) + "\n" + (item.From ?? string.Empty) + "\n" + (item.Date ?? string.Empty)
-                          + "\n押すと右に本文を出す（未読ならサーバーでも既読にする）。ダブルクリックで大きく見る（下書きなら書く画面で開く）。Ctrl を押しながらで選びに足す・外す。Shift を押しながらで範囲を選ぶ。↑↓で前後のメール、Delete で削除。右クリックで返信・移動・削除など。フォルダへドラッグすると移す",
+                          + "\n押すと選ぶ。ダブルクリック（か Enter）で大きく見る（未読ならサーバーでも既読にする。下書きなら書く画面で開く）。Ctrl を押しながらで選びに足す・外す。Shift を押しながらで範囲を選ぶ。↑↓で前後のメール、Delete で削除。右クリックでも返信・移動・削除など。フォルダへドラッグすると移す",
             };
             var line = new Border { Child = row, BorderBrush = Brush("BorderBrushSoft"), BorderThickness = new Thickness(0, 0, 0, 1) };
             row.MouseEnter += delegate { if (!chosen) row.Background = Brush("HoverFill"); };
@@ -1090,11 +989,97 @@ namespace Tsuzuri.Views
             return line;
         }
 
+        /// <summary>
+        /// 行の2行目の操作のボタン（2026-12-04。前は右の読む欄の上の段。どれもこの1通だけに効く。押しても行は選ばない）。
+        /// 下書きは編集する・移動・削除、ほかは返信・全員に返信・転送・カレンダーに登録・未読にする（未読なら既読にする）・移動・削除（ごみ箱なら完全に削除）。
+        /// </summary>
+        private UIElement RowButtons(string account, string folder, MailItem item)
+        {
+            var bar = new WrapPanel { Margin = new Thickness(180 + 12, 3, 0, 0) };
+            var state = _states.FirstOrDefault(entry => entry.Account.Name == account);
+            var info = state != null ? state.Folders.FirstOrDefault(entry => entry.FullName == folder) : null;
+            var draft = info != null && info.Role == "drafts";
+            Func<string, string, string, Button> add = (glyph, text, command) =>
+            {
+                var button = RowButton(glyph, text);
+                if (command != null) button.Click += delegate { Command(command, account, folder, item.Uid, item.UidValidity, null, false); };
+                bar.Children.Add(button);
+                return button;
+            };
+            if (draft) add("", "編集する", "edit");
+            else
+            {
+                add("", "返信", "reply");
+                add("", "全員に返信", "replyAll");
+                add("", "転送", "forward");
+                var calendar = add("", "カレンダーに登録", null);
+                calendar.Click += delegate { PickCalendarDate(calendar, account, folder, item.Uid, item.UidValidity); };
+                if (item.Seen) add("", "未読にする", "unseen");
+                else add("", "既読にする", "seen");
+            }
+            if (state != null)
+            {
+                var move = add("", "移動", null);
+                move.Click += delegate
+                {
+                    var now = _states.FirstOrDefault(entry => entry.Account.Name == account);   // 押したときのフォルダの一覧で
+                    if (now == null) return;
+                    var menu = new ContextMenu { PlacementTarget = move, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
+                    var items = MoveMenu(now, account, folder, item.Uid, item.UidValidity, false);
+                    foreach (var entry in items.Items.Cast<object>().ToList())
+                    {
+                        items.Items.Remove(entry);
+                        menu.Items.Add(entry);
+                    }
+                    menu.IsOpen = true;
+                };
+            }
+            add("", info != null && info.Role == "trash" ? "完全に削除" : "削除", "delete");
+            // ボタンを押しても、行の押し（選ぶ・ダブルクリックで開く・ドラッグ）にしない
+            bar.PreviewMouseLeftButtonDown += (source, e) =>
+            {
+                if (IsInsideButton(e.OriginalSource as DependencyObject)) _pressedKey = null;
+            };
+            bar.MouseLeftButtonDown += (source, e) => e.Handled = true;
+            bar.MouseLeftButtonUp += (source, e) => e.Handled = true;
+            return bar;
+        }
+
+        /// <summary>行の操作の小さなボタン（アイコンと字）。</summary>
+        private static Button RowButton(string glyph, string text)
+        {
+            var panel = new StackPanel { Orientation = Orientation.Horizontal };
+            panel.Children.Add(new TextBlock { Text = glyph, FontFamily = Icons, FontSize = 11.5, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 4, 0) });
+            panel.Children.Add(new TextBlock { Text = text, FontSize = 11.5, VerticalAlignment = VerticalAlignment.Center });
+            var button = new Button { Content = panel, Padding = new Thickness(6, 1, 6, 1), Margin = new Thickness(0, 0, 2, 0), Focusable = false, Foreground = Brush("SidebarText") };
+            var style = Application.Current != null ? Application.Current.TryFindResource("ToolButton") as Style : null;
+            if (style != null) button.Style = style;
+            return button;
+        }
+
+        private static bool IsInsideButton(DependencyObject source)
+        {
+            for (var node = source; node != null; node = node is Visual || node is System.Windows.Media.Media3D.Visual3D ? VisualTreeHelper.GetParent(node) : LogicalTreeHelper.GetParent(node))
+                if (node is Button) return true;
+            return false;
+        }
+
         /// <summary>↑↓で前後のメールへ、Delete で削除（一覧にキーボードがあるとき）。</summary>
         private void ListKeyDown(object sender, KeyEventArgs e)
         {
             if (_order.Count == 0) return;
-            var at = _order.FindIndex(item => Key(item.Item1, item.Item2, item.Item3) == _bodyKey);
+            // 今の行は、最後に押した行（Shift の基点。2026-12-04 から押しても開かないので、開いているメールではなく）
+            var at = _order.FindIndex(item => Key(item.Item1, item.Item2, item.Item3) == _anchorKey);
+            if (at < 0) at = _order.FindIndex(item => Key(item.Item1, item.Item2, item.Item3) == _bodyKey);
+            if (e.Key == System.Windows.Input.Key.Enter)
+            {
+                // Enter: 今の行を大きく見る（ダブルクリックと同じ。2026-12-04）
+                e.Handled = true;
+                if (at < 0 || e.IsRepeat) return;
+                var opened = MailOpened;
+                if (opened != null) opened(new MailRequest { Account = _order[at].Item1, Folder = _order[at].Item2, Uid = _order[at].Item3, Validity = _order[at].Item4 });
+                return;
+            }
             if (e.Key == System.Windows.Input.Key.Down || e.Key == System.Windows.Input.Key.Up)
             {
                 e.Handled = true;
@@ -1216,235 +1201,6 @@ namespace Tsuzuri.Views
             return (cut > 0 ? first.Substring(0, cut) : first).Trim('"');
         }
 
-        // ---------------- 右: 読む欄 ----------------
-
-        private void ShowReaderEmpty(string text)
-        {
-            _shownBody = null;
-            if (text != "メールを選ぶと、ここに本文が出ます") _readerStamp = null;
-            var panel = new StackPanel { VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center };
-            panel.Children.Add(new TextBlock { Text = "", FontFamily = Icons, FontSize = 40, Foreground = Brush("BorderBrushSoft"), HorizontalAlignment = HorizontalAlignment.Center });
-            panel.Children.Add(new TextBlock { Text = text, Foreground = Brush("TextMuted"), Margin = new Thickness(0, 12, 0, 0), HorizontalAlignment = HorizontalAlignment.Center, TextWrapping = TextWrapping.Wrap, MaxWidth = 360, TextAlignment = TextAlignment.Center });
-            _reader.Content = panel;
-        }
-
-        private void ShowReader(MailBodyView body)
-        {
-            _shownBody = body.Loaded ? body : null;
-            if (!body.Loaded)
-            {
-                ShowReaderEmpty(body.Text ?? "読んでいます…");
-                return;
-            }
-            var first = body.Key.IndexOf('\u0001');
-            var last = body.Key.LastIndexOf('\u0001');
-            var account = body.Key.Substring(0, first);
-            var folder = body.Key.Substring(first + 1, last - first - 1);
-            var uid = uint.Parse(body.Key.Substring(last + 1), CultureInfo.InvariantCulture);
-            var root = new DockPanel();
-
-            // 操作の段
-            var bar = new WrapPanel { Margin = new Thickness(16, 10, 16, 2) };
-            if (body.Draft) bar.Children.Add(ActionButton("", "編集する", () => Command("edit", account, folder, uid, body.Validity, null, false)));
-            bar.Children.Add(ActionButton("", "返信", () => Command("reply", account, folder, uid, body.Validity, null, false)));
-            bar.Children.Add(ActionButton("", "全員に返信", () => Command("replyAll", account, folder, uid, body.Validity, null, false)));
-            bar.Children.Add(ActionButton("", "転送", () => Command("forward", account, folder, uid, body.Validity, null, false)));
-            // カレンダーに登録（2026-11-29。利用者の希望）: 小さなカレンダーで日を選ぶと、写しを保存して予定に入れる（MainWindow）
-            var calendarButton = ActionButton("\uE787", "カレンダーに登録", null);
-            calendarButton.Click += delegate { PickCalendarDate(calendarButton, account, folder, uid, body.Validity); };
-            bar.Children.Add(calendarButton);
-            bar.Children.Add(ActionButton("", "未読にする", () => Command("unseen", account, folder, uid, body.Validity, null, false)));
-            if (_states.Any(entry => entry.Account.Name == account))
-            {
-                var moveButton = ActionButton("", "移動", null);
-                moveButton.Click += delegate
-                {
-                    var state = _states.FirstOrDefault(entry => entry.Account.Name == account);   // 押したときのフォルダの一覧で
-                    if (state == null) return;
-                    var menu = new ContextMenu { PlacementTarget = moveButton, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
-                    var move = MoveMenu(state, account, folder, uid, body.Validity, false);
-                    foreach (var entry in move.Items.Cast<object>().ToList())
-                    {
-                        move.Items.Remove(entry);
-                        menu.Items.Add(entry);
-                    }
-                    menu.IsOpen = true;
-                };
-                bar.Children.Add(moveButton);
-            }
-            bar.Children.Add(ActionButton("", "削除", () => Command("delete", account, folder, uid, body.Validity, null, false)));
-            DockPanel.SetDock(bar, Dock.Top);
-            root.Children.Add(bar);
-
-            // 見出し: 件名・差出人（頭文字の丸）・宛先・日時・添付
-            var head = new StackPanel { Margin = new Thickness(24, 10, 24, 14) };
-            head.Children.Add(Selectable(string.IsNullOrEmpty(body.Subject) ? "（件名なし）" : body.Subject, 19, FontWeights.SemiBold, Brush("TextPrimary")));
-            var fromRow = new DockPanel { Margin = new Thickness(0, 14, 0, 0) };
-            var name = ShortFrom(body.From);
-            var avatar = new Border
-            {
-                Width = 36,
-                Height = 36,
-                CornerRadius = new CornerRadius(18),
-                Background = AvatarFill(body.From ?? string.Empty),
-                Margin = new Thickness(0, 0, 12, 0),
-                VerticalAlignment = VerticalAlignment.Top,
-                Child = new TextBlock { Text = name.Length > 0 ? name.Substring(0, 1).ToUpperInvariant() : "?", Foreground = Brushes.White, FontSize = 15, FontWeight = FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center },
-            };
-            DockPanel.SetDock(avatar, Dock.Left);
-            fromRow.Children.Add(avatar);
-            var date = new TextBlock { Text = body.Date ?? string.Empty, FontSize = 12, Foreground = Brush("TextMuted"), VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(12, 2, 0, 0) };
-            DockPanel.SetDock(date, Dock.Right);
-            fromRow.Children.Add(date);
-            var who = new StackPanel();
-            who.Children.Add(Selectable(body.From ?? string.Empty, 13, FontWeights.SemiBold, Brush("TextPrimary")));
-            if (!string.IsNullOrEmpty(body.To)) who.Children.Add(Selectable("宛先: " + body.To, 12, FontWeights.Normal, Brush("TextMuted")));
-            if (!string.IsNullOrEmpty(body.Cc)) who.Children.Add(Selectable("CC: " + body.Cc, 12, FontWeights.Normal, Brush("TextMuted")));
-            fromRow.Children.Add(who);
-            head.Children.Add(fromRow);
-            if (body.Attachments.Count > 0)
-            {
-                var files = new WrapPanel { Margin = new Thickness(0, 14, 0, 0) };
-                for (var i = 0; i < body.Attachments.Count; i++) files.Children.Add(Chip(body.Attachments[i], i));
-                head.Children.Add(files);
-            }
-            // HTML のメールは、見出しの下に HTML のまま見せる（2026-11-29。利用者の希望）。HTML の欄は自分でスクロールするので、見出しは上に置き、多ければ見出しだけでスクロールする
-            if (body.Html != null && !_htmlFailed && !_asText.Contains(AllowKey(body)))
-            {
-                _lastBody = body;
-                var headScroll = new ScrollViewer { Content = head, MaxHeight = 260, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Focusable = false };
-                DockPanel.SetDock(headScroll, Dock.Top);
-                root.Children.Add(headScroll);
-                var allowed = _remoteAllowed.Contains(AllowKey(body));
-                var strip = new DockPanel { Margin = new Thickness(24, 0, 24, 8) };
-                var asText = Link("文字で見る", () =>
-                {
-                    _asText.Add(AllowKey(body));
-                    _readerStamp = null;
-                    ShowReader(body);
-                });
-                asText.FontSize = 12;
-                DockPanel.SetDock(asText, Dock.Right);
-                strip.Children.Add(asText);
-                if (!allowed && MailHtml.HasRemote(body.Html))
-                {
-                    var show = Link("表示する", () =>
-                    {
-                        _remoteAllowed.Add(AllowKey(body));
-                        _readerStamp = null;
-                        ShowReader(body);
-                    });
-                    show.FontSize = 12;
-                    show.Margin = new Thickness(8, 0, 0, 0);
-                    var note = new StackPanel { Orientation = Orientation.Horizontal };
-                    note.Children.Add(new TextBlock { Text = "外部の画像を表示していません（表示すると、開いたことが送り主に知られることがあります）", FontSize = 12, Foreground = Brush("TextMuted"), VerticalAlignment = VerticalAlignment.Center });
-                    note.Children.Add(show);
-                    strip.Children.Add(note);
-                }
-                else strip.Children.Add(new TextBlock());
-                DockPanel.SetDock(strip, Dock.Top);
-                root.Children.Add(strip);
-                var view = HtmlView;
-                var holder = view.Parent as Panel;
-                if (holder != null) holder.Children.Remove(view);
-                root.Children.Add(view);
-                view.Show(body.Html, body.Inline, allowed);
-                _reader.Content = root;
-                return;
-            }
-            // 「HTML で見る」は、HTML のときの「文字で見る」と同じ所（本文の上の段の右）に出す（2026-11-29。利用者の指摘。前は見出しの中の左に出ていた）
-            UIElement backRow = null;
-            if (body.Html != null && _asText.Contains(AllowKey(body)) && !_htmlFailed)
-            {
-                var back = Link("HTML で見る", () =>
-                {
-                    _asText.Remove(AllowKey(body));
-                    _readerStamp = null;
-                    ShowReader(body);
-                });
-                back.FontSize = 12;
-                back.HorizontalAlignment = HorizontalAlignment.Right;
-                backRow = new Border { Margin = new Thickness(24, 0, 24, 8), Child = back };
-            }
-
-            // 件名・差出人・宛先・添付・本文を、まとめて1つのスクロールにする（宛先や添付が多いと、上の部分だけで欄を使い切り、本文や添付の下に届かなかった。2026-11-28 のレビュー）。
-            // 操作の段だけは上に残す
-            var flow = new StackPanel();
-            flow.Children.Add(head);
-            if (backRow != null) flow.Children.Add(backRow);
-            flow.Children.Add(new Border { Height = 1, Background = Brush("BorderBrushSoft"), Margin = new Thickness(24, 0, 24, 0) });
-            var text = body.Text ?? string.Empty;
-            if (text.Length > 60000) text = text.Substring(0, 60000) + "\n…（続きは手元の .txt・.eml で）";
-            flow.Children.Add(new TextBox
-            {
-                Text = text,
-                IsReadOnly = true,
-                TextWrapping = TextWrapping.Wrap,
-                BorderThickness = new Thickness(0),
-                Background = Brushes.Transparent,
-                Foreground = Brush("TextPrimary"),
-                FontSize = 13.5,
-                Padding = new Thickness(24, 16, 24, 24),
-                SelectionBrush = Theme.Selection,
-            });
-            root.Children.Add(new ScrollViewer { Content = flow, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Focusable = false });
-            _reader.Content = root;
-        }
-
-        private MailHtmlView _htmlView;
-        /// <summary>WebView2 を使えなかった（以後は文字だけを出す）。</summary>
-        private bool _htmlFailed;
-        private MailBodyView _lastBody;
-        /// <summary>Shift での範囲選択の基点（最後に Shift なしで押したメールのキー）。</summary>
-        private string _anchorKey;
-        /// <summary>今読む欄に出しているメール（何も出していなければ null）。</summary>
-        private MailBodyView _shownBody;
-        /// <summary>外部の画像を「表示する」を押したメール（キー。アプリを閉じるまで覚える）。</summary>
-        private readonly HashSet<string> _remoteAllowed = new HashSet<string>(StringComparer.Ordinal);
-        /// <summary>「文字で見る」にしたメール（キー）。</summary>
-        private readonly HashSet<string> _asText = new HashSet<string>(StringComparer.Ordinal);
-
-        /// <summary>「表示する」「文字で見る」を覚えるキー（UIDVALIDITY も入れる。番号の振り直しで同じ UID の別のメールに許可が効いた。2026-11-29 の別のスレッドのレビュー）。</summary>
-        private static string AllowKey(MailBodyView body)
-        {
-            return body.Key + "\u0001" + body.Validity.ToString(CultureInfo.InvariantCulture);
-        }
-
-        /// <summary>HTML のメールを見せる欄（1つを使い回す）。</summary>
-        private MailHtmlView HtmlView
-        {
-            get
-            {
-                if (_htmlView == null)
-                {
-                    _htmlView = new MailHtmlView();
-                    _htmlView.Failed += problem =>
-                    {
-                        _htmlFailed = true;
-                        _readerStamp = null;
-                        // 今出しているメールが HTML で出したものなら、それを文字で出し直す（遅れて届いたときに、もう出していない古いメールを出し直した。2026-11-29 の別のスレッドのレビュー）
-                        if (_lastBody != null && ReferenceEquals(_lastBody, _shownBody)) ShowReader(_lastBody);
-                        Notice(problem);
-                    };
-                }
-                return _htmlView;
-            }
-        }
-
-        private static TextBox Selectable(string text, double size, FontWeight weight, Brush foreground)
-        {
-            return new TextBox { Text = text, FontSize = size, FontWeight = weight, Foreground = foreground, Background = Brushes.Transparent, BorderThickness = new Thickness(0), IsReadOnly = true, TextWrapping = TextWrapping.Wrap, Padding = new Thickness(0), Margin = new Thickness(0, 0, 0, 2), SelectionBrush = Theme.Selection };
-        }
-
-        /// <summary>差出人ごとに決まる、頭文字の丸の色（同じ人はいつも同じ色）。</summary>
-        private static Brush AvatarFill(string from)
-        {
-            var colors = new[] { "#4A7CE8", "#3E9C82", "#9A6BD8", "#C7744A", "#3A8FB5", "#B2557A", "#6A8F3A", "#8A6F3E" };
-            var hash = 0;
-            foreach (var c in from) hash = unchecked(hash * 31 + c);
-            return (Brush)new BrushConverter().ConvertFromString(colors[(hash & 0x7FFFFFFF) % colors.Length]);
-        }
-
         /// <summary>操作のボタン（アイコンと字）。</summary>
         internal static Button ActionButton(string glyph, string text, System.Action click)
         {
@@ -1456,38 +1212,6 @@ namespace Tsuzuri.Views
             if (style != null) button.Style = style;
             if (click != null) button.Click += delegate { click(); };
             return button;
-        }
-
-        /// <summary>添付の札（クリップ・名前・開く・保存）。</summary>
-        private UIElement Chip(string name, int index)
-        {
-            var panel = new StackPanel { Orientation = Orientation.Horizontal };
-            panel.Children.Add(new TextBlock { Text = "", FontFamily = Icons, FontSize = 13, Foreground = Brush("TextMuted"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 0) });
-            panel.Children.Add(new TextBlock { Text = name, VerticalAlignment = VerticalAlignment.Center, MaxWidth = 260, TextTrimming = TextTrimming.CharacterEllipsis, ToolTip = name });
-            var open = Link("開く", () => Attachment(index, true));
-            open.Margin = new Thickness(12, 0, 0, 0);
-            open.FontSize = 12;
-            var save = Link("保存", () => Attachment(index, false));
-            save.Margin = new Thickness(8, 0, 0, 0);
-            save.FontSize = 12;
-            panel.Children.Add(open);
-            panel.Children.Add(save);
-            return new Border
-            {
-                Child = panel,
-                Background = Brush("SidebarBackground"),
-                BorderBrush = Brush("BorderBrushSoft"),
-                BorderThickness = new Thickness(1),
-                CornerRadius = new CornerRadius(6),
-                Padding = new Thickness(10, 6, 10, 6),
-                Margin = new Thickness(0, 0, 8, 8),
-            };
-        }
-
-        private void Attachment(int index, bool open)
-        {
-            var requested = AttachmentRequested;
-            if (requested != null) requested(index, open);
         }
 
         private UIElement Note(string text)

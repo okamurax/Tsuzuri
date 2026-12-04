@@ -531,7 +531,7 @@ namespace Tsuzuri.Mail
         // 読む・選ぶ
         // ---------------------------------------------------------------
 
-        /// <summary>メールを押した: Ctrl なら選びに足す・外す。そうでなければそれだけを選び、本文を開く（開いていれば閉じる）。</summary>
+        /// <summary>メールを押した: Ctrl なら選びに足す・外す。そうでなければそれだけを選ぶ（2026-12-04 から本文は開かない。読む欄をやめたので。読むのはダブルクリックの大きく見る画面）。</summary>
         private void ClickMail(MailRequest request)
         {
             var account = request.Account;
@@ -556,12 +556,12 @@ namespace Tsuzuri.Mail
             }
             _selected.Clear();
             _selected[key] = request.Validity;
-            OpenMail(account, folder, uid, request.Validity);
+            Render();
         }
 
         /// <summary>
-        /// 一覧のメールをダブルクリックした（2026-12-03。利用者の希望）: 本文の場所に大きく見る画面を出す。下書きなら、書く画面で開く（右クリックの「編集する」と同じ）。
-        /// 1回目の押しで、もう選んで読む欄に出している（読んだ本文があれば使い回す）。
+        /// 一覧のメールをダブルクリックした・Enter（2026-12-03。利用者の希望）: 大きく見る画面を出す。下書きなら、書く画面で開く（右クリックの「編集する」と同じ）。
+        /// 本文は OpenMail で読み、未読ならサーバーでも既読にする（2026-12-04 から。前は1回の押しで読む欄に出したときに既読にしていた）。
         /// </summary>
         private void OpenLarge(MailRequest request)
         {
@@ -587,7 +587,7 @@ namespace Tsuzuri.Mail
                 Render();
             }
             var heading = "メール（" + request.Account + " · " + (info != null ? info.Name : request.Folder) + "）";
-            WithMessage(account, request.Folder, request.Uid, request.Validity, message =>
+            OpenMail(request.Account, request.Folder, request.Uid, request.Validity, message =>
             {
                 var handler = LargeRequested;
                 if (handler != null) handler(request, message, heading);
@@ -600,13 +600,15 @@ namespace Tsuzuri.Mail
             Command(new MailRequest { Command = command, Account = request.Account, Folder = request.Folder, Uid = request.Uid, Validity = request.Validity });
         }
 
-        private void OpenMail(string account, string folder, uint uid, uint validity)
+        /// <summary>本文を読む（未読ならサーバーでも既読にする）。読めたら then に渡す（大きく見る画面。2026-12-04）。</summary>
+        private void OpenMail(string account, string folder, uint uid, uint validity, Action<MimeMessage> then)
         {
             var key = MailListView.Key(account, folder, uid);
             var request = ++_bodyRequest;
-            if (_body != null && _body.Key == key && _body.Validity == validity && _body.Loaded)
+            if (_body != null && _body.Key == key && _body.Validity == validity && _body.Loaded && _bodyMessage != null)
             {
-                Render();   // 読む欄は1つ。同じメールをもう一度押しても、出したまま
+                Render();   // 同じメールをもう一度開いても、読み直さない
+                if (then != null) then(_bodyMessage);
                 return;
             }
             var target = Account(account);
@@ -664,7 +666,11 @@ namespace Tsuzuri.Mail
                         Render();
                         return;   // その間に閉じた・別のメールを押した
                     }
-                    if (message == null) _body.Text = "本文を読めませんでした（" + Problem(target, authFailed, problem) + "）。もう一度押すと読み直します";
+                    if (message == null)
+                    {
+                        _body.Text = "本文を読めませんでした（" + Problem(target, authFailed, problem) + "）。もう一度開くと読み直します";
+                        if (then != null) View.Notice("メールを読めませんでした: " + Problem(target, authFailed, problem));
+                    }
                     else
                     {
                         _body.Subject = MailClient.Line(message.Subject ?? string.Empty);
@@ -680,6 +686,7 @@ namespace Tsuzuri.Mail
                         _bodyMessage = message;
                     }
                     Render();
+                    if (message != null && then != null) then(message);
                 }));
             });
         }

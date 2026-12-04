@@ -1959,25 +1959,21 @@ namespace Tsuzuri.Views
             if (point.X >= 0) return;
 
             // 本文より左（行番号とその右の余白）は、キャレットをその行の頭に置くだけ。
-            // 続けて押した回数で変える（2026-10-27）: 1回は行頭、2回は記号を除いた部分を選ぶ（SelectLineContent）、
-            // 3回は行末にキャレット（記号が隠れていると矢印キーで行末まで動かしにくいため）、4回以上は記号も含めて行の文字を全部選ぶ（改行は含めない）。
+            // 続けて押した回数で変える（2026-10-27。2026-12-04 に2回までにした。利用者の判断）: 1回は行頭、2回は記号を除いた部分を選ぶ（SelectLineContent）。
+            // 3回目からは何もしない（前は3回で行末、4回で記号も含めた行全体。行全体は右クリックで選ぶ）。
             // 行番号の上で AvalonEdit が行を選ぶのは止める。選ぶと記号を出す行が
             // 選択の範囲に広がり、どの行を出したいのかが分からなくなる。
             e.Handled = true;
-            TextArea.ClearSelection();
 
             var line = Document.GetLineByNumber(gapLine);
             var clicks = CountGutterClicks(gapLine, e.Timestamp);
-            if (clicks >= 4)
+            if (clicks >= 3)
             {
-                TextArea.Selection = Selection.Create(TextArea, line.Offset, line.EndOffset);
-                CaretOffset = line.EndOffset;
+                TextArea.Focus();   // 2回目の選び方のまま
+                return;
             }
-            else if (clicks == 3)
-            {
-                PutCaretAtLineEnd(line);
-            }
-            else if (clicks == 2)
+            TextArea.ClearSelection();
+            if (clicks == 2)
             {
                 SelectLineContent(line);
             }
@@ -1990,6 +1986,7 @@ namespace Tsuzuri.Views
 
         /// <summary>
         /// 行番号（とその右の余白）の右クリックで、その行の見出しへのリンクをコピーする（2026-11-02。SPEC 5.5。2026-11-03 にメニューをやめ、すぐコピーする）。
+        /// あわせて、その行の文字を隠れた記号も含めて全部選ぶ（2026-12-04）。
         /// 右ボタンのダブルクリックなら、さらにその行の見出しのブックマークを付け外しする（2026-11-03。SPEC 7章）。1回目のクリックでコピーは済んでいる。
         /// 押したときに止めておく（AvalonEdit にキャレットを動かさせない）。離したときにも止める（AvalonEdit の右クリックのメニューを出させない）。
         /// </summary>
@@ -2005,6 +2002,14 @@ namespace Tsuzuri.Views
 
             if (e.ClickCount < 2)
             {
+                // その行の文字を、隠れた記号（リンクの行き先・見出しの ## など）も含めて全部選ぶ（改行は含めない。2026-12-04。利用者の希望。前は左クリック4回）
+                _gutterClickCount = 0;
+                var line = Document.GetLineByNumber(lineNumber);
+                SetLiveLine(lineNumber);
+                TextArea.Selection = Selection.Create(TextArea, line.Offset, line.EndOffset);
+                CaretOffset = line.EndOffset;
+                TextArea.Focus();
+
                 var copy = LinkCopyRequested;
                 if (copy != null) copy(this, lineNumber);
                 return;
@@ -2046,7 +2051,7 @@ namespace Tsuzuri.Views
 
         /// <summary>
         /// 行番号の欄で続けて押した回数（2026-10-27）。e.ClickCount は使わない。
-        /// Windows の数え方は前のクリックから 0.5 秒以内・ほぼ同じ位置でないと数えないので、4回まで届きにくかった。
+        /// Windows の数え方は前のクリックから 0.5 秒以内・ほぼ同じ位置でないと数えないので、4回まで届きにくかった（2026-12-04 からは2回まで）。
         /// ここでは前のクリックから GutterClickInterval 以内に同じ行を押せば続きとみなす（マウスが少しずれても同じ行なら数える）。
         /// </summary>
         private int CountGutterClicks(int lineNumber, int timestamp)
@@ -2058,28 +2063,6 @@ namespace Tsuzuri.Views
             _gutterClickLine = lineNumber;
             _gutterClickTime = timestamp;
             return _gutterClickCount;
-        }
-
-        /// <summary>
-        /// 行の末尾にキャレットを置く。画像のある行では、画像の手前（リンクの文字列の後ろ）に置く。
-        /// 画像は文書上の長さが 0 で行末にあるので、行末の位置だけ指定すると画像の後ろに置かれてしまう。
-        /// </summary>
-        private void PutCaretAtLineEnd(DocumentLine line)
-        {
-            var visualLine = TextArea.TextView.GetOrConstructVisualLine(line);
-            var image = visualLine.Elements.OfType<InlineObjectElement>()
-                .FirstOrDefault(element => element.DocumentLength == 0);
-
-            if (image == null)
-            {
-                CaretOffset = line.EndOffset;
-                return;
-            }
-
-            // 画像の手前の表示上の列。画像は折り返しで次の段に送られているので、前の段の末尾として置く。
-            var position = new TextViewPosition(line.LineNumber, line.Length + 1, image.VisualColumn);
-            position.IsAtEndOfLine = true;
-            TextArea.Caret.Position = position;
         }
 
         /// <summary>見出しの行頭の印（## ）。</summary>

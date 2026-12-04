@@ -878,16 +878,21 @@ namespace Tsuzuri.Views
             };
             DockPanel.SetDock(fromText, Dock.Left);
             first.Children.Add(fromText);
-            first.Children.Add(new TextBlock
+            // 件名の後ろに、灰色で本文の頭（2026-12-04。利用者の希望: Gmail のように。まだ読んでいなければ件名だけ。MailLink が裏で読んで埋める）
+            var subjectText = new TextBlock
             {
-                Text = string.IsNullOrEmpty(item.Subject) ? "（件名なし）" : item.Subject,
                 FontSize = 13,
                 Margin = new Thickness(12, 0, 0, 0),
-                FontWeight = unread ? FontWeights.SemiBold : FontWeights.Normal,
-                Foreground = unread ? Brush("TextPrimary") : Brush("SidebarText"),
                 TextTrimming = TextTrimming.CharacterEllipsis,
                 VerticalAlignment = VerticalAlignment.Center,
+            };
+            subjectText.Inlines.Add(new Run(string.IsNullOrEmpty(item.Subject) ? "（件名なし）" : item.Subject)
+            {
+                FontWeight = unread ? FontWeights.SemiBold : FontWeights.Normal,
+                Foreground = unread ? Brush("TextPrimary") : Brush("SidebarText"),
             });
+            if (!string.IsNullOrEmpty(item.Preview)) subjectText.Inlines.Add(new Run(" - " + item.Preview) { Foreground = Brush("TextMuted") });
+            first.Children.Add(subjectText);
 
             var lines = new StackPanel();
             lines.Children.Add(first);

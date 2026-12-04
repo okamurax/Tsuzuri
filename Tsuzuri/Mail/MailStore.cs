@@ -36,8 +36,10 @@ namespace Tsuzuri.Mail
         public string MessageId { get; set; }
         public long Size { get; set; }
 
-        /// <summary>本文の頭（下書きの段だけで読む。件名の無い下書きを見分けるため。index.json には書かない。2026-11-30）。</summary>
-        [ScriptIgnore]
+        /// <summary>
+        /// 本文の頭（2026-11-30 は下書きの段だけで読み、件名の無い下書きを見分けた）。2026-12-04 から一覧の件名の後ろにも出し、index.json にも書く（一度読んだら次からはサーバーに聞かない）。
+        /// まだ読んでいなければ null、本文が無ければ空の文字。
+        /// </summary>
         public string Preview { get; set; }
     }
 

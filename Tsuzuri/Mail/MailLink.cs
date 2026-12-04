@@ -398,6 +398,59 @@ namespace Tsuzuri.Mail
                       key => _selected.ContainsKey(key),
                       _body, _search);
             ReportBadge();
+            if (page != null && folderKey != null && !_starredView) RequestPreviews(folderKey, page);
+        }
+
+        /// <summary>本文の頭を頼んだ・頼んで読めなかったメール（キー。読めなかったものはこの起動の中では頼み直さない）。</summary>
+        private readonly HashSet<string> _previewAsked = new HashSet<string>(StringComparer.Ordinal);
+
+        /// <summary>
+        /// 一覧に出しているメールのうち、本文の頭をまだ読んでいないもの（Preview が null）を裏で読み、読めたら出し直す（2026-12-04。利用者の希望: Gmail のように件名の後ろに本文の頭も出す）。
+        /// 一覧は見出しだけですぐ出し、本文の頭は後から埋める。読むのは出している分（「さらに出す」の前）だけ。読んだものは手元の一覧に書くので、次からはサーバーに聞かない（MailClient.Previews）。
+        /// </summary>
+        private void RequestPreviews(string folderKey, MailFolderPage page)
+        {
+            var cut = folderKey.IndexOf('\u0001');
+            if (cut < 0 || page.Loading || page.UidValidity == 0) return;
+            var account = folderKey.Substring(0, cut);
+            var folder = folderKey.Substring(cut + 1);
+            var wanted = page.Items.Take(page.Shown).Where(item => item.Preview == null && item.UidValidity == page.UidValidity
+                                                                  && !_previewAsked.Contains(MailListView.Key(account, folder, item.Uid))).ToList();
+            if (wanted.Count == 0) return;
+            var target = Account(account);
+            var password = target != null ? Password(target, false) : null;   // パスワードを尋ねてまでは読まない
+            if (password == null) return;
+            foreach (var item in wanted) _previewAsked.Add(MailListView.Key(account, folder, item.Uid));
+            var store = _store;
+            var validity = page.UidValidity;
+            var uids = wanted.Select(item => item.Uid).ToList();
+            var dispatcher = View.Dispatcher;
+            Task.Run(() =>
+            {
+                Dictionary<uint, string> got;
+                try
+                {
+                    bool authFailed;
+                    string problem;
+                    got = MailClient.Previews(target, password, store, folder, validity, uids, out authFailed, out problem);
+                }
+                catch (Exception)
+                {
+                    got = new Dictionary<uint, string>();
+                }
+                if (got.Count == 0) return;   // 読めなかった（頼み直さない）
+                dispatcher.BeginInvoke(new Action(() =>
+                {
+                    MailFolderPage now;
+                    if (!_pages.TryGetValue(folderKey, out now) || now.UidValidity != validity) return;
+                    foreach (var item in now.Items)
+                    {
+                        string text;
+                        if (item.Preview == null && got.TryGetValue(item.Uid, out text)) item.Preview = text;
+                    }
+                    Render();
+                }));
+            });
         }
 
         /// <summary>

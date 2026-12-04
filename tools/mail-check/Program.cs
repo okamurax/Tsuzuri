@@ -75,7 +75,8 @@ public static class Program
             WrongValidityDoesNothing();
             EmptyTrashOnlyCounted();
             UnsolicitedFetch();
-            DraftsList();
+            ListPreviews();
+        DraftsList();
             AppendAfterExamine();
             HitsWithReversedRange();
             FlagsOnce();
@@ -535,6 +536,49 @@ public static class Program
         var newest = states[0].Drafts.FirstOrDefault();
         Check("下書きの段: 本文の頭も読む（件名の無い下書きを見分けるため）", newest != null && (newest.Item.Preview ?? string.Empty).StartsWith("memo first line", StringComparison.Ordinal),
               (newest != null ? newest.Item.Preview : null) + " | " + string.Join(" | ", server.Log.Where(line => line.Contains("FETCH")).Take(6)));
+    }
+
+    /// <summary>
+    /// 一覧に出す本文の頭（2026-12-04。MailClient.Previews）: 頼んだメールの本文の頭を返し、手元の一覧にも書く（次の読み込みでも残る）。本文の無いメールは空の文字。
+    /// 番号が振り直されていれば書かない。長い本文は PreviewLength で切る。読めないサーバーでは空を返し、一覧は壊さない。
+    /// </summary>
+    private static void ListPreviews()
+    {
+        var server = Server(true, true);
+        var inbox = server.Box("INBOX");
+        inbox.Add("first").Body = "hello first body";
+        inbox.Add("second").Body = new string('x', 500);
+        inbox.Add("third").Body = string.Empty;
+        Use(server);
+        var account = Account();
+        var store = Store("previews");
+        var sync = new Dictionary<string, HashSet<string>> { { account.Name, new HashSet<string> { "INBOX" } } };
+        MailClient.Refresh(new List<MailAccount> { account }, store, item => "secret", sync);
+        var dir = MailStore.FolderPath(store, account, "INBOX");
+        var index = MailStore.Load(dir);
+        var uids = index.Messages.Select(item => item.Uid).ToList();
+        bool authFailed;
+        string problem;
+        var got = MailClient.Previews(account, "secret", store, "INBOX", index.UidValidity, uids, out authFailed, out problem);
+        var bySubject = index.Messages.ToDictionary(item => item.Subject, item => item.Uid);
+        string first, second, third;
+        got.TryGetValue(bySubject["first"], out first);
+        got.TryGetValue(bySubject["second"], out second);
+        got.TryGetValue(bySubject["third"], out third);
+        Check("本文の頭: 頼んだメールの本文の頭を返す", problem == null && first != null && first.StartsWith("hello first body", StringComparison.Ordinal), first + " | " + problem);
+        Check("本文の頭: 長い本文は切る", second != null && second.Length <= MailClient.PreviewLength, second == null ? "null" : second.Length.ToString());
+        Check("本文の頭: 本文の無いメールは空の文字（読み直し続けない）", third != null && third.Length == 0, third ?? "null");
+        var again = MailStore.Load(dir);
+        Check("本文の頭: 手元の一覧に書く（次の読み込みでも残る）", again.Messages.First(item => item.Uid == bySubject["first"]).Preview == first && again.Messages.All(item => item.Preview != null),
+              string.Join(" | ", again.Messages.Select(item => item.Subject + "=" + (item.Preview ?? "null"))));
+        MailClient.Refresh(new List<MailAccount> { account }, store, item => "secret", sync);
+        Check("本文の頭: 読み直し（合わせ）でも消えない", MailStore.Load(dir).Messages.First(item => item.Uid == bySubject["first"]).Preview == first, null);
+        var wrong = MailClient.Previews(account, "secret", Store("previews-wrong"), "INBOX", index.UidValidity + 1, uids, out authFailed, out problem);
+        Check("本文の頭: 番号が振り直されていれば読まない", wrong.Count == 0 && problem != null, problem);
+        server.RefusePartialBody = true;
+        var refused = MailClient.Previews(account, "secret", Store("previews-refused"), "INBOX", index.UidValidity, uids, out authFailed, out problem);
+        server.RefusePartialBody = false;
+        Check("本文の頭: 読めないサーバーでも落ちない", refused != null, problem);
     }
 
     /// <summary>サーバーが頼んでいないメールの知らせを混ぜて返しても、一覧・探した結果・星付きに混ぜない。2回目の合わせも止まらない。</summary>

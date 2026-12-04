@@ -707,6 +707,54 @@ namespace Tsuzuri.Mail
             }
         }
 
+        /// <summary>一覧に出す本文の頭の長さ（2026-12-04）。</summary>
+        public const int PreviewLength = 200;
+
+        /// <summary>
+        /// 一覧に出す本文の頭を読む（2026-12-04。利用者の希望: Gmail のように件名の後ろに本文の頭も出す）。読めたものを手元の一覧（index.json）にも書き、次からはサーバーに聞かない。
+        /// サーバーに PREVIEW が無ければ、MailKit が本文の頭だけを読む（BODY.PEEK[…]&lt;0.512&gt;）。本文が無い・読めないメールは空の文字にする（読み直し続けないように）。
+        /// 番号が振り直されていれば（UIDVALIDITY が違う）何も書かない。読めなければ空の辞書と、わけ。
+        /// </summary>
+        public static Dictionary<uint, string> Previews(MailAccount account, string password, string store, string fullName, uint validity, List<uint> uids, out bool authFailed, out string problem)
+        {
+            var result = Session(account, password, client =>
+            {
+                var found = new Dictionary<uint, string>();
+                var folder = client.GetFolder(fullName);
+                folder.Open(FolderAccess.ReadOnly);
+                Same(folder, validity);
+                var asked = new HashSet<uint>(uids);
+                foreach (var summary in folder.Fetch(uids.OrderBy(uid => uid).Select(uid => new UniqueId(uid)).ToList(), new FetchRequest(MessageSummaryItems.UniqueId | MessageSummaryItems.BodyStructure | MessageSummaryItems.PreviewText)))
+                {
+                    if (summary.UniqueId.Id == 0 || !asked.Contains(summary.UniqueId.Id)) continue;   // 頼んでいないメールの知らせは混ぜない
+                    var text = Line(summary.PreviewText ?? string.Empty).Trim();
+                    found[summary.UniqueId.Id] = text.Length > PreviewLength ? text.Substring(0, PreviewLength) : text;
+                }
+                return found;
+            }, null, out authFailed, out problem);
+            if (result == null) return new Dictionary<uint, string>();
+            if (result.Count > 0)
+            {
+                try
+                {
+                    MailStore.Change(MailStore.FolderPath(store, account, fullName), index =>
+                    {
+                        if (index.UidValidity != validity) return;
+                        foreach (var item in index.Messages)
+                        {
+                            string text;
+                            if (result.TryGetValue(item.Uid, out text)) item.Preview = text;
+                        }
+                    });
+                }
+                catch (IOException)
+                {
+                    // 手元に書けなくても、今回は出す（次にまた読む）
+                }
+            }
+            return result;
+        }
+
         private const MessageSummaryItems SummaryItems = MessageSummaryItems.UniqueId | MessageSummaryItems.Envelope | MessageSummaryItems.Flags | MessageSummaryItems.InternalDate | MessageSummaryItems.Size | MessageSummaryItems.BodyStructure;
 
         private static void Sort(MailFolderIndex index)

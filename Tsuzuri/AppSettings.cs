@@ -54,6 +54,23 @@ namespace Tsuzuri
         [DataMember(Name = "mailPinnedHeight", EmitDefaultValue = false)]
         public double MailPinnedHeight { get; set; }
 
+        /// <summary>つまみで出すアプリの独立したウィンドウ（2026-12-04。Views/AppWindow）の位置・大きさ・出していたか。アプリごとに1つ。</summary>
+        [DataMember(Name = "appWindows", EmitDefaultValue = false)]
+        public List<Tsuzuri.Views.AppWindowState> AppWindows { get; set; }
+
+        /// <summary>そのアプリのウィンドウの覚え（無ければ作って足す）。</summary>
+        public Tsuzuri.Views.AppWindowState AppWindowOf(string key)
+        {
+            if (AppWindows == null) AppWindows = new List<Tsuzuri.Views.AppWindowState>();
+            var state = AppWindows.FirstOrDefault(item => item != null && item.Key == key);
+            if (state == null)
+            {
+                state = new Tsuzuri.Views.AppWindowState { Key = key };
+                AppWindows.Add(state);
+            }
+            return state;
+        }
+
         /// <summary>「画面を渡す」で撮る画面（2026-12-03。SPEC 19章）。選んでいなければ null。全部の画面・会話で共有。</summary>
         [DataMember(Name = "captureWindow", EmitDefaultValue = false)]
         public Tsuzuri.Capture.CaptureWindow CaptureWindow { get; set; }

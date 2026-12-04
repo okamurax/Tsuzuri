@@ -22,127 +22,199 @@ using Tsuzuri.Views;
 
 namespace Tsuzuri
 {
-    // MainWindow の一部: ランチャーとファイラー（本文の場所に重ねて出す）と、ページが消えたときの書き出し。
+    // MainWindow の一部: ランチャーとファイラー（2026-12-04 から独立したウィンドウ）と、ページが消えたときの書き出し。
     // MainWindow.xaml.cs が大きくなりすぎたので、受け持ちごとにファイルを分けた（2026-10-14。中身は変えていない）。
     public partial class MainWindow
     {
         // ---------------------------------------------------------------
         // ランチャーとファイラー（SPEC 4章・9章）
         //
-        // 起動の起点。ランチャーはファイル・フォルダ・ショートカット・バッチを固定のマス目に登録する。
-        // ファイラーと2つで1つの画面にし、「ランチャー」で一緒に出し入れする（2026-10-14。前はファイラーを右の列に常に出していた）。
-        // 画面は本文の場所（StackHost）いっぱいに重ねる（2026-11-20。2026-10-31 からは上半分で、下半分の本文が見えていた）。下のエディタはそのままで、閉じれば全部また見える。
-        // 経緯: 本文の右側に滑らせて重ねていた → 独立した最前面のウィンドウ（2026-10-28）→ 上半分（2026-10-31）→ 今の形。
-        // 出し入れは本文の左下のつまみ（上から3つ目。カレンダーのつまみの下）か Alt+L（2026-11-24。前は画面のタブの並びの一番右、その前はツールバーのボタン）。もう一度押すまで出したまま。
-        // ファイルが開いていなくても使える。ファイラーは閉じても作ったまま持ち、見ていたフォルダを覚えている。
+        // 起動の起点。ランチャーはファイル・フォルダ・ショートカット・バッチを固定のマス目に登録する。ファイラーと2つで1つの画面にする（2026-10-14）。
+        // 2026-12-04 から、独立したウィンドウ（Views/AppWindow。アプリに1つ）で出す（利用者の判断: つまみで出すものは、押すと最初から独立したウィンドウで開く。
+        // エディタの画面とは結びつけない）。どの画面のつまみ・Alt+L から出しても同じウィンドウで、出していれば前に出す。× で隠す（捨てずに残し、次はそのまま見せる）。
+        // ランチャー・ファイラーで開いた文書は、前に出ている画面で開き、その画面を前に出す（ランチャーのウィンドウは閉じない）。
+        // カレンダー・メーラー・COM のエクスプローラ・図エディタとは関わらない（前は本文の場所に重ね、どれか1つだけだった）。
+        // 経緯: 本文の右側に滑らせて重ねていた → 独立した最前面のウィンドウ（2026-10-28）→ 上半分（2026-10-31）→ 本文の場所いっぱい（2026-11-20）→ 今の形。
         // ---------------------------------------------------------------
 
+        /// <summary>ランチャーとファイラーのウィンドウ（初めて出すときに作る。アプリに1つ）。</summary>
+        private static AppWindow _launcherWindow;
+
         /// <summary>
-        /// 本文の左下のつまみの「ランチャー」・Alt+L（2026-11-24。前は画面のタブの段の「ランチャー」）。ランチャーとファイラーを一緒に出し入れする。
-        /// 本文の場所（StackHost）いっぱいに重ねて出す。閉じればエディタが全部また見える（SPEC 4章）。
-        /// エディタは閉じない・動かさない（ページの並び・カーソル・打ちかけはそのまま）。動きはつけない。
+        /// 一度作ったランチャー（2026-11-30。利用者の考え: 開くのを速く）。ウィンドウを隠しても捨てずに残す。
+        /// 登録がほかの所で変わっていたら、出すときにマスを作り直す（LauncherView.RefreshIfChanged）。
+        /// </summary>
+        private static LauncherView _launcherKept;
+
+        /// <summary>
+        /// ランチャーの右のファイラー（SPEC 9章）。ランチャーのウィンドウと一緒に1度だけ作り、隠しても持ったまま。まだ作っていなければ null。
+        /// 最後に見たフォルダは、移るたびに app.json（FilerFolder）に覚える（2026-11-05）。
+        /// </summary>
+        private static FilerView _filer;
+
+        private static Button _filerUseFolder;
+
+        /// <summary>ランチャーのウィンドウを出しているか（しまっていても出しているうち）。</summary>
+        private static bool LauncherShown
+        {
+            get { return _launcherWindow != null && _launcherWindow.IsVisible; }
+        }
+
+        /// <summary>
+        /// 本文の左下のつまみの「ランチャー」・Alt+L。ランチャーとファイラーのウィンドウを出す（出していれば前に出す。閉じるのはウィンドウの ×）。
+        /// エディタは閉じない・動かさない。
         /// </summary>
         private void ToggleLauncher()
         {
-            if (ComposeBlocks()) return;   // メールを書く画面の下に隠れるので出さない（2026-11-29）
-            if (_launcher != null)
-            {
-                CloseLauncher();
-                return;
-            }
-
-            // ほかの画面のファイラーで別のフォルダへ移っていたら、そこから出す（最後に見たフォルダはアプリで1つ。2026-11-05）。
-            var last = _settings.FilerFolder;
-            if (_filer != null && !string.IsNullOrEmpty(last) && Directory.Exists(last)
-                && !string.Equals(last, _filer.Folder, StringComparison.OrdinalIgnoreCase))
-                _filer.Navigate(last);
-
-            // カレンダーとランチャーは、いつもどちらか一方だけ（2026-11-26。利用者の判断。前は別々に開け閉めして重ねていた）。カレンダーを出していれば閉じる
-            // 閉じられなければ（予定の欄に読めない打ちかけがある）、ランチャーは出さない（前は出して、カレンダーがランチャーの奥に残っていた。2026-11-27 のレビュー）
-            if (_calendar != null && !CloseCalendar()) return;
-            HideComExplorer();   // COM のエクスプローラともどれか1つだけ（2026-11-27）
-            HideMail();   // メーラーとも（2026-11-29）
-
-            MeasureSideTab(_launcherKept == null ? "ランチャー（作る）" : "ランチャー（残しておいたもの）");
-            if (_launcherKept == null)
-            {
-                _launcherKept = new LauncherView(_settings, OpenFromLauncher, Status, folder =>
-                {
-                    _filer.Navigate(folder);
-                    Status("ファイラーで開きました: " + folder);
-                });
-            }
-            else _launcherKept.RefreshIfChanged();
-            _launcher = _launcherKept;
-            if (!ReferenceEquals(LauncherSlot.Child, _launcher)) LauncherSlot.Child = _launcher;
-            LauncherHost.Visibility = Visibility.Visible;
-            _calendarAboveLauncher = false;
-            StackOverlays();
-            PaintSideTabs();
-            PaintFilerUseFolder();
-
-            // 覆われたエディタにキー入力が届かないよう、フォーカスをランチャーの側へ移す（見えない本文に打ち込まないため）。
-            // 出したばかりで、まだ見えていない（組み版の前）とフォーカスを受け取れないので、組み版のあとで移す。
-            Dispatcher.BeginInvoke(new Action(delegate
-            {
-                if (_launcher != null && !LauncherHost.IsKeyboardFocusWithin) Keyboard.Focus(LauncherHost);
-            }), DispatcherPriority.Loaded);
+            ShowLauncherWindow(true);
         }
 
-        // 外を押しても Esc でも閉じない（2026-11-24。利用者の考え。カレンダーと同じ。閉じるのは本文の左下のつまみ・Alt+L、
-        // ランチャーから文書を開いたとき、アウトラインの見出しのダブルクリック）。前は外を押す・Esc で閉じていた
-
-        private void CloseLauncher()
+        /// <summary>ランチャーのウィンドウを出す。activate が false なら前に出さない（起動したときに戻す）。</summary>
+        private void ShowLauncherWindow(bool activate)
         {
-            if (_launcher == null) return;
+            var created = _launcherWindow == null;
+            if (created) MeasureSideTab("ランチャー（作る）");
+            EnsureLauncherWindow();
+            if (!created) _launcherKept.RefreshIfChanged();
+            PaintFilerUseFolder();
+            if (activate) _launcherWindow.Bring();
+            else if (!_launcherWindow.IsVisible)
+            {
+                _launcherWindow.ShowActivated = false;
+                _launcherWindow.Show();
+                _launcherWindow.ShowActivated = true;
+            }
+        }
 
-            var hadFocus = LauncherHost.IsKeyboardFocusWithin;
-            StoreFilerWidth();   // 隠すと幅が 0 になるので、その前に覚える
-            _settings.Save();
+        /// <summary>ランチャーとファイラーのウィンドウを作る（初めて出すとき）。開く・作る・名前を変えるなどは、そのとき前に出ている画面に頼む。</summary>
+        private void EnsureLauncherWindow()
+        {
+            if (_launcherWindow != null) return;
+            var settings = _settings;
+            Action<string> status = message => { if (_launcherWindow != null) _launcherWindow.Status(message); };
 
-            _launcher.Close();
-            _launcher = null;   // 作ったものは _launcherKept に残し、LauncherSlot の中に隠しておく（次に出すときに速く）
-            LauncherHost.Visibility = Visibility.Collapsed;
-            _calendarAboveLauncher = false;
-            StackOverlays();
-            PaintSideTabs();
+            _filer = new FilerView(status,
+                path => { var front = FrontWindow(); if (front != null) front.OpenInApp(path); },
+                path => { var front = FrontWindow(); return front != null && front.CreateFromFiler(path); },
+                path => { var front = FrontWindow(); return front != null && front.IsInUse(path); },
+                (from, to, isFolder) => { var front = FrontWindow(); return front != null ? front.OnFilerRenamed(from, to, isFolder) : null; });
+            // 前回最後に見ていたフォルダから。無ければ見ているページのフォルダ、それも無ければドキュメント。
+            var folder = settings.FilerFolder;
+            if (string.IsNullOrEmpty(folder) || !Directory.Exists(folder)) folder = CurrentFolder();
+            if (string.IsNullOrEmpty(folder)) folder = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
+            _filer.Navigate(folder);
+            // 移ったらすぐ覚える（2026-11-05）。アプリで1つ。
+            _filer.FolderChanged += moved =>
+            {
+                if (string.Equals(moved, settings.FilerFolder, StringComparison.OrdinalIgnoreCase)) return;
+                settings.FilerFolder = moved;
+                settings.Save();
+            };
 
-            // ランチャーにフォーカスがあったなら、下（図エディタ・カレンダーを出していればそれ、無ければエディタ）へ戻す。
-            if (hadFocus && _drawing != null) _drawing.View.FocusCanvas();
-            else if (hadFocus && _calendar != null) _calendar.Focus();
-            else if (hadFocus && Active != null) Active.TextArea.Focus();
+            _launcherKept = new LauncherView(settings,
+                path => { var front = FrontWindow(); if (front != null) front.OpenFromLauncher(path); },
+                status,
+                moved =>
+                {
+                    _filer.Navigate(moved);
+                    status("ファイラーで開きました: " + moved);
+                });
+
+            // 左がランチャー、右がファイラー（その上に、AI の会話のプロジェクトフォルダを渡す段）
+            var grid = new Grid();
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star), MinWidth = 240 });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(4) });
+            var filerColumn = new ColumnDefinition { Width = new GridLength(settings.FilerWidth), MinWidth = 180 };
+            grid.ColumnDefinitions.Add(filerColumn);
+            grid.Children.Add(_launcherKept);
+            var splitter = new GridSplitter { Width = 4, HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Stretch };
+            Grid.SetColumn(splitter, 1);
+            splitter.DragCompleted += delegate
+            {
+                if (filerColumn.ActualWidth < 180) return;
+                settings.FilerWidth = Math.Floor(filerColumn.ActualWidth);
+                settings.Save();
+            };
+            grid.Children.Add(splitter);
+
+            var right = new DockPanel();
+            Grid.SetColumn(right, 2);
+            _filerUseFolder = new Button
+            {
+                Content = "このフォルダをプロジェクトフォルダにする",
+                Margin = new Thickness(8, 0, 8, 0),
+                Padding = new Thickness(8, 1, 8, 1),
+                FontSize = 12,
+                Focusable = false,
+                VerticalAlignment = VerticalAlignment.Center,
+                HorizontalAlignment = HorizontalAlignment.Left,
+            };
+            var toolButton = TryFindResource("ToolButton") as Style;
+            if (toolButton != null) _filerUseFolder.Style = toolButton;
+            _filerUseFolder.Click += delegate { var front = FrontWindow(); if (front != null) front.UseFilerFolderForAi(); };
+            var head = new Border { Height = 32, BorderBrush = (Brush)FindResource("BorderBrushSoft"), BorderThickness = new Thickness(0, 0, 0, 1), Child = _filerUseFolder };
+            DockPanel.SetDock(head, Dock.Top);
+            right.Children.Add(head);
+            right.Children.Add(_filer);
+            grid.Children.Add(right);
+
+            _launcherWindow = new AppWindow("ランチャー — Tsuzuri", grid, settings.AppWindowOf("launcher"), settings.Save);
+            _launcherWindow.ShownChanged += delegate
+            {
+                foreach (var window in OpenWindows) window.PaintSideTabs();
+            };
+            // 前に出たら: どの画面の会話に渡すかを出し直し、Claude が変えたかもしれないファイラーの一覧を確かめる
+            _launcherWindow.Activated += delegate
+            {
+                var front = FrontWindow();
+                if (front != null) front.PaintFilerUseFolder();
+                if (_filer != null) _filer.ReloadIfChanged();
+            };
+        }
+
+        /// <summary>アプリを終えるとき（最後の画面を閉じたとき）。ランチャーのウィンドウを本当に閉じ、ファイラーを止める。</summary>
+        private static void CloseLauncherWindow()
+        {
+            if (_filer != null) _filer.Stop();
+            if (_launcherWindow == null) return;
+            if (_launcherKept != null) _launcherKept.Close();
+            _launcherWindow.Ending = true;
+            _launcherWindow.Close();
+            _launcherWindow = null;
         }
 
         /// <summary>
-        /// ファイラーの上の「このフォルダをプロジェクトフォルダにする」（2026-11-24。AI の会話のプロジェクトフォルダはここから渡す。前は AI の欄の「…」で Windows のフォルダの選択の窓）。
-        /// ファイラーで今見ているフォルダを、AI の欄で選んでいる会話のプロジェクトフォルダにする。
+        /// ファイラーの上の「このフォルダをプロジェクトフォルダにする」（2026-11-24。AI の会話のプロジェクトフォルダはここから渡す）。
+        /// ファイラーで今見ているフォルダを、前に出ている画面の AI の欄で選んでいる会話のプロジェクトフォルダにする。
         /// </summary>
-        private void FilerUseFolder_Click(object sender, RoutedEventArgs e)
+        private void UseFilerFolderForAi()
         {
             var tab = _aiTab;
             var folder = _filer != null ? _filer.Folder : null;
+            Action<string> status = message => { if (_launcherWindow != null) _launcherWindow.Status(message); };
             if (tab == null)
             {
-                Status("AI の会話がありません（AI の欄を出して会話を始めてから）");
+                status("AI の会話がありません（AI の欄を出して会話を始めてから）");
                 return;
             }
             if (string.IsNullOrEmpty(folder) || !Directory.Exists(folder))
             {
-                Status("フォルダが見つかりません");
+                status("フォルダが見つかりません");
                 return;
             }
             tab.Project = folder;
             RefreshAiPinRows();
             StoreAiTabs();
-            Status("AI の会話" + (string.IsNullOrEmpty(tab.Name) ? string.Empty : " " + tab.Name) + " のプロジェクトフォルダにしました: " + folder);
+            status("AI の会話" + (string.IsNullOrEmpty(tab.Name) ? string.Empty : " " + tab.Name) + " のプロジェクトフォルダにしました: " + folder);
         }
 
-        /// <summary>ランチャーを出すとき: どの会話に渡すかをツールチップに出す。会話が無ければ押せない。</summary>
+        /// <summary>どの会話に渡すかをツールチップに出す。会話が無ければ押せない（ランチャーのウィンドウを出すとき・前に出たとき・会話を選び直したとき）。</summary>
         private void PaintFilerUseFolder()
         {
+            if (_filerUseFolder == null || !ReferenceEquals(FrontWindow(), this)) return;
             var tab = _aiTab;
-            FilerUseFolder.IsEnabled = tab != null;
-            FilerUseFolder.ToolTip = tab == null
+            _filerUseFolder.IsEnabled = tab != null;
+            _filerUseFolder.ToolTip = tab == null
                 ? "AI の会話が無いので渡せない（AI の欄を出して会話を始めてから）"
                 : "ファイラーで今見ているフォルダを、AI の欄で選んでいる会話" + (string.IsNullOrEmpty(tab.Name) ? string.Empty : "（" + tab.Name + "）")
                   + "のプロジェクトフォルダにする。話しかけるたびに Claude に伝える";
@@ -157,19 +229,19 @@ namespace Tsuzuri
             if (Directory.Exists(path))
             {
                 _filer.Navigate(path);
-                Status("ファイラーで開きました: " + path);
+                if (_launcherWindow != null) _launcherWindow.Status("ファイラーで開きました: " + path);
                 return;
             }
 
             if (string.Equals(Path.GetExtension(path), ".md", StringComparison.OrdinalIgnoreCase) || Attachments.IsPlainText(path))   // .txt もこのエディタで（2026-11-21）
             {
-                // 新しい画面（タブ）で開く（2026-11-03。前はこの画面の連鎖を捨てて開き直していた）。開いたものを見せるため、ランチャーは閉じる。
+                // 新しい画面（タブ）で開く（2026-11-03。前はこの画面の連鎖を捨てて開き直していた）。開いたものを見せるため、エディタの窓を前に出す（2026-12-04 から。ランチャーのウィンドウは閉じない）。
                 // この画面が何も開いていなければ、この画面で開く（空のタブを残さない。「新規作成」と同じ）。
                 // この画面・ほかの画面ですでに開いていれば、その画面のルートページを出す（リンクで別の文書を開くときと同じ。OpenLinkedFile）。
                 if (!CloseCalendar()) return;   // 開いた文書を見せる（カレンダーの下に開くと見えない。見出しへ飛ぶときと同じ）。打ちかけの予定があれば、何も閉じず開かない
-                CloseLauncher();
                 if (!HasDocument) OpenRoot(path);
                 else OpenLinkedFile(path, null);
+                BringEditorForward();
                 return;
             }
 
@@ -191,9 +263,17 @@ namespace Tsuzuri
 
             // ランチャーと同じく、新しい画面（タブ）で開く（2026-11-03。ランチャーとファイラーは1つの画面に並んでいて、片方だけ今のタブで開くと戸惑うため）。
             if (!CloseCalendar()) return;   // 開いたものを見せる。奥のカレンダーに打ちかけの予定があれば、何も閉じず開かない
-            CloseLauncher();
             if (!HasDocument) OpenRoot(path);
             else OpenLinkedFile(path, null);
+            BringEditorForward();
+        }
+
+        /// <summary>ランチャーのウィンドウから文書を開いたあと、開いた文書の見えるエディタの窓を前に出す（2026-12-04）。</summary>
+        private void BringEditorForward()
+        {
+            var front = FrontWindow() ?? this;
+            if (front.WindowState == WindowState.Minimized) front.WindowState = WindowState.Normal;
+            front.Activate();
         }
 
         /// <summary>

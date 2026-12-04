@@ -88,7 +88,6 @@ namespace Tsuzuri
             }
             if (_savedMail != null) EndSavedMail(_savedMail, false);   // 写しを見る画面と同じ場所に出すので、先に閉じる
             if (_calendar != null && !CloseCalendar()) return null;
-            CloseLauncher();
             HideComExplorer();
 
             var root = Path.Combine(ComposeStore, DateTime.Now.ToString("yyyyMMdd-HHmmss") + "-" + Guid.NewGuid().ToString("N").Substring(0, 8));

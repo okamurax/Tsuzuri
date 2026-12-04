@@ -159,6 +159,7 @@ namespace Tsuzuri
             }
             ShowAiProjectState();
             ShowCaptureTarget();   // ほかの画面で選び直していることがある
+            PaintFilerUseFolder();   // ランチャーのウィンドウの「このフォルダをプロジェクトフォルダにする」が渡す会話（2026-12-04）
 
             var muted = TryFindResource("TextMuted") as Brush ?? Brushes.Gray;
             var pin = tab != null ? tab.Pin : null;

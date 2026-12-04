@@ -26,9 +26,8 @@ namespace Tsuzuri
         private void ShowMail()
         {
             if (MailOpen) return;
-            // カレンダー・ランチャー・COM のエクスプローラとはどれか1つだけ。予定の欄に読めない打ちかけがあれば、カレンダーを閉じられないので出さない
+            // カレンダー・COM のエクスプローラとはどれか1つだけ。予定の欄に読めない打ちかけがあれば、カレンダーを閉じられないので出さない
             if (_calendar != null && !CloseCalendar()) return;
-            if (_launcher != null) CloseLauncher();
             HideComExplorer();
             MeasureSideTab(Mail == null ? "メーラー（作る）" : "メーラー（残しておいたもの）");
             EnsureMail();

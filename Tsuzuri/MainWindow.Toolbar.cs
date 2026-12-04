@@ -126,8 +126,9 @@ namespace Tsuzuri
                 var keys = RemapKeys(window._collapsedPaths.ToList(), from, to, isFolder);
                 window._collapsedPaths.Clear();
                 if (keys != null) foreach (var key in keys) window._collapsedPaths.Add(key);
-                if (tiles && window._launcher != null) window._launcher.Refresh();
             }
+
+            if (tiles && _launcherKept != null) _launcherKept.Refresh();   // ランチャーはアプリに1つ（2026-12-04）
 
             if (isFolder || !IsMarkdown(newPath)) return null;
 

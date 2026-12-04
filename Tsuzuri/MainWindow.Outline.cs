@@ -570,17 +570,15 @@ namespace Tsuzuri
 
             GoToOutlineNode(node);
 
-            // カレンダー・ランチャー・COM のエクスプローラを出している間は、下の本文を動かすだけで、キーボードは上の画面に戻す（覆われて見えない本文に打ち込まないため。2026-11-24。
-            // ランチャーが外を押しても閉じなくなったので）
+            // カレンダー・COM のエクスプローラ・メーラーを出している間は、下の本文を動かすだけで、キーボードは上の画面に戻す（覆われて見えない本文に打ち込まないため。2026-11-24）
             if (MailOverlayOpen) FocusMailOverlay();   // メールを書く画面・見る画面（2026-12-03 からアウトラインは覆わない）も同じく、キーボードを上の画面に戻す
             else if (CalendarOnTop) _calendar.Focus();
-            else if (_launcher != null) Keyboard.Focus(LauncherHost);
             else if (ComExplorerOpen) Keyboard.Focus(ComHost);   // COM のエクスプローラも同じ（2026-11-27）
             else if (MailOpen) Keyboard.Focus(MailHost);   // メーラーも同じ（2026-11-29）
         }
 
         /// <summary>
-        /// カレンダー・ランチャーを出している間に見出しをダブルクリックしたら、どちらも閉じて本文のその見出しへ（2026-11-23。利用者の希望。ランチャーは 2026-11-24 から）。
+        /// カレンダー・COM のエクスプローラ・メーラーを出している間に見出しをダブルクリックしたら、閉じて本文のその見出しへ（2026-11-23。利用者の希望）。
         /// 1回のクリックはカレンダーの下の本文を動かすだけ（カレンダーへ見出しをドラッグするときに閉じないように）。
         /// 2回目の押し（ClickCount 2）で受ける。MouseDoubleClick では、子のある見出しの開閉（TreeViewItem が2回目の押しで切り替える）を止められないため。
         /// 押しは親の項目から順に来るので、押した見出しの項目のときだけ受ける。
@@ -598,7 +596,7 @@ namespace Tsuzuri
                 }
                 return;
             }
-            if ((_calendar == null && _launcher == null && !ComExplorerOpen && !MailOpen) || e.ClickCount != 2) return;
+            if ((_calendar == null && !ComExplorerOpen && !MailOpen) || e.ClickCount != 2) return;
             if (IsExpanderClick(e.OriginalSource as DependencyObject)) return;
 
             var item = sender as TreeViewItem;
@@ -608,8 +606,7 @@ namespace Tsuzuri
             var node = item.Tag as OutlineNode;
             if (node == null || Active == null) return;
             if (!CloseCalendar()) return;   // 打ちかけの予定があれば、何も閉じない
-            CloseLauncher();   // ランチャーもカレンダーと同じく、閉じてその見出しへ（2026-11-24）
-            HideComExplorer();   // COM のエクスプローラも、ランチャーと同じく閉じて開いた先を見せる（2026-11-27）
+            HideComExplorer();   // COM のエクスプローラも閉じて開いた先を見せる（2026-11-27）
             HideMail();   // メーラーも（2026-11-29）
 
             GoToOutlineNode(node);

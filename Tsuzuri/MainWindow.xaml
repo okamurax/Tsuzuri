@@ -172,47 +172,10 @@
                 </Grid>
             </Border>
 
-            <!-- ランチャーとファイラー (SPEC 4章・9章)。2つで1つの画面。左がランチャー、右がファイラー。
-                 本文の場所いっぱいに重ねて出す（2026-11-20。前は上半分で、下半分の本文へファイラーからドラッグできるようにしていたが、使わなかった）。
-                 エディタはそのままで、閉じれば全部また見える（MainWindow.Overlays.cs。
-                 前は最前面の独立したウィンドウ、その前は本文の右側に滑らせて重ねていた）。
-                 出している間はフォーカスをここへ移す（覆われた本文に打ち込まないため）ので、Focusable にする。
-                 本文の場所（StackHost）と同じ列に、StackHost の外に置く（2026-11-23）。図エディタ（DrawingHost）を出したままでも、その上に重ねて出せるように -->
-            <Border x:Name="LauncherHost" Grid.Column="2" Visibility="Collapsed" Panel.ZIndex="3"
-                    Focusable="True" FocusVisualStyle="{x:Null}"
-                    Background="{StaticResource SidebarBackground}">
-                <Grid>
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*" MinWidth="240" />
-                        <ColumnDefinition Width="4" />
-                        <ColumnDefinition x:Name="FilerColumn" Width="300" MinWidth="180" />
-                    </Grid.ColumnDefinitions>
-
-                    <Border x:Name="LauncherSlot" Grid.Column="0" />
-
-                    <GridSplitter Grid.Column="1" Width="4"
-                                  HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
-                                  DragCompleted="Layout_DragCompleted" />
-
-                    <!-- ファイラーの上に、AI の会話のプロジェクトフォルダを渡す段（2026-11-24。プロジェクトフォルダはここから渡す。MainWindow.Overlays.cs）。
-                         Excel・Outlook の一覧は、2026-11-27 から COM のエクスプローラ（ComHost）に分けた -->
-                    <Grid Grid.Column="2">
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="Auto" />
-                            <RowDefinition Height="*" MinHeight="80" />
-                        </Grid.RowDefinitions>
-                        <Border Grid.Row="0" Height="32" BorderBrush="{StaticResource BorderBrushSoft}" BorderThickness="0,0,0,1">
-                            <Button x:Name="FilerUseFolder" Style="{StaticResource ToolButton}" Content="このフォルダをプロジェクトフォルダにする"
-                                    Margin="8,0,8,0" Padding="8,1,8,1" FontSize="12" Focusable="False"
-                                    VerticalAlignment="Center" HorizontalAlignment="Left" Click="FilerUseFolder_Click" />
-                        </Border>
-                        <Border x:Name="FilerHost" Grid.Row="1" />
-                    </Grid>
-                </Grid>
-            </Border>
+            <!-- ランチャーとファイラー (SPEC 4章・9章) は、2026-12-04 から独立したウィンドウ（Views/AppWindow。MainWindow.Overlays.cs）。前はここ（本文の場所いっぱいに重ねる LauncherHost） -->
 
             <!-- 図エディタ（SPEC 8.4.3。2026-11-23。MainWindow.Drawing.cs）。アウトラインと本文をまとめて覆い、右の AI の欄は見えたまま使える。
-                 ランチャーはこの上に重ねて出せる（LauncherHost の ZIndex のほうが大きい） -->
+                 COM のエクスプローラ・メーラーはこの上に重ねて出せる -->
             <Border x:Name="DrawingHost" Grid.Column="0" Grid.ColumnSpan="3" Visibility="Collapsed" Panel.ZIndex="2"
                     KeyboardNavigation.TabNavigation="Cycle" KeyboardNavigation.ControlTabNavigation="Cycle"
                     Focusable="False"

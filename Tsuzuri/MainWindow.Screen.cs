@@ -46,7 +46,7 @@ namespace Tsuzuri
             {
                 Pages = new List<PageState>(),
                 Focus = Math.Max(0, _stack.IndexOf(Active)),
-                Launcher = _launcher != null,
+                Launcher = false,   // ランチャーは 2026-12-04 から独立したウィンドウで、出していたかは app.json の appWindows に覚える
                 SideTab = OpenSideTab(),
                 Ai = AiPane.Visibility == Visibility.Visible,
             };
@@ -188,13 +188,12 @@ namespace Tsuzuri
             return ScreenRestored;
         }
 
-        /// <summary>ランチャーと AI の欄を、覚えたとおりに開け閉めする。</summary>
+        /// <summary>AI の欄を、覚えたとおりに開け閉めする（ランチャーは 2026-12-04 から app.json の appWindows で、RestoreLastScreen が戻す）。</summary>
         private void RestorePanels(ScreenState screen)
         {
             if (screen == null) return;
 
-            if (screen.Launcher && _launcher == null) ToggleLauncher();
-            else if (!screen.Launcher && _launcher != null) CloseLauncher();
+            if (screen.Launcher && !LauncherShown) ShowLauncherWindow(false);   // 前の形（画面ごとに覚えていた）の覚えから。次からは appWindows
 
             var aiShown = AiPane.Visibility == Visibility.Visible;
             if (screen.Ai != aiShown) ToggleAi();
@@ -211,7 +210,7 @@ namespace Tsuzuri
 
         /// <summary>
         /// 起動したとき、終了したときにつまみで出していたもの（カレンダー・メーラー・COM のエクスプローラ）を出す（2026-12-01。利用者の希望）。
-        /// ランチャーは RestorePanels が戻す。どれも出していなければ何もしない。出せない（図エディタを出している等）ときは、それぞれが知らせて出さない。
+        /// ランチャーは独立したウィンドウで、RestoreLastScreen が戻す。どれも出していなければ何もしない。出せない（図エディタを出している等）ときは、それぞれが知らせて出さない。
         /// </summary>
         private void RestoreSideTab(ScreenState screen)
         {
@@ -231,6 +230,10 @@ namespace Tsuzuri
         /// </summary>
         private bool RestoreLastScreen()
         {
+            // 終えたときに出していたアプリのウィンドウ（ランチャー。2026-12-04）を、窓が落ち着いてから前に出さずに出す（アプリに1つなので最初の画面だけ）
+            if (IsPrimary && _settings.AppWindowOf("launcher").Open)
+                Dispatcher.BeginInvoke(new Action(delegate { ShowLauncherWindow(false); }), DispatcherPriority.ApplicationIdle);
+
             if (SavedCollapsed != null)
             {
                 foreach (var path in SavedCollapsed) _collapsedPaths.Add(path);

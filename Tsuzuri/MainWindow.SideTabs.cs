@@ -13,30 +13,19 @@ namespace Tsuzuri
         //
         // 上からメール（2026-11-29 から。2026-11-30 に一番下から一番上へ。利用者の判断）・カレンダー・ランチャー・COM のエクスプローラのアイコンのボタンを縦に4つ並べた、浮いた小さな板を本文の左下に重ねる。見た目は Mattermost の左のチームの切り替えに寄せる。
         // 経緯（同じ日）: 左端の細い帯の真ん中から 14px 幅のつまみ（アイコンが見えなかった）→ 左下に重ねる面取りのつまみ（形がしっくりこない）→ 今の形。
-        // どちらも押すたびに開け閉めし、外を押しても Esc でも閉じない（ランチャーもカレンダーに合わせた）。出しているもののつまみは色を付ける。
-        // カレンダー・ランチャー・COM のエクスプローラは、いつもどれか1つだけ（2026-11-26 にカレンダーとランチャー。前は別々に開け閉めして重ねていた。
+        // メーラー・カレンダー・COM のエクスプローラは押すたびに開け閉めし、外を押しても Esc でも閉じない。出しているもののつまみは色を付ける。
+        // ランチャーは 2026-12-04 から、押すと独立したウィンドウを出す（出していれば前に出す。閉じるのはそのウィンドウの ×。MainWindow.Overlays.cs）。
+        // メーラー・カレンダー・COM のエクスプローラは、いつもどれか1つだけ（2026-11-26 にカレンダーとランチャー。2026-12-04 にランチャーは外れた。前は別々に開け閉めして重ねていた。
         // 3つ目の COM のエクスプローラ（2026-11-27）は初め本文の右に並べていたが、同じ日にほかと同じく本文の場所に重ねる形にそろえた）。
         // つまみの色はそれぞれ自分を出しているかだけで決める。
         // 「見出し」とは呼ばない（文書の見出し・アウトラインの見出しと取り違えるため。レビューの指摘）。
         // 前は、カレンダーは帯の真ん中の持ち手（2026-11-23）、ランチャーは画面のタブの並びの一番右のボタンだった。
         // ---------------------------------------------------------------
 
-        /// <summary>カレンダーとランチャーを両方出していて、カレンダーを後から出した（カレンダーが上）。</summary>
-        private bool _calendarAboveLauncher;
-
-        /// <summary>カレンダーが見えている（ランチャーとはどちらか一方だけなので、出していれば見えている）。</summary>
+        /// <summary>カレンダーが見えている（COM のエクスプローラ・メーラーとはどれか1つだけで、ランチャーは別のウィンドウなので、出していれば見えている）。</summary>
         private bool CalendarOnTop
         {
-            get { return _calendar != null; }   // カレンダーとランチャーはどちらか一方だけなので（2026-11-26）、出していれば見えている
-        }
-
-        /// <summary>
-        /// カレンダーとランチャーの重なりの順。カレンダーは本文の場所（StackHost）の中にあるので、カレンダーを上にするときは StackHost ごとランチャー（ZIndex 3）の上へ出す。
-        /// カレンダーと図エディタは同時に出さない（図エディタを出すとカレンダーは閉じ、図エディタの間は出せない）ので、図エディタの上にかかることはない。
-        /// </summary>
-        private void StackOverlays()
-        {
-            Panel.SetZIndex(StackHost, _calendar != null && _launcher != null && _calendarAboveLauncher ? 4 : 0);
+            get { return _calendar != null; }   // COM のエクスプローラ・メーラーとはどれか1つだけなので、出していれば見えている
         }
 
         private void CalendarTab_Click(object sender, MouseButtonEventArgs e)
@@ -88,14 +77,14 @@ namespace Tsuzuri
         /// <summary>つまみの色と説明。出しているものは選んだ色、マウスが載ればその色。それぞれ自分を出しているかだけで決める（相手の下に隠れていても、出していれば選んだ色）。</summary>
         private void PaintSideTabs()
         {
-            var launcherOpen = _launcher != null;
+            var launcherOpen = LauncherShown;   // ランチャーは独立したウィンドウ（2026-12-04）
             var comOpen = ComExplorerOpen;
             var mailOpen = MailOpen;
 
             // 図エディタが見えている間は隠す（2026-11-25。利用者の判断。描くのに邪魔なので）。カレンダーは図エディタの間は出せず、ランチャーは Alt+L で出せる。
-            // ランチャーを図エディタの上に出したときは、ランチャーを押して閉じられるように出す（ランチャーの左下）。
+            // COM のエクスプローラかメーラーを図エディタの上に出したときは、押して閉じられるように出す。
             // 前は、図エディタの間は窓の左端の下へ移していた（本文の列のままだと、キャンバスの中ほどにかかるため）
-            SideTabs.Visibility = MailOverlayOpen || (_drawing != null && !launcherOpen && !comOpen && !mailOpen) ? Visibility.Collapsed : Visibility.Visible;   // メールを書く画面を出している間も隠す（2026-11-29）   // COM のエクスプローラ・メーラーもランチャーと同じ
+            SideTabs.Visibility = MailOverlayOpen || (_drawing != null && !comOpen && !mailOpen) ? Visibility.Collapsed : Visibility.Visible;   // メールを書く画面を出している間も隠す（2026-11-29）
             PaintSideTab(CalendarTab, CalendarTabBack, CalendarTabBar, CalendarTabIcon, _calendar != null);
             PaintSideTab(LauncherTab, LauncherTabBack, LauncherTabBar, LauncherTabIcon, launcherOpen);
             PaintSideTab(ComTab, ComTabBack, ComTabBar, ComTabIcon, comOpen);
@@ -103,10 +92,10 @@ namespace Tsuzuri
 
             CalendarTab.ToolTip = _calendar == null ? "カレンダーを出す（Alt+C）。予定を週の行で下へずっと並べ、ここで直接打つ"
                 : "カレンダーを閉じる（Alt+C）";
-            LauncherTab.ToolTip = launcherOpen ? "ランチャーを閉じる（Alt+L）" : "ランチャーを出す（Alt+L）。ランチャーとファイラーを本文の場所に重ねて出す";
+            LauncherTab.ToolTip = launcherOpen ? "ランチャーのウィンドウを前に出す（Alt+L）。閉じるのはそのウィンドウの ×" : "ランチャーを出す（Alt+L）。ランチャーとファイラーを別のウィンドウで出す";
             ComTab.ToolTip = comOpen ? "COM のエクスプローラを閉じる（Alt+X）" : "COM のエクスプローラを出す（Alt+X）。開いている Excel と Outlook の一覧を、本文の場所に重ねて出す";
             // 出しているものが変わったら、画面の状態を覚え直す（起動し直しても戻すため。2026-12-01。落ちても前の分に戻らないよう、終了を待たずに書く）
-            var shown = launcherOpen ? "launcher" : OpenSideTab();
+            var shown = OpenSideTab();
             if (shown != _sideTabRemembered)
             {
                 _sideTabRemembered = shown;

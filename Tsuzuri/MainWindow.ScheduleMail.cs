@@ -211,7 +211,6 @@ namespace Tsuzuri
             if (MailOverlayOpen || DrawingBusy()) return;
             var fromCalendar = _calendar != null;
             if (fromCalendar && !CloseCalendar()) return;
-            CloseLauncher();
             HideComExplorer();
 
             var view = new MailSavedView(message, path);

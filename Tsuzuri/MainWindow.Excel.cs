@@ -702,9 +702,8 @@ namespace Tsuzuri
         private void ShowComExplorer()
         {
             if (ComExplorerOpen) return;
-            // カレンダー・ランチャーとはどれか1つだけ。予定の欄に読めない打ちかけがあれば、カレンダーを閉じられないので出さない
+            // カレンダーとはどれか1つだけ。予定の欄に読めない打ちかけがあれば、カレンダーを閉じられないので出さない（ランチャーは 2026-12-04 から独立したウィンドウ）
             if (_calendar != null && !CloseCalendar()) return;
-            if (_launcher != null) CloseLauncher();
             HideMail();   // メーラーともどれか1つだけ（2026-11-29）
             MeasureSideTab(_excelList == null ? "COM のエクスプローラ（作る）" : "COM のエクスプローラ（残しておいたもの）");
             EnsureOfficeTabs();

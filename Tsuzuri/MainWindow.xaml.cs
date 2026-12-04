@@ -95,23 +95,7 @@ namespace Tsuzuri
         /// <summary>フォーカスのあるページ。アウトラインはこれに追従する。</summary>
         private MarkdownView _focused;
 
-        /// <summary>
-        /// ランチャー（SPEC 4章）。本文の場所いっぱいに重ねて出す（2026-11-20。前は上半分）。下のエディタ（スタック）には触らないので、
-        /// 開け閉めしても、開いているファイルや画面の並びは変わらない。
-        /// </summary>
-        private LauncherView _launcher;
-
-        /// <summary>
-        /// 一度作ったランチャー（2026-11-30。利用者の考え: 開くのを速く）。閉じても捨てずに LauncherSlot の中に隠して残し、次に出すときはそのまま見せる
-        /// （前は出すたびに全部のマスを作り直していた）。登録がほかの画面などで変わっていたら、出すときにマスを作り直す（LauncherView.RefreshIfChanged）。
-        /// </summary>
-        private LauncherView _launcherKept;
-
-        /// <summary>
-        /// ランチャーの右のファイラー（SPEC 9章）。画面を作るときに1度だけ作り（CreateFiler）、閉じても持ったまま。
-        /// 最後に見たフォルダは、移るたびに app.json（FilerFolder）にアプリで1つとして覚える（2026-11-05）。
-        /// </summary>
-        private FilerView _filer;
+        // ランチャー・ファイラーは、2026-12-04 から独立したウィンドウでアプリに1つ（MainWindow.Overlays.cs の _launcherWindow・_launcherKept・_filer）。
 
         private readonly DispatcherTimer _outlineRefresh = new DispatcherTimer();
         private readonly DispatcherTimer _statusReset = new DispatcherTimer();
@@ -296,9 +280,6 @@ namespace Tsuzuri
 
             RebuildStack(false);
 
-            var filer = PerfLog.Start();
-            CreateFiler();
-            PerfLog.BootStep("画面" + _windowNumber + ":ファイラー", filer);
             HookMailBadge();   // つまみ「メール」の未読の数（2026-12-01）
             PerfLog.BootStep("画面" + _windowNumber + ":組み立て計", building);
 
@@ -581,7 +562,7 @@ namespace Tsuzuri
             RememberFileStates();
             RememberLastScreen();   // StoreLayout が app.json に書く。増やした画面をタブの × で閉じたときは、閉じたあとで覚えごと消す（「終了」・ログオフでは残す。MainWindow.Windows.cs）
             StoreLayout();
-            _filer.Stop();
+            if (OpenWindows.Count <= 1) CloseLauncherWindow();   // 最後の画面なら、ランチャーのウィンドウも閉じる（隠したウィンドウが残るとアプリが終わらない）
             StopAi();
             DeleteWordPressSession();   // 読み込んだ WordPress の記事の一時ファイルは、閉じたら消す（SPEC 20章）
         }

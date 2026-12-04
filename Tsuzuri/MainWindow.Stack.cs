@@ -176,9 +176,8 @@ namespace Tsuzuri
             RebuildStack(false);
             AfterStackChanged();
 
-            // 開いたものを見せるため、ランチャーを出していれば閉じる（ファイラー・ランチャーのどこから開いても）。
-            CloseLauncher();
-            HideComExplorer();   // COM のエクスプローラも、ランチャーと同じく閉じて開いた先を見せる（2026-11-27）
+            // 開いたものを見せるため、COM のエクスプローラ・メーラーを出していれば閉じる（ランチャーは 2026-12-04 から独立したウィンドウなので閉じない）。
+            HideComExplorer();   // 2026-11-27
             HideMail();   // メーラーも（2026-11-29）
 
             RestoreFileState(_stack[0]);
@@ -569,54 +568,13 @@ namespace Tsuzuri
             if (animate) SlideIn(page.Frame);
         }
 
-        // ---------------------------------------------------------------
-        // ファイラー（SPEC 9章）
-        //
-        // ランチャーと一緒の画面に置き、「ランチャー」で一緒に出し入れする（SPEC 4章・9章。2026-10-14）。
-        // 起動したときに1度だけ作り、閉じても持ったまま（見ていたフォルダ・スクロールが残る）。
-        // 出ている間は、見えている本文へドラッグできる。
-        // ---------------------------------------------------------------
-
-        private void CreateFiler()
-        {
-            _filer = new FilerView(Status, OpenInApp, CreateFromFiler, IsInUse, OnFilerRenamed);
-
-            // 前回最後に見ていたフォルダから。無ければ見ているページのフォルダ、それも無ければドキュメント。
-            // ただし作るのはコンストラクタの中で、まだ何も開いていないので、今は「見ているページのフォルダ」になることは無い。
-            var folder = _settings.FilerFolder;
-            if (string.IsNullOrEmpty(folder) || !Directory.Exists(folder)) folder = CurrentFolder();
-            if (string.IsNullOrEmpty(folder))
-                folder = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
-
-            _filer.Navigate(folder);
-
-            // 移ったらすぐ覚える（2026-11-05）。前は窓を閉じるとき・仕切りを動かしたときだけ覚え、しかも前に出ている画面の分だけだった。
-            // 文書や画面ごとには分けず、アプリで1つ。
-            _filer.FolderChanged += moved =>
-            {
-                if (string.Equals(moved, _settings.FilerFolder, StringComparison.OrdinalIgnoreCase)) return;
-                _settings.FilerFolder = moved;
-                _settings.Save();
-            };
-
-            FilerHost.Child = _filer;
-            FilerColumn.Width = new GridLength(_settings.FilerWidth);
-        }
+        // ファイラー（SPEC 9章）は、2026-12-04 からランチャーと一緒に独立したウィンドウに置く（MainWindow.Overlays.cs の EnsureLauncherWindow）。
 
         /// <summary>見ているページのファイルがあるフォルダ。開いていなければ null。</summary>
         private string CurrentFolder()
         {
             return HasDocument ? Path.GetDirectoryName(Active.FilePath) : null;
         }
-
-        /// <summary>ランチャーとファイラーの画面を閉じている間は幅が 0 なので、覚え直さない。</summary>
-        private void StoreFilerWidth()
-        {
-            if (FilerColumn.ActualWidth < 180) return;
-
-            _settings.FilerWidth = FilerColumn.ActualWidth;
-        }
-
 
         private void Hover(object sender, MouseEventArgs e)
         {
@@ -679,7 +637,6 @@ namespace Tsuzuri
             if (ReferenceEquals(FrontWindow(), this))
             {
                 _settings.SidebarWidth = SidebarColumn.ActualWidth;
-                StoreFilerWidth();
                 StoreWindowBounds();   // ファイラーのフォルダは、移ったときにすぐ覚えている（2026-11-05）
             }
 

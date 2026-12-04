@@ -19,8 +19,8 @@ namespace Tsuzuri
 {
     // MainWindow の一部: カレンダー（SPEC 22章。2026-11-20）。
     // 予定を週の行で下へずっと並べ、カレンダーの画面で直接打つ。保存先は .md（ScheduleFile）で、裏に置くだけ（利用者の考え）。
-    // ランチャーと同じく、本文の場所いっぱいに重ねて出し、本文の左下のつまみ（ランチャーのつまみと縦に並ぶ。MainWindow.SideTabs.cs）か Alt+C で出し入れする（2026-11-23。前は画面のタブの並びのボタン）。
-    // ランチャーとはいつもどちらか一方だけ（2026-11-26。片方を出すと、もう片方を閉じる）。
+    // 本文の場所いっぱいに重ねて出し、本文の左下のつまみ（MainWindow.SideTabs.cs）か Alt+C で出し入れする（2026-11-23。前は画面のタブの並びのボタン）。
+    // COM のエクスプローラ・メーラーとはいつもどれか1つだけ（ランチャーとも 2026-11-26〜12-04 はそうだったが、ランチャーは独立したウィンドウになった）。
     // アウトラインの見出しをカレンダーの日へドラッグすると、その見出しと結んだ予定になる（2026-11-20）。結ぶのは見出しの文字で、名前が変わっても追わない。
     public partial class MainWindow
     {
@@ -53,7 +53,7 @@ namespace Tsuzuri
 
         /// <summary>
         /// 予定の通知（Windows の通知）を押したとき（2026-11-22）。前に出ている画面を前に出し、カレンダーを開く。
-        /// 開いていればそのまま。ランチャーを出していれば閉じる（カレンダーとランチャーは、いつもどちらか一方だけ。2026-11-26）。
+        /// 開いていればそのまま。COM のエクスプローラ・メーラーを出していれば閉じる（ランチャーは 2026-12-04 から独立したウィンドウなので関わらない）。
         /// </summary>
         internal static void ShowCalendarFromNotice()
         {
@@ -72,7 +72,7 @@ namespace Tsuzuri
             if (_calendar == null && _drawing != null)
             {
                 Status("図エディタを出している間は、カレンダーを出せません。図を保存するか終了してから出してください");
-                if (_launcher == null && !ComExplorerOpen && !MailOpen) _drawing.View.FocusCanvas();   // 図エディタの上にランチャーか COM のエクスプローラかメーラーを出していれば、キーボードはそのまま
+                if (!ComExplorerOpen && !MailOpen) _drawing.View.FocusCanvas();   // 図エディタの上に COM のエクスプローラかメーラーを出していれば、キーボードはそのまま
                 return;
             }
 
@@ -82,8 +82,7 @@ namespace Tsuzuri
                 return;
             }
 
-            // カレンダーとランチャーは、いつもどちらか一方だけ（2026-11-26。利用者の判断。前は別々に開け閉めして重ねていた）。ランチャーを出していれば閉じる
-            if (_launcher != null) CloseLauncher();
+            // ランチャーは 2026-12-04 から独立したウィンドウなので関わらない（前は、カレンダーとランチャーはいつもどちらか一方だけ）
             HideComExplorer();   // COM のエクスプローラともどれか1つだけ（2026-11-27）
             HideMail();   // メーラーとも（2026-11-29）
 
@@ -102,11 +101,9 @@ namespace Tsuzuri
             _calendar.SetSendingToGoogle(_googleSending);
             if (!ReferenceEquals(CalendarHost.Child, _calendar)) CalendarHost.Child = _calendar;
             CalendarHost.Visibility = Visibility.Visible;
-            _calendarAboveLauncher = false;   // ランチャーは閉じたので重ならない
-            StackOverlays();
             PaintSideTabs();
 
-            // 覆われた本文に打ち込まないよう、キー入力をカレンダーへ移す（ランチャーと同じ）
+            // 覆われた本文に打ち込まないよう、キー入力をカレンダーへ移す
             Dispatcher.BeginInvoke(new Action(delegate
             {
                 if (_calendar != null && !CalendarHost.IsKeyboardFocusWithin) _calendar.Focus();
@@ -420,25 +417,15 @@ namespace Tsuzuri
             if (!_calendar.CommitEdit())
             {
                 Status("予定の欄に直すところがあります。直して保存するか、「キャンセル」を押してください");
-                if (!CalendarOnTop)
-                {
-                    // ランチャーの奥に隠れていれば、直す欄が見えるよう手前へ出す
-                    _calendarAboveLauncher = true;
-                    StackOverlays();
-                    _calendar.Focus();
-                }
                 return false;
             }
 
             var hadFocus = CalendarHost.IsKeyboardFocusWithin;
             _calendar = null;   // 作ったものは _calendarKept に残し、CalendarHost の中に隠しておく（次に出すときに速く）
             CalendarHost.Visibility = Visibility.Collapsed;
-            _calendarAboveLauncher = false;
-            StackOverlays();
             PaintSideTabs();
-            // カレンダーにフォーカスがあったなら、下（ランチャーを出していればそれ、無ければエディタ）へ戻す
-            if (hadFocus && _launcher != null) Keyboard.Focus(LauncherHost);
-            else if (hadFocus && Active != null) Active.TextArea.Focus();
+            // カレンダーにフォーカスがあったなら、エディタへ戻す
+            if (hadFocus && Active != null) Active.TextArea.Focus();
             return true;
         }
 
@@ -481,7 +468,7 @@ namespace Tsuzuri
             return headings;
         }
 
-        /// <summary>結んだ見出しへ飛ぶ。カレンダー（とランチャー）を閉じ、文書を出して（ほかの画面で開いていればその画面を前に出し、閉じていれば開く）、見出しへ移る。</summary>
+        /// <summary>結んだ見出しへ飛ぶ。カレンダー（と COM のエクスプローラ・メーラー）を閉じ、文書を出して（ほかの画面で開いていればその画面を前に出し、閉じていれば開く）、見出しへ移る。</summary>
         private void OpenScheduleLink(ScheduleItem item)
         {
             if (!File.Exists(item.LinkFile))
@@ -490,8 +477,7 @@ namespace Tsuzuri
                 return;
             }
             if (!CloseCalendar()) return;
-            CloseLauncher();   // 奥にランチャーを出していれば、それも閉じて開いた先を見せる（ランチャーから開くとき・アウトラインのダブルクリックと同じ）
-            HideComExplorer();   // COM のエクスプローラも、ランチャーと同じく閉じて開いた先を見せる（2026-11-27）
+            HideComExplorer();   // COM のエクスプローラも閉じて開いた先を見せる（2026-11-27）
             HideMail();
 
             var mark = new HeadingBookmark { File = item.LinkFile, Page = item.LinkPage ?? string.Empty, Text = item.LinkHeading };
@@ -505,7 +491,7 @@ namespace Tsuzuri
         /// <summary>アウトラインの見出しをつかんで動かしている（MainWindow.OutlineDrag.cs）。カレンダーの日の上なら、その日を塗って true。</summary>
         private bool ShowCalendarDrop()
         {
-            return CalendarOnTop && _calendar.ShowDrop(Mouse.GetPosition(_calendar));   // ランチャーの奥に隠れていれば受けない
+            return CalendarOnTop && _calendar.ShowDrop(Mouse.GetPosition(_calendar));
         }
 
         /// <summary>

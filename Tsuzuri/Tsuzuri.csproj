@@ -180,6 +180,9 @@
     <Compile Include="MainWindow.AiPin.cs">
       <DependentUpon>MainWindow.xaml</DependentUpon>
     </Compile>
+    <Compile Include="MainWindow.AppWindows.cs">
+      <DependentUpon>MainWindow.xaml</DependentUpon>
+    </Compile>
     <Compile Include="MainWindow.Capture.cs">
       <DependentUpon>MainWindow.xaml</DependentUpon>
     </Compile>

@@ -181,7 +181,6 @@ namespace Tsuzuri
 
                 var source = e.OriginalSource as Visual;
                 if (AiPane.IsKeyboardFocusWithin || (source != null && AiPane.IsAncestorOf(source))) return;
-                if (DrawingHost.IsKeyboardFocusWithin) return;   // 図エディタの Ctrl+S（図を保存する）に任せる（2026-11-23）
 
                 e.Handled = true;
                 Save_Click(this, null);
@@ -194,7 +193,6 @@ namespace Tsuzuri
 
                 var source = e.OriginalSource as Visual;
                 if (AiPane.IsKeyboardFocusWithin || (source != null && AiPane.IsAncestorOf(source))) return;
-                if (_drawing != null) return;   // 図エディタで覆っている間は、見えない本文の検索欄へ移さない（2026-11-23）
                 if (EditorCovered)
                 {
                     e.Handled = true;   // カレンダー・ランチャー・COM のエクスプローラ・メーラー・書く画面で覆っている間も移さない（字が見えない検索欄に入った。2026-11-29 のレビュー）
@@ -206,6 +204,10 @@ namespace Tsuzuri
                 e.Handled = true;
                 view.FocusSearchBox();
             };
+
+            // エディタの画面を押した・打ったら、エディタを最後に触ったものにする（AI の欄の中は数えない。2026-12-04。MainWindow.AppWindows.cs）
+            PreviewMouseDown += (sender, e) => NoteEditorTouched(e.OriginalSource);
+            PreviewKeyDown += (sender, e) => NoteEditorTouched(e.OriginalSource);
 
             // Alt+C でカレンダーを、Alt+L でランチャーを出し入れする（SPEC 22章・4章。どちらも本文の左下のつまみなので、アクセスキーの代わりにここで受ける。
             // Alt+L は 2026-11-24 から）。AI の欄の端末にキーボードがあるときは、端末のキーとして向こうに渡す。
@@ -496,9 +498,9 @@ namespace Tsuzuri
         private void OnClosing(object sender, CancelEventArgs e)
         {
             // 図エディタを出していれば、先に閉じる（変えていれば保存するかを尋ねる。キャンセル・保存できなければ、画面も閉じない。2026-11-23）
-            if (_drawing != null)
+            if (_drawing != null && (_drawing.Owner == this || OpenWindows.Count <= 1))   // 図を開いた画面を閉じるとき（図エディタはアプリに1つ。2026-12-04）
             {
-                if (!IsOnScreen) BringForward(FrontWindow(), true);
+                ShowAppWindow(_drawingWindow, true);
                 if (!_drawing.View.TryClose())
                 {
                     if (_closingAll) CancelClosingAll();
@@ -508,9 +510,9 @@ namespace Tsuzuri
             }
 
             // メールを書く画面を出していれば、先に閉じる（書いた中身があれば捨てるか尋ねる。送っている途中なら閉じない。2026-11-29）
-            if (_compose != null)
+            if (_compose != null && OpenWindows.Count <= 1)   // 書く画面はアプリに1つ（2026-12-04）なので、最後の画面を閉じるときだけ
             {
-                if (!IsOnScreen) BringForward(FrontWindow(), true);
+                ShowMail(true);
                 if (!CloseComposeForClosing())
                 {
                     if (_closingAll) CancelClosingAll();
@@ -520,7 +522,7 @@ namespace Tsuzuri
             }
 
             // カレンダーの欄で打ちかけの予定は、閉じる前に保存する（保存できない日付なら、閉じない。SPEC 22章）
-            if (_calendar != null && !_calendar.CommitEdit())
+            if (OpenWindows.Count <= 1 && _calendar != null && !_calendar.CommitEdit())   // カレンダーはアプリに1つ（2026-12-04）なので、最後の画面を閉じるときだけ
             {
                 e.Cancel = true;
                 if (!IsOnScreen) BringForward(FrontWindow(), true);
@@ -562,7 +564,7 @@ namespace Tsuzuri
             RememberFileStates();
             RememberLastScreen();   // StoreLayout が app.json に書く。増やした画面をタブの × で閉じたときは、閉じたあとで覚えごと消す（「終了」・ログオフでは残す。MainWindow.Windows.cs）
             StoreLayout();
-            if (OpenWindows.Count <= 1) CloseLauncherWindow();   // 最後の画面なら、ランチャーのウィンドウも閉じる（隠したウィンドウが残るとアプリが終わらない）
+            if (OpenWindows.Count <= 1) CloseAppWindows();   // 最後の画面なら、つまみで出すアプリのウィンドウも閉じる（隠したウィンドウが残るとアプリが終わらない。MainWindow.AppWindows.cs）
             StopAi();
             DeleteWordPressSession();   // 読み込んだ WordPress の記事の一時ファイルは、閉じたら消す（SPEC 20章）
         }

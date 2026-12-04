@@ -199,12 +199,11 @@ namespace Tsuzuri
             if (screen.Ai != aiShown) ToggleAi();
         }
 
-        /// <summary>つまみで出しているもの（ランチャーのほか。"calendar"・"mail"・"com"。無ければ null）。</summary>
+        /// <summary>
+        /// つまみで出しているもの（画面ごとの覚え。2026-12-04 から、つまみで出すものは独立したウィンドウで app.json の appWindows に覚えるので、いつも null）。
+        /// </summary>
         private string OpenSideTab()
         {
-            if (_calendar != null) return "calendar";
-            if (MailOpen) return "mail";
-            if (ComExplorerOpen) return "com";
             return null;
         }
 
@@ -214,11 +213,12 @@ namespace Tsuzuri
         /// </summary>
         private void RestoreSideTab(ScreenState screen)
         {
-            if (screen == null || string.IsNullOrEmpty(screen.SideTab) || OpenSideTab() != null) return;
+            // 前の形（画面ごとの screen の sideTab）の覚えから、一度だけ前に出さずに出す（次からは appWindows）
+            if (screen == null || string.IsNullOrEmpty(screen.SideTab)) return;
             var started = PerfLog.Start();
-            if (screen.SideTab == "calendar") ToggleCalendar();
-            else if (screen.SideTab == "mail") ShowMail();
-            else if (screen.SideTab == "com") ShowComExplorer();
+            if (screen.SideTab == "calendar") ShowCalendarWindow(false);
+            else if (screen.SideTab == "mail") ShowMail(false);
+            else if (screen.SideTab == "com") ShowComExplorer(false);
             PerfLog.BootStep("画面" + _windowNumber + ":つまみ" + screen.SideTab, started);
         }
 
@@ -230,9 +230,8 @@ namespace Tsuzuri
         /// </summary>
         private bool RestoreLastScreen()
         {
-            // 終えたときに出していたアプリのウィンドウ（ランチャー。2026-12-04）を、窓が落ち着いてから前に出さずに出す（アプリに1つなので最初の画面だけ）
-            if (IsPrimary && _settings.AppWindowOf("launcher").Open)
-                Dispatcher.BeginInvoke(new Action(delegate { ShowLauncherWindow(false); }), DispatcherPriority.ApplicationIdle);
+            // 終えたときに出していたアプリのウィンドウ（2026-12-04）を、窓が落ち着いてから前に出さずに出す（アプリに1つなので最初の画面だけ）
+            if (IsPrimary) RestoreAppWindows();
 
             if (SavedCollapsed != null)
             {

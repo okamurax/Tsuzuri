@@ -43,7 +43,7 @@ namespace Tsuzuri
         private static readonly ExcelChoice[] NoExcelChoices = new ExcelChoice[0];
 
         /// <summary>一覧で選んだシート（選んだ順）。パイプのスレッドからも読むので、配列ごと入れ替える（中は変えない）。</summary>
-        private volatile ExcelChoice[] _excelChoices = NoExcelChoices;
+        private static volatile ExcelChoice[] _excelChoices = NoExcelChoices;
 
         /// <summary>
         /// AI に渡さないブックか。OneDrive・SharePoint などの https の場所は、目印のフォルダ（AiGuard）を確かめられないので渡さない側にする。
@@ -681,92 +681,78 @@ namespace Tsuzuri
 
         // ---------------------------------------------------------------
         // COM のエクスプローラ（2026-11-27。利用者の判断。Excel と Outlook の一覧。前はランチャーのファイラーの下の段）
-        // ランチャーと同じく本文の場所いっぱいに重ねる。カレンダー・ランチャーとはいつもどれか1つだけ（出すとほかは閉じる）。
-        // 同じ日に一度、本文の右に本文と並べて出す形にしたが、利用者の判断でほかと同じ挙動にそろえた。
-        // 本文の左下のつまみ（一番下）・Alt+X で出し入れする。図エディタの上にも重ねられる（ランチャーと同じ）。外を押しても Esc でも閉じない。
+        // 2026-12-04 から独立したウィンドウ（Views/AppWindow。アプリに1つ。利用者の判断: つまみで出すものは独立したウィンドウで開き、エディタの画面とは結びつけない）。
+        // 本文の左下のつまみ（一番下）・Alt+X で出す（出していれば前に出す。閉じるのはウィンドウの ×。隠すだけ）。一覧と選んだもの（シート・Outlook のフォルダとメール）はアプリに1つ。
+        // 前は本文の場所いっぱいに重ね、カレンダー・メーラーとはどれか1つだけだった。
         // ---------------------------------------------------------------
 
-        /// <summary>COM のエクスプローラを出しているか。</summary>
-        private bool ComExplorerOpen
+        /// <summary>COM のエクスプローラのウィンドウ（初めて出すときに作る）。</summary>
+        private static AppWindow _comWindow;
+
+        /// <summary>COM のエクスプローラのウィンドウを出しているか（しまっていても出しているうち）。</summary>
+        private static bool ComExplorerOpen
         {
-            get { return ComHost.Visibility == Visibility.Visible; }
+            get { return _comWindow != null && _comWindow.IsVisible; }
         }
 
+        /// <summary>つまみ・Alt+X: COM のエクスプローラのウィンドウを出す（出していれば前に出す）。</summary>
         private void ToggleComExplorer()
         {
-            if (ComposeBlocks()) return;   // メールを書く画面の下に隠れるので出さない（2026-11-29）
-            if (ComExplorerOpen) HideComExplorer();
-            else ShowComExplorer();
+            ShowComExplorer(true);
         }
 
-        private void ShowComExplorer()
+        private void ShowComExplorer(bool activate)
         {
-            if (ComExplorerOpen) return;
-            // カレンダーとはどれか1つだけ。予定の欄に読めない打ちかけがあれば、カレンダーを閉じられないので出さない（ランチャーは 2026-12-04 から独立したウィンドウ）
-            if (_calendar != null && !CloseCalendar()) return;
-            HideMail();   // メーラーともどれか1つだけ（2026-11-29）
-            MeasureSideTab(_excelList == null ? "COM のエクスプローラ（作る）" : "COM のエクスプローラ（残しておいたもの）");
+            if (_comWindow == null) MeasureSideTab("COM のエクスプローラ（作る）");
             EnsureOfficeTabs();
-            ComHost.Visibility = Visibility.Visible;
-            PaintSideTabs();
+            ShowAppWindow(_comWindow, activate);
             RefreshExcelList();
-            // 覆われたエディタにキー入力が届かないよう、フォーカスをこちらへ移す（ランチャーと同じ。組み版のあとで）
-            Dispatcher.BeginInvoke(new Action(delegate
-            {
-                if (ComExplorerOpen && !ComHost.IsKeyboardFocusWithin) System.Windows.Input.Keyboard.Focus(ComHost);
-            }), System.Windows.Threading.DispatcherPriority.Loaded);
         }
 
-        private void HideComExplorer()
+        /// <summary>COM のエクスプローラの知らせ（ウィンドウの下の行。まだ無ければエディタのステータスバー）。</summary>
+        private void ComStatus(string message)
         {
-            if (!ComExplorerOpen) return;
-            var hadFocus = ComHost.IsKeyboardFocusWithin;
-            ComHost.Visibility = Visibility.Collapsed;
-            PaintSideTabs();
-            // 中にキーボードがあったら、下（図エディタを出していればそれ、無ければエディタ）へ戻す
-            if (hadFocus && _drawing != null) _drawing.View.FocusCanvas();
-            else if (hadFocus && Active != null) Active.TextArea.Focus();
+            if (_comWindow != null) _comWindow.Status(message);
+            else Status(message);
         }
 
         private void ComTab_Click(object sender, System.Windows.Input.MouseButtonEventArgs e)
         {
             e.Handled = true;
-            if (e.ClickCount > 1) return;   // つい2度押しても、開いてすぐ閉じない
+            if (e.ClickCount > 1) return;   // つい2度押しても、2回出さない
             ToggleComExplorer();
         }
 
-        /// <summary>Excel と Outlook の一覧とタブを作って、COM のエクスプローラに入れる（初めて出すとき）。</summary>
+        /// <summary>Excel と Outlook の一覧とタブを作って、COM のエクスプローラのウィンドウに入れる（初めて出すとき）。</summary>
         private void EnsureOfficeTabs()
         {
             if (_excelList != null) return;
             _excelList = new ExcelListView();
-            _excelList.RefreshRequested += RefreshExcelList;
-            _excelList.NotesRequested += OpenExcelNotes;
-            _excelList.RowClicked += ChooseExcelRow;
-            _excelList.EmptyClicked += ClearExcelChoices;
+            _excelList.RefreshRequested += () => { var front = FrontWindow() ?? this; front.RefreshExcelList(); };
+            _excelList.NotesRequested += () => ComStatus(ExcelNotes.Open());
+            _excelList.RowClicked += (book, sheet, instance, control, shift) => { var front = FrontWindow() ?? this; front.ChooseExcelRow(book, sheet, instance, control, shift); };
+            _excelList.EmptyClicked += () => { var front = FrontWindow() ?? this; front.ClearExcelChoices(); };
             // Excel と Outlook はタブで切り替える（2026-11-26。利用者の判断。MainWindow.Outlook.cs）。Outlook のタブを初めて出したときに読む
-            // 一番下の「〜で AI にいつも伝えること」を、本文の左下のつまみの板（幅 42・左の空き 8）にかからないよう右へずらす
-            _excelList.IndentNotes(60);
-            Outlook.View.IndentNotes(60);
             _officeTabs = new OfficeTabs(_excelList, Outlook.View);
             _officeTabs.Switched += index =>
             {
                 if (index == 1) Outlook.Refresh(false);
             };
-            ComHost.Child = _officeTabs;
+            _comWindow = CreateAppWindow("COM のエクスプローラ — Tsuzuri", _officeTabs, "com");
+            _comWindow.Activated += delegate { var front = FrontWindow() ?? this; front.RefreshExcelListSoon(); };
         }
 
-        private ExcelListView _excelList;
+        private static ExcelListView _excelList;
 
         /// <summary>自前のメーラー（2026-11-28。SPEC 23章。2026-11-29 から本文の左下のつまみ（2026-11-30 から一番上）。MainWindow.MailHost.cs）。初めて出したときに作る。</summary>
-        private Tsuzuri.Mail.MailLink Mail;
+        private static Tsuzuri.Mail.MailLink Mail;   // アプリに1つ（2026-12-04 から独立したウィンドウ）
 
         /// <summary>Excel・Outlook の一覧を切り替えるタブ（2026-11-26。2026-11-28〜29 は3つ目に「メール」があった）。</summary>
-        private OfficeTabs _officeTabs;
-        private bool _excelListing;
-        private bool _excelListPending;
+        private static OfficeTabs _officeTabs;
+        private static bool _excelListing;
+        private static bool _excelListPending;
 
-        private System.Windows.Threading.DispatcherTimer _excelListSoon;
+        private static System.Windows.Threading.DispatcherTimer _excelListSoon;
 
         /// <summary>少し待ってから一覧を読み直す（AI がツールを使うたびに読み直すと、AI の Excel の読み書きと取り合うため。続けて来た分は 1 回にまとめる）。</summary>
         private void RefreshExcelListSoon()
@@ -824,7 +810,7 @@ namespace Tsuzuri
                                                                          && (book.Path != null || choice.Instance == 0 || book.Instance == choice.Instance))).ToArray();
                     if (kept.Length < choices.Length)
                     {
-                        Status("選んでいた Excel のシートが見つからなくなったので、外しました: "
+                        ComStatus("選んでいた Excel のシートが見つからなくなったので、外しました: "
                                + string.Join("、", choices.Except(kept).Select(choice => Path.GetFileName(choice.Book) + " › " + choice.Sheet)));
                         _excelChoices = kept;
                     }
@@ -837,13 +823,13 @@ namespace Tsuzuri
         }
 
         /// <summary>最後に読めた一覧（押したときに出し直すため。Excel を読み直さずに済ませる）。</summary>
-        private List<ExcelBridge.Book> _lastExcelBooks;
+        private static List<ExcelBridge.Book> _lastExcelBooks;
 
         /// <summary>最後に一覧を読めなかったわけ（一覧に出す）。</summary>
-        private string _excelListProblem;
+        private static string _excelListProblem;
 
         /// <summary>最後に読めた一覧のうち、AI に渡さない場所のブック（フルパス）。</summary>
-        private HashSet<string> _excelGuarded;
+        private static HashSet<string> _excelGuarded;
 
         private void ShowExcelList(List<ExcelBridge.Book> books)
         {
@@ -857,13 +843,13 @@ namespace Tsuzuri
         }
 
         /// <summary>Shift で範囲を選ぶときの起点: 最後に Shift なしで押した行のブック。null なら起点なし。</summary>
-        private string _excelAnchorBook;
+        private static string _excelAnchorBook;
 
         /// <summary>起点のシート。null ならブックの行（そのブックのシート全部）。</summary>
-        private string _excelAnchorSheet;
+        private static string _excelAnchorSheet;
 
         /// <summary>起点のブックの Excel のプロセスの番号。</summary>
-        private long _excelAnchorInstance;
+        private static long _excelAnchorInstance;
 
         /// <summary>一覧の並びの、選べるシート（AI に渡さない場所のブックを除く）。</summary>
         private List<ExcelChoice> SelectableExcelSheets()
@@ -976,7 +962,7 @@ namespace Tsuzuri
             _excelAnchorSheet = null;
             if (_excelChoices.Length == 0) return;
             _excelChoices = NoExcelChoices;
-            Status("Excel のシートを全部外しました。");
+            ComStatus("Excel のシートを全部外しました。");
             ShowExcelList(_lastExcelBooks);
         }
 
@@ -985,11 +971,11 @@ namespace Tsuzuri
             var choices = _excelChoices;
             if (choices.Length == 0)
             {
-                Status("Excel のシートを全部外しました。");
+                ComStatus("Excel のシートを全部外しました。");
                 return;
             }
             var books = choices.Select(choice => choice.Book).Distinct(StringComparer.OrdinalIgnoreCase).Count();
-            Status("Excel のシートを選んでいます: "
+            ComStatus("Excel のシートを選んでいます: "
                    + (choices.Length == 1 ? Path.GetFileName(choices[0].Book) + " › " + choices[0].Sheet : books + " 冊の " + choices.Length + " 枚")
                    + "（話しかけると、名前を Claude に渡します）");
         }

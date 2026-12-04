@@ -22,10 +22,10 @@ namespace Tsuzuri
         // 前は、カレンダーは帯の真ん中の持ち手（2026-11-23）、ランチャーは画面のタブの並びの一番右のボタンだった。
         // ---------------------------------------------------------------
 
-        /// <summary>カレンダーが見えている（COM のエクスプローラ・メーラーとはどれか1つだけで、ランチャーは別のウィンドウなので、出していれば見えている）。</summary>
-        private bool CalendarOnTop
+        /// <summary>カレンダーのウィンドウを出しているか（2026-12-04 から独立したウィンドウ。しまっていても出しているうち）。</summary>
+        private static bool CalendarOnTop
         {
-            get { return _calendar != null; }   // COM のエクスプローラ・メーラーとはどれか1つだけなので、出していれば見えている
+            get { return _calendar != null && _calendarWindow != null && _calendarWindow.IsVisible; }
         }
 
         private void CalendarTab_Click(object sender, MouseButtonEventArgs e)
@@ -84,16 +84,20 @@ namespace Tsuzuri
             // 図エディタが見えている間は隠す（2026-11-25。利用者の判断。描くのに邪魔なので）。カレンダーは図エディタの間は出せず、ランチャーは Alt+L で出せる。
             // COM のエクスプローラかメーラーを図エディタの上に出したときは、押して閉じられるように出す。
             // 前は、図エディタの間は窓の左端の下へ移していた（本文の列のままだと、キャンバスの中ほどにかかるため）
-            SideTabs.Visibility = MailOverlayOpen || (_drawing != null && !comOpen && !mailOpen) ? Visibility.Collapsed : Visibility.Visible;   // メールを書く画面を出している間も隠す（2026-11-29）
-            PaintSideTab(CalendarTab, CalendarTabBack, CalendarTabBar, CalendarTabIcon, _calendar != null);
+            SideTabs.Visibility = Visibility.Visible;   // 2026-12-04 から、つまみで出すものはどれも独立したウィンドウで、本文を覆うものが無いので、いつも出す
+            PaintSideTab(CalendarTab, CalendarTabBack, CalendarTabBar, CalendarTabIcon, CalendarOnTop);
             PaintSideTab(LauncherTab, LauncherTabBack, LauncherTabBar, LauncherTabIcon, launcherOpen);
             PaintSideTab(ComTab, ComTabBack, ComTabBar, ComTabIcon, comOpen);
             PaintSideTab(MailTab, MailTabBack, MailTabBar, MailTabIcon, mailOpen);
+            PaintSideTab(DrawingTab, DrawingTabBack, DrawingTabBar, DrawingTabIcon, DrawingShown);
+            DrawingTab.ToolTip = _drawing != null ? "図エディタのウィンドウを前に出す（「" + _drawing.Stem + "」を開いている）"
+                : DrawingShown ? "図エディタのウィンドウを前に出す（図は開いていない）"
+                : "図エディタを出す。図を開くのは、本文の図を押すか、ツールバーの「図を追加」";
 
-            CalendarTab.ToolTip = _calendar == null ? "カレンダーを出す（Alt+C）。予定を週の行で下へずっと並べ、ここで直接打つ"
-                : "カレンダーを閉じる（Alt+C）";
+            CalendarTab.ToolTip = !CalendarOnTop ? "カレンダーを出す（Alt+C）。予定を週の行で下へずっと並べ、ここで直接打つ。別のウィンドウで出す"
+                : "カレンダーのウィンドウを前に出す（Alt+C）。閉じるのはそのウィンドウの ×";
             LauncherTab.ToolTip = launcherOpen ? "ランチャーのウィンドウを前に出す（Alt+L）。閉じるのはそのウィンドウの ×" : "ランチャーを出す（Alt+L）。ランチャーとファイラーを別のウィンドウで出す";
-            ComTab.ToolTip = comOpen ? "COM のエクスプローラを閉じる（Alt+X）" : "COM のエクスプローラを出す（Alt+X）。開いている Excel と Outlook の一覧を、本文の場所に重ねて出す";
+            ComTab.ToolTip = comOpen ? "COM のエクスプローラのウィンドウを前に出す（Alt+X）。閉じるのはそのウィンドウの ×" : "COM のエクスプローラを出す（Alt+X）。開いている Excel と Outlook の一覧を、別のウィンドウで出す";
             // 出しているものが変わったら、画面の状態を覚え直す（起動し直しても戻すため。2026-12-01。落ちても前の分に戻らないよう、終了を待たずに書く）
             var shown = OpenSideTab();
             if (shown != _sideTabRemembered)
@@ -102,7 +106,7 @@ namespace Tsuzuri
                 if (_screenReady) ScheduleRememberScreens();
             }
 
-            MailTab.ToolTip = (mailOpen ? "メールを閉じる（Alt+M）" : "メールを出す（Alt+M）。Tsuzuri のメーラーを、本文の場所に重ねて出す") + MailBadgeTip();
+            MailTab.ToolTip = (mailOpen ? "メールのウィンドウを前に出す（Alt+M）。閉じるのはそのウィンドウの ×" : "メールを出す（Alt+M）。Tsuzuri のメーラーを、別のウィンドウで出す") + MailBadgeTip();
         }
 
         /// <summary>ふだんは地なしで薄い字、載せると地を付けて白、出しているものは青い地（AccentFill）に青いアイコンと左の縁の棒（Mattermost に寄せる）。</summary>

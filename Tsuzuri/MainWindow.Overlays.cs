@@ -77,13 +77,7 @@ namespace Tsuzuri
             EnsureLauncherWindow();
             if (!created) _launcherKept.RefreshIfChanged();
             PaintFilerUseFolder();
-            if (activate) _launcherWindow.Bring();
-            else if (!_launcherWindow.IsVisible)
-            {
-                _launcherWindow.ShowActivated = false;
-                _launcherWindow.Show();
-                _launcherWindow.ShowActivated = true;
-            }
+            ShowAppWindow(_launcherWindow, activate);
         }
 
         /// <summary>ランチャーとファイラーのウィンドウを作る（初めて出すとき）。開く・作る・名前を変えるなどは、そのとき前に出ている画面に頼む。</summary>
@@ -158,11 +152,7 @@ namespace Tsuzuri
             right.Children.Add(_filer);
             grid.Children.Add(right);
 
-            _launcherWindow = new AppWindow("ランチャー — Tsuzuri", grid, settings.AppWindowOf("launcher"), settings.Save);
-            _launcherWindow.ShownChanged += delegate
-            {
-                foreach (var window in OpenWindows) window.PaintSideTabs();
-            };
+            _launcherWindow = CreateAppWindow("ランチャー — Tsuzuri", grid, "launcher");
             // 前に出たら: どの画面の会話に渡すかを出し直し、Claude が変えたかもしれないファイラーの一覧を確かめる
             _launcherWindow.Activated += delegate
             {
@@ -172,14 +162,11 @@ namespace Tsuzuri
             };
         }
 
-        /// <summary>アプリを終えるとき（最後の画面を閉じたとき）。ランチャーのウィンドウを本当に閉じ、ファイラーを止める。</summary>
+        /// <summary>アプリを終えるとき（最後の画面を閉じたとき。CloseAppWindows から）。ファイラーを止める（ウィンドウは CloseAppWindows が閉じる）。</summary>
         private static void CloseLauncherWindow()
         {
             if (_filer != null) _filer.Stop();
-            if (_launcherWindow == null) return;
             if (_launcherKept != null) _launcherKept.Close();
-            _launcherWindow.Ending = true;
-            _launcherWindow.Close();
             _launcherWindow = null;
         }
 
@@ -238,7 +225,6 @@ namespace Tsuzuri
                 // 新しい画面（タブ）で開く（2026-11-03。前はこの画面の連鎖を捨てて開き直していた）。開いたものを見せるため、エディタの窓を前に出す（2026-12-04 から。ランチャーのウィンドウは閉じない）。
                 // この画面が何も開いていなければ、この画面で開く（空のタブを残さない。「新規作成」と同じ）。
                 // この画面・ほかの画面ですでに開いていれば、その画面のルートページを出す（リンクで別の文書を開くときと同じ。OpenLinkedFile）。
-                if (!CloseCalendar()) return;   // 開いた文書を見せる（カレンダーの下に開くと見えない。見出しへ飛ぶときと同じ）。打ちかけの予定があれば、何も閉じず開かない
                 if (!HasDocument) OpenRoot(path);
                 else OpenLinkedFile(path, null);
                 BringEditorForward();
@@ -262,7 +248,6 @@ namespace Tsuzuri
             }
 
             // ランチャーと同じく、新しい画面（タブ）で開く（2026-11-03。ランチャーとファイラーは1つの画面に並んでいて、片方だけ今のタブで開くと戸惑うため）。
-            if (!CloseCalendar()) return;   // 開いたものを見せる。奥のカレンダーに打ちかけの予定があれば、何も閉じず開かない
             if (!HasDocument) OpenRoot(path);
             else OpenLinkedFile(path, null);
             BringEditorForward();
@@ -271,9 +256,10 @@ namespace Tsuzuri
         /// <summary>ランチャーのウィンドウから文書を開いたあと、開いた文書の見えるエディタの窓を前に出す（2026-12-04）。</summary>
         private void BringEditorForward()
         {
-            var front = FrontWindow() ?? this;
+            var front = IsOnScreen ? this : FrontWindow() ?? this;   // 文書を開いた画面（見えていれば）を前に出す
             if (front.WindowState == WindowState.Minimized) front.WindowState = WindowState.Normal;
             front.Activate();
+            _lastTouchedApp = "editor";   // 開いた文書を見せたので、エディタを最後に触ったものにする（2026-12-04 のレビュー）
         }
 
         /// <summary>

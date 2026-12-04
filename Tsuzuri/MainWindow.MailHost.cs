@@ -2,55 +2,53 @@ using System;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using Tsuzuri.Views;
 
 namespace Tsuzuri
 {
     // MainWindow の一部: 自前のメーラーの出し入れ（2026-11-29。利用者の判断。前は COM のエクスプローラの3つ目のタブ「メール」）。
-    // 本文の左下のつまみの一番上「メール」（2026-11-30 まで4つ目）・Alt+M で出し入れする。カレンダー・ランチャー・COM のエクスプローラと同じく本文の場所いっぱいに重ね、いつもどれか1つだけ。
-    // 図エディタの上にも重ねられる（ランチャー・COM のエクスプローラと同じ）。外を押しても Esc でも閉じない。中身は Mail/MailLink.cs と Views/MailListView.cs。
+    // 2026-12-04 から独立したウィンドウ（Views/AppWindow。アプリに1つ。MainWindow.AppWindows.cs。利用者の判断）。本文の左下のつまみの一番上・Alt+M で出す（出していれば前に出す。閉じるのはウィンドウの ×）。
+    // メールを書く画面・写しを見る画面・大きく見る画面は、メーラーのウィンドウの中に重ねて出す（_mailOverlay。前は本文の場所を覆っていた）。中身は Mail/MailLink.cs と Views/MailListView.cs。
     public partial class MainWindow
     {
-        /// <summary>メーラーを出しているか。</summary>
-        private bool MailOpen
+        /// <summary>メーラーのウィンドウ（初めて出すときに作る）。</summary>
+        private static AppWindow _mailWindow;
+
+        /// <summary>メーラーのウィンドウの中で、一覧の上に重ねる所（メールを書く画面・写しを見る画面・大きく見る画面）。</summary>
+        private static Border _mailOverlay;
+
+        /// <summary>メーラーのウィンドウを出しているか（しまっていても出しているうち）。</summary>
+        private static bool MailOpen
         {
-            get { return MailHost.Visibility == Visibility.Visible; }
+            get { return _mailWindow != null && _mailWindow.IsVisible; }
         }
 
+        /// <summary>つまみ・Alt+M: メーラーのウィンドウを出す（出していれば前に出す）。</summary>
         private void ToggleMail()
         {
-            if (ComposeBlocks()) return;   // 書く画面の下に隠れて見えないので、出し入れしない
-            if (MailOpen) HideMail();
-            else ShowMail();
+            ShowMail(true);
         }
 
-        private void ShowMail()
+        private void ShowMail(bool activate)
         {
-            if (MailOpen) return;
-            // カレンダー・COM のエクスプローラとはどれか1つだけ。予定の欄に読めない打ちかけがあれば、カレンダーを閉じられないので出さない
-            if (_calendar != null && !CloseCalendar()) return;
-            HideComExplorer();
-            MeasureSideTab(Mail == null ? "メーラー（作る）" : "メーラー（残しておいたもの）");
+            var created = Mail == null;
+            if (created) MeasureSideTab("メーラー（作る）");
             EnsureMail();
-            MailHost.Visibility = Visibility.Visible;
-            PaintSideTabs();
-            Mail.Refresh(false);   // 初めて出したときに読む
-            // 覆われたエディタにキー入力が届かないよう、フォーカスをこちらへ移す（ランチャーと同じ。組み版のあとで）
-            Dispatcher.BeginInvoke(new Action(delegate
+            ShowAppWindow(_mailWindow, activate);
+            if (created || !_mailRefreshed)
             {
-                if (MailOpen && !MailHost.IsKeyboardFocusWithin) Keyboard.Focus(MailHost);
-            }), System.Windows.Threading.DispatcherPriority.Loaded);
+                _mailRefreshed = true;
+                Mail.Refresh(false);   // 初めて出したときに読む
+            }
         }
 
-        private void HideMail()
+        private static bool _mailRefreshed;
+
+        /// <summary>メーラーの知らせ（ウィンドウの下の行。まだ無ければエディタのステータスバー）。</summary>
+        private void MailStatus(string message)
         {
-            if (!MailOpen) return;
-            NoteUi("画面 " + _windowNumber + " のメーラーを閉じた");
-            var hadFocus = MailHost.IsKeyboardFocusWithin;
-            MailHost.Visibility = Visibility.Collapsed;
-            PaintSideTabs();
-            // 中にキーボードがあったら、下（図エディタを出していればそれ、無ければエディタ）へ戻す
-            if (hadFocus && _drawing != null) _drawing.View.FocusCanvas();
-            else if (hadFocus && Active != null) Active.TextArea.Focus();
+            if (_mailWindow != null && _mailWindow.IsVisible) _mailWindow.Status(message);
+            else Status(message);
         }
 
         /// <summary>
@@ -89,14 +87,14 @@ namespace Tsuzuri
             ToggleMail();
         }
 
-        /// <summary>メーラーを作って、上の段（題と「新規作成」「設定」）と一緒に MailHost に入れる（初めて出すとき）。</summary>
+        /// <summary>メーラーを作って、上の段（題と「新規作成」「設定」）と一緒にメーラーのウィンドウに入れる（初めて出すとき）。</summary>
         private void EnsureMail()
         {
             if (Mail != null) return;
-            Mail = new Tsuzuri.Mail.MailLink(() => this);
-            Mail.ComposeHost = ShowCompose;   // 書く画面は、本文の場所を覆って出す（MainWindow.MailCompose.cs。2026-12-03 からアウトラインは覆わない）
-            Mail.CalendarRequested += RegisterMailOnCalendar;   // 読む欄の「カレンダーに登録」（MainWindow.ScheduleMail.cs）
-            Mail.LargeRequested += OpenLargeMail;   // 一覧のメールをダブルクリック: 本文の場所に大きく見る（MainWindow.ScheduleMail.cs。2026-12-03）
+            Mail = new Tsuzuri.Mail.MailLink(() => _mailWindow != null && _mailWindow.IsVisible ? (Window)_mailWindow : (Window)(FrontWindow() ?? this));   // ダイアログはメーラーのウィンドウの前に
+            Mail.ComposeHost = (accounts, draft) => (FrontWindow() ?? this).ShowCompose(accounts, draft);   // 書く画面は、メーラーのウィンドウの中に重ねて出す（MainWindow.MailCompose.cs）
+            Mail.CalendarRequested += (account, message, date) => (FrontWindow() ?? this).RegisterMailOnCalendar(account, message, date);   // 読む欄の「カレンダーに登録」（MainWindow.ScheduleMail.cs）
+            Mail.LargeRequested += (request, message, heading) => (FrontWindow() ?? this).OpenLargeMail(request, message, heading);   // 一覧のメールをダブルクリック: メーラーのウィンドウの中に大きく見る（2026-12-03）
             // 列の幅は app.json に覚え、次に出したとき・次の起動で戻す（2026-11-29。全部の画面で共有）
             Mail.View.SetColumns(_settings.MailFolderWidth, _settings.MailListWidth);
             Mail.View.ColumnsChanged += (folder, list) =>
@@ -137,7 +135,28 @@ namespace Tsuzuri
             var root = new DockPanel();
             root.Children.Add(top);
             root.Children.Add(Mail.View);
-            MailHost.Child = root;
+            // 一覧の上に、書く画面・見る画面を重ねる所
+            _mailOverlay = new Border { Visibility = Visibility.Collapsed, Background = (System.Windows.Media.Brush)FindResource("PageBackground"),
+                                        Focusable = false };
+            KeyboardNavigation.SetTabNavigation(_mailOverlay, KeyboardNavigationMode.Cycle);
+            var layers = new Grid();
+            layers.Children.Add(root);
+            layers.Children.Add(_mailOverlay);
+            _mailWindow = CreateAppWindow("メール — Tsuzuri", layers, "mail");
+            // × は、書く画面を出していれば書く画面の「閉じる」と同じ（書いた中身があれば捨てるか尋ねる）。見る画面は閉じてから隠す
+            _mailWindow.CanHide = () =>
+            {
+                if (_compose != null && !_compose.View.RequestClose()) return false;
+                if (_savedMail != null) (FrontWindow() ?? this).EndSavedMail(_savedMail, false);
+                return true;
+            };
+            // Ctrl+S: 書く画面を出していれば、書いている中身を作業用のフォルダに書く（2026-11-29 のレビュー。前は本体の Ctrl+S で）
+            _mailWindow.PreviewKeyDown += (sender, e) =>
+            {
+                if (e.Key != Key.S || Keyboard.Modifiers != ModifierKeys.Control || _compose == null) return;
+                e.Handled = true;
+                _compose.View.Note((FrontWindow() ?? this).SaveComposeWork() ? "書きかけを手元に書きました（落ちても残ります。サーバーに残すなら「下書きに保存」）" : "書きかけを手元に書けませんでした");
+            };
         }
     }
 }

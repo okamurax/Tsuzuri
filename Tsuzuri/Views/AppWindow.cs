@@ -17,9 +17,14 @@ namespace Tsuzuri.Views
         private readonly DispatcherTimer _statusReset = new DispatcherTimer { Interval = TimeSpan.FromSeconds(6) };
         private readonly AppWindowState _state;
         private readonly Action _save;
+        private readonly DockPanel _root;
+        private UIElement _content;
 
         /// <summary>アプリを終えるとき（本当に閉じる）。それまでは × でも隠すだけ。</summary>
         public bool Ending;
+
+        /// <summary>× で隠してよいか（false なら隠さない。カレンダーの打ちかけの予定を保存できないときなど）。無ければいつも隠す。</summary>
+        public Func<bool> CanHide;
 
         /// <summary>出した・隠した（つまみの色を塗り直す・覚え直す）。</summary>
         public event Action ShownChanged;
@@ -44,10 +49,10 @@ namespace Tsuzuri.Views
             _status = new TextBlock { FontSize = 12, Margin = new Thickness(12, 3, 12, 4), Foreground = DarkUi.Res("TextMuted"), TextTrimming = TextTrimming.CharacterEllipsis };
             var bar = new Border { BorderBrush = DarkUi.Res("BorderBrushSoft"), BorderThickness = new Thickness(0, 1, 0, 0), Child = _status };
             DockPanel.SetDock(bar, Dock.Bottom);
-            var root = new DockPanel();
-            root.Children.Add(bar);
-            root.Children.Add(content);
-            Content = root;
+            _root = new DockPanel();
+            _root.Children.Add(bar);
+            SetContent(content);
+            Content = _root;
             _statusReset.Tick += delegate
             {
                 _statusReset.Stop();
@@ -76,6 +81,14 @@ namespace Tsuzuri.Views
             StateChanged += delegate { Remember(false); };
         }
 
+        /// <summary>中身を入れ替える（カレンダーの保存先が替わって作り直したときなど）。null なら空にする。</summary>
+        public void SetContent(UIElement content)
+        {
+            if (_content != null) _root.Children.Remove(_content);
+            _content = content;
+            if (content != null) _root.Children.Add(content);
+        }
+
         /// <summary>下の行に知らせを出す（しばらくすると消す）。</summary>
         public void Status(string message)
         {
@@ -101,6 +114,7 @@ namespace Tsuzuri.Views
             {
                 // × では隠すだけ（中身を作り直さない。次に出すときはそのまま）
                 e.Cancel = true;
+                if (CanHide != null && !CanHide()) return;
                 _state.Open = false;
                 _save();
                 Hide();

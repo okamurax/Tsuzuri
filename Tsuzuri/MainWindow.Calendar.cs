@@ -19,20 +19,23 @@ namespace Tsuzuri
 {
     // MainWindow の一部: カレンダー（SPEC 22章。2026-11-20）。
     // 予定を週の行で下へずっと並べ、カレンダーの画面で直接打つ。保存先は .md（ScheduleFile）で、裏に置くだけ（利用者の考え）。
-    // 本文の場所いっぱいに重ねて出し、本文の左下のつまみ（MainWindow.SideTabs.cs）か Alt+C で出し入れする（2026-11-23。前は画面のタブの並びのボタン）。
-    // COM のエクスプローラ・メーラーとはいつもどれか1つだけ（ランチャーとも 2026-11-26〜12-04 はそうだったが、ランチャーは独立したウィンドウになった）。
+    // 2026-12-04 から独立したウィンドウ（Views/AppWindow。アプリに1つ。MainWindow.AppWindows.cs）で、本文の左下のつまみか Alt+C で出す（出していれば前に出す。閉じるのはウィンドウの ×）。
+    // 前は本文の場所いっぱいに重ね（2026-11-23）、COM のエクスプローラ・メーラー（とランチャー）とはどれか1つだけ、図エディタの間は出せなかった。
     // アウトラインの見出しをカレンダーの日へドラッグすると、その見出しと結んだ予定になる（2026-11-20）。結ぶのは見出しの文字で、名前が変わっても追わない。
     public partial class MainWindow
     {
-        /// <summary>出しているカレンダー（閉じていれば null）。</summary>
-        private CalendarView _calendar;
+        /// <summary>出しているカレンダー（ウィンドウを隠していれば null）。アプリに1つ（2026-12-04 から独立したウィンドウ）。</summary>
+        private static CalendarView _calendar;
 
         /// <summary>
-        /// 一度作ったカレンダー（2026-11-30。利用者の考え: メモリに余裕があるので、開くのを速く）。閉じても捨てずに CalendarHost の中に隠して残し、次に出すときはそのまま見せる
+        /// 一度作ったカレンダー（2026-11-30。利用者の考え: メモリに余裕があるので、開くのを速く）。ウィンドウを隠しても捨てずに残し、次に出すときはそのまま見せる
         /// （前は出すたびに予定のファイルを読んで全部の週を組み直していた）。隠している間も見張りは続け、外の書き換えは読んでおく。
         /// 閉じたときの位置のまま開く（今日へは「今日」で戻る）。保存先（scheduleFile）が替わっていたら作り直す。
         /// </summary>
-        private CalendarView _calendarKept;
+        private static CalendarView _calendarKept;
+
+        /// <summary>カレンダーのウィンドウ（初めて出すときに作る）。</summary>
+        private static AppWindow _calendarWindow;
 
         /// <summary>
         /// 予定の保存先。app.json の scheduleFile。無ければ app.json の隣の schedule.md。
@@ -51,63 +54,63 @@ namespace Tsuzuri
             return Path.Combine(Path.GetDirectoryName(AppSettings.StorePath) ?? ".", "schedule.md");
         }
 
-        /// <summary>
-        /// 予定の通知（Windows の通知）を押したとき（2026-11-22）。前に出ている画面を前に出し、カレンダーを開く。
-        /// 開いていればそのまま。COM のエクスプローラ・メーラーを出していれば閉じる（ランチャーは 2026-12-04 から独立したウィンドウなので関わらない）。
-        /// </summary>
+        /// <summary>予定の通知（Windows の通知）を押したとき（2026-11-22）。カレンダーのウィンドウを出して前に出す。</summary>
         internal static void ShowCalendarFromNotice()
         {
             var window = FrontWindow();
             if (window == null) return;
-            if (window.WindowState == WindowState.Minimized) window.WindowState = WindowState.Normal;
-            window.Activate();
-            if (window._calendar == null) window.ToggleCalendar();
-            else window._calendar.Focus();
+            window.ShowCalendarWindow(true);
+            if (_calendar != null) _calendar.Focus();
         }
 
+        /// <summary>つまみ・Alt+C: カレンダーのウィンドウを出す（出していれば前に出す。閉じるのはウィンドウの ×）。</summary>
         private void ToggleCalendar()
         {
-            if (ComposeBlocks()) return;   // メールを書く画面の下に隠れるので出さない（2026-11-29）
-            // 図エディタを出している間は出さない（2026-11-23。利用者の判断。どちらも同じように覆うのでかぶる）
-            if (_calendar == null && _drawing != null)
-            {
-                Status("図エディタを出している間は、カレンダーを出せません。図を保存するか終了してから出してください");
-                if (!ComExplorerOpen && !MailOpen) _drawing.View.FocusCanvas();   // 図エディタの上に COM のエクスプローラかメーラーを出していれば、キーボードはそのまま
-                return;
-            }
+            ShowCalendarWindow(true);
+        }
 
-            if (_calendar != null)
-            {
-                CloseCalendar();
-                return;
-            }
-
-            // ランチャーは 2026-12-04 から独立したウィンドウなので関わらない（前は、カレンダーとランチャーはいつもどちらか一方だけ）
-            HideComExplorer();   // COM のエクスプローラともどれか1つだけ（2026-11-27）
-            HideMail();   // メーラーとも（2026-11-29）
-
+        /// <summary>
+        /// カレンダーのウィンドウを出す（2026-12-04 から独立したウィンドウ。アプリに1つ。前は本文の場所に重ね、COM のエクスプローラ・メーラーとはどれか1つだけ、図エディタの間は出せなかった）。
+        /// activate が false なら前に出さない（起動したときに戻す）。
+        /// </summary>
+        private void ShowCalendarWindow(bool activate)
+        {
             if (_calendarKept != null && !string.Equals(_calendarKept.FilePath, ScheduleFilePath, StringComparison.OrdinalIgnoreCase))
-                _calendarKept = null;
-            MeasureSideTab(_calendarKept == null ? "カレンダー（作る）" : "カレンダー（残しておいたもの）");   // 保存先が替わった。外すと Unloaded で見張りも止まる
+            {
+                _calendarKept = null;   // 保存先が替わった。外すと Unloaded で見張りも止まる
+                if (_calendarWindow != null) _calendarWindow.SetContent(null);
+            }
             if (_calendarKept == null)
             {
+                MeasureSideTab("カレンダー（作る）");
                 var heights = ReadWeekHeights();
-                _calendarKept = new CalendarView(ScheduleFilePath, Status, ScheduleHeadings, OpenScheduleLink,
+                var settings = _settings;
+                // 知らせはカレンダーのウィンドウの下の行に。開く・送るなどは、そのとき前に出ている画面に頼む
+                _calendarKept = new CalendarView(ScheduleFilePath, CalendarStatus, ScheduleHeadings,
+                                                 item => { var front = FrontWindow() ?? this; front.OpenScheduleLink(item); },
                                                  heights, delegate { WriteWeekHeights(heights); },
-                                                 _settings.CalendarRowHeight ?? 0, WriteRowHeight, SendScheduleToGoogle);
-                _calendarKept.OpenMail = OpenScheduleMail;   // メーラーから登録した予定を2度押したら、写しを見る画面（MainWindow.ScheduleMail.cs）
+                                                 settings.CalendarRowHeight ?? 0, WriteRowHeight,
+                                                 () => { var front = FrontWindow() ?? this; front.SendScheduleToGoogle(); });
+                _calendarKept.OpenMail = item => { var front = FrontWindow() ?? this; front.OpenScheduleMail(item); };   // メーラーから登録した予定を2度押したら、写しを見る（MainWindow.ScheduleMail.cs）
+                if (_calendarWindow == null)
+                {
+                    _calendarWindow = CreateAppWindow("カレンダー — Tsuzuri", _calendarKept, "calendar");
+                    _calendarWindow.CanHide = () => (FrontWindow() ?? this).CloseCalendar();
+                    _calendarWindow.ShownChanged += delegate { if (_calendarWindow.IsVisible) _calendar = _calendarKept; };
+                }
+                else _calendarWindow.SetContent(_calendarKept);
             }
             _calendar = _calendarKept;
             _calendar.SetSendingToGoogle(_googleSending);
-            if (!ReferenceEquals(CalendarHost.Child, _calendar)) CalendarHost.Child = _calendar;
-            CalendarHost.Visibility = Visibility.Visible;
+            ShowAppWindow(_calendarWindow, activate);
             PaintSideTabs();
+        }
 
-            // 覆われた本文に打ち込まないよう、キー入力をカレンダーへ移す
-            Dispatcher.BeginInvoke(new Action(delegate
-            {
-                if (_calendar != null && !CalendarHost.IsKeyboardFocusWithin) _calendar.Focus();
-            }), DispatcherPriority.Loaded);
+        /// <summary>カレンダーの知らせ（ウィンドウの下の行。まだ無ければエディタのステータスバー）。</summary>
+        private void CalendarStatus(string message)
+        {
+            if (_calendarWindow != null && _calendarWindow.IsVisible) _calendarWindow.Status(message);
+            else Status(message);
         }
 
         /// <summary>高さを広げた週（app.json の calendarWeekHeights。「yyyy-MM-dd=高さ」）。読めない項目は捨てる。</summary>
@@ -147,7 +150,7 @@ namespace Tsuzuri
 
         /// <summary>
         /// AI に渡す今の状態に、カレンダーを足す（2026-11-21。利用者と日付の話をするため）。開いていなければ何も書かない。
-        /// 出している週・選んでいる日・選んでいる予定。見えているかは「見えているもの」の段に書く（AppendScreenContext）。保存先や結んだ文書が AI に渡さない場所なら、その中身は書かない。
+        /// 出している週・選んでいる日・選んでいる予定。ウィンドウを出しているかは「開いているウィンドウ」の段に書く（AppendScreenContext）。保存先や結んだ文書が AI に渡さない場所なら、その中身は書かない。
         /// </summary>
         private void AppendCalendarContext(StringBuilder text)
         {
@@ -232,12 +235,12 @@ namespace Tsuzuri
         {
             if (_googleSending)
             {
-                Status("Google へ送っているところです");
+                CalendarStatus("Google へ送っているところです");
                 return;
             }
             if (_calendar != null && !_calendar.CommitEdit())
             {
-                Status("予定の欄に直すところがあります。直して保存するか、「キャンセル」を押してから送ってください");
+                CalendarStatus("予定の欄に直すところがあります。直して保存するか、「キャンセル」を押してから送ってください");
                 return;
             }
 
@@ -278,7 +281,7 @@ namespace Tsuzuri
                     "そのカレンダーの同じ範囲の予定は、送った予定に入れ替わります。送りますか？",
                     "Google へ送る", MessageBoxButton.OKCancel, MessageBoxImage.Question, MessageBoxResult.Cancel) != MessageBoxResult.OK)
             {
-                Status("Google へは送りませんでした");
+                CalendarStatus("Google へは送りませんでした");
                 return;
             }
 
@@ -286,7 +289,7 @@ namespace Tsuzuri
             PaintGoogleSending();
             try
             {
-                Action<string> progress = message => Dispatcher.BeginInvoke(new Action(() => Status(message)));
+                Action<string> progress = message => Dispatcher.BeginInvoke(new Action(() => CalendarStatus(message)));
                 Func<int, bool> confirmEmpty = count => (bool)Dispatcher.Invoke(new Func<bool>(() =>
                     Tsuzuri.Views.Dialog.Show(this, "送る予定がありません（今日以降（前に送った日がそれより前なら、その日以降）に掛かる予定が無い）。" + Environment.NewLine +
                                     "Google の「Tsuzuri」カレンダーにある同じ範囲の予定 " + count + " 件を、全部消してよいですか？",
@@ -304,19 +307,19 @@ namespace Tsuzuri
                 // 送る範囲の初めの日（今日か、前に送った日）は Google の口が決める
                 var result = await Task.Run(() => client.Replace(from => ScheduleExport.Build(items, from), today, confirmEmpty));
 
-                if (result.Cancelled) Status("Google へは送りませんでした");
+                if (result.Cancelled) CalendarStatus("Google へは送りませんでした");
                 else
-                    Status("Google へ送りました: " + result.Sent + " 件" + (result.CreatedCalendar ? "（「Tsuzuri」カレンダーを作りました）" : "（前の " + result.Removed + " 件と入れ替え）")
+                    CalendarStatus("Google へ送りました: " + result.Sent + " 件" + (result.CreatedCalendar ? "（「Tsuzuri」カレンダーを作りました）" : "（前の " + result.Removed + " 件と入れ替え）")
                            + (result.NotRemoved > 0 ? "。前の予定 " + result.NotRemoved + " 件を消せませんでした（次に送るときにまた消します）" : string.Empty));
             }
             catch (GoogleException ex)
             {
-                Status("Google へ送れませんでした");
+                CalendarStatus("Google へ送れませんでした");
                 Tsuzuri.Views.Dialog.Show(this, ex.Message, "Google へ送る", MessageBoxButton.OK, MessageBoxImage.Warning);
             }
             catch (Exception ex)
             {
-                Status("Google へ送れませんでした");
+                CalendarStatus("Google へ送れませんでした");
                 Tsuzuri.Views.Dialog.Show(this, "Google へ送れませんでした。" + Environment.NewLine + ex.Message, "Google へ送る", MessageBoxButton.OK, MessageBoxImage.Warning);
             }
             finally
@@ -329,8 +332,7 @@ namespace Tsuzuri
         /// <summary>どの画面のカレンダーの「Google へ送る」も、送っている間は押せなくする（送っているのはアプリで1つ）。</summary>
         private static void PaintGoogleSending()
         {
-            foreach (var window in Application.Current.Windows.OfType<MainWindow>())
-                if (window._calendar != null) window._calendar.SetSendingToGoogle(_googleSending);
+            if (_calendarKept != null) _calendarKept.SetSendingToGoogle(_googleSending);   // カレンダーはアプリに1つ（2026-12-04）
         }
 
         /// <summary>
@@ -407,25 +409,22 @@ namespace Tsuzuri
             }
             catch (Exception)
             {
-                Status("google.json: " + GoogleSettings.StorePath);
+                CalendarStatus("google.json: " + GoogleSettings.StorePath);
             }
         }
 
+        /// <summary>
+        /// カレンダーのウィンドウの ×（AppWindow.CanHide から）。打ちかけの予定を保存してから隠す。保存できなければ false（隠さない）。
+        /// </summary>
         private bool CloseCalendar()
         {
             if (_calendar == null) return true;
             if (!_calendar.CommitEdit())
             {
-                Status("予定の欄に直すところがあります。直して保存するか、「キャンセル」を押してください");
+                CalendarStatus("予定の欄に直すところがあります。直して保存するか、「キャンセル」を押してください");
                 return false;
             }
-
-            var hadFocus = CalendarHost.IsKeyboardFocusWithin;
-            _calendar = null;   // 作ったものは _calendarKept に残し、CalendarHost の中に隠しておく（次に出すときに速く）
-            CalendarHost.Visibility = Visibility.Collapsed;
-            PaintSideTabs();
-            // カレンダーにフォーカスがあったなら、エディタへ戻す
-            if (hadFocus && Active != null) Active.TextArea.Focus();
+            _calendar = null;   // 作ったものは _calendarKept に残す（次に出すときに速く）
             return true;
         }
 
@@ -468,23 +467,21 @@ namespace Tsuzuri
             return headings;
         }
 
-        /// <summary>結んだ見出しへ飛ぶ。カレンダー（と COM のエクスプローラ・メーラー）を閉じ、文書を出して（ほかの画面で開いていればその画面を前に出し、閉じていれば開く）、見出しへ移る。</summary>
+        /// <summary>結んだ見出しへ飛ぶ。文書を出して（ほかの画面で開いていればその画面を前に出し、閉じていれば開く）、見出しへ移り、エディタの窓を前に出す（カレンダーのウィンドウは閉じない。2026-12-04）。</summary>
         private void OpenScheduleLink(ScheduleItem item)
         {
             if (!File.Exists(item.LinkFile))
             {
-                Status("文書が見つかりません: " + item.LinkFile);
+                CalendarStatus("文書が見つかりません: " + item.LinkFile);
                 return;
             }
-            if (!CloseCalendar()) return;
-            HideComExplorer();   // COM のエクスプローラも閉じて開いた先を見せる（2026-11-27）
-            HideMail();
 
             var mark = new HeadingBookmark { File = item.LinkFile, Page = item.LinkPage ?? string.Empty, Text = item.LinkHeading };
             OpenFileThen(item.LinkFile, (window, document) =>
             {
                 mark.File = document.FilePath;
                 window.OpenHeadingBookmark(mark);
+                window.BringEditorForward();
             });
         }
 

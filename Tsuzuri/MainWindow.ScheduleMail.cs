@@ -15,8 +15,8 @@ namespace Tsuzuri
     // MainWindow の一部: メールをカレンダーに登録する・登録したメールの写しを見る（2026-11-29。SPEC 22・23章。利用者の判断）。
     // ・メーラーの読む欄の「カレンダーに登録」で日を選ぶと、そのメールの写し（.eml）を予定のファイルの添付フォルダの mail\ に保存し、その日の予定を足す（<!-- mail: mail/… -->）。
     //   サーバーのメールとは結ばない（一方通行。サーバーで消えても動いても、写しを開く）。
-    // ・カレンダーでその帯を2度押すと、写しを見る画面を、メールを書く画面と同じ場所（本文の場所を覆う。2026-12-03 からアウトラインは覆わない）に出す。返信・転送はそこから書く画面を開く。
-    //   出すときはカレンダーを閉じ、写しを見る画面を「閉じる」とカレンダーに戻る。
+    // ・カレンダーでその帯を2度押すと、写しを見る画面を、メールを書く画面と同じ場所（2026-12-04 からメーラーのウィンドウの中）に出す。返信・転送はそこから書く画面を開く。
+    //   写しを見る画面を「閉じる」とカレンダーのウィンドウを前に出す。
     // ・メーラーの一覧でメールをダブルクリックしても、同じ画面でそのメールを大きく見る（2026-12-03。利用者の希望。SavedMailSession.Server。写しではなくサーバーのメール）。
     //   返信・転送は一覧の右クリックと同じ（返信済みの印も付く）。「閉じる」・Esc でメーラーに戻る。
     public partial class MainWindow
@@ -34,27 +34,16 @@ namespace Tsuzuri
             public MailRequest Server;
         }
 
-        private SavedMailSession _savedMail;
-
-        /// <summary>
-        /// 書く画面・写しを見る画面を出している間は、ツールバーの文書向けの操作（サブページ・孤立ページ・未参照の添付・WordPress・エクスポート）をしない
-        /// （覆われて見えない文書に黙って効いた。2026-11-29 のレビュー）。断ったら true。
-        /// </summary>
-        private bool MailOverlayRefuses()
-        {
-            if (!MailOverlayOpen) return false;
-            Status((_compose != null ? "メールを書く画面" : _savedMail != null && _savedMail.Server != null ? "メールを大きく見る画面" : "メールの写しを見る画面") + "を出している間は、文書の操作はできません。閉じてからしてください");
-            return true;
-        }
+        private static SavedMailSession _savedMail;   // アプリに1つ（2026-12-04）
 
         /// <summary>カレンダーに登録したメールの写しを見る画面か、メーラーのメールを大きく見る画面（_savedMail.Server が null でない）を出しているか。</summary>
-        private bool SavedMailOpen
+        private static bool SavedMailOpen
         {
             get { return _savedMail != null; }
         }
 
-        /// <summary>メールを書く画面か、写しを見る画面・大きく見る画面を出しているか（どれも本文の場所を覆い、ほかのものを出さない）。</summary>
-        private bool MailOverlayOpen
+        /// <summary>メールを書く画面か、写しを見る画面・大きく見る画面を出しているか（どれもメーラーのウィンドウの中で一覧を覆う。2026-12-04）。</summary>
+        private static bool MailOverlayOpen
         {
             get { return _compose != null || _savedMail != null; }
         }
@@ -189,13 +178,13 @@ namespace Tsuzuri
             return accounts != null && accounts.Exists(item => item.Ai && item.Name == account);
         }
 
-        /// <summary>カレンダーで、メールを登録した予定を2度押した: 写しを見る画面を出す（カレンダーは閉じ、閉じたら戻す）。</summary>
+        /// <summary>カレンダーで、メールを登録した予定を2度押した: 写しを見る画面を、メーラーのウィンドウの中に出す（閉じたらカレンダーのウィンドウを前に出す）。</summary>
         private void OpenScheduleMail(ScheduleItem item)
         {
             var path = ScheduleMailPath(item);
             if (path == null || !File.Exists(path))
             {
-                Status("メールの写しが見つかりません（消したか動かした）: " + (item != null ? item.Mail : string.Empty));
+                CalendarStatus("メールの写しが見つかりません（消したか動かした）: " + (item != null ? item.Mail : string.Empty));
                 return;
             }
             MimeMessage message;
@@ -205,13 +194,18 @@ namespace Tsuzuri
             }
             catch (Exception ex)
             {
-                Status("メールの写しを読めませんでした: " + ex.Message);
+                CalendarStatus("メールの写しを読めませんでした: " + ex.Message);
                 return;
             }
-            if (MailOverlayOpen || DrawingBusy()) return;
+            if (_compose != null)
+            {
+                CalendarStatus("メールを書いている間は、写しを見られません。送るか「閉じる」で書く画面を閉じてから開いてください");
+                ShowMail(true);
+                return;
+            }
+            if (_savedMail != null) EndSavedMail(_savedMail, false);
             var fromCalendar = _calendar != null;
-            if (fromCalendar && !CloseCalendar()) return;
-            HideComExplorer();
+            ShowMail(true);   // 写しはメーラーのウィンドウの中に出す
 
             var view = new MailSavedView(message, path);
             var session = new SavedMailSession { View = view, FromCalendar = fromCalendar, Account = item.MailAccount, Item = item };
@@ -220,7 +214,7 @@ namespace Tsuzuri
             {
                 // カレンダーに戻ってから消す（消したことと Ctrl+Z で戻せることが、カレンダーの知らせに出る）
                 EndSavedMail(session, false);
-                if (_calendar == null) ToggleCalendar();
+                ShowCalendarWindow(true);
                 if (_calendar != null) _calendar.DeleteMail(session.Item);
             };
             view.ReplyRequested += all =>
@@ -237,24 +231,22 @@ namespace Tsuzuri
             };
             _savedMail = session;
             HideMailUnderOverlay(true);
-            MailComposeHost.Child = view;
-            MailComposeHost.Visibility = Visibility.Visible;
+            _mailOverlay.Child = view;
+            _mailOverlay.Visibility = Visibility.Visible;
             PaintSideTabs();
             Dispatcher.BeginInvoke(new Action(delegate
             {
                 if (_savedMail != session) return;
                 Keyboard.Focus(view);
-                if (!view.IsKeyboardFocusWithin) Keyboard.ClearFocus();   // 移せなくても、下の文書には残さない
             }), DispatcherPriority.Loaded);
         }
 
-        /// <summary>メーラーの一覧でダブルクリックしたメールを、本文の場所に大きく出す（2026-12-03。MailLink.LargeRequested）。</summary>
+        /// <summary>メーラーの一覧でダブルクリックしたメールを、メーラーのウィンドウの中に大きく出す（2026-12-03。MailLink.LargeRequested）。</summary>
         private void OpenLargeMail(MailRequest request, MimeMessage message, string heading)
         {
-            if (DrawingBusy()) return;
             if (_compose != null)
             {
-                Status("メールを書いている間は出せません。送るか「閉じる」で書く画面を閉じてから出してください");
+                MailStatus("メールを書いている間は出せません。送るか「閉じる」で書く画面を閉じてから出してください");
                 return;
             }
             if (_savedMail != null) EndSavedMail(_savedMail, false);
@@ -275,8 +267,8 @@ namespace Tsuzuri
             };
             _savedMail = session;
             HideMailUnderOverlay(true);
-            MailComposeHost.Child = view;
-            MailComposeHost.Visibility = Visibility.Visible;
+            _mailOverlay.Child = view;
+            _mailOverlay.Visibility = Visibility.Visible;
             PaintSideTabs();
             Dispatcher.BeginInvoke(new Action(delegate
             {
@@ -285,30 +277,21 @@ namespace Tsuzuri
             }), DispatcherPriority.Loaded);
         }
 
-        /// <summary>アウトラインを押したあとなどに、キーボードをメールを書く画面・見る画面へ戻す（2026-12-03。アウトラインを覆わなくなったので、押すとアウトラインに移る）。</summary>
-        private void FocusMailOverlay()
-        {
-            if (_compose != null)
-            {
-                if (_compose.View.IsKeyboardFocusWithin) return;
-                _compose.Editor.TextArea.Focus();
-            }
-            else if (_savedMail != null) Keyboard.Focus(_savedMail.View);
-        }
-
         /// <summary>写しを見る画面を閉じる。backToCalendar なら、出す前にカレンダーを出していればカレンダーに戻る。</summary>
         private void EndSavedMail(SavedMailSession session, bool backToCalendar)
         {
             if (session != _savedMail) return;
             _savedMail = null;
             session.View.Release();
-            MailComposeHost.Child = null;
-            MailComposeHost.Visibility = Visibility.Collapsed;
+            if (_mailOverlay != null)
+            {
+                _mailOverlay.Child = null;
+                _mailOverlay.Visibility = Visibility.Collapsed;
+            }
             HideMailUnderOverlay(false);
             PaintSideTabs();
-            if (backToCalendar && session.FromCalendar && _calendar == null) ToggleCalendar();
-            else if (MailOpen) Keyboard.Focus(MailHost);
-            else if (Active != null) Active.TextArea.Focus();
+            if (backToCalendar && session.FromCalendar) ShowCalendarWindow(true);
+            else if (Mail != null) Keyboard.Focus(Mail.View);
         }
     }
 }

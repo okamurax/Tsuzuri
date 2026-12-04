@@ -177,8 +177,6 @@ namespace Tsuzuri
             AfterStackChanged();
 
             // 開いたものを見せるため、COM のエクスプローラ・メーラーを出していれば閉じる（ランチャーは 2026-12-04 から独立したウィンドウなので閉じない）。
-            HideComExplorer();   // 2026-11-27
-            HideMail();   // メーラーも（2026-11-29）
 
             RestoreFileState(_stack[0]);
         }

@@ -246,7 +246,6 @@ namespace Tsuzuri
 
         private void WordPress_Click(object sender, RoutedEventArgs e)
         {
-            if (MailOverlayRefuses()) return;
             WordPressSettings settings;
             try
             {

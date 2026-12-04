@@ -62,7 +62,7 @@ namespace Tsuzuri
             if (session.View.AccountName != edit.Account) return "差出人のアカウントが替わっていた（もう一度 -Compose で読んでから）";
             if (!string.Equals(session.View.Snapshot().Version, edit.Version, StringComparison.OrdinalIgnoreCase)) return "-Compose で読んだあとに、書く画面の中身が変わっている（もう一度 -Compose で読み直してから）";
             // 図エディタを書く画面の上に重ねている間は、本文を替えない（保存した図のリンクを、カーソルの位置に入れるため。本文を全部替えるとカーソルがずれる。2026-12-03 のレビュー）
-            if (_drawing != null && edit.Body != null) return "図エディタを書く画面の上に重ねているので、本文は直せない（利用者が図を保存するか閉じてから）";
+            if (_drawing != null && _drawing.ForCompose && edit.Body != null) return "図エディタで書く画面のメールの本文の図を開いているので、本文は直せない（利用者が図を保存するか閉じてから）";
             session.View.SetFields(edit.To, edit.Cc, edit.Bcc, edit.Subject);
             if (edit.Body != null)
             {
@@ -122,9 +122,9 @@ namespace Tsuzuri
             }
             if (_savedMail != null && _savedMail.Server != null)
                 text.Append(MailAccountForAi(_savedMail.Server.Account)
-                    ? "メールを大きく見る画面を出している（どのメールかは「見えているもの」の段）。"
+                    ? "メールを大きく見る画面を出している（どのメールかは「開いているウィンドウ」の段）。"
                     : "メールを大きく見る画面を出している（AI に渡さないアカウントのメール。どのメールかも渡していない）。");
-            else if (SavedMailOpen) text.Append("カレンダーに登録したメールの写しを見る画面を出している（写しのファイルは「見えているもの」の段）。");
+            else if (SavedMailOpen) text.Append("カレンダーに登録したメールの写しを見る画面を出している（写しのファイルは「開いているウィンドウ」の段）。");
             var mail = Mail;
             if (mail == null)
             {

@@ -9,22 +9,27 @@ using Tsuzuri.Views;
 
 namespace Tsuzuri
 {
-    // MainWindow の一部: 図エディタを画面の中に重ねて出す（2026-11-23。SPEC 8.4.3。利用者の考え）。
+    // MainWindow の一部: 図エディタ（2026-11-23。SPEC 8.4.3。利用者の考え）。
     //
-    // 前は本体と同じ位置・大きさの別の窓（ShowDialog）で、閉じるまで本体の AI の欄を使えなかった。
-    // 今はアウトラインと本文をまとめて覆う部品（DrawingHost）で、右の AI の欄は見えたまま使える。
+    // 2026-12-04 から、つまみで出す独立したウィンドウ（Views/AppWindow。アプリに1つ。MainWindow.AppWindows.cs。利用者の判断）。開いている図もアプリに1つ。
+    // 図を開いた画面（Owner）の文書に書き戻す（画像の読み直し・新しい図のリンク）。エディタの窓も AI の欄もそのまま使える。
+    // 前は本体と同じ位置・大きさの別の窓（ShowDialog。閉じるまで本体の AI の欄を使えなかった）→ アウトラインと本文をまとめて覆う部品（DrawingHost。2026-11-23〜12-04）。
     // ・Claude に話しかけた時点で、図エディタの今の図を .json（と .png）に書いてから渡す（FlushDrawingForAi）。Claude はファイルを読んで書き換える
     // ・Claude などがその .json を書き換えたら、図エディタに読み込む（ReloadDrawingIfChanged）。元に戻すの1段になり、Ctrl+Z で戻せる
     // ・保存せずに閉じたら、開く前の .json・.png に戻す（開いたときに中身を取っておく。Claude が書き換えた分も戻す。新しい図なら書いたファイルを消す）
-    // ・同時に開ける図は画面ごとに1つ。同じ図をほかの画面で開いていれば開かない
-    // ・画面のタブを切り替えても図エディタはその画面に残り、戻ると続きが出る（画面ごとに MainWindow が別なので、そのまま）
-    // ・出している間、カレンダーは出せない（同じように覆うのでかぶる）。COM のエクスプローラ・メーラーは上に重ねて出せる（ランチャーは 2026-12-04 から独立したウィンドウ）
+    // ・同時に開ける図はアプリに1つ（2026-12-04 から。前は画面ごとに1つ）
     public partial class MainWindow
     {
         /// <summary>図エディタで開いている図。</summary>
         private sealed class DrawingSession
         {
             public DrawingEditor.DrawingEditorView View;
+
+            /// <summary>図を開いた画面（その画面の文書の図。保存したら、その画面のページの画像を読み直す。2026-12-04）。</summary>
+            public MainWindow Owner;
+
+            /// <summary>メールを書く画面のメールの本文の図か（書く画面の「図を足す」・本文の図を押して開いた。作業用のフォルダの中。2026-12-04）。</summary>
+            public bool ForCompose;
 
             /// <summary>図を置くフォルダ（文書の添付フォルダ）と名前（拡張子なし）。</summary>
             public string Folder;
@@ -77,14 +82,71 @@ namespace Tsuzuri
             }
         }
 
-        private DrawingSession _drawing;
+        /// <summary>図エディタで開いている図（アプリに1つ。2026-12-04）。無ければ null。</summary>
+        private static DrawingSession _drawing;
+
+        /// <summary>図エディタのウィンドウ（初めて出すときに作る）。</summary>
+        private static AppWindow _drawingWindow;
+
+        /// <summary>図を開いていないときに図エディタのウィンドウに出す案内。</summary>
+        private static System.Windows.Controls.TextBlock _drawingEmpty;
+
+        /// <summary>図エディタの確かめのダイアログの親（図エディタのウィンドウを出していればその前に出す）。</summary>
+        private Window DrawingDialogOwner
+        {
+            get { return _drawingWindow != null && _drawingWindow.IsVisible ? (Window)_drawingWindow : this; }
+        }
+
+        /// <summary>図エディタのウィンドウを出しているか。</summary>
+        private static bool DrawingShown
+        {
+            get { return _drawingWindow != null && _drawingWindow.IsVisible; }
+        }
+
+        /// <summary>つまみ（一番下）: 図エディタのウィンドウを出す（図を開いていなければ、開き方の案内を出す）。</summary>
+        private void ToggleDrawingWindow()
+        {
+            EnsureDrawingWindow();
+            if (_drawing == null) _drawingWindow.SetContent(_drawingEmpty);
+            ShowAppWindow(_drawingWindow, true);
+            if (_drawing != null) _drawing.View.FocusCanvas();
+        }
+
+        private void DrawingTab_Click(object sender, System.Windows.Input.MouseButtonEventArgs e)
+        {
+            e.Handled = true;
+            if (e.ClickCount > 1) return;
+            ToggleDrawingWindow();
+        }
+
+        private void EnsureDrawingWindow()
+        {
+            if (_drawingWindow != null) return;
+            _drawingEmpty = new System.Windows.Controls.TextBlock
+            {
+                Text = "開いている図はありません。本文の図を押すか、ツールバーの「図を追加」で開きます。",
+                Margin = new Thickness(24),
+                FontSize = 14,
+                Foreground = (System.Windows.Media.Brush)FindResource("TextMuted"),
+                TextWrapping = TextWrapping.Wrap,
+            };
+            _drawingWindow = CreateAppWindow("図エディタ — Tsuzuri", _drawingEmpty, "drawing");
+            // × は、図を開いていれば図エディタの「終了」と同じ（変えていれば保存するかを尋ねる）。閉じたら EndDrawing が隠す
+            _drawingWindow.CanHide = () =>
+            {
+                if (_drawing == null) return true;
+                _drawing.View.TryClose();
+                return false;
+            };
+            _drawingWindow.Activated += delegate { if (_drawing != null) _drawing.Owner.ReloadDrawingIfChanged(); };
+        }
 
         /// <summary>図エディタを出しているか。出していれば知らせ、図エディタへキーを戻して true（もう1つは開かない）。</summary>
         private bool DrawingBusy()
         {
             if (_drawing == null) return false;
             Status("図エディタで「" + _drawing.Stem + "」を開いています。保存するか終了してから、ほかの図を開いてください");
-            if (!ComExplorerOpen && !MailVisible) _drawing.View.FocusCanvas();   // 上に何か重ねていれば、キーボードは下の図エディタへ移さない（2026-11-29 のレビュー）
+            if (_drawingWindow != null) _drawingWindow.Status("「" + _drawing.Stem + "」を開いています。ほかの図を開くには、保存するか終了してから");
             return true;
         }
 
@@ -94,33 +156,27 @@ namespace Tsuzuri
         /// </summary>
         private void OpenDrawingEditor(string folder, string stem, string json, bool isNew, MarkdownView target)
         {
-            if (DrawingBusy()) return;
+            if (DrawingBusy())
+            {
+                ShowAppWindow(_drawingWindow, true);
+                return;
+            }
             if (_compose != null && _compose.View.IsBusy)
             {
                 // 送っている途中に出すと、送り終わって作業用のフォルダを消したあとに、直した図が行き場を失う（2026-11-29 のレビュー）
                 Status("メールを送っている途中は、図エディタを出せません。終わるまで待ってください");
                 return;
             }
-            if (_savedMail != null)
-            {
-                // メールの写しを見る画面（2026-11-29）・メールを大きく見る画面（2026-12-03）の下に隠れて見えないので出さない
-                Status((_savedMail.Server != null ? "メールを大きく見ている間" : "メールの写しを見ている間") + "は、図エディタを出せません。「閉じる」で閉じてから出してください");
-                return;
-            }
 
-            var session = new DrawingSession { Folder = folder, Stem = stem, IsNew = isNew, Target = target };
-            var other = OpenWindows.FirstOrDefault(window => window != this && window._drawing != null && SamePath(window._drawing.JsonPath, session.JsonPath));
-            if (other != null)
-            {
-                Status("この図は、ほかの画面の図エディタで開いています: " + stem);
-                return;
-            }
+            var session = new DrawingSession { Folder = folder, Stem = stem, IsNew = isNew, Target = target, Owner = this };
+            session.ForCompose = _compose != null && (ReferenceEquals(target, _compose.Editor)
+                                                      || (folder ?? string.Empty).StartsWith(_compose.Root, StringComparison.OrdinalIgnoreCase));
 
             string refusal;
             var view = DrawingEditor.DrawingEditorView.Create(json, out refusal);
             if (view == null)
             {
-                Tsuzuri.Views.Dialog.Show(this, refusal, "図エディタ", MessageBoxButton.OK, MessageBoxImage.Warning);
+                Tsuzuri.Views.Dialog.Show(DrawingDialogOwner, refusal, "図エディタ", MessageBoxButton.OK, MessageBoxImage.Warning);
                 return;
             }
 
@@ -136,7 +192,7 @@ namespace Tsuzuri
                 }
                 catch (Exception ex)
                 {
-                    Tsuzuri.Views.Dialog.Show(this, "図のファイルを読めませんでした。図は変えていません。" + Environment.NewLine + Environment.NewLine + ex.Message,
+                    Tsuzuri.Views.Dialog.Show(DrawingDialogOwner, "図のファイルを読めませんでした。図は変えていません。" + Environment.NewLine + Environment.NewLine + ex.Message,
                         "図エディタ", MessageBoxButton.OK, MessageBoxImage.Warning);
                     return;
                 }
@@ -149,23 +205,18 @@ namespace Tsuzuri
                 session.KnownStamp = DateTime.MinValue;   // まだファイルは無い
             }
 
-            // 覆うので、カレンダーは閉じる（カレンダーで打ちかけの予定を保存できなければ、開かない。ランチャーは 2026-12-04 から独立したウィンドウなので関わらない）
-            HideComExplorer();   // COM のエクスプローラも閉じて開いた先を見せる（2026-11-27）
-            if (_compose == null) HideMail();   // メーラーも（2026-11-29）。メールを書く画面から出したときは、下に隠れたメーラーを残す（書く画面を閉じると戻る）
-            if (!CloseCalendar()) return;
-            // メールを書く画面を出していれば、図エディタをその上に重ねる（2026-11-29）
-            System.Windows.Controls.Panel.SetZIndex(DrawingHost, _compose != null ? 7 : 2);
-
             session.View = view;
             view.Saving = result => SaveDrawing(session, result);
             view.Finished += delegate { EndDrawing(session); };
             _drawing = session;
-            DrawingHost.Child = view;
-            DrawingHost.Visibility = Visibility.Visible;
-            PaintSideTabs();   // 図エディタが見えている間は、つまみを隠す
-            Status("図エディタ: " + stem + "（右の AI の欄はそのまま使えます。保存か終了で本文に戻ります）");
+            EnsureDrawingWindow();
+            _drawingWindow.Title = "図エディタ — " + stem + " — Tsuzuri";
+            _drawingWindow.SetContent(view);
+            ShowAppWindow(_drawingWindow, true);
+            PaintSideTabs();
+            _drawingWindow.Status("図エディタ: " + stem + "（エディタの AI の欄はそのまま使えます。保存か終了で閉じます）");
 
-            // 覆われた本文に打ち込まないよう、キー入力を図エディタへ移す（カレンダーと同じ。組み版のあとで）
+            // キー入力を図エディタへ移す（組み版のあとで）
             Dispatcher.BeginInvoke(new Action(delegate
             {
                 if (_drawing == session) view.FocusCanvas();
@@ -181,7 +232,7 @@ namespace Tsuzuri
             if (session != _drawing) return false;
             if (ReloadDrawingIfChanged())
             {
-                Tsuzuri.Views.Dialog.Show(this,
+                Tsuzuri.Views.Dialog.Show(DrawingDialogOwner,
                     "保存する前に、この図のファイルがほかで（AI など）書き換わっていたので、図エディタに読み込みました。" + Environment.NewLine +
                     "読み込む前の図には Ctrl+Z で戻せます。確かめてから、もう一度保存してください。",
                     "図エディタ", MessageBoxButton.OK, MessageBoxImage.Information);
@@ -191,7 +242,7 @@ namespace Tsuzuri
             if (DrawingFileUnreadable(session) && !(session.IsNew && session.KnownStamp == DateTime.MinValue))
             {
                 var stamp = session.UnreadableStamp;
-                if (Tsuzuri.Views.Dialog.Show(this,
+                if (Tsuzuri.Views.Dialog.Show(DrawingDialogOwner,
                         "この図のファイルは、ほかで（AI など）書き換わっていて、図エディタに読み込めません（" + session.UnreadableReason + "）。" + Environment.NewLine +
                         "図エディタの図で上書きすると、その書き換えは消えます。上書きして保存しますか？",
                         "図エディタ", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes)
@@ -233,14 +284,25 @@ namespace Tsuzuri
                 foreach (var view in _stack) view.RefreshImages();
             if (ComposeEditor != null) ComposeEditor.RefreshImages();   // メールを書く画面の本文の図も描き直す
 
-            var hadFocus = DrawingHost.IsKeyboardFocusWithin;
             _drawing = null;
-            DrawingHost.Child = null;
-            DrawingHost.Visibility = Visibility.Collapsed;
-            System.Windows.Controls.Panel.SetZIndex(DrawingHost, 2);
+            if (_drawingWindow != null)
+            {
+                _drawingWindow.SetContent(_drawingEmpty);
+                _drawingWindow.Title = "図エディタ — Tsuzuri";
+                _drawingWindow.Hide();   // 図を閉じたら隠す（次に図を開くと出る）
+            }
             PaintSideTabs();
-            if (hadFocus && ComposeEditor != null) ComposeEditor.TextArea.Focus();
-            else if (hadFocus && Active != null) Active.TextArea.Focus();
+            // 図を開いた画面（とメールを書く画面）へ戻す
+            if (ComposeEditor != null && ComposeOpen && session.ForCompose)
+            {
+                ShowMail(true);   // メールの図なら、書く画面のあるメーラーのウィンドウを前に出す（最後に触ったウィンドウもメーラーになる）
+                ComposeEditor.TextArea.Focus();
+            }
+            else if (Active != null)
+            {
+                BringEditorForward();
+                Active.TextArea.Focus();
+            }
         }
 
         /// <summary>
@@ -271,7 +333,7 @@ namespace Tsuzuri
 
                 if (!session.Wrote && LastWriteOf(session.JsonPath) == session.OriginalStamp) return false;   // 開いてから誰も書いていない
                 if (DrawingFileUnreadable(session)
-                    && Tsuzuri.Views.Dialog.Show(this,
+                    && Tsuzuri.Views.Dialog.Show(DrawingDialogOwner,
                         "この図のファイルは、ほかで（AI など）書き換わっていて、図エディタに読み込めません（" + session.UnreadableReason + "）。" + Environment.NewLine +
                         "保存せずに閉じるので図を開く前に戻しますか？ 戻すと、その書き換えは消えます（「いいえ」なら .json は書き換わったまま残し、画像だけ開く前に戻します）。",
                         "図エディタ", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes)
@@ -289,7 +351,7 @@ namespace Tsuzuri
             }
             catch (Exception ex)
             {
-                Tsuzuri.Views.Dialog.Show(this, "図を開く前の形に戻せませんでした。ファイルは AI に渡した・AI が書き換えたときのままです。" + Environment.NewLine + Environment.NewLine +
+                Tsuzuri.Views.Dialog.Show(DrawingDialogOwner, "図を開く前の形に戻せませんでした。ファイルは AI に渡した・AI が書き換えたときのままです。" + Environment.NewLine + Environment.NewLine +
                     session.JsonPath + Environment.NewLine + ex.Message, "図エディタ", MessageBoxButton.OK, MessageBoxImage.Warning);
                 return false;
             }
@@ -301,6 +363,7 @@ namespace Tsuzuri
         /// </summary>
         private bool ReloadDrawingIfChanged()
         {
+            if (_drawing != null && _drawing.Owner != this) return _drawing.Owner.ReloadDrawingIfChanged();   // 図を開いた画面で（その画面のページの画像を読み直す）
             var session = _drawing;
             if (session == null) return false;
 
@@ -473,21 +536,20 @@ namespace Tsuzuri
             var session = _drawing;
             if (session == null) return;
 
-            text.Append(_compose != null
-                ? "図エディタ: 開いている（メールを書く画面の上に重ねていて、アウトラインとエディタの本文（文書）も覆っている。この図はメールを書く画面のメールの本文の図で、文書の図ではない。利用者に何が見えているかは「見えているもの」の段）"
-                : "図エディタ: 開いている（エディタの画面のアウトラインと本文を覆っている。利用者に何が見えているかは「見えているもの」の段）");
+            text.Append(session.ForCompose
+                ? "図エディタ: 開いている（独立したウィンドウ。この図はメールを書く画面のメールの本文の図で、文書の図ではない。エディタの本文は覆っていない）"
+                : "図エディタ: 開いている（独立したウィンドウ。エディタの本文は覆っていない）");
             if (pinned)
                 text.Append("。この会話の話題ではなくエディタの画面の側のもの。利用者が「図エディタ」「図エディタの図」「図エディタで選んだ図形」とはっきり言ったときだけ、これを指す（「図」だけで分からなければ尋ねる。「図エディタで描いて」が形の指定か、開いている図のことか分からなければ尋ねる）。")
-                    .Append(ComExplorerOpen || MailVisible ? "ただし「選んだ図形」は図エディタで選んでいる図形。上に COM のエクスプローラか Tsuzuri のメーラーを重ねている間の「選んだところ」「選んだもの」は、何を指すかを尋ねる\n"
-                                              : "ただし「選んだところ」「選んだもの」「選んだ図形」は、図エディタで選んでいる図形。「これ」「ここ」は、図エディタの図のことか固定した文書のことか分からなければ尋ねる\n");
+                    .Append("ただし「選んだ図形」は図エディタで選んでいる図形。「選んだところ」「選んだもの」「これ」「ここ」は、指示の表のとおり「最後に触ったウィンドウ」の行で解く（図エディタなら、選んだところ・選んだものは図エディタで選んでいる図形）\n");
             else if (unknownTab)
                 text.Append("。どの会話からの頼みか分からないので、図の頼みがこの図を指すかを利用者に確かめてから扱う\n");
             else
                 text.Append('\n');
             if (AiGuard.IsGuarded(session.JsonPath))
             {
-                if (_compose != null) text.Append("  図エディタの図はメールの本文の図で渡していないので、「選んだところ」「選んだもの」「選んだ図形」「これ」がこの図を指すなら、扱えないと伝える\n");
-                text.Append(_compose != null
+                if (session.ForCompose) text.Append("  図エディタの図はメールの本文の図で渡していないので、「選んだところ」「選んだもの」「選んだ図形」「これ」がこの図を指すなら、扱えないと伝える\n");
+                text.Append(session.ForCompose
                     ? "  図は、メールを書く画面の作業用のフォルダ（AI に渡さない場所）にある。場所も中身も渡していない。尋ねたり探したりしない（図を直す頼みなら、利用者に図エディタで直してもらう）\n"
                     : "  図は、利用者が AI に渡さないと決めた場所にある。場所も中身も渡していない。尋ねたり探したりしない\n");
                 return;

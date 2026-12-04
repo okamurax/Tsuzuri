@@ -228,13 +228,7 @@ namespace Tsuzuri
 
         private void Save_Click(object sender, RoutedEventArgs e)
         {
-            // メールを書く画面を出していれば、下の文書ではなく、書いている中身を作業用のフォルダに書く（2026-11-29 のレビュー）
-            if (_compose != null)
-            {
-                _compose.View.Note(SaveComposeWork() ? "書きかけを手元に書きました（落ちても残ります。サーバーに残すなら「下書きに保存」）" : "書きかけを手元に書けませんでした");
-                return;
-            }
-            if (_savedMail != null) return;
+            // メールを書く画面の Ctrl+S は、2026-12-04 からメーラーのウィンドウが受ける（MainWindow.MailHost.cs）。ここはいつも文書
             if (!HasDocument)
             {
                 Status("開いているファイルがありません。");
@@ -356,7 +350,7 @@ namespace Tsuzuri
         private void InsertDrawing_Click(object sender, RoutedEventArgs e)
         {
             // メールを書く画面を出していれば、その本文へ入れる（2026-11-29。下の文書は覆われて見えないので）
-            InsertDrawingInto(ComposeEditor ?? Active);
+            InsertDrawingInto(Active);   // ツールバーは文書のもの（メールを書く画面は自分の「図を足す」。2026-12-04）
         }
 
         /// <summary>図エディタで新しい図を描き、保存したら view のカーソルの位置にリンクを入れる。</summary>
@@ -540,7 +534,6 @@ namespace Tsuzuri
         /// </summary>
         private void Export_Click(object sender, RoutedEventArgs e)
         {
-            if (MailOverlayRefuses()) return;
             if (!HasDocument)
             {
                 Status("先にファイルを開いてください。");

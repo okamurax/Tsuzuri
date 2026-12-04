@@ -421,8 +421,6 @@ namespace Tsuzuri
             // 戻した画面にブックマークのファイルが無ければ戻さない（2026-10-27）。戻しても、すぐ下の ShowPage がそのファイルのルートから
             // 開き直して画面を捨てるうえ、戻した時点でそのファイルの状態とブックマークを手放してしまい、このブックマークも一覧から消えていた。
             if (RestoreScreen(mark.Screen, true, mark.File) == ScreenCancelled) return;
-            HideMail();
-            HideComExplorer();   // 飛んだ先を見せる（COM のエクスプローラは画面ごとに覚えないので、RestoreScreen では閉じない。2026-11-27）
 
             var view = FindView(document, pageId);
             if (view == null || !_visible.Contains(view)) view = ShowPage(document, pageId);

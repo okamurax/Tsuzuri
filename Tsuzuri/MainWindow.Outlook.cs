@@ -12,7 +12,7 @@ namespace Tsuzuri
     {
         private const string OutlookListName = "COM のエクスプローラの Outlook の一覧";
 
-        private OutlookLink _outlook;
+        private static OutlookLink _outlook;   // アプリに1つ（2026-12-04。COM のエクスプローラが独立したウィンドウになったので）
 
         /// <summary>「Outlook で AI にいつも伝えること」（中身は Office/OfficeNotes.cs。Excel と共通）。</summary>
         private static readonly OfficeNotes OutlookNotes = new OfficeNotes("Tsuzuri", "Outlook", "Claude");
@@ -27,10 +27,10 @@ namespace Tsuzuri
                     _outlook = new OutlookLink(AiFolder, OutlookListName, "Tsuzuri", () =>
                     {
                         var part = _outlook.SummaryPart();
-                        Status(part.Length == 0 ? "Outlook の選びを全部外しました。"
+                        ComStatus(part.Length == 0 ? "Outlook の選びを全部外しました。"
                                                 : "Outlook で選んでいます:" + part.Replace("  ・Outlook", string.Empty) + "（話しかけると、フォルダのパスとメールの件名・ID を Claude に渡します。本文は渡しません）");
                     });
-                    _outlook.View.NotesRequested += () => Status(OutlookNotes.Open());
+                    _outlook.View.NotesRequested += () => ComStatus(OutlookNotes.Open());
                 }
                 return _outlook;
             }

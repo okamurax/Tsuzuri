@@ -570,47 +570,14 @@ namespace Tsuzuri
 
             GoToOutlineNode(node);
 
-            // カレンダー・COM のエクスプローラ・メーラーを出している間は、下の本文を動かすだけで、キーボードは上の画面に戻す（覆われて見えない本文に打ち込まないため。2026-11-24）
-            if (MailOverlayOpen) FocusMailOverlay();   // メールを書く画面・見る画面（2026-12-03 からアウトラインは覆わない）も同じく、キーボードを上の画面に戻す
-            else if (CalendarOnTop) _calendar.Focus();
-            else if (ComExplorerOpen) Keyboard.Focus(ComHost);   // COM のエクスプローラも同じ（2026-11-27）
-            else if (MailOpen) Keyboard.Focus(MailHost);   // メーラーも同じ（2026-11-29）
         }
 
         /// <summary>
-        /// カレンダー・COM のエクスプローラ・メーラーを出している間に見出しをダブルクリックしたら、閉じて本文のその見出しへ（2026-11-23。利用者の希望）。
-        /// 1回のクリックはカレンダーの下の本文を動かすだけ（カレンダーへ見出しをドラッグするときに閉じないように）。
-        /// 2回目の押し（ClickCount 2）で受ける。MouseDoubleClick では、子のある見出しの開閉（TreeViewItem が2回目の押しで切り替える）を止められないため。
-        /// 押しは親の項目から順に来るので、押した見出しの項目のときだけ受ける。
+        /// アウトラインの見出しのダブルクリック（XAML がつなぐ）。2026-12-04 から何もしない（前は、本文を覆っていたカレンダー・COM のエクスプローラ・メーラー・書く画面を閉じて、その見出しへ移った。
+        /// それらは独立したウィンドウになり、本文を覆わなくなった。1回の押しで本文はその見出しへ移る）。
         /// </summary>
         private void OutlineItem_DoubleClick(object sender, MouseButtonEventArgs e)
         {
-            // メールを書く画面・見る画面を出している間は閉じない（下のメーラーも閉じない）。キーボードは上の画面に戻す（2026-12-03 のレビュー。前は覆われた本文に移った）
-            if (MailOverlayOpen)
-            {
-                // 三角の押し・親の項目に来た押しは、ふだんどおり（開け閉めを止めない）
-                if (e.ClickCount == 2 && !IsExpanderClick(e.OriginalSource as DependencyObject) && NearestTreeViewItem(e.OriginalSource as DependencyObject) == sender)
-                {
-                    e.Handled = true;
-                    FocusMailOverlay();
-                }
-                return;
-            }
-            if ((_calendar == null && !ComExplorerOpen && !MailOpen) || e.ClickCount != 2) return;
-            if (IsExpanderClick(e.OriginalSource as DependencyObject)) return;
-
-            var item = sender as TreeViewItem;
-            if (item == null || NearestTreeViewItem(e.OriginalSource as DependencyObject) != item) return;
-
-            e.Handled = true;
-            var node = item.Tag as OutlineNode;
-            if (node == null || Active == null) return;
-            if (!CloseCalendar()) return;   // 打ちかけの予定があれば、何も閉じない
-            HideComExplorer();   // COM のエクスプローラも閉じて開いた先を見せる（2026-11-27）
-            HideMail();   // メーラーも（2026-11-29）
-
-            GoToOutlineNode(node);
-            Active.TextArea.Focus();
         }
 
         private static TreeViewItem NearestTreeViewItem(DependencyObject source)

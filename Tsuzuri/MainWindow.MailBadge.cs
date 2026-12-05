@@ -12,6 +12,7 @@ namespace Tsuzuri
     // 数は全部のアカウントの受信トレイの合計で、全部の画面で同じ（Mail/MailBadge.cs）。0 なら出さない。100 以上は「99+」。
     // メーラーを出したことのある画面があれば、そのメーラーが 5 分ごとの読み直しと既読にしたときに数を知らせる。
     // どの画面もメーラーを出していなければ、起動して少しあとと 5 分ごとに、裏で受信トレイの数だけを数える（パスワードは尋ねない。覚えていないアカウントは数えない）。
+    // 同じ見回りで、新しく届いたメールを Windows の通知で知らせる（2026-12-05。利用者の希望。メーラーを出していても見回る。Mail/MailArrivals.cs）。
     public partial class MainWindow
     {
         /// <summary>裏の見回り（アプリで1つ）。</summary>
@@ -58,12 +59,12 @@ namespace Tsuzuri
         }
 
         /// <summary>
-        /// 裏の見回り: どの画面もメーラーを出していなければ、全部のアカウントの受信トレイの未読の数を数える（STATUS を1つずつ。画面を止めないよう裏で）。
-        /// メーラーを出している画面があれば何もしない（そのメーラーが読み直して数を知らせる）。
+        /// 裏の見回り: 全部のアカウントの受信トレイの未読の数を数え（STATUS を1つずつ。画面を止めないよう裏で）、新しく届いたメールを通知で知らせる（2026-12-05）。
+        /// 数をバッジに使うのは、どの画面もメーラーを出していないときだけ（出していれば、そのメーラーが読み直して数を知らせる）。
         /// </summary>
         private static void CountInboxes()
         {
-            if (_badgeBusy || MailBadge.Shared.HasReporters) return;
+            if (_badgeBusy) return;
             var dispatcher = _badgeTimer.Dispatcher;
             _badgeBusy = true;
             var failed = new Dictionary<string, string>(BadgeAuthFailed, StringComparer.Ordinal);
@@ -71,6 +72,7 @@ namespace Tsuzuri
             {
                 List<MailAccount> accounts = null;
                 var counts = new List<Tuple<string, int, long>>();
+                var arrived = new List<MailArrival>();
                 var refused = new Dictionary<string, string>(StringComparer.Ordinal);
                 try
                 {
@@ -82,12 +84,16 @@ namespace Tsuzuri
                         var password = MailSettings.Password(account);
                         string before;
                         if (password == null || (failed.TryGetValue(account.Name, out before) && before == password)) continue;
-                        long observed;
                         bool authFailed;
                         string why;
-                        var unread = MailClient.InboxUnread(account, password, out observed, out authFailed, out why);
+                        var name = account.Name;
+                        var check = MailClient.InboxCheck(account, password, validity => MailArrivals.Shared.Since(name, validity), out authFailed, out why);
                         if (authFailed) refused[account.Name] = password;
-                        else if (unread >= 0) counts.Add(Tuple.Create(account.Name, unread, observed));
+                        else if (check != null && check.Unread >= 0)
+                        {
+                            counts.Add(Tuple.Create(account.Name, check.Unread, check.Observed));
+                            arrived.AddRange(MailArrivals.Shared.Accept(account.Name, check));
+                        }
                     }
                 }
                 catch (Exception)
@@ -98,12 +104,37 @@ namespace Tsuzuri
                 {
                     _badgeBusy = false;
                     foreach (var pair in refused) BadgeAuthFailed[pair.Key] = pair.Value;
+                    if (accounts != null) MailArrivals.Shared.Retain(accounts.Select(account => account.Name));
+                    NotifyArrivals(arrived, accounts != null && accounts.Count > 1);
                     if (MailBadge.Shared.HasReporters) return;   // 数えている間にメーラーを出した（そちらの数を使う）
                     if (accounts == null) return;   // mail.json が無い・読めない（一時のこともあるので、数は消さない。メーラーを出せばそちらで決まる）
                     MailBadge.Shared.Retain(accounts.Select(account => account.Name));
                     foreach (var count in counts) MailBadge.Shared.Apply(count.Item1, count.Item2, count.Item3);
                 }));
             });
+        }
+
+        /// <summary>
+        /// 新しく届いたメールを Windows の通知で知らせる（2026-12-05）。メーラーのウィンドウが前に出ていて触っている最中なら知らせない（見えているので）。
+        /// 押すと、メーラーのウィンドウを出す。
+        /// </summary>
+        private static void NotifyArrivals(List<MailArrival> arrived, bool manyAccounts)
+        {
+            if (arrived.Count == 0) return;
+            if (_mailWindow != null && _mailWindow.IsVisible && _mailWindow.IsActive && _mailWindow.WindowState != WindowState.Minimized) return;
+            var text = MailArrivals.Text(arrived, manyAccounts);
+            if (text == null) return;
+            ScheduleNotifier.Notify(text.Item1, text.Item2, ShowMailFromNotice);
+        }
+
+        /// <summary>新しいメールの通知を押した: メーラーのウィンドウを出して読み直す。</summary>
+        internal static void ShowMailFromNotice()
+        {
+            var window = FrontWindow();
+            if (window == null) return;
+            var first = Mail == null || !_mailRefreshed;   // 初めて出すなら、出したときに読む（2度読まない）
+            window.ShowMail(true);
+            if (!first && Mail != null) Mail.Refresh(true);
         }
     }
 }

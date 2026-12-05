@@ -361,6 +361,41 @@ namespace Tsuzuri.Mail
         }
 
         /// <summary>
+        /// 受信トレイの未読の数と、新しく届いたメールを見る（2026-12-05。つまみのバッジの裏の見回りと、新しいメールの通知）。
+        /// since は UIDVALIDITY を受けて「この番号から後を読む」を返す（0 なら読まない。MailArrivals.Since）。読むのは差出人・件名・印だけで、既読にはしない（EXAMINE）。
+        /// </summary>
+        public static MailInboxCheck InboxCheck(MailAccount account, string password, Func<uint, uint> since, out bool authFailed, out string problem)
+        {
+            return Session(account, password, client =>
+            {
+                var inbox = client.Inbox;
+                if (inbox == null) return null;
+                inbox.Status(StatusItems.Unread | StatusItems.UidNext | StatusItems.UidValidity);
+                var check = new MailInboxCheck
+                {
+                    Observed = Observe(),
+                    Unread = inbox.Unread,
+                    Validity = inbox.UidValidity,
+                    UidNext = inbox.UidNext.HasValue ? inbox.UidNext.Value.Id : 0,
+                };
+                var from = since != null ? since(check.Validity) : 0;
+                if (from > 0 && check.UidNext > from)
+                {
+                    // 届いた分だけ（多くても終わりの 50 通）。* を使うと、届いていなくても最後の1通が返るので、終わりも決めて頼む
+                    var first = Math.Max(from, check.UidNext > 50 ? check.UidNext - 50 : 1);
+                    if (!inbox.IsOpen) inbox.Open(FolderAccess.ReadOnly);
+                    var range = new UniqueIdRange(new UniqueId(check.Validity, first), new UniqueId(check.Validity, check.UidNext - 1));
+                    foreach (var summary in inbox.Fetch(range, MessageSummaryItems.UniqueId | MessageSummaryItems.Envelope | MessageSummaryItems.Flags))
+                    {
+                        var item = ItemOf(summary);
+                        check.Arrived.Add(new MailArrival { Uid = item.Uid, From = item.From, Subject = item.Subject, Seen = item.Seen });
+                    }
+                }
+                return check;
+            }, null, out authFailed, out problem);
+        }
+
+        /// <summary>
         /// フォルダの一覧を木の順に（親のすぐ下に子。兄弟は 受信トレイ・下書き・送信済み・迷惑メール・ごみ箱・ほかは名前の順）。
         /// 根を指定していれば、根の下のフォルダだけを、根の下を一番上の段にして出す（受信トレイは必ず出す）。
         /// </summary>

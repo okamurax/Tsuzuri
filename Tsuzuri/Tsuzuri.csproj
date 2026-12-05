@@ -270,6 +270,7 @@
     <Compile Include="Mail\MailCounts.cs" />
     <Compile Include="Mail\MailAddresses.cs" />
     <Compile Include="Mail\MailBadge.cs" />
+    <Compile Include="Mail\MailArrivals.cs" />
     <Compile Include="Mail\MailClient.cs" />
     <Compile Include="Mail\MailLog.cs" />
     <Compile Include="Mail\MailCompose.cs" />

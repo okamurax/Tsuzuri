@@ -32,6 +32,9 @@ namespace Tsuzuri
         private static Func<string> _path;
         private static Action _opened;
 
+        /// <summary>最後に出した吹き出しを押したとき（予定の通知なら null で、_opened。新しいメールの通知なら、メーラーを出す。2026-12-05）。</summary>
+        private static Action _clicked;
+
         /// <summary>ここまでの通知は出した（または出さないと決めた）。</summary>
         private static DateTime _checkedUntil;
 
@@ -105,7 +108,8 @@ namespace Tsuzuri
         {
             try
             {
-                if (_opened != null) _opened();
+                var clicked = _clicked ?? _opened;
+                if (clicked != null) clicked();
             }
             catch (Exception)
             {
@@ -173,8 +177,26 @@ namespace Tsuzuri
             }
         }
 
+        /// <summary>
+        /// 予定のほかの通知（新しいメール。2026-12-05）。同じ通知領域のアイコンの吹き出しで出す（アイコンを2つ置かないように）。clicked は吹き出しを押したとき。
+        /// 吹き出しは続けて出すと前のが消えるので、呼ぶ側でまとめてから呼ぶ。
+        /// </summary>
+        public static void Notify(string title, string text, Action clicked)
+        {
+            if (_icon == null) return;
+            try
+            {
+                _clicked = clicked;
+                _icon.ShowBalloonTip(10000, Clip(title, 60), Clip(text, 250), Forms.ToolTipIcon.None);
+            }
+            catch (Exception)
+            {
+            }
+        }
+
         private static void Show(List<ScheduleAlarm> alarms, DateTime now)
         {
+            _clicked = null;
             var first = alarms[0];
             string title;
             var text = new StringBuilder();

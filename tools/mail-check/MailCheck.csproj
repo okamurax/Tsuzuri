@@ -14,6 +14,7 @@
     <Compile Include="../../Tsuzuri/Mail/MailCounts.cs" />
     <Compile Include="../../Tsuzuri/Mail/MailAddresses.cs" />
     <Compile Include="../../Tsuzuri/Mail/MailBadge.cs" />
+    <Compile Include="../../Tsuzuri/Mail/MailArrivals.cs" />
     <Compile Include="../../Tsuzuri/Mail/MailClient.cs" />
     <Compile Include="../../Tsuzuri/Mail/MailLog.cs" />
     <Compile Include="../../Tsuzuri/Mail/MailCompose.cs" />

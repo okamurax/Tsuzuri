@@ -90,6 +90,7 @@ public static class Program
             FirstReadCaches();
             Counts();
             Badge();
+            Arrivals();
             Addresses();
             Attribution();
             Quote();
@@ -965,6 +966,63 @@ public static class Program
         var stale = new MailFolderInfo { FullName = "INBOX", Unread = after.Unread, Observed = after.Observed };
         Check("開いている最中に読み直した: 古い数を使わない", !MailCounts.Apply(stale, 2, observed) && stale.Unread == 1, stale.Unread.ToString());
         Check("サーバーの未読の数と同じ", after.Unread == inbox.Mails.Count(mail => !mail.Flags.Contains("\\Seen")));
+    }
+
+    /// <summary>
+    /// 新しいメールの通知（2026-12-05。利用者の希望）: 初めての確かめは覚えるだけ・次からは後に届いた未読だけ・既読は知らせない・2度知らせない・
+    /// 既読にしない（EXAMINE で読む）・番号が振り直されたら覚え直すだけ・古い結果で戻さない・アカウントを外したら忘れる。
+    /// </summary>
+    private static void Arrivals()
+    {
+        var server = Server(true, true);
+        var inbox = server.Box("INBOX");
+        inbox.Add("old one");
+        inbox.Add("old two");
+        Use(server);
+        var account = Account();
+        var arrivals = new MailArrivals();
+        Func<MailInboxCheck> check = () =>
+        {
+            bool authFailed;
+            string problem;
+            var result = MailClient.InboxCheck(account, "secret", validity => arrivals.Since("one", validity), out authFailed, out problem);
+            if (result == null) throw new InvalidOperationException(problem ?? "InboxCheck が null");
+            return result;
+        };
+        var first = check();
+        var got = arrivals.Accept("one", first);
+        Check("通知: 初めての確かめは覚えるだけ（前からある2通を知らせない）", got.Count == 0 && first.Unread == 2 && first.UidNext == 3, got.Count + " / " + first.UidNext);
+
+        var fresh = inbox.Add("新しい件名");
+        fresh.From = "boss@example.invalid";
+        inbox.Add("ほかで読んだ", "\\Seen");
+        var second = check();
+        got = arrivals.Accept("one", second);
+        Check("通知: 後に届いた未読だけを知らせる（既読は知らせない）", got.Count == 1 && got[0].Subject == "新しい件名" && got[0].Account == "one", string.Join(",", got.Select(mail => mail.Subject)));
+        Check("通知: 差出人を読む", got.Count == 1 && MailArrivals.ShortFrom(got[0].From) == "boss@example.invalid", got.Count == 1 ? got[0].From : "");
+        Check("通知: 既読にしない", !fresh.Flags.Contains("\\Seen"));
+        Check("通知: 未読の数も数える（3）", second.Unread == 3, second.Unread.ToString());
+
+        got = arrivals.Accept("one", check());
+        Check("通知: 何も届いていなければ知らせない（2度知らせない）", got.Count == 0, got.Count.ToString());
+        got = arrivals.Accept("one", first);
+        Check("通知: 古い結果が後から届いても戻さない", got.Count == 0 && arrivals.Since("one", inbox.Validity) == 5, arrivals.Since("one", inbox.Validity).ToString());
+
+        inbox.Add("a");
+        inbox.Add("b");
+        inbox.Add("c");
+        got = arrivals.Accept("one", check());
+        var text = MailArrivals.Text(got, false);
+        Check("通知: まとめて届いたら1つの通知に（新しいメール 3 通）", got.Count == 3 && text.Item1 == "新しいメール 3 通" && text.Item2.Split('\n').Length == 3, text == null ? "" : text.Item1 + " | " + text.Item2);
+        var one = MailArrivals.Text(new List<MailArrival> { new MailArrival { Account = "one", From = "\"Taro Yamada\" <taro@example.invalid>", Subject = "見積もり" } }, true);
+        Check("通知: 1通なら題は差出人の名前・本文は件名とアカウント", one.Item1 == "Taro Yamada" && one.Item2 == "見積もり\none", one.Item1 + " | " + one.Item2);
+
+        inbox.Validity = 200;
+        inbox.Add("振り直したあと");
+        got = arrivals.Accept("one", check());
+        Check("通知: 番号が振り直されたら覚え直すだけ", got.Count == 0 && arrivals.Since("one", 200) == inbox.NextUid, arrivals.Since("one", 200).ToString());
+        arrivals.Retain(new[] { "two" });
+        Check("通知: アカウントを外したら忘れる", arrivals.Since("one", 200) == 0);
     }
 
     /// <summary>

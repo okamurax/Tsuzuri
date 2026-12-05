@@ -401,6 +401,12 @@ namespace Tsuzuri.Mail
             if (page != null && folderKey != null && !_starredView) RequestPreviews(folderKey, page);
         }
 
+        /// <summary>選んでいるメールが変わっただけのとき: 一覧を作り直さず、色だけを塗り替える（2026-12-05。利用者の指摘: 押してから色が移るのが遅い）。</summary>
+        private void RenderSelection()
+        {
+            View.ShowSelection(key => _selected.ContainsKey(key));
+        }
+
         /// <summary>本文の頭を頼んだ・頼んで読めなかったメール（キー。読めなかったものはこの起動の中では頼み直さない）。</summary>
         private readonly HashSet<string> _previewAsked = new HashSet<string>(StringComparer.Ordinal);
 
@@ -448,7 +454,8 @@ namespace Tsuzuri.Mail
                         string text;
                         if (item.Preview == null && got.TryGetValue(item.Uid, out text)) item.Preview = text;
                     }
-                    Render();
+                    // 一覧を作り直さず、出している行に足すだけ（2026-12-05。作り直すと、押した・選んだ所が一瞬止まった）
+                    View.ShowPreviews(account, folder, got);
                 }));
             });
         }
@@ -596,7 +603,7 @@ namespace Tsuzuri.Mail
                 // Shift: 範囲を選ぶ（2026-11-30）。まとめて効くのは1つのフォルダの中だけなので、押した行と同じフォルダのメールだけにする（探した結果・星付きで混ざっていても）
                 _selected.Clear();
                 foreach (var entry in request.Range.Where(entry => SameFolder(entry.Item1, account, folder))) _selected[entry.Item1] = entry.Item2;
-                Render();
+                RenderSelection();
                 return;
             }
             if (request.UseSelection)
@@ -604,12 +611,12 @@ namespace Tsuzuri.Mail
                 // Ctrl: 選べるのは1つのフォルダの中だけ（別のフォルダのメールを足したら、そちらだけにする）
                 if (_selected.Keys.Any(item => !SameFolder(item, account, folder))) _selected.Clear();
                 if (!_selected.Remove(key)) _selected[key] = request.Validity;
-                Render();
+                RenderSelection();
                 return;
             }
             _selected.Clear();
             _selected[key] = request.Validity;
-            Render();
+            RenderSelection();
         }
 
         /// <summary>
@@ -637,7 +644,7 @@ namespace Tsuzuri.Mail
             {
                 _selected.Clear();
                 _selected[key] = request.Validity;
-                Render();
+                RenderSelection();
             }
             var heading = "メール（" + request.Account + " · " + (info != null ? info.Name : request.Folder) + "）";
             OpenMail(request.Account, request.Folder, request.Uid, request.Validity, message =>

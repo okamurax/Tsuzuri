@@ -409,6 +409,7 @@ namespace Tsuzuri.Views
             _mails.Children.Clear();
             _order.Clear();
             _rows.Clear();
+            _allRows.Clear();
             _listTitle.Text = "メール";
             _listCount.Text = string.Empty;
             var text = Link(problem + "。ここを押すか、上の「設定」で、アカウント（サーバー・ユーザー・パスワード）を足してください", () => Raise(SetupRequested));
@@ -431,8 +432,61 @@ namespace Tsuzuri.Views
         /// <summary>一覧に並べているメールの順（↑↓で次の・前のメールへ移るため）。</summary>
         private readonly List<Tuple<string, string, uint, uint>> _order = new List<Tuple<string, string, uint, uint>>();
 
-        /// <summary>一覧に並べている行（キーごと。右クリックで選び直したあと、作り直した行でメニューを開くため）。</summary>
-        private readonly Dictionary<string, Border> _rows = new Dictionary<string, Border>(StringComparer.Ordinal);
+        /// <summary>一覧に並べている行（キーごと。右クリックで選び直したあと、作り直した行でメニューを開くため。同じメールが頭のスター付きと下のフォルダの両方にあれば、後の方）。</summary>
+        private readonly Dictionary<string, MailRowParts> _rows = new Dictionary<string, MailRowParts>(StringComparer.Ordinal);
+
+        /// <summary>一覧に並べている行の全部（選んだ色・本文の頭を、作り直さずにその場で塗り替えるため。2026-12-05）。</summary>
+        private readonly List<MailRowParts> _allRows = new List<MailRowParts>();
+
+        /// <summary>
+        /// メールの行の、後から塗り替える部品（2026-12-05。利用者の指摘: フォルダやメールを押すと色が残る・移らない・遅い。
+        /// 前は1通押すたびにフォルダの欄と一覧を全部作り直していて、行に操作のボタンを足してから重くなった。選んだ色と本文の頭は、作り直さずにここを塗り替える）。
+        /// </summary>
+        private sealed class MailRowParts
+        {
+            public string Key;
+            public Border Row;
+            public TextBlock From;
+            public TextBlock Subject;
+            public Run Preview;
+            public bool Open;
+            public bool Unread;
+            /// <summary>開いているフォルダの一覧の行か（頭のスター付き・下書き・探した結果ではない）。本文の頭はこの行にだけ足す。</summary>
+            public bool InFolder;
+            public string Folder;
+            public string Account;
+            /// <summary>右クリックのメニューの中身を作る（開くときに初めて作る。前は行ごとに、移動の先の全部のフォルダまで先に作っていた）。</summary>
+            public Action FillMenu;
+        }
+
+        private void Paint(MailRowParts parts)
+        {
+            var chosen = _selected(parts.Key);
+            parts.Row.Background = chosen ? Brush("SelectionFill") : parts.Row.IsMouseOver ? Brush("HoverFill") : parts.Open ? Brush("CenterHover") : Brushes.Transparent;
+            parts.From.Foreground = parts.Unread || chosen ? Brush("SidebarTextActive") : Brush("TextPrimary");
+        }
+
+        /// <summary>選んでいるメールが変わっただけのとき: 作り直さず、行の色だけを塗り替える（2026-12-05）。</summary>
+        public void ShowSelection(Func<string, bool> selected)
+        {
+            _selected = selected;
+            foreach (var parts in _allRows) Paint(parts);
+        }
+
+        /// <summary>裏で読んだ本文の頭を、開いているフォルダの行に足す（作り直さない。2026-12-05）。</summary>
+        public void ShowPreviews(string account, string folder, Dictionary<uint, string> previews)
+        {
+            foreach (var parts in _allRows)
+            {
+                if (!parts.InFolder || parts.Preview != null || parts.Account != account || parts.Folder != folder) continue;
+                var cut = parts.Key.LastIndexOf('\u0001');
+                uint uid;
+                string text;
+                if (!uint.TryParse(parts.Key.Substring(cut + 1), NumberStyles.None, CultureInfo.InvariantCulture, out uid) || !previews.TryGetValue(uid, out text) || string.IsNullOrEmpty(text)) continue;
+                parts.Preview = new Run(" - " + text) { Foreground = Brush("TextMuted") };
+                parts.Subject.Inlines.Add(parts.Preview);
+            }
+        }
         private string _bodyKey;
         /// <summary>Shift での範囲選択の基点・↑↓の今の行（最後に Shift なしで押したメールのキー）。</summary>
         private string _anchorKey;
@@ -458,9 +512,32 @@ namespace Tsuzuri.Views
 
         // ---------------- 左: フォルダ ----------------
 
+        /// <summary>フォルダの行の、押したときにすぐ塗り替える部品（2026-12-05。押してから読み終えて作り直すまで、前のフォルダの色が残り、押したフォルダに色が移らなかった）。</summary>
+        private sealed class FolderRowParts
+        {
+            public string Key;
+            public Border Row;
+            public TextBlock Glyph;
+            public TextBlock Label;
+            public bool Chosen;
+            public bool Unread;
+            public bool Selectable;
+        }
+
+        private readonly List<FolderRowParts> _folderRows = new List<FolderRowParts>();
+
+        private void Paint(FolderRowParts parts)
+        {
+            parts.Row.Background = parts.Chosen ? Brush("SelectionFill") : parts.Row.IsMouseOver ? Brush("HoverFill") : Brushes.Transparent;
+            parts.Glyph.Foreground = parts.Chosen ? Brush("SidebarTextActive") : Brush("TextMuted");
+            parts.Label.FontWeight = parts.Unread || parts.Chosen ? FontWeights.SemiBold : FontWeights.Normal;
+            parts.Label.Foreground = parts.Chosen || parts.Unread ? Brush("SidebarTextActive") : parts.Selectable ? Brush("SidebarText") : Brush("TextMuted");
+        }
+
         private void ShowFolders(List<MailAccountState> states, string folderKey, Func<string, string, bool> marking)
         {
             _folders.Children.Clear();
+            _folderRows.Clear();
             // 一番上の「スター付き」は置かない（2026-11-30。利用者の判断。右の上の「スター付き」でいつも見えるので要らない）
             foreach (var state in states)
             {
@@ -624,7 +701,7 @@ namespace Tsuzuri.Views
         {
             var starredRow = account == null;
             var content = new DockPanel();
-            var glyph = new TextBlock { Text = icon, FontFamily = Icons, FontSize = 14, Width = 24, Foreground = starredRow ? Brushes.Gold : chosen ? Brush("SidebarTextActive") : Brush("TextMuted"), VerticalAlignment = VerticalAlignment.Center };
+            var glyph = new TextBlock { Text = icon, FontFamily = Icons, FontSize = 14, Width = 24, VerticalAlignment = VerticalAlignment.Center };
             DockPanel.SetDock(glyph, Dock.Left);
             content.Children.Add(glyph);
             var unread = !starredRow && folder.Unread > 0 && !marking;
@@ -644,8 +721,6 @@ namespace Tsuzuri.Views
             var label = new TextBlock
             {
                 FontSize = 13,
-                FontWeight = unread || chosen ? FontWeights.SemiBold : FontWeights.Normal,
-                Foreground = chosen || unread ? Brush("SidebarTextActive") : folder.Selectable ? Brush("SidebarText") : Brush("TextMuted"),
                 TextTrimming = TextTrimming.CharacterEllipsis,
                 VerticalAlignment = VerticalAlignment.Center,
             };
@@ -663,19 +738,28 @@ namespace Tsuzuri.Views
                 Margin = new Thickness(6, 1, 6, 1),
                 Padding = new Thickness(8 + 14 * folder.Depth, 5, 8, 5),
                 CornerRadius = new CornerRadius(4),
-                Background = chosen ? Brush("SelectionFill") : Brushes.Transparent,
                 ToolTip = starredRow ? "スターを付けたメール（全部のアカウントの、ごみ箱と迷惑メールのほかのフォルダから）" : FolderTip(folder),
                 Cursor = folder.Selectable ? Cursors.Hand : null,
                 AllowDrop = !starredRow && folder.Selectable,
             };
-            row.MouseEnter += delegate { if (!chosen) row.Background = Brush("HoverFill"); };
-            row.MouseLeave += delegate { if (!chosen) row.Background = Brushes.Transparent; };
+            var parts = new FolderRowParts { Key = account + "\u0001" + folder.FullName, Row = row, Glyph = glyph, Label = label, Chosen = chosen, Unread = unread, Selectable = folder.Selectable };
+            Paint(parts);
+            if (starredRow) glyph.Foreground = Brushes.Gold;
+            else _folderRows.Add(parts);
+            row.MouseEnter += delegate { Paint(parts); if (starredRow) glyph.Foreground = Brushes.Gold; };
+            row.MouseLeave += delegate { Paint(parts); if (starredRow) glyph.Foreground = Brushes.Gold; };
             row.MouseLeftButtonDown += (sender, e) =>
             {
                 e.Handled = true;
                 if (e.ClickCount > 1 || !folder.Selectable) return;
+                // 押したフォルダにすぐ色を移し、画面に出してから読む（2026-12-05。前は手元の一覧を読んで全部を作り直すまで、色が前のフォルダに残った）
+                foreach (var other in _folderRows)
+                {
+                    other.Chosen = ReferenceEquals(other, parts);
+                    Paint(other);
+                }
                 var toggled = FolderToggled;
-                if (toggled != null) toggled(account, folder.FullName);
+                if (toggled != null) Dispatcher.BeginInvoke(new Action(() => toggled(account, folder.FullName)), System.Windows.Threading.DispatcherPriority.Background);
             };
             if (starredRow) return row;
 
@@ -712,15 +796,16 @@ namespace Tsuzuri.Views
                 var keys = e.Data.GetDataPresent(DragFormat) ? e.Data.GetData(DragFormat) as string : null;
                 var ok = keys != null && keys.StartsWith(account + "\u0001", StringComparison.Ordinal) && !keys.StartsWith(account + "\u0001" + folder.FullName + "\u0001", StringComparison.Ordinal);
                 e.Effects = ok ? DragDropEffects.Move : DragDropEffects.None;
-                row.Background = ok ? Brush("AccentFillHover") : chosen ? Brush("SelectionFill") : Brushes.Transparent;
+                if (ok) row.Background = Brush("AccentFillHover");
+                else Paint(parts);
             };
             row.DragEnter += over;
             row.DragOver += over;
-            row.DragLeave += delegate { row.Background = chosen ? Brush("SelectionFill") : Brushes.Transparent; };
+            row.DragLeave += delegate { Paint(parts); };
             row.Drop += (sender, e) =>
             {
                 e.Handled = true;
-                row.Background = chosen ? Brush("SelectionFill") : Brushes.Transparent;
+                Paint(parts);
                 var data = e.Data.GetDataPresent(DragFormat) ? e.Data.GetData(DragFormat) as string : null;
                 if (data == null) return;
                 // 後ろに UIDVALIDITY（\u0002 のあと）。キーは、アカウントは初めの区切りまで、UID は最後の区切りから、フォルダはその間（MailLink と同じ分け方）
@@ -747,6 +832,7 @@ namespace Tsuzuri.Views
             _mails.Children.Clear();
             _order.Clear();
             _rows.Clear();
+            _allRows.Clear();
             var titleParent = _titleRow.Parent as Panel;
             if (titleParent != null) titleParent.Children.Remove(_titleRow);
             // 探した結果と「スター付き」のフォルダのほかは、頭にスター付きと下書きを並べ、その下に開いているフォルダ（2026-12-04）
@@ -818,8 +904,6 @@ namespace Tsuzuri.Views
             var key = Key(account, folder, item.Uid);
             if (counted) _order.Add(Tuple.Create(account, folder, item.Uid, item.UidValidity));
             var open = key == _bodyKey;
-            // 選んだ色は選びに入っているメールだけ（開いているが選びから外したメールは薄い色。Delete で消えるものと色を合わせる。2026-11-28 のレビュー）
-            var chosen = _selected(key);
             var unread = !item.Seen;
 
             var star = new TextBlock
@@ -872,7 +956,6 @@ namespace Tsuzuri.Views
                 FontSize = 13,
                 Width = 180,
                 FontWeight = unread ? FontWeights.SemiBold : FontWeights.Normal,
-                Foreground = unread || chosen ? Brush("SidebarTextActive") : Brush("TextPrimary"),
                 TextTrimming = TextTrimming.CharacterEllipsis,
                 VerticalAlignment = VerticalAlignment.Center,
             };
@@ -891,7 +974,8 @@ namespace Tsuzuri.Views
                 FontWeight = unread ? FontWeights.SemiBold : FontWeights.Normal,
                 Foreground = unread ? Brush("TextPrimary") : Brush("SidebarText"),
             });
-            if (!string.IsNullOrEmpty(item.Preview)) subjectText.Inlines.Add(new Run(" - " + item.Preview) { Foreground = Brush("TextMuted") });
+            Run preview = null;
+            if (!string.IsNullOrEmpty(item.Preview)) subjectText.Inlines.Add(preview = new Run(" - " + item.Preview) { Foreground = Brush("TextMuted") });
             first.Children.Add(subjectText);
 
             var lines = new StackPanel();
@@ -903,14 +987,16 @@ namespace Tsuzuri.Views
                 Padding = new Thickness(13, 7, 12, 5),
                 BorderBrush = unread ? Brush("AccentBrush") : Brushes.Transparent,
                 BorderThickness = new Thickness(3, 0, 0, 0),
-                Background = chosen ? Brush("SelectionFill") : open ? Brush("CenterHover") : Brushes.Transparent,
                 Cursor = Cursors.Hand,
                 ToolTip = (item.Subject ?? string.Empty) + "\n" + (item.From ?? string.Empty) + "\n" + (item.Date ?? string.Empty)
                           + "\n押すと選ぶ。ダブルクリック（か Enter）で大きく見る（未読ならサーバーでも既読にする。下書きなら書く画面で開く）。Ctrl を押しながらで選びに足す・外す。Shift を押しながらで範囲を選ぶ。↑↓で前後のメール、Delete で削除。右クリックでも返信・移動・削除など。フォルダへドラッグすると移す",
             };
             var line = new Border { Child = row, BorderBrush = Brush("BorderBrushSoft"), BorderThickness = new Thickness(0, 0, 0, 1) };
-            row.MouseEnter += delegate { if (!chosen) row.Background = Brush("HoverFill"); };
-            row.MouseLeave += delegate { if (!chosen) row.Background = open ? Brush("CenterHover") : Brushes.Transparent; };
+            var parts = new MailRowParts { Key = key, Row = row, From = fromText, Subject = subjectText, Preview = preview, Open = open, Unread = unread, InFolder = counted && place == null, Account = account, Folder = folder };
+            Paint(parts);
+            _allRows.Add(parts);
+            row.MouseEnter += delegate { Paint(parts); };
+            row.MouseLeave += delegate { Paint(parts); };
             row.MouseLeftButtonDown += (source, e) =>
             {
                 e.Handled = true;
@@ -965,12 +1051,26 @@ namespace Tsuzuri.Views
                 _pressedKey = null;
                 DragDrop.DoDragDrop(row, new DataObject(DragFormat, key + "\u0002" + item.UidValidity.ToString(CultureInfo.InvariantCulture)), DragDropEffects.Move);
             };
-            row.ContextMenu = Menu(account, folder, item);
-            _rows[key] = row;
+            // 右クリックのメニューは、開くときに中身を作る（2026-12-05。行ごとに先に作ると、移動の先のフォルダの数だけ重くなった）
+            var menu = new ContextMenu();
+            row.ContextMenu = menu;
+            parts.FillMenu = () =>
+            {
+                if (menu.Items.Count > 0) return;
+                var built = Menu(account, folder, item);
+                while (built.Items.Count > 0)
+                {
+                    var entry = built.Items[0];
+                    built.Items.RemoveAt(0);
+                    menu.Items.Add(entry);
+                }
+            };
+            _rows[key] = parts;
             // 右クリックした行が選びに入っていなければ、その行だけを選び直してからメニューを出す（開いているメールは替えない。
             // 前は選んだ色が別のメールに残ったまま、右クリックした行に効いた。2026-11-30 の利用者の指摘）。選び直すと一覧を作り直すので、新しい行でメニューを開き直す
             row.ContextMenuOpening += (source, e) =>
             {
+                parts.FillMenu();
                 if (_selected(key)) return;
                 var clicked = MailClicked;
                 if (clicked == null) return;
@@ -979,8 +1079,11 @@ namespace Tsuzuri.Views
                 clicked(new MailRequest { Account = account, Folder = folder, Uid = item.Uid, Validity = item.UidValidity, Range = new List<Tuple<string, uint>> { Tuple.Create(key, item.UidValidity) } });
                 Dispatcher.BeginInvoke(new Action(() =>
                 {
-                    Border again;
-                    if (!_rows.TryGetValue(key, out again) || again.ContextMenu == null || !again.IsVisible) return;
+                    MailRowParts againParts;
+                    if (!_rows.TryGetValue(key, out againParts)) return;
+                    var again = againParts.Row;
+                    if (again.ContextMenu == null || !again.IsVisible) return;
+                    againParts.FillMenu();
                     again.ContextMenu.PlacementTarget = again;
                     again.ContextMenu.Placement = System.Windows.Controls.Primitives.PlacementMode.MousePoint;
                     again.ContextMenu.IsOpen = true;
@@ -1053,10 +1156,11 @@ namespace Tsuzuri.Views
         /// <summary>行の操作の小さなボタン（アイコンと字）。</summary>
         private static Button RowButton(string glyph, string text)
         {
-            var panel = new StackPanel { Orientation = Orientation.Horizontal };
-            panel.Children.Add(new TextBlock { Text = glyph, FontFamily = Icons, FontSize = 11.5, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 4, 0) });
-            panel.Children.Add(new TextBlock { Text = text, FontSize = 11.5, VerticalAlignment = VerticalAlignment.Center });
-            var button = new Button { Content = panel, Padding = new Thickness(6, 1, 6, 1), Margin = new Thickness(0, 0, 2, 0), Focusable = false, Foreground = Brush("SidebarText") };
+            // 字は1つの TextBlock に2つの Run で（2026-12-05。行ごとに7つあるので、部品を減らして軽くする）
+            var label = new TextBlock { FontSize = 11.5, VerticalAlignment = VerticalAlignment.Center };
+            label.Inlines.Add(new Run(glyph) { FontFamily = Icons });
+            label.Inlines.Add(new Run("  " + text));
+            var button = new Button { Content = label, Padding = new Thickness(6, 1, 6, 1), Margin = new Thickness(0, 0, 2, 0), Focusable = false, Foreground = Brush("SidebarText") };
             var style = Application.Current != null ? Application.Current.TryFindResource("ToolButton") as Style : null;
             if (style != null) button.Style = style;
             return button;
@@ -1094,6 +1198,8 @@ namespace Tsuzuri.Views
                 _anchorKey = Key(target.Item1, target.Item2, target.Item3);   // ↑↓で開いたメールを、Shift の基点にする（2026-11-30 のレビュー）
                 var clicked = MailClicked;
                 if (clicked != null) clicked(new MailRequest { Account = target.Item1, Folder = target.Item2, Uid = target.Item3, Validity = target.Item4 });
+                MailRowParts moved;
+                if (_rows.TryGetValue(_anchorKey, out moved) && moved.Row.IsVisible) moved.Row.BringIntoView();   // 一覧を作り直さなくなったので、見えない所へ動いたら見える所まで動かす（2026-12-05）
             }
             else if (e.Key == System.Windows.Input.Key.Delete)
             {

@@ -260,7 +260,7 @@ AI連携ツール（`AiLink/`。説明は [AiLink/README.md](AiLink/README.md)�
 
 Mac では、XAML を除いた C# のコンパイルだけを `bash tools/check-build.sh` で確かめられます（.NET SDK が要ります。AiLink は `bash tools/check-build-ailink.sh`）。
 
-Parallels Desktop の Windows の VM に Visual Studio を入れてあれば、Mac から `bash tools/win-build.sh` で、VM の中の MSBuild で XAML も含めて本当にビルドできます（`ailink` で AiLink、`all` で両方。出力は `Tsuzuri\bin\Release`。リポジトリを Mac のホームの下に置き、Windows から `\\Mac\Home` で見えること。VM は動いているものの初め、環境変数 `TSUZURI_VM` で選べる。Tsuzuri が動いていると exe を上書きできないので断る）。Windows では `tools\win-build.cmd` をそのまま動かしてもよい。
+Parallels Desktop の Windows の VM に Visual Studio を入れてあれば、Mac から `bash tools/win-build.sh` で、VM の中の MSBuild で XAML も含めて本当にビルドできます（`ailink` で AiLink、`all` で両方。出力は `Tsuzuri\bin\Release`。リポジトリを Mac のホームの下に置き、Windows から `\\Mac\Home` で見えること。VM は動いているものの初め、環境変数 `TSUZURI_VM` で選べる。Tsuzuri が動いていると exe を上書きできないので断る。ビルドできたら VM の画面でそのアプリを起動する。起動しないなら `--no-run`）。Windows では `tools\win-build.cmd` をそのまま動かしてもよい。
 
 ### WordPress の変換を変えるとき
 

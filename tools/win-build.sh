@@ -3,6 +3,7 @@
 # 使い方: bash tools/win-build.sh            … Tsuzuri
 #         bash tools/win-build.sh ailink     … AiLink
 #         bash tools/win-build.sh all        … 両方
+#         --no-run を付けると、ビルドしたあとに起動しない（付けなければ、ビルドできたアプリを VM の画面で起動する。2026-12-05。利用者の希望）
 # VM は環境変数 TSUZURI_VM で選ぶ。無ければ、動いている VM のうち一覧の初めのもの。
 # リポジトリは、Windows から \\Mac\Home で見える所（Mac のホームの下）に置いてあること。出力は Mac 側の bin\Release に出る。
 set -euo pipefail
@@ -19,6 +20,13 @@ vm="${TSUZURI_VM:-$(prlctl list -o name,status --no-header 2>/dev/null | awk '$2
 
 rel="${root#"$HOME"/}"
 win='\\Mac\Home\'"${rel//\//\\}"
+
+run=1
+args=()
+for arg in "$@"; do
+    if [ "$arg" = "--no-run" ]; then run=0; else args+=("$arg"); fi
+done
+set -- "${args[@]+"${args[@]}"}"
 
 case "${1:-tsuzuri}" in
     tsuzuri) targets=("Tsuzuri.sln") ;;
@@ -45,7 +53,22 @@ for target in "${targets[@]}"; do
         rm -f "$log"
         break
     done
-    [ "$code" = 0 ] || status=1
+    if [ "$code" != 0 ]; then
+        status=1
+        continue
+    fi
+    if [ "$run" = 1 ]; then
+        # 起動は Start-Process で（cmd の start だと、prlctl が起動したアプリの終わりまで待ってしまう）。ログインしている利用者の画面に出る
+        case "$target" in
+            *AiLink*) dir="$win\\AiLink\\bin\\Release"; app="AiLink.exe" ;;
+            *) dir="$win\\Tsuzuri\\bin\\Release"; app="Tsuzuri.exe" ;;
+        esac
+        if prlctl exec "$vm" --current-user powershell -NoProfile -Command "Start-Process -FilePath '$dir\\$app' -WorkingDirectory '$dir'"; then
+            echo "$app を起動しました"
+        else
+            echo "$app を起動できませんでした" >&2
+        fi
+    fi
 done
 [ "$status" = 0 ] && echo "Windows のビルド: OK" || echo "Windows のビルド: NG" >&2
 exit "$status"

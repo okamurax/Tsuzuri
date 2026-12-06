@@ -4,8 +4,9 @@
 #         bash tools/win-build.sh ailink     … AiLink
 #         bash tools/win-build.sh all        … 両方
 #         --no-run を付けると、ビルドしたあとに起動しない（付けなければ、ビルドできたアプリを VM の画面で起動する。2026-12-05。利用者の希望）
-#         起動は tools/win-run.ps1。Tsuzuri は、プログラムを VM の %LOCALAPPDATA%\Programs\Tsuzuri に写してそこから起動し、スタートメニューにも置く
-#         （Parallels が Mac のアプリにして、Dock に Tsuzuri のアイコンで出る。設定は data-folder.txt で bin\Release のものを使う）。AiLink は bin\Release から起動する
+#         起動は tools/win-run.ps1。VM に C:\Tsuzuri（C:\AiLink）として bin\Release へのリンクを作ってあれば、そこから起動し、スタートメニューにも置く
+#         （Parallels が Mac のアプリにして、Dock にそのアプリのアイコンで出る）。リンクは初めに1回だけ、VM の管理者のコマンドプロンプトで:
+#           mklink /D C:\Tsuzuri "\\Mac\Home\<Mac のホームからリポジトリまで>\Tsuzuri\bin\Release"
 # VM は環境変数 TSUZURI_VM で選ぶ。無ければ、動いている VM のうち一覧の初めのもの。
 # リポジトリは、Windows から \\Mac\Home で見える所（Mac のホームの下）に置いてあること。出力は Mac 側の bin\Release に出る。
 set -euo pipefail
@@ -61,12 +62,12 @@ for target in "${targets[@]}"; do
     fi
     if [ "$run" = 1 ]; then
         # 起動は Start-Process で（cmd の start だと、prlctl が起動したアプリの終わりまで待ってしまう）。ログインしている利用者の画面に出る
-        # Tsuzuri はローカルに写して起動し、スタートメニューにも置く（win-run.ps1。Dock のアイコンを Parallels でなくアプリのものにするため。2026-12-06）
+        # C:\<名前> に bin\Release へのリンクがあれば、そこから起動してスタートメニューにも置く（win-run.ps1。Dock のアイコンを Parallels でなくアプリのものにするため。2026-12-06）
         case "$target" in
-            *AiLink*) dir="$win\\AiLink\\bin\\Release"; name="AiLink"; install="" ;;
-            *) dir="$win\\Tsuzuri\\bin\\Release"; name="Tsuzuri"; install="-Install" ;;
+            *AiLink*) dir="$win\\AiLink\\bin\\Release"; name="AiLink" ;;
+            *) dir="$win\\Tsuzuri\\bin\\Release"; name="Tsuzuri" ;;
         esac
-        if ! prlctl exec "$vm" --current-user cmd /c "chcp 65001 >nul & powershell -NoProfile -ExecutionPolicy Bypass -File \"$win\\tools\\win-run.ps1\" -Name $name -Folder \"$dir\" $install"; then
+        if ! prlctl exec "$vm" --current-user powershell -NoProfile -ExecutionPolicy Bypass -File "$win\\tools\\win-run.ps1" -Name "$name" -Folder "$dir"; then
             echo "$name.exe を起動できませんでした" >&2
         fi
     fi

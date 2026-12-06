@@ -44,10 +44,6 @@ WebView2 のランタイムが無い環境では AI の欄だけが使えない�
 
 設定（ウィンドウ位置・前回のスタック等）は exe と同階層の `app.json` に置く。
 
-**exe の隣に `data-folder.txt` があれば、設定・鍵・記録はその1行目のフォルダに置く**（2026-12-06。`AppPaths`。環境変数を使える）。`app.json`（とその隣の `crash.log`・`schedule.md`）・`mail.json`・`mail-password-*.dat`・`wordpress.json`・`google.json`・`google-token.dat`・`google-calendar.json`・`ssh`・`perf.log` が対象で、プログラムの一部（`Ai`・`Terminal`・`ConPty`・`git`）は exe の隣のまま。
-Parallels の仮想マシンで、exe をローカル（`%LOCALAPPDATA%\Programs\Tsuzuri`）に写して起動し、設定は共有フォルダの `bin\Release` のものを使うため（`tools/win-run.ps1` が写して書く）。共有フォルダ（`\\Mac\Home`）の exe は、リンクを通して起動しても Windows が元の場所として扱い、Parallels が Mac のアプリにしないので、Dock に Parallels のアイコンで出た。
-指したフォルダが見つからなければ、知らせて起動しない（空の設定で始めて、前の設定を見失わないように）。
-
 **`app.json` の `softwareRendering` を `true` にすると、画面をグラフィックス（GPU）を使わずに描く**（2026-11-04。初めは `false`。画面からは変えられず、Tsuzuri を終了してから手で書く。次の起動から効く）。
 仮想マシン（Parallels の Coherence）で、日本語の変換を確定したときに窓がちらつき、後ろのアプリが透けて見えることがあったため。
 CPU で描くので、大きな画像の多い文書ではスクロールが重くなることがある。AI の欄の端末（WebView2）は別に描くので、これでは変わらない。

@@ -261,7 +261,7 @@ AI連携ツール（`AiLink/`。説明は [AiLink/README.md](AiLink/README.md)�
 
 Mac では、XAML を除いた C# のコンパイルだけを `bash tools/check-build.sh` で確かめられます（.NET SDK が要ります。AiLink は `bash tools/check-build-ailink.sh`）。
 
-Parallels Desktop の Windows の VM に Visual Studio を入れてあれば、Mac から `bash tools/win-build.sh` で、VM の中の MSBuild で XAML も含めて本当にビルドできます（`ailink` で AiLink、`all` で両方。出力は `Tsuzuri\bin\Release`。リポジトリを Mac のホームの下に置き、Windows から `\\Mac\Home` で見えること。VM は動いているものの初め、環境変数 `TSUZURI_VM` で選べる。Tsuzuri が動いていると exe を上書きできないので断る。ビルドできたら VM の画面でそのアプリを起動する。起動しないなら `--no-run`）。Windows では `tools\win-build.cmd` をそのまま動かしてもよい。
+Parallels Desktop の Windows の VM に Visual Studio を入れてあれば、Mac から `bash tools/win-build.sh` で、VM の中の MSBuild で XAML も含めて本当にビルドできます（`ailink` で AiLink、`all` で両方。出力は `Tsuzuri\bin\Release`。リポジトリを Mac のホームの下に置き、Windows から `\\Mac\Home` で見えること。VM は動いているものの初め、環境変数 `TSUZURI_VM` で選べる。Tsuzuri が動いていると exe を上書きできないので断る。ビルドできたら VM の画面でそのアプリを起動する。起動しないなら `--no-run`）。Tsuzuri は、起動用のアプリ（`tools/launcher`。Tsuzuri のアイコン）を VM の `%LOCALAPPDATA%\Programs\Tsuzuri\Tsuzuri.exe` に作り、それを経由して起動します。起動用のアプリが自分のプロセスの中で `bin\Release` の Tsuzuri.exe を動かすので、Parallels が Mac のアプリにして、Dock に Tsuzuri のアイコンで出ます（`\\Mac\Home` の exe を直に起動すると Parallels のアイコンになる。Tsuzuri そのものと設定は `bin\Release` のまま。スタートメニューの「Tsuzuri」も起動用のアプリ。`tools/win-launcher.ps1`）。Windows では `tools\win-build.cmd` をそのまま動かしてもよい。
 
 ### WordPress の変換を変えるとき
 

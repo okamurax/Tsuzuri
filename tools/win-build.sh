@@ -4,6 +4,8 @@
 #         bash tools/win-build.sh ailink     … AiLink
 #         bash tools/win-build.sh all        … 両方
 #         --no-run を付けると、ビルドしたあとに起動しない（付けなければ、ビルドできたアプリを VM の画面で起動する。2026-12-05。利用者の希望）
+#         Tsuzuri は、起動用のアプリ（tools/launcher。Tsuzuri のアイコン）を VM の %LOCALAPPDATA%\Programs\Tsuzuri に作り、それを経由して起動する（tools/win-launcher.ps1。
+#         Parallels がローカルの exe だけを Mac のアプリにするので。Tsuzuri そのものと設定は bin\Release のまま。スタートメニューの「Tsuzuri」も起動用のアプリ）
 # VM は環境変数 TSUZURI_VM で選ぶ。無ければ、動いている VM のうち一覧の初めのもの。
 # リポジトリは、Windows から \\Mac\Home で見える所（Mac のホームの下）に置いてあること。出力は Mac 側の bin\Release に出る。
 set -euo pipefail
@@ -63,6 +65,14 @@ for target in "${targets[@]}"; do
             *AiLink*) dir="$win\\AiLink\\bin\\Release"; app="AiLink.exe" ;;
             *) dir="$win\\Tsuzuri\\bin\\Release"; app="Tsuzuri.exe" ;;
         esac
+        if [ "$app" = "Tsuzuri.exe" ]; then
+            # Tsuzuri は起動用のアプリ（VM の %LOCALAPPDATA%\Programs\Tsuzuri\Tsuzuri.exe）を作り直して、それを経由して起動する
+            # （2026-12-06。利用者の案。Dock に Parallels でなく Tsuzuri のアイコンで出るように。tools/win-launcher.ps1）
+            if prlctl exec "$vm" --current-user cmd /c "chcp 65001 >nul & powershell -NoProfile -ExecutionPolicy Bypass -File \"$win\\tools\\win-launcher.ps1\" -Root \"$win\""; then
+                continue
+            fi
+            echo "起動用のアプリで起動できなかったので、bin\\Release から起動します" >&2
+        fi
         if prlctl exec "$vm" --current-user powershell -NoProfile -Command "Start-Process -FilePath '$dir\\$app' -WorkingDirectory '$dir'"; then
             echo "$app を起動しました"
         else

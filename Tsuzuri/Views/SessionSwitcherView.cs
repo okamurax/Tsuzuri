@@ -28,7 +28,9 @@ namespace Tsuzuri.Views
     /// <summary>
     /// セッションの切り替え（2026-12-05。利用者の希望: 昔の Windows の 3D の Alt+Tab のように、Claude のセッションを素早く見回して、そのまま会話を続けられる画面）。
     /// AI の欄の会話のタブを、3D のカード（中は端末の今の文字）で横に並べ、正面のカードの会話へ、下の欄から切り替えずに送れる。
-    /// ←→・ホイール・カードを押す で回す。Enter で送る（空なら、その会話のタブを開く）。Esc で閉じる。
+    /// ホイール・←→ でくるくる回す（端から反対の端へ回る）。カードを押すと、それを正面に出して「確定」し、確定している間のホイールは、そのカードの中身
+    /// （端末の文字）を AI の欄の端末と同じにスクロールする（2026-12-05。利用者の希望）。Esc・何もない所を押す・←→ で確定をやめ、また回せる。
+    /// Enter で送る（空なら、その会話のタブを開く）。確定していないときの Esc で閉じる。
     /// 中身は端末の画像ではなく文字（terminal.html の tsuzuriScreen）を読んで描く（隠れているタブも今の中身が出る。画像より軽い）。見えている間だけ1秒ごとに読む。
     /// </summary>
     public sealed class SessionSwitcherView : Grid
@@ -36,7 +38,8 @@ namespace Tsuzuri.Views
         /// <summary>並べる会話（全部の画面の AI の欄のタブ）。</summary>
         public Func<List<SessionCardInfo>> List;
         /// <summary>会話の端末の今の文字（終わりの何行か）。読めなければ null。</summary>
-        public Func<string, Task<string[]>> ReadScreen;
+        /// <summary>会話の端末の今の文字。2つ目は終わりの何行か（0 なら、さかのぼれる全部）。</summary>
+        public Func<string, int, Task<string[]>> ReadScreen;
         /// <summary>会話に送る（打って Enter と同じ）。送れたら true。</summary>
         public Func<string, string, bool> Send;
         /// <summary>その会話のタブを、エディタの AI の欄で開く。</summary>
@@ -62,6 +65,10 @@ namespace Tsuzuri.Views
             public TextBlock State;
             public TextBlock Screen;
             public string Text;
+            /// <summary>読んだ行（全部か終わりの何行か）。</summary>
+            public string[] Lines;
+            /// <summary>下から何行さかのぼって見ているか（0 なら一番下で、新しい出力に付いていく）。</summary>
+            public int Scroll;
             public string StateText;
             public bool Reading;
         }
@@ -96,6 +103,12 @@ namespace Tsuzuri.Views
         private int _selected;
         private string _selectedId;
 
+        /// <summary>正面のカードを「確定」しているか（ホイールで中身をスクロールする）。</summary>
+        private bool _confirmed;
+
+        /// <summary>ホイールの回した量の端数（タッチパッドの細かい量をためて、120 で1枚回す）。</summary>
+        private int _wheel;
+
         public SessionSwitcherView()
         {
             Background = Brush("PageBackground");
@@ -104,12 +117,19 @@ namespace Tsuzuri.Views
 
             _viewport.Camera = new PerspectiveCamera(new Point3D(0, 0.05, 2.9), new Vector3D(0, -0.02, -1), new Vector3D(0, 1, 0), 45);
             _viewport.Children.Add(_light);
-            _viewport.MouseWheel += (sender, e) =>
+            var stage = new Grid { Background = Brushes.Transparent };
+            stage.MouseWheel += (sender, e) =>
             {
                 e.Handled = true;
-                Move(e.Delta > 0 ? -1 : 1);
+                OnWheel(e.Delta);
             };
-            var stage = new Grid { Background = Brushes.Transparent };
+            // 何もない所を押したら、確定をやめる（カードを押したときはカードが受ける）
+            stage.MouseLeftButtonDown += (sender, e) =>
+            {
+                if (!_confirmed) return;
+                e.Handled = true;
+                Confirm(false);
+            };
             stage.Children.Add(_viewport);
             _empty.Foreground = Brush("TextMuted");
             stage.Children.Add(_empty);
@@ -148,7 +168,7 @@ namespace Tsuzuri.Views
             bottom.Children.Add(row);
             bottom.Children.Add(new TextBlock
             {
-                Text = "←→・ホイール・カードを押す で回す　Enter で送る（空なら、その会話のタブを開く）　Shift+Enter で改行　Esc で閉じる",
+                Text = "ホイール・←→ で回す　カードを押すと確定（ホイールで中身をスクロール。Esc・何もない所で戻る）　Enter で送る（空なら、その会話のタブを開く）　Shift+Enter で改行",
                 FontSize = 11,
                 Foreground = Brush("TextMuted"),
                 Margin = new Thickness(0, 6, 0, 0),
@@ -249,13 +269,15 @@ namespace Tsuzuri.Views
                 e.Handled = true;
                 var index = _cards.IndexOf(card);
                 if (index < 0) return;
-                if (index == _selected)
+                if (index == _selected && e.ClickCount >= 2)
                 {
-                    if (e.ClickCount >= 2) OpenNow();
-                    else _input.Focus();
+                    OpenNow();
                     return;
                 }
+                // 押したカードを正面に出して確定する（確定している間のホイールは、中身のスクロール）
                 Select(index);
+                Confirm(true);
+                _input.Focus();
             };
 
             var height = CardWidth * CardPixelHeight / CardPixelWidth;
@@ -279,16 +301,17 @@ namespace Tsuzuri.Views
         /// <summary>カードを並べる（正面は手前にまっすぐ、左右は奥へ斜めに）。animate なら動かして移す。</summary>
         private void Layout(bool animate)
         {
-            for (var i = 0; i < _cards.Count; i++)
+            var count = _cards.Count;
+            for (var i = 0; i < count; i++)
             {
                 var card = _cards[i];
-                var d = i - _selected;
+                var d = Distance(i);
                 double angle, x, z;
                 if (d == 0)
                 {
                     angle = 0;
                     x = 0;
-                    z = 0.45;
+                    z = _confirmed ? 0.85 : 0.45;   // 確定したら少し手前に（大きく読める）
                 }
                 else
                 {
@@ -298,12 +321,61 @@ namespace Tsuzuri.Views
                     x = side * (1.05 + 0.3 * far);
                     z = -0.55 - 0.12 * far;
                 }
-                Animate(card.Rotation, AxisAngleRotation3D.AngleProperty, angle, animate);
-                Animate(card.Offset, TranslateTransform3D.OffsetXProperty, x, animate);
-                Animate(card.Offset, TranslateTransform3D.OffsetZProperty, z, animate);
+                // 回って反対の端へ移るカードは、正面を横切らないよう、動かさずに移す
+                var jump = animate && Math.Abs(card.Offset.OffsetX - x) > 1.5;
+                Animate(card.Rotation, AxisAngleRotation3D.AngleProperty, angle, animate && !jump);
+                Animate(card.Offset, TranslateTransform3D.OffsetXProperty, x, animate && !jump);
+                Animate(card.Offset, TranslateTransform3D.OffsetZProperty, z, animate && !jump);
                 card.Frame.BorderBrush = d == 0 ? Brush("AccentBrush") : Brush("BorderBrushSoft");
+                card.Frame.BorderThickness = new Thickness(d == 0 && _confirmed ? 5 : 3);
                 card.Frame.Opacity = Math.Abs(d) > 4 ? 0 : 1;
             }
+        }
+
+        /// <summary>正面から何枚目か（輪にして近いほうへ。左は負）。</summary>
+        private int Distance(int index)
+        {
+            var count = _cards.Count;
+            var d = index - _selected;
+            if (count <= 2) return d;
+            d = ((d % count) + count) % count;
+            if (d > count / 2) d -= count;
+            return d;
+        }
+
+        private void OnWheel(int delta)
+        {
+            if (_confirmed)
+            {
+                // 確定している: そのカードの中身をスクロール（1目盛り 3 行。AI の欄の端末と同じ）
+                var card = Current;
+                if (card == null) return;
+                card.Scroll += delta > 0 ? 3 : -3;
+                Render(card);
+                return;
+            }
+            _wheel += delta;
+            while (Math.Abs(_wheel) >= 120)
+            {
+                Move(_wheel > 0 ? -1 : 1);
+                _wheel -= Math.Sign(_wheel) * 120;
+            }
+        }
+
+        /// <summary>確定する・やめる。確定したら、そのカードはさかのぼれる全部を読む。やめたら一番下に戻す。</summary>
+        private void Confirm(bool on)
+        {
+            var card = Current;
+            if (_confirmed == on && !on) return;
+            _confirmed = on && card != null;
+            if (card != null && !_confirmed)
+            {
+                card.Scroll = 0;
+                Render(card);
+            }
+            Layout(true);
+            ShowHeading();
+            if (card != null) Read(card);
         }
 
         private static void Animate(Animatable target, DependencyProperty property, double to, bool animate)
@@ -320,12 +392,20 @@ namespace Tsuzuri.Views
         private void Move(int step)
         {
             if (_cards.Count == 0) return;
-            Select(Math.Max(0, Math.Min(_cards.Count - 1, _selected + step)));
+            if (_confirmed) Confirm(false);
+            Select(((_selected + step) % _cards.Count + _cards.Count) % _cards.Count);   // 端から反対の端へ回る
         }
 
         private void Select(int index)
         {
             if (index == _selected || index < 0 || index >= _cards.Count) return;
+            var old = Current;
+            if (_confirmed) _confirmed = false;
+            if (old != null && old.Scroll != 0)
+            {
+                old.Scroll = 0;
+                Render(old);
+            }
             _selected = index;
             _selectedId = _cards[index].Info.Id;
             Layout(true);
@@ -348,7 +428,7 @@ namespace Tsuzuri.Views
                 return;
             }
             _selectedId = card.Info.Id;
-            _heading.Text = card.Info.Title + (string.IsNullOrEmpty(card.StateText) ? string.Empty : "　— " + card.StateText);
+            _heading.Text = card.Info.Title + (string.IsNullOrEmpty(card.StateText) ? string.Empty : "　— " + card.StateText) + (_confirmed ? "　（確定。ホイールで中身をスクロール）" : string.Empty);
             _sub.Text = string.Join("　", new[] { card.Info.Where, card.Info.Folder }.Where(part => !string.IsNullOrEmpty(part)));
         }
 
@@ -357,7 +437,7 @@ namespace Tsuzuri.Views
             Reload();
             // 正面と両隣は毎秒、ほかは数秒に1回で足りるが、数が少ないので見えているものは全部読む
             for (var i = 0; i < _cards.Count; i++)
-                if (Math.Abs(i - _selected) <= 4) Read(_cards[i]);
+                if (Math.Abs(Distance(i)) <= 4) Read(_cards[i]);
         }
 
         private async void Read(Card card)
@@ -367,7 +447,7 @@ namespace Tsuzuri.Views
             string[] lines = null;
             try
             {
-                var task = ReadScreen(card.Info.Id);
+                var task = ReadScreen(card.Info.Id, ReferenceEquals(card, Current) && _confirmed ? 0 : 60);
                 if (task != null) lines = await task;
             }
             catch (Exception)
@@ -384,12 +464,11 @@ namespace Tsuzuri.Views
                 if (card.Text == null) card.Screen.Text = "（まだ読めません。エディタの AI の欄でこのタブを一度出すと読めます）";
                 return;
             }
-            var text = string.Join("\n", lines.Skip(Math.Max(0, lines.Length - ScreenLines)));
-            if (text != card.Text)
-            {
-                card.Text = text;
-                card.Screen.Text = text.Length > 0 ? text : "（空）";
-            }
+            // さかのぼって見ている間に新しい出力が来たら、見ている所を動かさない（足された行の分だけさかのぼる量を増やす）
+            if (card.Scroll > 0 && card.Lines != null && lines.Length > card.Lines.Length && ReferenceEquals(card, Current) && _confirmed)
+                card.Scroll += lines.Length - card.Lines.Length;
+            card.Lines = lines;
+            Render(card);
             var state = StateOf(lines);
             if (state != card.StateText)
             {
@@ -397,6 +476,23 @@ namespace Tsuzuri.Views
                 card.State.Text = state;
                 card.State.Foreground = state == "許可待ち" ? Brushes.Orange : state == "考え中" ? Brush("AccentText") : Brush("TextMuted");
                 if (ReferenceEquals(card, Current)) ShowHeading();
+            }
+        }
+
+        /// <summary>カードの中身を描く（下から Scroll 行さかのぼった所までの ScreenLines 行）。</summary>
+        private void Render(Card card)
+        {
+            var lines = card.Lines;
+            if (lines == null) return;
+            var max = Math.Max(0, lines.Length - ScreenLines);
+            card.Scroll = Math.Max(0, Math.Min(card.Scroll, max));
+            var end = lines.Length - card.Scroll;
+            var text = string.Join("\n", lines.Skip(Math.Max(0, end - ScreenLines)).Take(Math.Min(ScreenLines, end)));
+            if (card.Scroll > 0) text += "\n―― " + card.Scroll + " 行さかのぼって見ています（ホイールを下へで戻る） ――";
+            if (text != card.Text)
+            {
+                card.Text = text;
+                card.Screen.Text = text.Length > 0 ? text : "（空）";
             }
         }
 
@@ -419,7 +515,8 @@ namespace Tsuzuri.Views
             {
                 case Key.Escape:
                     e.Handled = true;
-                    if (CloseRequested != null) CloseRequested();
+                    if (_confirmed) Confirm(false);   // 確定していれば、まず確定をやめる
+                    else if (CloseRequested != null) CloseRequested();
                     break;
                 case Key.Left:
                 case Key.Right:

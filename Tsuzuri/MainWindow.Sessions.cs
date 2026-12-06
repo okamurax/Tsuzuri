@@ -85,12 +85,12 @@ namespace Tsuzuri
             return null;
         }
 
-        /// <summary>会話の端末の今の文字（カーソルの行までの終わりの 60 行）。読めなければ null。</summary>
-        private static async Task<string[]> ReadSessionScreen(string id)
+        /// <summary>会話の端末の今の文字（count 行。カーソルの行まで。0 なら、さかのぼれる全部）。読めなければ null。</summary>
+        private static async Task<string[]> ReadSessionScreen(string id, int count)
         {
             var found = FindAiTab(id);
             if (found == null || found.Item2.View == null) return null;
-            var task = found.Item2.View.RunScriptAsync("window.tsuzuriScreen ? window.tsuzuriScreen(60) : null");
+            var task = found.Item2.View.RunScriptAsync("window.tsuzuriScreen ? window.tsuzuriScreen(" + Math.Max(0, count).ToString(System.Globalization.CultureInfo.InvariantCulture) + ") : null");
             if (task == null) return null;
             var json = await task;
             if (string.IsNullOrEmpty(json) || json == "null") return null;

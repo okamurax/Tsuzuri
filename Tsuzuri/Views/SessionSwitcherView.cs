@@ -1,0 +1,472 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
+using System.Windows.Media.Media3D;
+using System.Windows.Threading;
+
+namespace Tsuzuri.Views
+{
+    /// <summary>セッションの切り替えに並べる会話1つ（AI の欄の会話のタブ1つ）。</summary>
+    public sealed class SessionCardInfo
+    {
+        /// <summary>タブを見分ける番号（AiTab.Id）。</summary>
+        public string Id;
+        /// <summary>「#1  題」。</summary>
+        public string Title;
+        /// <summary>作業しているフォルダ（無ければ空）。</summary>
+        public string Folder;
+        /// <summary>どの画面のタブか（「画面 2」など。画面が1つなら空）。</summary>
+        public string Where;
+    }
+
+    /// <summary>
+    /// セッションの切り替え（2026-12-05。利用者の希望: 昔の Windows の 3D の Alt+Tab のように、Claude のセッションを素早く見回して、そのまま会話を続けられる画面）。
+    /// AI の欄の会話のタブを、3D のカード（中は端末の今の文字）で横に並べ、正面のカードの会話へ、下の欄から切り替えずに送れる。
+    /// ←→・ホイール・カードを押す で回す。Enter で送る（空なら、その会話のタブを開く）。Esc で閉じる。
+    /// 中身は端末の画像ではなく文字（terminal.html の tsuzuriScreen）を読んで描く（隠れているタブも今の中身が出る。画像より軽い）。見えている間だけ1秒ごとに読む。
+    /// </summary>
+    public sealed class SessionSwitcherView : Grid
+    {
+        /// <summary>並べる会話（全部の画面の AI の欄のタブ）。</summary>
+        public Func<List<SessionCardInfo>> List;
+        /// <summary>会話の端末の今の文字（終わりの何行か）。読めなければ null。</summary>
+        public Func<string, Task<string[]>> ReadScreen;
+        /// <summary>会話に送る（打って Enter と同じ）。送れたら true。</summary>
+        public Func<string, string, bool> Send;
+        /// <summary>その会話のタブを、エディタの AI の欄で開く。</summary>
+        public Action<string> OpenTab;
+        /// <summary>閉じてほしい（Esc・タブを開いたあと）。</summary>
+        public Action CloseRequested;
+        /// <summary>下の知らせの行へ。</summary>
+        public Action<string> Status;
+
+        private const double CardWidth = 1.6;
+        private const double CardPixelWidth = 760;
+        private const double CardPixelHeight = 470;
+        private const int ScreenLines = 34;
+
+        private sealed class Card
+        {
+            public SessionCardInfo Info;
+            public Viewport2DVisual3D Visual;
+            public AxisAngleRotation3D Rotation;
+            public TranslateTransform3D Offset;
+            public Border Frame;
+            public TextBlock Title;
+            public TextBlock State;
+            public TextBlock Screen;
+            public string Text;
+            public string StateText;
+            public bool Reading;
+        }
+
+        private readonly Viewport3D _viewport = new Viewport3D { ClipToBounds = true };
+        private readonly ModelVisual3D _light = new ModelVisual3D { Content = new AmbientLight(Colors.White) };
+        private readonly List<Card> _cards = new List<Card>();
+        private readonly TextBlock _heading = new TextBlock { FontSize = 14, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis };
+        private readonly TextBlock _sub = new TextBlock { FontSize = 12, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 2, 0, 0) };
+        private readonly TextBox _input = new TextBox
+        {
+            AcceptsReturn = true,
+            TextWrapping = TextWrapping.Wrap,
+            MinHeight = 34,
+            MaxHeight = 120,
+            FontSize = 13,
+            Padding = new Thickness(8, 6, 8, 6),
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            VerticalContentAlignment = VerticalAlignment.Center,
+        };
+        private readonly TextBlock _empty = new TextBlock
+        {
+            Text = "AI の会話のタブがありません。エディタの AI の欄の「＋」で会話を始めると、ここに並びます。",
+            FontSize = 14,
+            TextWrapping = TextWrapping.Wrap,
+            Margin = new Thickness(32),
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+            Visibility = Visibility.Collapsed,
+        };
+        private readonly DispatcherTimer _timer;
+        private int _selected;
+        private string _selectedId;
+
+        public SessionSwitcherView()
+        {
+            Background = Brush("PageBackground");
+            RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+            RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+
+            _viewport.Camera = new PerspectiveCamera(new Point3D(0, 0.05, 2.9), new Vector3D(0, -0.02, -1), new Vector3D(0, 1, 0), 45);
+            _viewport.Children.Add(_light);
+            _viewport.MouseWheel += (sender, e) =>
+            {
+                e.Handled = true;
+                Move(e.Delta > 0 ? -1 : 1);
+            };
+            var stage = new Grid { Background = Brushes.Transparent };
+            stage.Children.Add(_viewport);
+            _empty.Foreground = Brush("TextMuted");
+            stage.Children.Add(_empty);
+            Children.Add(stage);
+
+            // 下: 正面の会話の名前と、送る欄
+            _heading.Foreground = Brush("TextPrimary");
+            _sub.Foreground = Brush("TextMuted");
+            _input.Background = Brush("SidebarBackground");
+            _input.Foreground = Brush("TextPrimary");
+            _input.CaretBrush = Brush("TextPrimary");
+            _input.BorderBrush = Brush("BorderBrushSoft");
+            var send = new Button { Content = "送る", Padding = new Thickness(14, 4, 14, 4), Margin = new Thickness(8, 0, 0, 0), Focusable = false, ToolTip = "正面の会話に送る（Enter。改行は Shift+Enter）" };
+            var open = new Button { Content = "タブを開く", Padding = new Thickness(14, 4, 14, 4), Margin = new Thickness(4, 0, 0, 0), Focusable = false, ToolTip = "正面の会話のタブを、エディタの AI の欄で開く（欄が空のときの Enter）" };
+            var style = Application.Current != null ? Application.Current.TryFindResource("ToolButton") as Style : null;
+            if (style != null)
+            {
+                send.Style = style;
+                open.Style = style;
+            }
+            send.Foreground = Brush("AccentText");
+            open.Foreground = Brush("SidebarText");
+            send.Click += delegate { SendNow(); };
+            open.Click += delegate { OpenNow(); };
+            var row = new DockPanel { LastChildFill = true };
+            DockPanel.SetDock(open, Dock.Right);
+            DockPanel.SetDock(send, Dock.Right);
+            row.Children.Add(open);
+            row.Children.Add(send);
+            row.Children.Add(_input);
+            var names = new StackPanel { Margin = new Thickness(0, 0, 0, 8) };
+            names.Children.Add(_heading);
+            names.Children.Add(_sub);
+            var bottom = new StackPanel { Margin = new Thickness(24, 6, 24, 16) };
+            bottom.Children.Add(names);
+            bottom.Children.Add(row);
+            bottom.Children.Add(new TextBlock
+            {
+                Text = "←→・ホイール・カードを押す で回す　Enter で送る（空なら、その会話のタブを開く）　Shift+Enter で改行　Esc で閉じる",
+                FontSize = 11,
+                Foreground = Brush("TextMuted"),
+                Margin = new Thickness(0, 6, 0, 0),
+                TextTrimming = TextTrimming.CharacterEllipsis,
+            });
+            SetRow(bottom, 1);
+            Children.Add(bottom);
+
+            PreviewKeyDown += OnKey;
+            _timer = new DispatcherTimer(DispatcherPriority.Background, Dispatcher) { Interval = TimeSpan.FromSeconds(1) };
+            _timer.Tick += delegate { Tick(); };
+            IsVisibleChanged += delegate
+            {
+                if (IsVisible)
+                {
+                    Reload();
+                    _timer.Start();
+                    Dispatcher.BeginInvoke(new Action(() => _input.Focus()), DispatcherPriority.Input);
+                }
+                else _timer.Stop();
+            };
+        }
+
+        /// <summary>並べる会話を読み直す（出したとき・1秒ごと。タブが増えた・減ったときだけ作り直す）。</summary>
+        public void Reload()
+        {
+            var list = List != null ? List() ?? new List<SessionCardInfo>() : new List<SessionCardInfo>();
+            var same = list.Count == _cards.Count && list.Select(item => item.Id).SequenceEqual(_cards.Select(card => card.Info.Id));
+            if (same)
+            {
+                for (var i = 0; i < list.Count; i++)
+                {
+                    _cards[i].Info = list[i];
+                    _cards[i].Title.Text = list[i].Title;
+                }
+                ShowHeading();
+                return;
+            }
+            var old = _cards.ToDictionary(card => card.Info.Id, card => card);
+            foreach (var card in _cards) _viewport.Children.Remove(card.Visual);
+            _cards.Clear();
+            foreach (var info in list)
+            {
+                Card card;
+                if (old.TryGetValue(info.Id, out card))
+                {
+                    card.Info = info;
+                    card.Title.Text = info.Title;
+                }
+                else card = MakeCard(info);
+                _cards.Add(card);
+                _viewport.Children.Add(card.Visual);
+            }
+            var at = _selectedId != null ? _cards.FindIndex(card => card.Info.Id == _selectedId) : -1;
+            _selected = at >= 0 ? at : Math.Min(_selected, Math.Max(0, _cards.Count - 1));
+            _empty.Visibility = _cards.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+            Layout(false);
+            ShowHeading();
+            foreach (var card in _cards) Read(card);
+        }
+
+        private Card MakeCard(SessionCardInfo info)
+        {
+            var card = new Card { Info = info };
+            card.Title = new TextBlock { Text = info.Title, FontSize = 15, FontWeight = FontWeights.SemiBold, Foreground = Brush("TextPrimary"), TextTrimming = TextTrimming.CharacterEllipsis };
+            card.State = new TextBlock { FontSize = 12, Margin = new Thickness(10, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+            card.Screen = new TextBlock
+            {
+                FontFamily = new FontFamily("Cascadia Mono, BIZ UDGothic, Consolas, MS Gothic"),
+                FontSize = 11.5,
+                Foreground = new SolidColorBrush(Color.FromRgb(0xDD, 0xDF, 0xE4)),
+                TextWrapping = TextWrapping.NoWrap,
+                VerticalAlignment = VerticalAlignment.Bottom,
+                Text = "（読んでいます…）",
+            };
+            var head = new DockPanel { Margin = new Thickness(0, 0, 0, 8) };
+            DockPanel.SetDock(card.State, Dock.Right);
+            head.Children.Add(card.State);
+            head.Children.Add(card.Title);
+            var body = new Border { ClipToBounds = true, Child = card.Screen };
+            var panel = new DockPanel();
+            DockPanel.SetDock(head, Dock.Top);
+            panel.Children.Add(head);
+            panel.Children.Add(body);
+            card.Frame = new Border
+            {
+                Width = CardPixelWidth,
+                Height = CardPixelHeight,
+                Background = new SolidColorBrush(Color.FromRgb(0x10, 0x18, 0x27)),
+                BorderThickness = new Thickness(3),
+                CornerRadius = new CornerRadius(10),
+                Padding = new Thickness(16, 12, 16, 12),
+                Child = panel,
+                Cursor = Cursors.Hand,
+            };
+            card.Frame.MouseLeftButtonDown += (sender, e) =>
+            {
+                e.Handled = true;
+                var index = _cards.IndexOf(card);
+                if (index < 0) return;
+                if (index == _selected)
+                {
+                    if (e.ClickCount >= 2) OpenNow();
+                    else _input.Focus();
+                    return;
+                }
+                Select(index);
+            };
+
+            var height = CardWidth * CardPixelHeight / CardPixelWidth;
+            var mesh = new MeshGeometry3D
+            {
+                Positions = new Point3DCollection { new Point3D(-CardWidth / 2, height / 2, 0), new Point3D(-CardWidth / 2, -height / 2, 0), new Point3D(CardWidth / 2, -height / 2, 0), new Point3D(CardWidth / 2, height / 2, 0) },
+                TextureCoordinates = new PointCollection { new Point(0, 0), new Point(0, 1), new Point(1, 1), new Point(1, 0) },
+                TriangleIndices = new Int32Collection { 0, 1, 2, 0, 2, 3 },
+            };
+            var material = new DiffuseMaterial { Brush = Brushes.White };
+            Viewport2DVisual3D.SetIsVisualHostMaterial(material, true);
+            card.Rotation = new AxisAngleRotation3D(new Vector3D(0, 1, 0), 0);
+            card.Offset = new TranslateTransform3D(0, 0, -3);
+            var transform = new Transform3DGroup();
+            transform.Children.Add(new RotateTransform3D(card.Rotation));
+            transform.Children.Add(card.Offset);
+            card.Visual = new Viewport2DVisual3D { Geometry = mesh, Material = material, Visual = card.Frame, Transform = transform };
+            return card;
+        }
+
+        /// <summary>カードを並べる（正面は手前にまっすぐ、左右は奥へ斜めに）。animate なら動かして移す。</summary>
+        private void Layout(bool animate)
+        {
+            for (var i = 0; i < _cards.Count; i++)
+            {
+                var card = _cards[i];
+                var d = i - _selected;
+                double angle, x, z;
+                if (d == 0)
+                {
+                    angle = 0;
+                    x = 0;
+                    z = 0.45;
+                }
+                else
+                {
+                    var side = Math.Sign(d);
+                    var far = Math.Abs(d) - 1;
+                    angle = -side * 62;
+                    x = side * (1.05 + 0.3 * far);
+                    z = -0.55 - 0.12 * far;
+                }
+                Animate(card.Rotation, AxisAngleRotation3D.AngleProperty, angle, animate);
+                Animate(card.Offset, TranslateTransform3D.OffsetXProperty, x, animate);
+                Animate(card.Offset, TranslateTransform3D.OffsetZProperty, z, animate);
+                card.Frame.BorderBrush = d == 0 ? Brush("AccentBrush") : Brush("BorderBrushSoft");
+                card.Frame.Opacity = Math.Abs(d) > 4 ? 0 : 1;
+            }
+        }
+
+        private static void Animate(Animatable target, DependencyProperty property, double to, bool animate)
+        {
+            if (!animate)
+            {
+                target.BeginAnimation(property, null);
+                target.SetValue(property, to);
+                return;
+            }
+            target.BeginAnimation(property, new DoubleAnimation(to, TimeSpan.FromMilliseconds(260)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
+        }
+
+        private void Move(int step)
+        {
+            if (_cards.Count == 0) return;
+            Select(Math.Max(0, Math.Min(_cards.Count - 1, _selected + step)));
+        }
+
+        private void Select(int index)
+        {
+            if (index == _selected || index < 0 || index >= _cards.Count) return;
+            _selected = index;
+            _selectedId = _cards[index].Info.Id;
+            Layout(true);
+            ShowHeading();
+            Read(_cards[index]);
+        }
+
+        private Card Current
+        {
+            get { return _selected >= 0 && _selected < _cards.Count ? _cards[_selected] : null; }
+        }
+
+        private void ShowHeading()
+        {
+            var card = Current;
+            if (card == null)
+            {
+                _heading.Text = "会話がありません";
+                _sub.Text = string.Empty;
+                return;
+            }
+            _selectedId = card.Info.Id;
+            _heading.Text = card.Info.Title + (string.IsNullOrEmpty(card.StateText) ? string.Empty : "　— " + card.StateText);
+            _sub.Text = string.Join("　", new[] { card.Info.Where, card.Info.Folder }.Where(part => !string.IsNullOrEmpty(part)));
+        }
+
+        private void Tick()
+        {
+            Reload();
+            // 正面と両隣は毎秒、ほかは数秒に1回で足りるが、数が少ないので見えているものは全部読む
+            for (var i = 0; i < _cards.Count; i++)
+                if (Math.Abs(i - _selected) <= 4) Read(_cards[i]);
+        }
+
+        private async void Read(Card card)
+        {
+            if (card.Reading || ReadScreen == null) return;
+            card.Reading = true;
+            string[] lines = null;
+            try
+            {
+                var task = ReadScreen(card.Info.Id);
+                if (task != null) lines = await task;
+            }
+            catch (Exception)
+            {
+                lines = null;
+            }
+            finally
+            {
+                card.Reading = false;
+            }
+            if (!_cards.Contains(card)) return;
+            if (lines == null)
+            {
+                if (card.Text == null) card.Screen.Text = "（まだ読めません。エディタの AI の欄でこのタブを一度出すと読めます）";
+                return;
+            }
+            var text = string.Join("\n", lines.Skip(Math.Max(0, lines.Length - ScreenLines)));
+            if (text != card.Text)
+            {
+                card.Text = text;
+                card.Screen.Text = text.Length > 0 ? text : "（空）";
+            }
+            var state = StateOf(lines);
+            if (state != card.StateText)
+            {
+                card.StateText = state;
+                card.State.Text = state;
+                card.State.Foreground = state == "許可待ち" ? Brushes.Orange : state == "考え中" ? Brush("AccentText") : Brush("TextMuted");
+                if (ReferenceEquals(card, Current)) ShowHeading();
+            }
+        }
+
+        /// <summary>画面の文字から、会話の今の様子を見当で（Claude Code の画面の決まった言い回しで見る）。</summary>
+        public static string StateOf(string[] lines)
+        {
+            if (lines == null || lines.Length == 0) return string.Empty;
+            var tail = lines.Skip(Math.Max(0, lines.Length - 14)).ToList();
+            if (tail.Any(line => line.IndexOf("Do you want to", StringComparison.OrdinalIgnoreCase) >= 0
+                                 || line.IndexOf("Would you like to", StringComparison.OrdinalIgnoreCase) >= 0)) return "許可待ち";
+            if (tail.Any(line => line.IndexOf("esc to interrupt", StringComparison.OrdinalIgnoreCase) >= 0)) return "考え中";
+            return "入力待ち";
+        }
+
+        private void OnKey(object sender, KeyEventArgs e)
+        {
+            var empty = _input.Text.Length == 0;
+            var ctrl = (Keyboard.Modifiers & ModifierKeys.Control) != 0;
+            switch (e.Key)
+            {
+                case Key.Escape:
+                    e.Handled = true;
+                    if (CloseRequested != null) CloseRequested();
+                    break;
+                case Key.Left:
+                case Key.Right:
+                    if (!empty && !ctrl) return;   // 書いている間は、欄の中でカーソルを動かす（Ctrl+←→ なら回す）
+                    e.Handled = true;
+                    Move(e.Key == Key.Left ? -1 : 1);
+                    break;
+                case Key.Enter:
+                    if ((Keyboard.Modifiers & ModifierKeys.Shift) != 0) return;   // 改行
+                    e.Handled = true;
+                    if (empty) OpenNow();
+                    else SendNow();
+                    break;
+            }
+        }
+
+        private void SendNow()
+        {
+            var card = Current;
+            var text = _input.Text.TrimEnd();
+            if (card == null || text.Length == 0 || Send == null) return;
+            if (!Send(card.Info.Id, text))
+            {
+                if (Status != null) Status(card.Info.Title + " に送れませんでした（会話が動いていない）");
+                return;
+            }
+            _input.Clear();
+            if (Status != null) Status(card.Info.Title + " に送りました");
+            var later = new DispatcherTimer(DispatcherPriority.Background, Dispatcher) { Interval = TimeSpan.FromMilliseconds(600) };
+            later.Tick += delegate
+            {
+                later.Stop();
+                Read(card);
+            };
+            later.Start();
+        }
+
+        private void OpenNow()
+        {
+            var card = Current;
+            if (card == null || OpenTab == null) return;
+            OpenTab(card.Info.Id);
+        }
+
+        private static Brush Brush(string key)
+        {
+            return (Application.Current != null ? Application.Current.TryFindResource(key) as Brush : null) ?? Brushes.Gray;
+        }
+    }
+}

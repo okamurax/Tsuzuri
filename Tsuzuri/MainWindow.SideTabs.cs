@@ -89,6 +89,9 @@ namespace Tsuzuri
             PaintSideTab(ComTab, ComTabBack, ComTabBar, ComTabIcon, comOpen);
             PaintSideTab(MailTab, MailTabBack, MailTabBar, MailTabIcon, mailOpen);
             PaintSideTab(DrawingTab, DrawingTabBack, DrawingTabBar, DrawingTabIcon, DrawingShown);
+            PaintSideTab(SessionsTab, SessionsTabBack, SessionsTabBar, SessionsTabIcon, SessionsShown);
+            SessionsTab.ToolTip = Closable(_sessionsWindow) ? "セッションの切り替えを閉じる"
+                : "セッションの切り替えを出す。AI の会話のタブを 3D のカードで並べ、見回してそのまま会話を続ける。別のウィンドウで出す";
             DrawingTab.ToolTip = !Closable(_drawingWindow) ? "図エディタを出す。図を開くのは、本文の図を押すか、ツールバーの「図を追加」"
                 : _drawing != null ? "図エディタを閉じる（「" + _drawing.Stem + "」を閉じる。変えていれば保存するかを尋ねる）"
                 : DrawingShown ? "図エディタを閉じる（図は開いていない）"

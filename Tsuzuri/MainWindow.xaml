@@ -240,6 +240,16 @@
                                    HorizontalAlignment="Center" VerticalAlignment="Center"
                                    Foreground="{StaticResource SidebarText}" IsHitTestVisible="False" />
                     </Grid>
+                    <!-- その下: セッションの切り替え（2026-12-05。AI の会話のタブを 3D のカードで並べる独立したウィンドウ。MainWindow.Sessions.cs） -->
+                    <Grid x:Name="SessionsTab" Width="32" Height="32" Margin="0,4,0,0" Cursor="Hand" Background="Transparent"
+                          MouseLeftButtonDown="SessionsTab_Click" MouseEnter="SideTab_Hover" MouseLeave="SideTab_Hover">
+                        <Border x:Name="SessionsTabBack" CornerRadius="8" Background="Transparent" />
+                        <Border x:Name="SessionsTabBar" Width="3" Height="16" CornerRadius="1.5" HorizontalAlignment="Left" Margin="-5,0,0,0"
+                                Background="{StaticResource AccentBrush}" Visibility="Hidden" />
+                        <TextBlock x:Name="SessionsTabIcon" Text="&#xE8BD;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16"
+                                   HorizontalAlignment="Center" VerticalAlignment="Center"
+                                   Foreground="{StaticResource SidebarText}" IsHitTestVisible="False" />
+                    </Grid>
                 </StackPanel>
             </Border>
 

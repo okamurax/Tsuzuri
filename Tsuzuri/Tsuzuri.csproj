@@ -162,6 +162,9 @@
     <Compile Include="MainWindow.Calendar.cs">
       <DependentUpon>MainWindow.xaml</DependentUpon>
     </Compile>
+    <Compile Include="MainWindow.Sessions.cs">
+      <DependentUpon>MainWindow.xaml</DependentUpon>
+    </Compile>
     <Compile Include="MainWindow.Drawing.cs">
       <DependentUpon>MainWindow.xaml</DependentUpon>
     </Compile>
@@ -282,6 +285,7 @@
     <Compile Include="Mail\MailInstructions.cs" />
     <Compile Include="Mail\MailLink.cs" />
     <Compile Include="Views\MailListView.cs" />
+    <Compile Include="Views\SessionSwitcherView.cs" />
     <Compile Include="Views\MailComposeView.cs" />
     <Compile Include="Views\MailSavedView.cs" />
     <Compile Include="Views\MiniCalendar.cs" />

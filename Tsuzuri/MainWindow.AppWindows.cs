@@ -9,7 +9,7 @@ namespace Tsuzuri
 {
     // MainWindow の一部: 本文の左下のつまみで出すアプリの独立したウィンドウ（2026-12-04。SPEC 4章。利用者の判断: つまみで出すものは、押すと最初から独立したウィンドウで開く。
     // エディタの画面とは結びつけず、AI にはエディタの情報と別に「開いているアプリ」の情報として渡す）。
-    // ランチャー（launcher）・カレンダー（calendar）・メーラー（mail）・COM のエクスプローラ（com）・図エディタ（drawing）。どれもアプリに1つで、どの画面のつまみから出しても同じウィンドウ。
+    // ランチャー（launcher）・カレンダー（calendar）・メーラー（mail）・COM のエクスプローラ（com）・図エディタ（drawing）・セッションの切り替え（sessions。2026-12-05）。どれもアプリに1つで、どの画面のつまみから出しても同じウィンドウ。
     // 中身の状態（一覧・選んだもの・開いている図など）もアプリに1つ（static）。つまみ・Alt+キーは「出す（出していれば前に出す）」で、閉じるのはウィンドウの ×（隠すだけ）。
     // 位置・大きさ・出していたかは app.json の appWindows に覚え、次の起動で戻す。どのウィンドウを最後に触ったかを覚え、AI に渡す（「これ」などを解くため）。
     public partial class MainWindow
@@ -24,7 +24,7 @@ namespace Tsuzuri
         private static string _lastTouchedApp = "editor";
 
         /// <summary>アプリのウィンドウを作る（初めて出すとき）。出した・隠したら全部の画面のつまみを塗り直し、前に出たら最後に触ったものとして覚える。</summary>
-        private AppWindow CreateAppWindow(string title, UIElement content, string key)
+        private AppWindow CreateAppWindow(string title, UIElement content, string key, bool touched = true)
         {
             var window = new AppWindow(title, content, _settings.AppWindowOf(key), _settings.Save);
             window.ShownChanged += delegate
@@ -32,7 +32,8 @@ namespace Tsuzuri
                 foreach (var other in OpenWindows) other.PaintSideTabs();
                 if (!window.IsVisible && _lastTouchedApp == key) _lastTouchedApp = "editor";
             };
-            window.Activated += delegate { _lastTouchedApp = key; };
+            // touched が false なら、最後に触ったものに数えない（セッションの切り替え。AI に頼む相手ではないため。2026-12-05）
+            if (touched) window.Activated += delegate { _lastTouchedApp = key; };
             // しまった（最小化）ら、隠したときと同じくエディタに戻す（利用者には見えていないため。2026-12-04 のレビュー）
             window.StateChanged += delegate
             {
@@ -92,6 +93,7 @@ namespace Tsuzuri
                 if (_settings.AppWindowOf("com").Open) ShowComExplorer(false);
                 if (_settings.AppWindowOf("calendar").Open) ShowCalendarWindow(false);
                 if (_settings.AppWindowOf("mail").Open) ShowMail(false);
+                if (_settings.AppWindowOf("sessions").Open) ShowSessions(false);
             }), DispatcherPriority.ApplicationIdle);
         }
 

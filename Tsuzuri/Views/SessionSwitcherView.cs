@@ -106,6 +106,31 @@ namespace Tsuzuri.Views
         /// <summary>正面のカードを「確定」しているか（ホイールで中身をスクロールする）。</summary>
         private bool _confirmed;
 
+        private readonly PerspectiveCamera _camera = new PerspectiveCamera(new Point3D(0, 0, 3.5), new Vector3D(0, 0, -1), new Vector3D(0, 1, 0), 45);
+
+        /// <summary>正面のカードの奥行き（確定していないとき・確定したとき）。ウィンドウの縦横に合わせて FitCamera が決める。</summary>
+        private const double FrontZ = 0.45;
+        private double _confirmedZ = 0.6;
+
+        /// <summary>
+        /// ウィンドウの縦横に合わせて、カメラの距離を決める（2026-12-05。利用者の指摘: 確定したカードが大きすぎてはみ出す。前は距離を決め打ちにしていて、
+        /// 横長のウィンドウで縦がはみ出した。WPF のカメラの画角は横の角度なので、縦は縦横の比で縮む）。
+        /// 正面のカードは、縦の 62%・横の 46% まで。確定したカードは、縦の 80%・横の 60% まで。
+        /// </summary>
+        private void FitCamera()
+        {
+            var width = _viewport.ActualWidth;
+            var height = _viewport.ActualHeight;
+            if (width < 10 || height < 10) return;
+            var tan = Math.Tan(_camera.FieldOfView * Math.PI / 360);   // 横の画角の半分
+            var cardHeight = CardWidth * CardPixelHeight / CardPixelWidth;
+            Func<double, double, double> distance = (tall, wide) =>
+                Math.Max(cardHeight / (tall * 2 * tan * height / width), CardWidth / (wide * 2 * tan));
+            var front = distance(0.62, 0.46);
+            _camera.Position = new Point3D(0, 0, FrontZ + front);
+            _confirmedZ = FrontZ + front - distance(0.8, 0.6);
+        }
+
         /// <summary>ホイールの回した量の端数（タッチパッドの細かい量をためて、120 で1枚回す）。</summary>
         private int _wheel;
 
@@ -115,7 +140,12 @@ namespace Tsuzuri.Views
             RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
             RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
 
-            _viewport.Camera = new PerspectiveCamera(new Point3D(0, 0.05, 2.9), new Vector3D(0, -0.02, -1), new Vector3D(0, 1, 0), 45);
+            _viewport.Camera = _camera;
+            _viewport.SizeChanged += delegate
+            {
+                FitCamera();
+                Layout(false);
+            };
             _viewport.Children.Add(_light);
             var stage = new Grid { Background = Brushes.Transparent };
             stage.MouseWheel += (sender, e) =>
@@ -311,7 +341,7 @@ namespace Tsuzuri.Views
                 {
                     angle = 0;
                     x = 0;
-                    z = _confirmed ? 0.85 : 0.45;   // 確定したら少し手前に（大きく読める）
+                    z = _confirmed ? Math.Max(FrontZ, _confirmedZ) : FrontZ;   // 確定したら少し手前に（大きく読める。はみ出さない所まで）
                 }
                 else
                 {

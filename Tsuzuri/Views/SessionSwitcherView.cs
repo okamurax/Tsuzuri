@@ -115,6 +115,7 @@ namespace Tsuzuri.Views
             Visibility = Visibility.Collapsed,
         };
         private readonly DispatcherTimer _timer;
+        private readonly StarField _stars = new StarField();
         private int _selected;
         private string _selectedId;
 
@@ -200,6 +201,7 @@ namespace Tsuzuri.Views
                 e.Handled = true;
                 Confirm(false);
             };
+            stage.Children.Add(_stars);   // 後ろの星（2026-12-05。利用者の希望: 小さな星のような光がいつも動いて、進んでいるように）
             stage.Children.Add(_viewport);
             _empty.Foreground = Brush("TextMuted");
             stage.Children.Add(_empty);
@@ -224,12 +226,6 @@ namespace Tsuzuri.Views
             open.Foreground = Brush("SidebarText");
             send.Click += delegate { SendNow(); };
             open.Click += delegate { OpenNow(); };
-            var row = new DockPanel { LastChildFill = true };
-            DockPanel.SetDock(open, Dock.Right);
-            DockPanel.SetDock(send, Dock.Right);
-            row.Children.Add(open);
-            row.Children.Add(send);
-            row.Children.Add(_input);
             var names = new StackPanel();
             names.Children.Add(_heading);
             names.Children.Add(_sub);
@@ -239,7 +235,7 @@ namespace Tsuzuri.Views
             add.Foreground = Brush("AccentText");
             add.Click += delegate { CreateNow(); };
             _screen.VerticalAlignment = VerticalAlignment.Center;
-            _screen.Margin = new Thickness(0, 0, 6, 0);
+            _screen.Margin = new Thickness(12, 0, 0, 0);
             _screen.MinWidth = 180;
             _screen.MaxWidth = 320;
             _screen.Focusable = false;
@@ -247,16 +243,36 @@ namespace Tsuzuri.Views
             var dark = Application.Current != null ? Application.Current.TryFindResource("DarkComboBox") as Style : null;   // ほかの選ぶ欄と同じ暗い配色
             if (dark != null) _screen.Style = dark;
             _screen.DropDownOpened += delegate { FillScreens(false); };
-            var make = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-            make.Children.Add(_screen);
-            make.Children.Add(add);
-            var top = new DockPanel { Margin = new Thickness(0, 0, 0, 8) };
-            DockPanel.SetDock(make, Dock.Right);
-            top.Children.Add(make);
+            // 上の段と下の段の右の端をそろえる（2026-12-05。利用者の指摘: 右側のずれが気持ち悪い）。列は 送る欄・「送る」・「タブを開く」の3つで、
+            // 画面を選ぶ欄は送る欄と同じ列の右に（右の端が送る欄とそろう）、「＋ 新しい会話」は「送る」「タブを開く」の2列の右に（右の端が「タブを開く」とそろう）
+            var grid = new Grid();
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            grid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(8) });
+            grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            var top = new DockPanel();
+            DockPanel.SetDock(_screen, Dock.Right);
+            top.Children.Add(_screen);
             top.Children.Add(names);
+            grid.Children.Add(top);
+            add.HorizontalAlignment = HorizontalAlignment.Right;
+            Grid.SetColumn(add, 1);
+            Grid.SetColumnSpan(add, 2);
+            grid.Children.Add(add);
+            Grid.SetRow(_input, 2);
+            Grid.SetRow(send, 2);
+            Grid.SetColumn(send, 1);
+            Grid.SetRow(open, 2);
+            Grid.SetColumn(open, 2);
+            send.VerticalAlignment = VerticalAlignment.Center;
+            open.VerticalAlignment = VerticalAlignment.Center;
+            grid.Children.Add(_input);
+            grid.Children.Add(send);
+            grid.Children.Add(open);
             var bottom = new StackPanel { Margin = new Thickness(24, 6, 24, 16) };
-            bottom.Children.Add(top);
-            bottom.Children.Add(row);
+            bottom.Children.Add(grid);
             bottom.Children.Add(new TextBlock
             {
                 Text = "ホイール・←→ で回す　カードを押すと確定（ホイールで中身をスクロール。Esc・何もない所で戻る）　Enter で送る（空なら、その会話のタブを開く）　Shift+Enter で改行",
@@ -273,6 +289,7 @@ namespace Tsuzuri.Views
             _timer.Tick += delegate { Tick(); };
             IsVisibleChanged += delegate
             {
+                _stars.Running = IsVisible;
                 if (IsVisible)
                 {
                     FillScreens(true);
@@ -705,6 +722,99 @@ namespace Tsuzuri.Views
         private static Brush Brush(string key)
         {
             return (Application.Current != null ? Application.Current.TryFindResource(key) as Brush : null) ?? Brushes.Gray;
+        }
+    }
+
+    /// <summary>
+    /// セッションの切り替えの後ろの星（2026-12-05。利用者の希望: ウィンドウの後ろに、小さな星のような光がいつも動いて、前へ進んでいるように）。
+    /// 奥から手前へ来る点を、真ん中から外へ広がるように描く（近いほど大きく明るい）。出している間だけ、画面を描くたびに少し進める
+    /// （隠した・しまったら止める。点は 160 個で、1つの要素に描くので軽い）。
+    /// </summary>
+    internal sealed class StarField : FrameworkElement
+    {
+        private const int Count = 160;
+        private const double Speed = 0.12;   // 1秒に進む奥行き（奥は 1、手前は 0）
+        private readonly double[] _x = new double[Count];
+        private readonly double[] _y = new double[Count];
+        private readonly double[] _z = new double[Count];
+        private readonly Random _random = new Random();
+        private readonly SolidColorBrush[] _brushes = new SolidColorBrush[8];
+        private bool _running;
+        private TimeSpan _last;
+
+        public StarField()
+        {
+            IsHitTestVisible = false;
+            for (var i = 0; i < Count; i++) Spawn(i, _random.NextDouble());
+            for (var i = 0; i < _brushes.Length; i++)
+            {
+                var alpha = (byte)(40 + 215 * i / (_brushes.Length - 1));
+                _brushes[i] = new SolidColorBrush(Color.FromArgb(alpha, 0xC8, 0xD4, 0xFF));
+                _brushes[i].Freeze();
+            }
+        }
+
+        public bool Running
+        {
+            get { return _running; }
+            set
+            {
+                if (_running == value) return;
+                _running = value;
+                _last = TimeSpan.Zero;
+                if (value) CompositionTarget.Rendering += OnRendering;
+                else CompositionTarget.Rendering -= OnRendering;
+            }
+        }
+
+        private void Spawn(int i, double z)
+        {
+            // 真ん中から見た向き（-1〜1）。真ん中の近くばかりにならないよう、少し外へ寄せる
+            _x[i] = (_random.NextDouble() * 2 - 1) * 1.2;
+            _y[i] = (_random.NextDouble() * 2 - 1) * 1.2;
+            _z[i] = z;
+        }
+
+        private void OnRendering(object sender, EventArgs e)
+        {
+            var args = e as RenderingEventArgs;
+            var now = args != null ? args.RenderingTime : TimeSpan.Zero;
+            var step = _last == TimeSpan.Zero ? 0 : Math.Min(0.1, (now - _last).TotalSeconds);
+            if (now == _last && _last != TimeSpan.Zero) return;   // 同じ描画の回に2度来た
+            _last = now;
+            var window = Window.GetWindow(this);
+            if (!IsVisible || (window != null && window.WindowState == WindowState.Minimized)) return;
+            for (var i = 0; i < Count; i++)
+            {
+                _z[i] -= Speed * step;
+                if (_z[i] <= 0.02) Spawn(i, 1);
+            }
+            InvalidateVisual();
+        }
+
+        protected override void OnRender(DrawingContext context)
+        {
+            var width = ActualWidth;
+            var height = ActualHeight;
+            if (width < 1 || height < 1) return;
+            var cx = width / 2;
+            var cy = height / 2;
+            var reach = Math.Max(width, height) * 0.5;
+            for (var i = 0; i < Count; i++)
+            {
+                var z = _z[i];
+                var px = cx + _x[i] / z * reach * 0.35;
+                var py = cy + _y[i] / z * reach * 0.35;
+                if (px < -4 || py < -4 || px > width + 4 || py > height + 4)
+                {
+                    Spawn(i, 1);
+                    continue;
+                }
+                var near = 1 - z;   // 0（奥）〜1（手前）
+                var radius = 0.4 + near * near * 1.8;
+                var brush = _brushes[Math.Max(0, Math.Min(_brushes.Length - 1, (int)(near * _brushes.Length)))];
+                context.DrawEllipse(brush, null, new Point(px, py), radius, radius);
+            }
         }
     }
 }

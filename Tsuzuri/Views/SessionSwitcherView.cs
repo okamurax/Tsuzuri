@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Media.Media3D;
@@ -189,9 +190,7 @@ namespace Tsuzuri.Views
             };
             _viewport.Children.Add(_light);
             var stage = new Grid { Background = Brushes.Transparent };
-            // ホイールは回す（2026-12-06。利用者の希望: ホイールでカードを切り替える。確定している間も、確定したカードの外のホイールは切り替え。
-            // 確定したカードの上のホイールは、カードが受けて中身をスクロールする）。下の欄（書く欄の外）の上でも回す
-            MouseWheel += (sender, e) =>
+            stage.MouseWheel += (sender, e) =>
             {
                 e.Handled = true;
                 OnWheel(e.Delta);
@@ -292,6 +291,7 @@ namespace Tsuzuri.Views
             IsVisibleChanged += delegate
             {
                 _stars.Running = IsVisible;
+                HookWheel(IsVisible);
                 if (IsVisible)
                 {
                     FillScreens(true);
@@ -301,6 +301,36 @@ namespace Tsuzuri.Views
                 }
                 else _timer.Stop();
             };
+        }
+
+        private HwndSource _wheelSource;
+
+        /// <summary>
+        /// ホイールは、ウィンドウに来たメッセージ（WM_MOUSEWHEEL）をそのまま受ける（2026-12-06。利用者の指摘: 確定していないとき、ホイールで回らなかった。
+        /// 3D のカードの上などで WPF のイベントが舞台まで届かないことがあるため、どこの上でも同じに効くようにする）。
+        /// 下の書く欄と画面の選びの上は、その部品に任せる。横のホイール（タッチパッドの横の動き）でも回す。
+        /// </summary>
+        private void HookWheel(bool on)
+        {
+            if (_wheelSource != null)
+            {
+                _wheelSource.RemoveHook(WheelHook);
+                _wheelSource = null;
+            }
+            if (!on) return;
+            _wheelSource = PresentationSource.FromVisual(this) as HwndSource;
+            if (_wheelSource != null) _wheelSource.AddHook(WheelHook);
+        }
+
+        private IntPtr WheelHook(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+        {
+            const int WM_MOUSEWHEEL = 0x020A, WM_MOUSEHWHEEL = 0x020E;
+            if (msg != WM_MOUSEWHEEL && msg != WM_MOUSEHWHEEL) return IntPtr.Zero;
+            if (_input.IsMouseOver || _screen.IsMouseOver || _screen.IsDropDownOpen) return IntPtr.Zero;
+            var delta = (short)((wParam.ToInt64() >> 16) & 0xFFFF);
+            handled = true;
+            OnWheel(msg == WM_MOUSEHWHEEL ? -delta : delta);   // 横は右へ動かすと次（縦の下へと同じ）
+            return IntPtr.Zero;
         }
 
         /// <summary>並べる会話を読み直す（出したとき・1秒ごと。タブが増えた・減ったときだけ作り直す）。</summary>
@@ -392,14 +422,6 @@ namespace Tsuzuri.Views
                 Confirm(true);
                 _input.Focus();
             };
-            // 確定したカードの上のホイールは、中身のスクロール（1目盛り 3 行。AI の欄の端末と同じ）。ほかのカードの上は、回す（下の MouseWheel）
-            card.Frame.MouseWheel += (sender, e) =>
-            {
-                if (!_confirmed || !ReferenceEquals(card, Current)) return;
-                e.Handled = true;
-                card.Scroll += e.Delta > 0 ? 3 : -3;
-                Render(card);
-            };
 
             var mesh = new MeshGeometry3D
             {
@@ -471,15 +493,21 @@ namespace Tsuzuri.Views
             return d;
         }
 
-        /// <summary>ホイールで回す（タッチパッドの細かい量をためて 120 で1枚）。確定していれば、確定したまま隣のカードへ移る（大きいまま見比べられる）。</summary>
         private void OnWheel(int delta)
         {
+            if (_confirmed)
+            {
+                // 確定している: そのカードの中身をスクロール（1目盛り 3 行。AI の欄の端末と同じ）
+                var card = Current;
+                if (card == null) return;
+                card.Scroll += delta > 0 ? 3 : -3;
+                Render(card);
+                return;
+            }
             _wheel += delta;
             while (Math.Abs(_wheel) >= 120)
             {
-                var step = _wheel > 0 ? -1 : 1;
-                if (_confirmed && _cards.Count > 0) Select(((_selected + step) % _cards.Count + _cards.Count) % _cards.Count, true);
-                else Move(step);
+                Move(_wheel > 0 ? -1 : 1);
                 _wheel -= Math.Sign(_wheel) * 120;
             }
         }
@@ -518,11 +546,11 @@ namespace Tsuzuri.Views
             Select(((_selected + step) % _cards.Count + _cards.Count) % _cards.Count);   // 端から反対の端へ回る
         }
 
-        private void Select(int index, bool keepConfirmed = false)
+        private void Select(int index)
         {
             if (index == _selected || index < 0 || index >= _cards.Count) return;
             var old = Current;
-            if (_confirmed && !keepConfirmed) _confirmed = false;
+            if (_confirmed) _confirmed = false;
             if (old != null && old.Scroll != 0)
             {
                 old.Scroll = 0;
@@ -550,7 +578,7 @@ namespace Tsuzuri.Views
                 return;
             }
             _selectedId = card.Info.Id;
-            _heading.Text = card.Info.Title + (string.IsNullOrEmpty(card.StateText) ? string.Empty : "　— " + card.StateText) + (_confirmed ? "　（確定。カードの上のホイールで中身をスクロール、外のホイールで切り替え）" : string.Empty);
+            _heading.Text = card.Info.Title + (string.IsNullOrEmpty(card.StateText) ? string.Empty : "　— " + card.StateText) + (_confirmed ? "　（確定。ホイールで中身をスクロール）" : string.Empty);
             _sub.Text = string.Join("　", new[] { card.Info.Where, card.Info.Folder }.Where(part => !string.IsNullOrEmpty(part)));
         }
 

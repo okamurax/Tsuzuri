@@ -53,15 +53,7 @@ namespace Tsuzuri
                     Screens = SessionScreens,
                     DefaultScreen = () => FrontWindow()?._windowNumber.ToString(System.Globalization.CultureInfo.InvariantCulture),
                     NewSession = NewSessionIn,
-                    ProjectOf = SessionProject,
-                    SetProject = SetSessionProject,
                 };
-                // 確定したときに右に出すファイラー（2026-12-06。ランチャーのファイラーと同じ部品をもう1つ。開く・作る・名前を変えるは、ランチャーのファイラーと同じく前に出ている画面に頼む）
-                _sessions.Filer = new FilerView(message => { if (_sessionsWindow != null) _sessionsWindow.Status(message); },
-                    path => { var front = FrontWindow(); if (front != null) front.OpenInApp(path); },
-                    path => { var front = FrontWindow(); return front != null && front.CreateFromFiler(path); },
-                    path => { var front = FrontWindow(); return front != null && front.IsInUse(path); },
-                    (from, to, isFolder) => { var front = FrontWindow(); return front != null ? front.OnFilerRenamed(from, to, isFolder) : null; });
                 _sessionsWindow = CreateAppWindow("セッション — Tsuzuri", _sessions, "sessions", false);
                 _sessions.CloseRequested = () => _sessionsWindow.Close();
                 _sessions.Status = message => _sessionsWindow.Status(message);
@@ -142,30 +134,6 @@ namespace Tsuzuri
             };
             enter.Start();
             return true;
-        }
-
-        /// <summary>その会話のプロジェクトフォルダ（無ければ null）と、会話を始めたフォルダ（無ければ null）。</summary>
-        private static Tuple<string, string> SessionProject(string id)
-        {
-            var found = FindAiTab(id);
-            return found == null ? null : Tuple.Create(found.Item2.Project, found.Item2.Folder);
-        }
-
-        /// <summary>
-        /// その会話のプロジェクトフォルダを替える（セッションの切り替えの右のファイラーの「このフォルダをプロジェクトフォルダにする」。2026-12-06）。
-        /// ランチャーのファイラーの同じボタン（UseFilerFolderForAi）と同じく、AI の欄の段を描き直して覚える。
-        /// </summary>
-        private static string SetSessionProject(string id, string folder)
-        {
-            var found = FindAiTab(id);
-            if (found == null) return "会話が見つかりません";
-            if (string.IsNullOrEmpty(folder) || !System.IO.Directory.Exists(folder)) return "フォルダが見つかりません";
-            var window = found.Item1;
-            var tab = found.Item2;
-            tab.Project = folder;
-            if (ReferenceEquals(window._aiTab, tab)) window.RefreshAiPinRows();
-            window.StoreAiTabs();
-            return "AI の会話" + (string.IsNullOrEmpty(tab.Name) ? string.Empty : " " + tab.Name) + " のプロジェクトフォルダにしました: " + folder;
         }
 
         /// <summary>新しい会話を作れるエディタの画面（「画面 2 — 文書の名前」）。</summary>

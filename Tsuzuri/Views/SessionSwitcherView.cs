@@ -55,12 +55,6 @@ namespace Tsuzuri.Views
         public Func<string> DefaultScreen;
         /// <summary>その画面の AI の欄に新しい会話のタブを作る。作ったタブの番号（作らなかったら null）。</summary>
         public Func<string, string> NewSession;
-        /// <summary>確定したときに右に出すファイラー（ランチャーのファイラーと同じ部品。MainWindow が作って渡す。無ければ出さない）。</summary>
-        public FilerView Filer;
-        /// <summary>その会話のプロジェクトフォルダ（無ければ null）と、会話を始めたフォルダ（無ければ null）。</summary>
-        public Func<string, Tuple<string, string>> ProjectOf;
-        /// <summary>その会話のプロジェクトフォルダを替える。知らせる文を返す。</summary>
-        public Func<string, string, string> SetProject;
 
         /// <summary>カードの文字の大きさと行の高さ（AI の欄の端末と同じ。terminal.html の fontSize 15・lineHeight 1.15）。ウィンドウの大きさでは変えない（2026-12-05。利用者の希望）。</summary>
         private const double ScreenFontSize = 15;
@@ -186,15 +180,12 @@ namespace Tsuzuri.Views
             Background = Brush("PageBackground");
             RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
             RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
             _viewport.Camera = _camera;
             _viewport.SizeChanged += delegate
             {
                 FitCamera();
-                Layout(_sideToggled);   // 右のファイラーを出し入れして狭くなった・広くなったときは、動かして合わせる
-                _sideToggled = false;
+                Layout(false);
             };
             _viewport.Children.Add(_light);
             var stage = new Grid { Background = Brushes.Transparent };
@@ -214,7 +205,6 @@ namespace Tsuzuri.Views
             _empty.Foreground = Brush("TextMuted");
             stage.Children.Add(_empty);
             Children.Add(stage);
-            Loaded += delegate { BuildSide(); };
 
             // 下: 正面の会話の名前と、送る欄
             _heading.Foreground = Brush("TextPrimary");
@@ -284,14 +274,13 @@ namespace Tsuzuri.Views
             bottom.Children.Add(grid);
             bottom.Children.Add(new TextBlock
             {
-                Text = "ホイール・←→ で回す　カードを押すと確定（ホイールで中身をスクロール。右にプロジェクトフォルダのファイラー。Esc・何もない所で戻る）　Enter で送る（空なら、その会話のタブを開く）　Shift+Enter で改行",
+                Text = "ホイール・←→ で回す　カードを押すと確定（ホイールで中身をスクロール。Esc・何もない所で戻る）　Enter で送る（空なら、その会話のタブを開く）　Shift+Enter で改行",
                 FontSize = 11,
                 Foreground = Brush("TextMuted"),
                 Margin = new Thickness(0, 6, 0, 0),
                 TextTrimming = TextTrimming.CharacterEllipsis,
             });
             SetRow(bottom, 1);
-            SetColumnSpan(bottom, 2);
             Children.Add(bottom);
 
             PreviewKeyDown += OnKey;
@@ -452,7 +441,6 @@ namespace Tsuzuri.Views
         /// <summary>カードを並べる（正面は手前にまっすぐ、左右は奥へ斜めに）。animate なら動かして移す。</summary>
         private void Layout(bool animate)
         {
-            ShowSide();
             var count = _cards.Count;
             var unit = _browseWidth / _scale;   // 回しているときのカードの幅（3D の長さ）
             var front = (_confirmed ? _confirmedWidth : _browseWidth) / _scale;
@@ -520,110 +508,6 @@ namespace Tsuzuri.Views
             var step = _wheel > 0 ? -1 : 1;
             _wheel = 0;
             Move(step);
-        }
-
-        // --- 確定したときに右に出すファイラー（2026-12-06。利用者の希望: 回しているときは出さず、確定したときだけ、その会話のプロジェクトフォルダの場所と中身を見たい。
-        //     プロジェクトフォルダも簡単に替えたい）。ランチャーのファイラーと同じ部品を、もう1つ作って使う（見ているフォルダは別々） ---
-
-        private readonly Border _side = new Border { Width = 380, BorderThickness = new Thickness(1, 0, 0, 0), Visibility = Visibility.Collapsed };
-        private readonly TextBlock _project = new TextBlock { FontSize = 12, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 2, 0, 0) };
-        private bool _sideBuilt;
-        private bool _sideToggled;
-        /// <summary>右のファイラーを、どの会話のために出しているか（確定したカードが替わったら、その会話のプロジェクトフォルダへ移る）。</summary>
-        private string _sideFor;
-
-        private void BuildSide()
-        {
-            if (_sideBuilt || Filer == null) return;
-            _sideBuilt = true;
-            _side.BorderBrush = Brush("BorderBrushSoft");
-            _side.Background = Brush("PageBackground");
-            var label = new TextBlock { Text = "プロジェクトフォルダ", FontSize = 11, Foreground = Brush("TextMuted") };
-            _project.Foreground = Brush("TextPrimary");
-            var use = new Button { Content = "このフォルダをプロジェクトフォルダにする", Padding = new Thickness(8, 1, 8, 1), FontSize = 12, Focusable = false, Margin = new Thickness(0, 6, 6, 0),
-                                   ToolTip = "下のファイラーで今見ているフォルダを、この会話のプロジェクトフォルダにする（話しかけるたびに Claude に伝える）" };
-            var back = new Button { Content = "プロジェクトへ", Padding = new Thickness(8, 1, 8, 1), FontSize = 12, Focusable = false, Margin = new Thickness(0, 6, 0, 0),
-                                    ToolTip = "ファイラーを、この会話のプロジェクトフォルダ（無ければ会話を始めたフォルダ）に戻す" };
-            var style = Application.Current != null ? Application.Current.TryFindResource("ToolButton") as Style : null;
-            if (style != null)
-            {
-                use.Style = style;
-                back.Style = style;
-            }
-            use.Click += delegate
-            {
-                var card = Current;
-                if (card == null || SetProject == null || Filer.Folder == null) return;
-                var message = SetProject(card.Info.Id, Filer.Folder);
-                ShowProject(card, false);
-                if (Status != null && message != null) Status(message);
-            };
-            back.Click += delegate
-            {
-                var card = Current;
-                if (card != null) ShowProject(card, true);
-            };
-            var buttons = new WrapPanel();
-            buttons.Children.Add(use);
-            buttons.Children.Add(back);
-            var head = new StackPanel { Margin = new Thickness(10, 8, 10, 8) };
-            head.Children.Add(label);
-            head.Children.Add(_project);
-            head.Children.Add(buttons);
-            var headArea = new Border { BorderBrush = Brush("BorderBrushSoft"), BorderThickness = new Thickness(0, 0, 0, 1), Child = head };
-            var panel = new DockPanel();
-            DockPanel.SetDock(headArea, Dock.Top);
-            panel.Children.Add(headArea);
-            panel.Children.Add(Filer);
-            _side.Child = panel;
-            SetColumn(_side, 1);
-            Children.Add(_side);
-        }
-
-        /// <summary>右のファイラーの出し入れ（確定している間だけ出す）。確定したカードが替わったら、その会話のプロジェクトフォルダへ移る。</summary>
-        private void ShowSide()
-        {
-            BuildSide();
-            if (!_sideBuilt) return;
-            var card = _confirmed ? Current : null;
-            var show = card != null;
-            if ((_side.Visibility == Visibility.Visible) != show)
-            {
-                _side.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
-                _sideToggled = true;
-            }
-            if (!show)
-            {
-                _sideFor = null;
-                return;
-            }
-            if (_sideFor == card.Info.Id) return;
-            _sideFor = card.Info.Id;
-            ShowProject(card, true);
-            Filer.ReloadIfChanged();
-        }
-
-        /// <summary>上の段にプロジェクトフォルダを出す。navigate なら、ファイラーをそこ（無ければ会話を始めたフォルダ）へ移す。</summary>
-        private void ShowProject(Card card, bool navigate)
-        {
-            var info = ProjectOf != null ? ProjectOf(card.Info.Id) : null;
-            var project = info != null ? info.Item1 : null;
-            var start = info != null ? info.Item2 : null;
-            if (string.IsNullOrEmpty(project))
-            {
-                _project.Text = "指定なし" + (string.IsNullOrEmpty(start) ? string.Empty : "（会話を始めたフォルダ: " + start + "）");
-                _project.Foreground = Brush("TextMuted");
-            }
-            else
-            {
-                _project.Text = project;
-                _project.Foreground = Brush("TextPrimary");
-            }
-            _project.ToolTip = _project.Text;
-            if (!navigate) return;
-            var folder = !string.IsNullOrEmpty(project) && System.IO.Directory.Exists(project) ? project
-                       : !string.IsNullOrEmpty(start) && System.IO.Directory.Exists(start) ? start : null;
-            if (folder != null && !string.Equals(folder, Filer.Folder, StringComparison.OrdinalIgnoreCase)) Filer.Navigate(folder);
         }
 
         /// <summary>確定する・やめる。確定したら、そのカードはさかのぼれる全部を読む。やめたら一番下に戻す。</summary>
@@ -774,7 +658,6 @@ namespace Tsuzuri.Views
 
         private void OnKey(object sender, KeyEventArgs e)
         {
-            if (_side.IsKeyboardFocusWithin && e.Key != Key.Escape) return;   // 右のファイラーのアドレス・検索の欄に打っている間は、ファイラーに任せる
             var empty = _input.Text.Length == 0;
             var ctrl = (Keyboard.Modifiers & ModifierKeys.Control) != 0;
             switch (e.Key)

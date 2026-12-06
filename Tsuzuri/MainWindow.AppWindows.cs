@@ -73,6 +73,7 @@ namespace Tsuzuri
         private static void CloseAppWindows()
         {
             CloseLauncherWindow();
+            if (_sessions != null && _sessions.Filer != null) _sessions.Filer.Stop();   // セッションの切り替えの右のファイラーの検索を止める
             foreach (var window in AppWindows.Values.ToList())
             {
                 window.Ending = true;

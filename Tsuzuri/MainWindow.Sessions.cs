@@ -67,14 +67,18 @@ namespace Tsuzuri
             var many = OpenWindows.Count(window => window._aiTabs.Count > 0) > 1;
             var cards = new List<SessionCardInfo>();
             foreach (var window in OpenWindows)
+            {
+                // 題の前に、その画面で開いている文書の名前を付ける（2026-12-06。利用者の希望: どのファイルの端末か分かるように）
+                var document = window.HasDocument ? System.IO.Path.GetFileNameWithoutExtension(window.Active.FilePath) + " — " : string.Empty;
                 foreach (var tab in window._aiTabs)
                     cards.Add(new SessionCardInfo
                     {
                         Id = tab.Id,
-                        Title = AiTabHeaderText(tab),
+                        Title = document + AiTabHeaderText(tab),
                         Folder = tab.Folder ?? string.Empty,
                         Where = many ? "画面 " + window._windowNumber : string.Empty,
                     });
+            }
             return cards;
         }
 

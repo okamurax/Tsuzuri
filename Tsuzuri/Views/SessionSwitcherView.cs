@@ -48,6 +48,12 @@ namespace Tsuzuri.Views
         public Action CloseRequested;
         /// <summary>下の知らせの行へ。</summary>
         public Action<string> Status;
+        /// <summary>新しい会話を作れるエディタの画面（キーと、出す名前）。2つ以上なら、どこに作るかを選ぶ欄を出す（2026-12-05）。</summary>
+        public Func<List<KeyValuePair<string, string>>> Screens;
+        /// <summary>初めに選んでおく画面（最後に使ったエディタの画面）のキー。</summary>
+        public Func<string> DefaultScreen;
+        /// <summary>その画面の AI の欄に新しい会話のタブを作る。作ったタブの番号（作らなかったら null）。</summary>
+        public Func<string, string> NewSession;
 
         private const double CardWidth = 1.6;
         private const double CardPixelWidth = 760;
@@ -190,11 +196,32 @@ namespace Tsuzuri.Views
             row.Children.Add(open);
             row.Children.Add(send);
             row.Children.Add(_input);
-            var names = new StackPanel { Margin = new Thickness(0, 0, 0, 8) };
+            var names = new StackPanel();
             names.Children.Add(_heading);
             names.Children.Add(_sub);
+            // 右に「＋ 新しい会話」と、どの画面に作るか（画面が2つ以上のときだけ）。2026-12-05。利用者の判断: 最後に使ったエディタの画面の AI の欄のタブにする
+            var add = new Button { Content = "＋ 新しい会話", Padding = new Thickness(12, 4, 12, 4), Focusable = false, VerticalAlignment = VerticalAlignment.Center, ToolTip = "選んだエディタの画面の AI の欄に、新しい会話のタブを作る（AI の欄を閉じていれば開く）" };
+            if (style != null) add.Style = style;
+            add.Foreground = Brush("AccentText");
+            add.Click += delegate { CreateNow(); };
+            _screen.VerticalAlignment = VerticalAlignment.Center;
+            _screen.Margin = new Thickness(0, 0, 6, 0);
+            _screen.MinWidth = 180;
+            _screen.MaxWidth = 320;
+            _screen.Focusable = false;
+            _screen.ToolTip = "新しい会話を作るエディタの画面";
+            var dark = Application.Current != null ? Application.Current.TryFindResource("DarkComboBox") as Style : null;   // ほかの選ぶ欄と同じ暗い配色
+            if (dark != null) _screen.Style = dark;
+            _screen.DropDownOpened += delegate { FillScreens(false); };
+            var make = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            make.Children.Add(_screen);
+            make.Children.Add(add);
+            var top = new DockPanel { Margin = new Thickness(0, 0, 0, 8) };
+            DockPanel.SetDock(make, Dock.Right);
+            top.Children.Add(make);
+            top.Children.Add(names);
             var bottom = new StackPanel { Margin = new Thickness(24, 6, 24, 16) };
-            bottom.Children.Add(names);
+            bottom.Children.Add(top);
             bottom.Children.Add(row);
             bottom.Children.Add(new TextBlock
             {
@@ -214,6 +241,7 @@ namespace Tsuzuri.Views
             {
                 if (IsVisible)
                 {
+                    FillScreens(true);
                     Reload();
                     _timer.Start();
                     Dispatcher.BeginInvoke(new Action(() => _input.Focus()), DispatcherPriority.Input);
@@ -583,6 +611,45 @@ namespace Tsuzuri.Views
                 Read(card);
             };
             later.Start();
+        }
+
+        private readonly ComboBox _screen = new ComboBox();
+
+        /// <summary>どの画面に作るかの欄を作り直す。reset なら最後に使った画面を選ぶ（出したとき）。そうでなければ今の選びを残す（開いたとき）。</summary>
+        private void FillScreens(bool reset)
+        {
+            var screens = Screens != null ? Screens() ?? new List<KeyValuePair<string, string>>() : new List<KeyValuePair<string, string>>();
+            var keep = reset ? (DefaultScreen != null ? DefaultScreen() : null) : (_screen.SelectedItem as ComboBoxItem)?.Tag as string ?? (DefaultScreen != null ? DefaultScreen() : null);
+            _screen.Items.Clear();
+            foreach (var screen in screens)
+            {
+                var item = new ComboBoxItem { Content = screen.Value, Tag = screen.Key };
+                _screen.Items.Add(item);
+                if (screen.Key == keep) _screen.SelectedItem = item;
+            }
+            if (_screen.SelectedItem == null && _screen.Items.Count > 0) _screen.SelectedIndex = 0;
+            _screen.Visibility = screens.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        private void CreateNow()
+        {
+            if (NewSession == null) return;
+            FillScreens(false);   // 閉じた画面を選んだままにしない
+            var key = (_screen.SelectedItem as ComboBoxItem)?.Tag as string ?? (DefaultScreen != null ? DefaultScreen() : null);
+            if (key == null)
+            {
+                if (Status != null) Status("新しい会話を作るエディタの画面がありません");
+                return;
+            }
+            var id = NewSession(key);
+            if (id == null) return;
+            _selectedId = id;
+            _confirmed = false;
+            Reload();
+            var at = _cards.FindIndex(card => card.Info.Id == id);
+            if (at >= 0 && at != _selected) Select(at);
+            if (Status != null) Status("新しい会話を作りました（claude を起動しています）");
+            _input.Focus();
         }
 
         private void OpenNow()

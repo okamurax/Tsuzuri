@@ -50,6 +50,9 @@ namespace Tsuzuri
                     ReadScreen = ReadSessionScreen,
                     Send = SendToSession,
                     OpenTab = OpenSessionTab,
+                    Screens = SessionScreens,
+                    DefaultScreen = () => FrontWindow()?._windowNumber.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                    NewSession = NewSessionIn,
                 };
                 _sessionsWindow = CreateAppWindow("セッション — Tsuzuri", _sessions, "sessions", false);
                 _sessions.CloseRequested = () => _sessionsWindow.Close();
@@ -127,6 +130,34 @@ namespace Tsuzuri
             };
             enter.Start();
             return true;
+        }
+
+        /// <summary>新しい会話を作れるエディタの画面（「画面 2 — 文書の名前」）。</summary>
+        private static List<KeyValuePair<string, string>> SessionScreens()
+        {
+            return OpenWindows.Select(window => new KeyValuePair<string, string>(
+                window._windowNumber.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                "画面 " + window._windowNumber + (window.HasDocument ? " — " + System.IO.Path.GetFileNameWithoutExtension(window.Active.FilePath) : "（文書なし）"))).ToList();
+        }
+
+        /// <summary>
+        /// その画面の AI の欄に、新しい会話のタブを作る（エディタの AI の欄の「＋」と同じ。2026-12-05。利用者の判断: 最後に使ったエディタの画面の AI の欄のタブにする）。
+        /// 文書を開いていない画面なら、「＋」と同じく .md を作って開くかを尋ねる（CanStartAi）。AI の欄を閉じていれば開く（閉じたままだと端末の大きさが無く、claude が起動しないため）。
+        /// 作ったあとは、セッションの切り替えを前に戻す（作った会話は、切り替えの中でそのまま続けられる）。
+        /// </summary>
+        private static string NewSessionIn(string key)
+        {
+            var window = OpenWindows.FirstOrDefault(item => item._windowNumber.ToString(System.Globalization.CultureInfo.InvariantCulture) == key);
+            if (window == null) return null;
+            if (!window.CanStartAi()) return null;
+            var before = window._aiTabs.ToList();
+            window.AddAiTab(string.Empty);
+            var tab = window._aiTabs.FirstOrDefault(item => !before.Contains(item));
+            if (tab == null) return null;
+            if (window.AiPane.Visibility != Visibility.Visible) window.ShowAiPane();
+            if (_sessionsWindow != null)
+                window.Dispatcher.BeginInvoke(new Action(() => _sessionsWindow.Activate()), DispatcherPriority.ApplicationIdle);   // 端末に移ったキーボードを、切り替えへ戻す
+            return tab.Id;
         }
 
         /// <summary>その会話のタブを、エディタの AI の欄で開く（画面を前に出し、欄を出してタブを選ぶ）。セッションの切り替えは閉じる。</summary>

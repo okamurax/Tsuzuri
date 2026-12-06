@@ -26,7 +26,7 @@ namespace Tsuzuri
 
         private static string FilePath
         {
-            get { return Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "perf.log"); }
+            get { return Path.Combine(AppPaths.Data, "perf.log"); }
         }
 
         private static double Now

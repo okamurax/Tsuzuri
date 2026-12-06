@@ -218,7 +218,7 @@ namespace Tsuzuri
 
         public static string StorePath
         {
-            get { return Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "app.json"); }
+            get { return Path.Combine(AppPaths.Data, "app.json"); }
         }
 
         /// <summary>

@@ -40,7 +40,7 @@ namespace Tsuzuri.Sync
 
         public static string StorePath
         {
-            get { return Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "google.json"); }
+            get { return Path.Combine(AppPaths.Data, "google.json"); }
         }
 
         public bool IsUsable
@@ -164,7 +164,7 @@ namespace Tsuzuri.Sync
 
         public static string TokenPath
         {
-            get { return Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "google-token.dat"); }
+            get { return Path.Combine(AppPaths.Data, "google-token.dat"); }
         }
 
         /// <summary>
@@ -774,7 +774,7 @@ namespace Tsuzuri.Sync
         {
             private static string StorePath
             {
-                get { return Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "google-calendar.json"); }
+                get { return Path.Combine(AppPaths.Data, "google-calendar.json"); }
             }
 
             [DataMember(Name = "calendarId", EmitDefaultValue = false)]

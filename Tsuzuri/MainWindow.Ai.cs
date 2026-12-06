@@ -396,7 +396,7 @@ namespace Tsuzuri
         private static readonly string AiDrawingFormat = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Ai", "drawing-format.md");
 
         /// <summary>AI の欄から SSH でつなぐときの鍵・設定を置くフォルダ（2026-11-04。SPEC 19章）。exe の隣の ssh。</summary>
-        private static readonly string AiSshFolder = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "ssh");
+        private static readonly string AiSshFolder = Path.Combine(AppPaths.Data, "ssh");
 
         /// <summary>
         /// ssh フォルダを写す先（2026-11-04）。exe が Mac の共有フォルダ（\\Mac\...）にあると、そこのファイルには Windows の権限を付けられず

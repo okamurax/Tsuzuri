@@ -20,7 +20,7 @@ namespace Tsuzuri.WordPress
 
         public static string StorePath
         {
-            get { return Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "wordpress.json"); }
+            get { return Path.Combine(AppPaths.Data, "wordpress.json"); }
         }
 
         /// <summary>読む。ファイルが無ければ null。書き方が誤っていれば投げる（呼び出し側が知らせる）。</summary>

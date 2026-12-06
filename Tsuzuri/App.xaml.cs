@@ -33,6 +33,15 @@ namespace Tsuzuri
                 return;
             }
 
+            // data-folder.txt で指した設定の置き場が見つからなければ、始めない（2026-12-06。AppPaths。新しい空の設定で始めて、前の設定を見失わないように）
+            if (AppPaths.Redirected && !System.IO.Directory.Exists(AppPaths.Data))
+            {
+                MessageBox.Show("設定の置き場が見つかりません。\n" + AppPaths.Data + "\n\n（exe の隣の data-folder.txt が指しているフォルダ。共有フォルダなら、つながっているかを確かめてください）",
+                    "起動", MessageBoxButton.OK, MessageBoxImage.Warning);
+                Shutdown();
+                return;
+            }
+
             // 漏れた例外（2026-11-20）。画面のスレッドのものは、記録して知らせ、続ける（前はそのまま落ちた。未保存の分は各画面が別名で残す）。
             // 続けられない（短い間に何度も起きる）ときだけ落とす。裏のスレッドのものは止められないので、記録だけ残す。
             DispatcherUnhandledException += OnUiException;

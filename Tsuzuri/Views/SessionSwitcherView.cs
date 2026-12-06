@@ -288,7 +288,7 @@ namespace Tsuzuri.Views
                 Width = CardPixelWidth,
                 Height = CardPixelHeight,
                 Background = new SolidColorBrush(Color.FromRgb(0x10, 0x18, 0x27)),
-                BorderThickness = new Thickness(3),
+                BorderThickness = new Thickness(1),
                 CornerRadius = new CornerRadius(10),
                 Padding = new Thickness(16, 12, 16, 12),
                 Child = panel,
@@ -356,8 +356,9 @@ namespace Tsuzuri.Views
                 Animate(card.Rotation, AxisAngleRotation3D.AngleProperty, angle, animate && !jump);
                 Animate(card.Offset, TranslateTransform3D.OffsetXProperty, x, animate && !jump);
                 Animate(card.Offset, TranslateTransform3D.OffsetZProperty, z, animate && !jump);
-                card.Frame.BorderBrush = d == 0 ? Brush("AccentBrush") : Brush("BorderBrushSoft");
-                card.Frame.BorderThickness = new Thickness(d == 0 && _confirmed ? 5 : 3);
+                // 枠は細い線だけ（2026-12-05。利用者の指摘: 正面の太い枠は要らない。正面かどうかは大きさと向きで分かる）
+                card.Frame.BorderBrush = Brush("BorderBrushSoft");
+                card.Frame.BorderThickness = new Thickness(1);
                 card.Frame.Opacity = Math.Abs(d) > 4 ? 0 : 1;
             }
         }

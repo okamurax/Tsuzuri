@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
@@ -318,95 +317,9 @@ namespace Tsuzuri.Views
                 _wheelSource.RemoveHook(WheelHook);
                 _wheelSource = null;
             }
-            if (_mouseHook != IntPtr.Zero)
-            {
-                UnhookWindowsHookEx(_mouseHook);
-                _mouseHook = IntPtr.Zero;
-            }
             if (!on) return;
             _wheelSource = PresentationSource.FromVisual(this) as HwndSource;
             if (_wheelSource != null) _wheelSource.AddHook(WheelHook);
-            // OS に来たホイールを、どのウィンドウに送られるかの前に受ける（2026-12-06。利用者の指摘: 新しい会話を作ると、ホイールが効かなくなった。
-            // 作った会話の端末（WebView2）がキーボードを持っていくと、ホイールがこのウィンドウに来なくなるため）。
-            // マウスの下の一番上のウィンドウがこのウィンドウのときだけ受けて、ほかへは送らない。ほかのときは、そのまま OS に任せる
-            if (_mouseProc == null) _mouseProc = MouseHook;
-            _mouseHook = SetWindowsHookEx(WH_MOUSE_LL, _mouseProc, GetModuleHandle(null), 0);
-        }
-
-        private const int WH_MOUSE_LL = 14;
-        private IntPtr _mouseHook;
-        private LowLevelMouseProc _mouseProc;   // 呼ばれている間に片付けられないよう、持っておく
-
-        private delegate IntPtr LowLevelMouseProc(int code, IntPtr message, IntPtr data);
-
-        [StructLayout(LayoutKind.Sequential)]
-        private struct MouseHookData
-        {
-            public int X;
-            public int Y;
-            public uint MouseData;
-            public uint Flags;
-            public uint Time;
-            public IntPtr ExtraInfo;
-        }
-
-        [DllImport("user32.dll", SetLastError = true)]
-        private static extern IntPtr SetWindowsHookEx(int id, LowLevelMouseProc proc, IntPtr module, uint thread);
-
-        [DllImport("user32.dll", SetLastError = true)]
-        private static extern bool UnhookWindowsHookEx(IntPtr hook);
-
-        [DllImport("user32.dll")]
-        private static extern IntPtr CallNextHookEx(IntPtr hook, int code, IntPtr message, IntPtr data);
-
-        [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
-        private static extern IntPtr GetModuleHandle(string name);
-
-        [StructLayout(LayoutKind.Sequential)]
-        private struct NativePoint
-        {
-            public int X;
-            public int Y;
-        }
-
-        [DllImport("user32.dll")]
-        private static extern IntPtr WindowFromPoint(NativePoint point);
-
-        [DllImport("user32.dll")]
-        private static extern IntPtr GetAncestor(IntPtr window, uint flags);
-
-        private IntPtr MouseHook(int code, IntPtr message, IntPtr data)
-        {
-            const int WM_MOUSEWHEEL = 0x020A, WM_MOUSEHWHEEL = 0x020E;
-            var msg = message.ToInt32();
-            if (code >= 0 && (msg == WM_MOUSEWHEEL || msg == WM_MOUSEHWHEEL) && _wheelSource != null && IsVisible)
-            {
-                try
-                {
-                    var info = (MouseHookData)Marshal.PtrToStructure(data, typeof(MouseHookData));
-                    var under = GetAncestor(WindowFromPoint(new NativePoint { X = info.X, Y = info.Y }), 2);   // GA_ROOT
-                    if (under == _wheelSource.Handle && !Over(_input, info.X, info.Y) && !Over(_screen, info.X, info.Y) && !_screen.IsDropDownOpen)
-                    {
-                        var delta = (short)((info.MouseData >> 16) & 0xFFFF);
-                        var value = msg == WM_MOUSEHWHEEL ? -delta : delta;   // 横は右へ動かすと次（縦の下へと同じ）
-                        Dispatcher.BeginInvoke(new Action(() => OnWheel(value)));   // フックはすぐ返す（遅いと OS に外される）
-                        return new IntPtr(1);
-                    }
-                }
-                catch (Exception)
-                {
-                    // 読めなければ OS に任せる
-                }
-            }
-            return CallNextHookEx(_mouseHook, code, message, data);
-        }
-
-        /// <summary>画面の点（物理の画素）が、その部品の上か。</summary>
-        private static bool Over(FrameworkElement element, int x, int y)
-        {
-            if (element == null || !element.IsVisible || PresentationSource.FromVisual(element) == null) return false;
-            var point = element.PointFromScreen(new Point(x, y));
-            return point.X >= 0 && point.Y >= 0 && point.X < element.ActualWidth && point.Y < element.ActualHeight;
         }
 
         private IntPtr WheelHook(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
@@ -591,12 +504,13 @@ namespace Tsuzuri.Views
                 Render(card);
                 return;
             }
+            // 1回のホイールで1枚（2026-12-06。利用者の指摘: 回らない。Parallels の仮想マシンでは1目盛りが 360（3 目盛り分）で来て、120 ごとに1枚だと
+            // 会話が3つのとき3枚回って元に戻っていた）。タッチパッドの細かい量だけはためて、120 になったら1枚
             _wheel += delta;
-            while (Math.Abs(_wheel) >= 120)
-            {
-                Move(_wheel > 0 ? -1 : 1);
-                _wheel -= Math.Sign(_wheel) * 120;
-            }
+            if (Math.Abs(_wheel) < 120) return;
+            var step = _wheel > 0 ? -1 : 1;
+            _wheel = 0;
+            Move(step);
         }
 
         /// <summary>確定する・やめる。確定したら、そのカードはさかのぼれる全部を読む。やめたら一番下に戻す。</summary>

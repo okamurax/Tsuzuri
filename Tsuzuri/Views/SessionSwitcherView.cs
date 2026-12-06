@@ -733,7 +733,7 @@ namespace Tsuzuri.Views
     internal sealed class StarField : FrameworkElement
     {
         private const int Count = 160;
-        private const double Speed = 0.12;   // 1秒に進む奥行き（奥は 1、手前は 0）
+        private const double Speed = 0.06;   // 1秒に進む奥行き（奥は 1、手前は 0）。2026-12-05 に利用者の希望で 0.12 から半分に
         private readonly double[] _x = new double[Count];
         private readonly double[] _y = new double[Count];
         private readonly double[] _z = new double[Count];

@@ -55,10 +55,16 @@ namespace Tsuzuri.Views
         /// <summary>その画面の AI の欄に新しい会話のタブを作る。作ったタブの番号（作らなかったら null）。</summary>
         public Func<string, string> NewSession;
 
-        private const double CardWidth = 1.6;
-        private const double CardPixelWidth = 760;
-        private const double CardPixelHeight = 470;
-        private const int ScreenLines = 34;
+        /// <summary>カードの文字の大きさと行の高さ（AI の欄の端末と同じ。terminal.html の fontSize 15・lineHeight 1.15）。ウィンドウの大きさでは変えない（2026-12-05。利用者の希望）。</summary>
+        private const double ScreenFontSize = 15;
+        private const double ScreenLineHeight = 18;
+
+        /// <summary>回しているときのカードの大きさ（画面の点。ウィンドウが小さければ縮める）。</summary>
+        private const double BrowseWidth = 760;
+        private const double BrowseHeight = 470;
+
+        /// <summary>カードの中の、文字の欄のほかの高さ（上下の余白と、名前の行）。</summary>
+        private const double CardChrome = 12 + 12 + 8 + 22;
 
         private sealed class Card
         {
@@ -73,6 +79,9 @@ namespace Tsuzuri.Views
             public string Text;
             /// <summary>読んだ行（全部か終わりの何行か）。</summary>
             public string[] Lines;
+            /// <summary>中身に出せる行の数（カードの高さで決まる）。</summary>
+            public int VisibleLines = 20;
+            public MeshGeometry3D Mesh;
             /// <summary>下から何行さかのぼって見ているか（0 なら一番下で、新しい出力に付いていく）。</summary>
             public int Scroll;
             public string StateText;
@@ -114,27 +123,52 @@ namespace Tsuzuri.Views
 
         private readonly PerspectiveCamera _camera = new PerspectiveCamera(new Point3D(0, 0, 3.5), new Vector3D(0, 0, -1), new Vector3D(0, 1, 0), 45);
 
-        /// <summary>正面のカードの奥行き（確定していないとき・確定したとき）。ウィンドウの縦横に合わせて FitCamera が決める。</summary>
+        /// <summary>正面のカードの奥行きと、カメラからの距離。</summary>
         private const double FrontZ = 0.45;
-        private double _confirmedZ = 0.6;
+        private const double CameraDistance = 3.0;
+
+        /// <summary>正面のカードの面で、3D の1の長さが画面の何点か（ウィンドウの横幅で決まる）。</summary>
+        private double _scale = 400;
+
+        /// <summary>回しているときのカードの大きさと、確定したカードの大きさ（画面の点）。</summary>
+        private double _browseWidth = BrowseWidth, _browseHeight = BrowseHeight, _confirmedWidth = BrowseWidth, _confirmedHeight = BrowseHeight;
 
         /// <summary>
-        /// ウィンドウの縦横に合わせて、カメラの距離を決める（2026-12-05。利用者の指摘: 確定したカードが大きすぎてはみ出す。前は距離を決め打ちにしていて、
-        /// 横長のウィンドウで縦がはみ出した。WPF のカメラの画角は横の角度なので、縦は縦横の比で縮む）。
-        /// 正面のカードは、縦の 62%・横の 46% まで。確定したカードは、縦の 80%・横の 60% まで。
+        /// ウィンドウの大きさに合わせて、カードの大きさを決める（2026-12-05。利用者の希望: 文字は AI の欄の端末と同じ大きさで固定し、ウィンドウを大きくしても全体を拡大しない。
+        /// 確定したら上下の空きを無くす）。正面のカードの面で、カードの1点が画面の1点になるようにし（文字が拡大も縮小もされない）、大きくするときはカードそのものを大きくする。
+        /// 回しているときのカードは 760×470 点（ウィンドウが小さければ、横の 50%・縦の 70% まで縮める）。確定したカードは、縦はウィンドウいっぱい（上下に 8 点）、横は 82%（1300 点まで）。
         /// </summary>
         private void FitCamera()
         {
             var width = _viewport.ActualWidth;
             var height = _viewport.ActualHeight;
             if (width < 10 || height < 10) return;
-            var tan = Math.Tan(_camera.FieldOfView * Math.PI / 360);   // 横の画角の半分
-            var cardHeight = CardWidth * CardPixelHeight / CardPixelWidth;
-            Func<double, double, double> distance = (tall, wide) =>
-                Math.Max(cardHeight / (tall * 2 * tan * height / width), CardWidth / (wide * 2 * tan));
-            var front = distance(0.62, 0.46);
-            _camera.Position = new Point3D(0, 0, FrontZ + front);
-            _confirmedZ = FrontZ + front - distance(0.8, 0.6);
+            var tan = Math.Tan(_camera.FieldOfView * Math.PI / 360);   // 横の画角の半分（WPF のカメラの画角は横の角度）
+            _camera.Position = new Point3D(0, 0, FrontZ + CameraDistance);
+            _scale = width / (2 * CameraDistance * tan);
+            _browseWidth = Math.Min(BrowseWidth, width * 0.5);
+            _browseHeight = Math.Min(BrowseHeight, height * 0.7);
+            _confirmedWidth = Math.Max(_browseWidth, Math.Min(1300, width * 0.82));
+            _confirmedHeight = Math.Max(_browseHeight, height - 16);
+        }
+
+        /// <summary>カードの大きさを変える（画面の点。3D の面も合わせる）。中身に出せる行の数も決め直す。</summary>
+        private void SetSize(Card card, double width, double height)
+        {
+            if (Math.Abs(card.Frame.Width - width) > 0.5 || Math.Abs(card.Frame.Height - height) > 0.5)
+            {
+                card.Frame.Width = width;
+                card.Frame.Height = height;
+            }
+            var w = width / _scale / 2;
+            var h = height / _scale / 2;
+            card.Mesh.Positions = new Point3DCollection { new Point3D(-w, h, 0), new Point3D(-w, -h, 0), new Point3D(w, -h, 0), new Point3D(w, h, 0) };
+            var lines = Math.Max(3, (int)Math.Floor((height - CardChrome) / ScreenLineHeight));
+            if (lines != card.VisibleLines)
+            {
+                card.VisibleLines = lines;
+                Render(card);
+            }
         }
 
         /// <summary>ホイールの回した量の端数（タッチパッドの細かい量をためて、120 で1枚回す）。</summary>
@@ -296,7 +330,9 @@ namespace Tsuzuri.Views
             card.Screen = new TextBlock
             {
                 FontFamily = new FontFamily("Cascadia Mono, BIZ UDGothic, Consolas, MS Gothic"),
-                FontSize = 11.5,
+                FontSize = ScreenFontSize,
+                LineHeight = ScreenLineHeight,
+                LineStackingStrategy = LineStackingStrategy.BlockLineHeight,
                 Foreground = new SolidColorBrush(Color.FromRgb(0xDD, 0xDF, 0xE4)),
                 TextWrapping = TextWrapping.NoWrap,
                 VerticalAlignment = VerticalAlignment.Bottom,
@@ -313,8 +349,8 @@ namespace Tsuzuri.Views
             panel.Children.Add(body);
             card.Frame = new Border
             {
-                Width = CardPixelWidth,
-                Height = CardPixelHeight,
+                Width = _browseWidth,
+                Height = _browseHeight,
                 Background = new SolidColorBrush(Color.FromRgb(0x10, 0x18, 0x27)),
                 BorderThickness = new Thickness(1),
                 CornerRadius = new CornerRadius(10),
@@ -338,10 +374,8 @@ namespace Tsuzuri.Views
                 _input.Focus();
             };
 
-            var height = CardWidth * CardPixelHeight / CardPixelWidth;
             var mesh = new MeshGeometry3D
             {
-                Positions = new Point3DCollection { new Point3D(-CardWidth / 2, height / 2, 0), new Point3D(-CardWidth / 2, -height / 2, 0), new Point3D(CardWidth / 2, -height / 2, 0), new Point3D(CardWidth / 2, height / 2, 0) },
                 TextureCoordinates = new PointCollection { new Point(0, 0), new Point(0, 1), new Point(1, 1), new Point(1, 0) },
                 TriangleIndices = new Int32Collection { 0, 1, 2, 0, 2, 3 },
             };
@@ -353,6 +387,8 @@ namespace Tsuzuri.Views
             transform.Children.Add(new RotateTransform3D(card.Rotation));
             transform.Children.Add(card.Offset);
             card.Visual = new Viewport2DVisual3D { Geometry = mesh, Material = material, Visual = card.Frame, Transform = transform };
+            card.Mesh = mesh;
+            SetSize(card, _browseWidth, _browseHeight);
             return card;
         }
 
@@ -360,6 +396,8 @@ namespace Tsuzuri.Views
         private void Layout(bool animate)
         {
             var count = _cards.Count;
+            var unit = _browseWidth / _scale;   // 回しているときのカードの幅（3D の長さ）
+            var front = (_confirmed ? _confirmedWidth : _browseWidth) / _scale;
             for (var i = 0; i < count; i++)
             {
                 var card = _cards[i];
@@ -367,20 +405,24 @@ namespace Tsuzuri.Views
                 double angle, x, z;
                 if (d == 0)
                 {
+                    // 正面は、カードの1点が画面の1点になる面に置く（文字を拡大しない）。確定したら、カードそのものを大きくする
                     angle = 0;
                     x = 0;
-                    z = _confirmed ? Math.Max(FrontZ, _confirmedZ) : FrontZ;   // 確定したら少し手前に（大きく読める。はみ出さない所まで）
+                    z = FrontZ;
+                    if (_confirmed) SetSize(card, _confirmedWidth, _confirmedHeight);
+                    else SetSize(card, _browseWidth, _browseHeight);
                 }
                 else
                 {
                     var side = Math.Sign(d);
                     var far = Math.Abs(d) - 1;
                     angle = -side * 62;
-                    x = side * (1.05 + 0.3 * far);
-                    z = -0.55 - 0.12 * far;
+                    x = side * (front / 2 + unit * 0.16 + unit * 0.19 * far);
+                    z = FrontZ - unit * 0.62 - unit * 0.075 * far;
+                    SetSize(card, _browseWidth, _browseHeight);
                 }
                 // 回って反対の端へ移るカードは、正面を横切らないよう、動かさずに移す
-                var jump = animate && Math.Abs(card.Offset.OffsetX - x) > 1.5;
+                var jump = animate && Math.Abs(card.Offset.OffsetX - x) > unit * 0.9;
                 Animate(card.Rotation, AxisAngleRotation3D.AngleProperty, angle, animate && !jump);
                 Animate(card.Offset, TranslateTransform3D.OffsetXProperty, x, animate && !jump);
                 Animate(card.Offset, TranslateTransform3D.OffsetZProperty, z, animate && !jump);
@@ -538,15 +580,16 @@ namespace Tsuzuri.Views
             }
         }
 
-        /// <summary>カードの中身を描く（下から Scroll 行さかのぼった所までの ScreenLines 行）。</summary>
+        /// <summary>カードの中身を描く（下から Scroll 行さかのぼった所までの、カードに出せるだけの行）。</summary>
         private void Render(Card card)
         {
             var lines = card.Lines;
             if (lines == null) return;
-            var max = Math.Max(0, lines.Length - ScreenLines);
+            var shown = Math.Max(1, card.VisibleLines - (card.Scroll > 0 ? 1 : 0));   // さかのぼっている間は、終わりの1行に知らせを出す
+            var max = Math.Max(0, lines.Length - shown);
             card.Scroll = Math.Max(0, Math.Min(card.Scroll, max));
             var end = lines.Length - card.Scroll;
-            var text = string.Join("\n", lines.Skip(Math.Max(0, end - ScreenLines)).Take(Math.Min(ScreenLines, end)));
+            var text = string.Join("\n", lines.Skip(Math.Max(0, end - shown)).Take(Math.Min(shown, end)));
             if (card.Scroll > 0) text += "\n―― " + card.Scroll + " 行さかのぼって見ています（ホイールを下へで戻る） ――";
             if (text != card.Text)
             {

@@ -189,7 +189,9 @@ namespace Tsuzuri.Views
             };
             _viewport.Children.Add(_light);
             var stage = new Grid { Background = Brushes.Transparent };
-            stage.MouseWheel += (sender, e) =>
+            // ホイールは回す（2026-12-06。利用者の希望: ホイールでカードを切り替える。確定している間も、確定したカードの外のホイールは切り替え。
+            // 確定したカードの上のホイールは、カードが受けて中身をスクロールする）。下の欄（書く欄の外）の上でも回す
+            MouseWheel += (sender, e) =>
             {
                 e.Handled = true;
                 OnWheel(e.Delta);
@@ -390,6 +392,14 @@ namespace Tsuzuri.Views
                 Confirm(true);
                 _input.Focus();
             };
+            // 確定したカードの上のホイールは、中身のスクロール（1目盛り 3 行。AI の欄の端末と同じ）。ほかのカードの上は、回す（下の MouseWheel）
+            card.Frame.MouseWheel += (sender, e) =>
+            {
+                if (!_confirmed || !ReferenceEquals(card, Current)) return;
+                e.Handled = true;
+                card.Scroll += e.Delta > 0 ? 3 : -3;
+                Render(card);
+            };
 
             var mesh = new MeshGeometry3D
             {
@@ -461,21 +471,15 @@ namespace Tsuzuri.Views
             return d;
         }
 
+        /// <summary>ホイールで回す（タッチパッドの細かい量をためて 120 で1枚）。確定していれば、確定したまま隣のカードへ移る（大きいまま見比べられる）。</summary>
         private void OnWheel(int delta)
         {
-            if (_confirmed)
-            {
-                // 確定している: そのカードの中身をスクロール（1目盛り 3 行。AI の欄の端末と同じ）
-                var card = Current;
-                if (card == null) return;
-                card.Scroll += delta > 0 ? 3 : -3;
-                Render(card);
-                return;
-            }
             _wheel += delta;
             while (Math.Abs(_wheel) >= 120)
             {
-                Move(_wheel > 0 ? -1 : 1);
+                var step = _wheel > 0 ? -1 : 1;
+                if (_confirmed && _cards.Count > 0) Select(((_selected + step) % _cards.Count + _cards.Count) % _cards.Count, true);
+                else Move(step);
                 _wheel -= Math.Sign(_wheel) * 120;
             }
         }
@@ -514,11 +518,11 @@ namespace Tsuzuri.Views
             Select(((_selected + step) % _cards.Count + _cards.Count) % _cards.Count);   // 端から反対の端へ回る
         }
 
-        private void Select(int index)
+        private void Select(int index, bool keepConfirmed = false)
         {
             if (index == _selected || index < 0 || index >= _cards.Count) return;
             var old = Current;
-            if (_confirmed) _confirmed = false;
+            if (_confirmed && !keepConfirmed) _confirmed = false;
             if (old != null && old.Scroll != 0)
             {
                 old.Scroll = 0;
@@ -546,7 +550,7 @@ namespace Tsuzuri.Views
                 return;
             }
             _selectedId = card.Info.Id;
-            _heading.Text = card.Info.Title + (string.IsNullOrEmpty(card.StateText) ? string.Empty : "　— " + card.StateText) + (_confirmed ? "　（確定。ホイールで中身をスクロール）" : string.Empty);
+            _heading.Text = card.Info.Title + (string.IsNullOrEmpty(card.StateText) ? string.Empty : "　— " + card.StateText) + (_confirmed ? "　（確定。カードの上のホイールで中身をスクロール、外のホイールで切り替え）" : string.Empty);
             _sub.Text = string.Join("　", new[] { card.Info.Where, card.Info.Folder }.Where(part => !string.IsNullOrEmpty(part)));
         }
 

@@ -66,7 +66,7 @@ namespace Tsuzuri
         /// <summary>つまみ・Alt+C: カレンダーのウィンドウを出す（出していれば前に出す。閉じるのはウィンドウの × かつまみの右クリック）。</summary>
         private void ToggleCalendar()
         {
-            if (HideIfShown(_calendarWindow)) return;
+            if (AppCore.HideIfShown(_calendarWindow)) return;
             ShowCalendarWindow(true);
         }
 
@@ -95,7 +95,7 @@ namespace Tsuzuri
                 _calendarKept.OpenMail = item => { var front = FrontWindow() ?? this; front.OpenScheduleMail(item); };   // メーラーから登録した予定を2度押したら、写しを見る（MainWindow.ScheduleMail.cs）
                 if (_calendarWindow == null)
                 {
-                    _calendarWindow = CreateAppWindow("カレンダー — Tsuzuri", _calendarKept, "calendar");
+                    _calendarWindow = AppCore.CreateAppWindow("カレンダー — Tsuzuri", _calendarKept, "calendar");
                     _calendarWindow.CanHide = () => (FrontWindow() ?? this).CloseCalendar();
                     _calendarWindow.ShownChanged += delegate { if (_calendarWindow.IsVisible) _calendar = _calendarKept; };
                 }
@@ -103,7 +103,7 @@ namespace Tsuzuri
             }
             _calendar = _calendarKept;
             _calendar.SetSendingToGoogle(_googleSending);
-            ShowAppWindow(_calendarWindow, activate);
+            AppCore.ShowAppWindow(_calendarWindow, activate);
             PaintSideTabs();
         }
 

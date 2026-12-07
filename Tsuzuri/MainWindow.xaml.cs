@@ -502,7 +502,7 @@ namespace Tsuzuri
             // 図エディタはアプリに1つで、どの画面の文書の図でも開けるので、ほかの画面が残るなら閉じない（2026-12-07）。「終了」（すべて閉じる）なら初めの画面で閉じる（レビュー）
             if (_drawings.Count > 0 && (OpenWindows.Count <= 1 || _closingAll))
             {
-                ShowAppWindow(_drawingWindow, true);
+                AppCore.ShowAppWindow(_drawingWindow, true);
                 if (!CloseAllDrawings())
                 {
                     if (_closingAll) CancelClosingAll();
@@ -566,7 +566,7 @@ namespace Tsuzuri
             RememberFileStates();
             RememberLastScreen();   // StoreLayout が app.json に書く。増やした画面をタブの × で閉じたときは、閉じたあとで覚えごと消す（「終了」・ログオフでは残す。MainWindow.Windows.cs）
             StoreLayout();
-            if (OpenWindows.Count <= 1) CloseAppWindows();   // 最後の画面なら、つまみで出すアプリのウィンドウも閉じる（隠したウィンドウが残るとアプリが終わらない。MainWindow.AppWindows.cs）
+            if (OpenWindows.Count <= 1) { CloseLauncherWindow(); AppCore.CloseAppWindows(); }   // 最後の画面なら、つまみで出すアプリのウィンドウも閉じる（隠したウィンドウが残るとアプリが終わらない。MainWindow.AppWindows.cs）
             StopAi();
             if (!_closingAll && OpenWindows.Count > 1) HandOverSwitcherSessions();   // この画面だけを閉じるなら、セッションの切り替えの会話をほかの画面で開き直す（MainWindow.Sessions.cs）
             DeleteWordPressSession();   // 読み込んだ WordPress の記事の一時ファイルは、閉じたら消す（SPEC 20章）

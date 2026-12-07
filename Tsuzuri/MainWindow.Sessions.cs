@@ -31,14 +31,14 @@ namespace Tsuzuri
         /// <summary>つまみ: セッションの切り替えを出す（出していれば閉じる）。</summary>
         private void ToggleSessions()
         {
-            if (HideIfShown(_sessionsWindow)) return;
+            if (AppCore.HideIfShown(_sessionsWindow)) return;
             ShowSessions(true);
         }
 
         private void ShowSessions(bool activate)
         {
             EnsureSessions();
-            ShowAppWindow(_sessionsWindow, activate);
+            AppCore.ShowAppWindow(_sessionsWindow, activate);
         }
 
         /// <summary>セッションの切り替えのウィンドウを作る（出さない。会話を戻すとき・作るときにも呼ぶ）。</summary>
@@ -55,7 +55,7 @@ namespace Tsuzuri
                 };
                 _sessions.Footer = BuildSessionBar();   // 端末の下の段（渡した状態・ファイル・プロジェクトフォルダ・画面。MainWindow.SessionBar.cs）
                 _sessions.LiveChanged += OnSessionLiveChanged;
-                _sessionsWindow = CreateAppWindow("セッション — Tsuzuri", _sessions, "sessions", false);
+                _sessionsWindow = AppCore.CreateAppWindow("セッション — Tsuzuri", _sessions, "sessions", false);
                 _sessions.CloseRequested = () => _sessionsWindow.Close();
                 _sessions.Status = message => _sessionsWindow.Status(message);
             }

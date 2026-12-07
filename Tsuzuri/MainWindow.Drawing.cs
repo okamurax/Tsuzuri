@@ -138,7 +138,7 @@ namespace Tsuzuri
         /// <summary>図エディタのウィンドウを出す・閉じる（閉じるのは、開いている図をすべて閉じること）。2026-12-07 から、つまみは閉じない（ShowDrawingWindow）。</summary>
         private void ToggleDrawingWindow()
         {
-            if (HideIfShown(_drawingWindow)) return;
+            if (AppCore.HideIfShown(_drawingWindow)) return;
             ShowDrawingWindow();
         }
 
@@ -151,7 +151,7 @@ namespace Tsuzuri
                 NewDrawing();
                 return;
             }
-            ShowAppWindow(_drawingWindow, true);
+            AppCore.ShowAppWindow(_drawingWindow, true);
             if (_drawing != null) _drawing.View.FocusCanvas();
         }
 
@@ -194,7 +194,7 @@ namespace Tsuzuri
             host.Children.Add(bar);
             host.Children.Add(_drawingBody);
 
-            _drawingWindow = CreateAppWindow("図エディタ — Tsuzuri", host, "drawing");
+            _drawingWindow = AppCore.CreateAppWindow("図エディタ — Tsuzuri", host, "drawing");
             // × は、開いている図をすべて閉じる（変えていればそれぞれ保存するかを尋ねる。どれかで「キャンセル」なら、そこで止めて隠さない）。最後の図を閉じたら EndDrawing が隠す
             _drawingWindow.CanHide = () =>
             {
@@ -279,7 +279,7 @@ namespace Tsuzuri
             _drawings.Add(session);
             MakeDrawingTab(session);
             SelectDrawing(session);
-            ShowAppWindow(_drawingWindow, true);
+            AppCore.ShowAppWindow(_drawingWindow, true);
             foreach (var window in OpenWindows) window.PaintSideTabs();
         }
 
@@ -387,7 +387,7 @@ namespace Tsuzuri
             if (existing != null)
             {
                 SelectDrawing(existing);
-                ShowAppWindow(_drawingWindow, true);
+                AppCore.ShowAppWindow(_drawingWindow, true);
                 return;
             }
 

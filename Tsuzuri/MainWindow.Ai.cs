@@ -2590,7 +2590,7 @@ AI の欄の会話では、利用者はエディタで文書を開いたまま�
         /// <summary>最後に触ったウィンドウの、AI に渡す呼び名（指示の表の行の名前とそろえる）。出していないウィンドウなら、エディタ。</summary>
         private static string LastTouchedLabel()
         {
-            switch (_lastTouchedApp)
+            switch (AppCore.LastTouchedApp)
             {
                 case "mail": return MailOpen ? "Tsuzuri のメーラー" : "エディタ";
                 case "calendar": return CalendarOnTop ? "カレンダー" : "エディタ";

@@ -698,7 +698,7 @@ namespace Tsuzuri
         /// <summary>つまみ・Alt+X: COM のエクスプローラのウィンドウを出す（出していれば前に出す）。</summary>
         private void ToggleComExplorer()
         {
-            if (HideIfShown(_comWindow)) return;
+            if (AppCore.HideIfShown(_comWindow)) return;
             ShowComExplorer(true);
         }
 
@@ -706,7 +706,7 @@ namespace Tsuzuri
         {
             if (_comWindow == null) MeasureSideTab("COM のエクスプローラ（作る）");
             EnsureOfficeTabs();
-            ShowAppWindow(_comWindow, activate);
+            AppCore.ShowAppWindow(_comWindow, activate);
             RefreshExcelList();
         }
 
@@ -732,7 +732,7 @@ namespace Tsuzuri
             {
                 if (index == 1) Outlook.Refresh(false);
             };
-            _comWindow = CreateAppWindow("COM のエクスプローラ — Tsuzuri", _officeTabs, "com");
+            _comWindow = AppCore.CreateAppWindow("COM のエクスプローラ — Tsuzuri", _officeTabs, "com");
             _comWindow.Activated += delegate { var front = FrontWindow() ?? this; front.RefreshExcelListSoon(); };
         }
 

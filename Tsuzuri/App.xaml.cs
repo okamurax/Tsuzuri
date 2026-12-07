@@ -95,6 +95,7 @@ namespace Tsuzuri
             if (PerfLog.Enabled) CompositionTarget.Rendering += delegate { PerfLog.Rendered(); };
             PerfLog.BeginBoot();
 
+            AppCore.Settings = settings;
             var window = new Tsuzuri.MainWindow(settings);
             MainWindow = window;
             var showing = PerfLog.Start();

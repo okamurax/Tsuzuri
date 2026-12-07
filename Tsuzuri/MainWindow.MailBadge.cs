@@ -46,12 +46,12 @@ namespace Tsuzuri
         {
             var total = MailBadge.Shared.Total;
             var label = MailBadge.Label(total);
-            foreach (var tabs in AppTabs) tabs.SetBadge(label);   // どのウィンドウのつまみにも（2026-12-07 からエディタの画面のつまみも同じ部品）
+            AppCore.SetBadge(label);   // どのウィンドウのつまみにも（2026-12-07 からエディタの画面のつまみも同じ部品）
             PaintSideTabs();   // つまみの説明にも数を出す
         }
 
         /// <summary>つまみの説明に足す、未読の数（無ければ空）。</summary>
-        private static string MailBadgeTip()
+        internal static string MailBadgeTip()
         {
             var total = MailBadge.Shared.Total;
             return total > 0 ? "。受信トレイの未読 " + total + " 通（全部のアカウントの合計）" : string.Empty;

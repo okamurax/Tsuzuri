@@ -66,7 +66,7 @@ namespace Tsuzuri
         /// </summary>
         private void ToggleLauncher()
         {
-            if (HideIfShown(_launcherWindow)) return;
+            if (AppCore.HideIfShown(_launcherWindow)) return;
             ShowLauncherWindow(true);
         }
 
@@ -78,7 +78,7 @@ namespace Tsuzuri
             EnsureLauncherWindow();
             if (!created) _launcherKept.RefreshIfChanged();
             PaintFilerUseFolder();
-            ShowAppWindow(_launcherWindow, activate);
+            AppCore.ShowAppWindow(_launcherWindow, activate);
         }
 
         /// <summary>ランチャーとファイラーのウィンドウを作る（初めて出すとき）。開く・作る・名前を変えるなどは、そのとき前に出ている画面に頼む。</summary>
@@ -153,7 +153,7 @@ namespace Tsuzuri
             right.Children.Add(_filer);
             grid.Children.Add(right);
 
-            _launcherWindow = CreateAppWindow("ランチャー — Tsuzuri", grid, "launcher");
+            _launcherWindow = AppCore.CreateAppWindow("ランチャー — Tsuzuri", grid, "launcher");
             // 前に出たら: どの画面の会話に渡すかを出し直し、Claude が変えたかもしれないファイラーの一覧を確かめる
             _launcherWindow.Activated += delegate
             {
@@ -263,7 +263,7 @@ namespace Tsuzuri
             var front = IsOnScreen ? this : FrontWindow() ?? this;   // 文書を開いた画面（見えていれば）を前に出す
             if (front.WindowState == WindowState.Minimized) front.WindowState = WindowState.Normal;
             front.Activate();
-            _lastTouchedApp = "editor";   // 開いた文書を見せたので、エディタを最後に触ったものにする（2026-12-04 のレビュー）
+            AppCore.LastTouchedApp = "editor";   // 開いた文書を見せたので、エディタを最後に触ったものにする（2026-12-04 のレビュー）
         }
 
         /// <summary>

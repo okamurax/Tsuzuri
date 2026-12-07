@@ -40,7 +40,7 @@ namespace Tsuzuri
         /// <summary>Alt+M: メーラーのウィンドウを出す（出していて最小化していなければ閉じる）。</summary>
         private void ToggleMail()
         {
-            if (HideIfShown(_mailWindow)) return;   // 書く画面を出していれば、書く画面の「閉じる」と同じ
+            if (AppCore.HideIfShown(_mailWindow)) return;   // 書く画面を出していれば、書く画面の「閉じる」と同じ
             ShowMail(true);
         }
 
@@ -49,7 +49,7 @@ namespace Tsuzuri
             var created = Mail == null;
             if (created) MeasureSideTab("メーラー（作る）");
             EnsureMail();
-            ShowAppWindow(_mailWindow, activate);
+            AppCore.ShowAppWindow(_mailWindow, activate);
             if (created || !_mailRefreshed)
             {
                 _mailRefreshed = true;
@@ -157,7 +157,7 @@ namespace Tsuzuri
             {
                 if ((bool)e.NewValue) _mailTouched = null;
             };
-            _mailWindow = CreateAppWindow("メール — Tsuzuri", _mailLayers, "mail");
+            _mailWindow = AppCore.CreateAppWindow("メール — Tsuzuri", _mailLayers, "mail");
             // × は、書く画面を出していれば書く画面の「閉じる」と同じ（書いた中身があれば捨てるか尋ねる）。見る画面は閉じてから隠す
             _mailWindow.CanHide = () =>
             {

@@ -81,6 +81,22 @@ namespace Tsuzuri.Views
             StateChanged += delegate { Remember(false); };
         }
 
+        /// <summary>
+        /// 左端の細い帯と、その下のつまみ（2026-12-07。Views/AppSideTabs）。中身の左に置き、中身には重ねない。
+        /// </summary>
+        public void SetTabs(UIElement tabs)
+        {
+            var strip = new Border
+            {
+                Width = 48,
+                BorderBrush = DarkUi.Res("BorderBrushSoft"),
+                BorderThickness = new Thickness(0, 0, 1, 0),
+                Child = tabs,
+            };
+            DockPanel.SetDock(strip, Dock.Left);
+            _root.Children.Insert(1, strip);   // 下の行（0）の次、中身（最後）の前
+        }
+
         /// <summary>中身を入れ替える（カレンダーの保存先が替わって作り直したときなど）。null なら空にする。</summary>
         public void SetContent(UIElement content)
         {
@@ -100,11 +116,32 @@ namespace Tsuzuri.Views
         /// <summary>出す（隠していれば見せ、しまっていれば戻し、前に出す）。</summary>
         public void Bring()
         {
+            if (IsClosed) return;
+            if (IsClosing)   // × の確かめの最中（出し直さず、前に出すだけ）
+            {
+                Activate();
+                return;
+            }
             if (!IsVisible) Show();
             if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
             Activate();
             _state.Open = true;
             _save();
+        }
+
+        /// <summary>
+        /// × の確かめ（CanHide。保存するかなどを尋ねている）の最中か（2026-12-07 の安定性のレビュー）。
+        /// この間に Close・Show を呼ぶと WPF が例外を投げる（尋ねるダイアログは親の窓しか止めないので、ほかの窓のつまみからは押せる）。
+        /// </summary>
+        public bool IsClosing { get; private set; }
+
+        /// <summary>本当に閉じた（アプリを終えるとき）。もう出せない。</summary>
+        public bool IsClosed { get; private set; }
+
+        protected override void OnClosed(EventArgs e)
+        {
+            IsClosed = true;
+            base.OnClosed(e);
         }
 
         protected override void OnClosing(System.ComponentModel.CancelEventArgs e)
@@ -114,7 +151,23 @@ namespace Tsuzuri.Views
             {
                 // × では隠すだけ（中身を作り直さない。次に出すときはそのまま）
                 e.Cancel = true;
-                if (CanHide != null && !CanHide()) return;
+                bool canHide;
+                IsClosing = true;
+                try
+                {
+                    canHide = CanHide == null || CanHide();
+                }
+                finally
+                {
+                    IsClosing = false;
+                }
+                if (Ending)
+                {
+                    // 尋ねている間にアプリを終えることになった: 閉じ直す（今は閉じている最中なので、落ち着いてから）
+                    Dispatcher.BeginInvoke(new Action(delegate { if (!IsClosed) Close(); }));
+                    return;
+                }
+                if (!canHide) return;
                 _state.Open = false;
                 _save();
                 Hide();

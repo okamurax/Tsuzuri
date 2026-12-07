@@ -62,7 +62,7 @@ namespace Tsuzuri
             if (session.View.AccountName != edit.Account) return "差出人のアカウントが替わっていた（もう一度 -Compose で読んでから）";
             if (!string.Equals(session.View.Snapshot().Version, edit.Version, StringComparison.OrdinalIgnoreCase)) return "-Compose で読んだあとに、書く画面の中身が変わっている（もう一度 -Compose で読み直してから）";
             // 図エディタを書く画面の上に重ねている間は、本文を替えない（保存した図のリンクを、カーソルの位置に入れるため。本文を全部替えるとカーソルがずれる。2026-12-03 のレビュー）
-            if (_drawing != null && _drawing.ForCompose && edit.Body != null) return "図エディタで書く画面のメールの本文の図を開いているので、本文は直せない（利用者が図を保存するか閉じてから）";
+            if (_drawings.Any(drawing => drawing.ForCompose) && edit.Body != null) return "図エディタで書く画面のメールの本文の図を開いているので、本文は直せない（利用者が図を保存するか閉じてから）";
             session.View.SetFields(edit.To, edit.Cc, edit.Bcc, edit.Subject);
             if (edit.Body != null)
             {
@@ -120,11 +120,15 @@ namespace Tsuzuri
                     ? "メールを書く画面を出している（書いているメールの差出人はアカウント「" + snapshot.Account + "」。中身はここには書いていない。-Compose で読み、-ComposeSet で直せる）。"
                     : "メールを書く画面を出している（差出人か、返信・転送・下書きの元のメールが AI に渡さないアカウントのものなので、書いているメールは読めない・直せない）。");
             }
-            if (_savedMail != null && _savedMail.Server != null)
-                text.Append(MailAccountForAi(_savedMail.Server.Account)
-                    ? "メールを大きく見る画面を出している（どのメールかは「開いているウィンドウ」の段）。"
-                    : "メールを大きく見る画面を出している（AI に渡さないアカウントのメール。どのメールかも渡していない）。");
-            else if (SavedMailOpen) text.Append("カレンダーに登録したメールの写しを見る画面を出している（写しのファイルは「開いているウィンドウ」の段）。");
+            // 見る画面は2つまで（2026-12-07。書く画面と合わせて2つ）。どれがどのメールかは「開いているウィンドウ」の段
+            var larges = SavedMails.Where(saved => saved.Server != null).ToList();
+            var copies = SavedMails.Count(saved => saved.Server == null);
+            if (larges.Count > 0)
+                text.Append("メールを大きく見る画面を").Append(larges.Count > 1 ? "2つ" : string.Empty).Append("出している（")
+                    .Append(larges.Count > 1 ? "どれがどのメールか" : "どのメールか").Append("は「開いているウィンドウ」の段")
+                    .Append(larges.Any(saved => !MailAccountForAi(saved.Server.Account)) ? "。AI に渡さないアカウントのメールは、どのメールかも渡していない" : string.Empty).Append("）。");
+            if (copies > 0)
+                text.Append("カレンダーに登録したメールの写しを見る画面を").Append(copies > 1 ? "2つ" : string.Empty).Append("出している（写しのファイルは「開いているウィンドウ」の段）。");
             var mail = Mail;
             if (mail == null)
             {

@@ -165,6 +165,9 @@
     <Compile Include="MainWindow.Sessions.cs">
       <DependentUpon>MainWindow.xaml</DependentUpon>
     </Compile>
+    <Compile Include="MainWindow.SessionBar.cs">
+      <DependentUpon>MainWindow.xaml</DependentUpon>
+    </Compile>
     <Compile Include="MainWindow.Drawing.cs">
       <DependentUpon>MainWindow.xaml</DependentUpon>
     </Compile>
@@ -266,6 +269,7 @@
     <Compile Include="Office\OutlookInstructions.cs" />
     <Compile Include="Office\OutlookLink.cs" />
     <Compile Include="Capture\MacCapture.cs" />
+    <Compile Include="Views\AppSideTabs.cs" />
     <Compile Include="Views\AppWindow.cs" />
     <Compile Include="Mail\MailAccount.cs" />
     <Compile Include="Mail\MailSettings.cs" />

@@ -165,7 +165,7 @@ namespace Tsuzuri.Views
             // 幅ちょうどにすると折り返しの計算で行末からはみ出すことがあるので、少し残す。
             // 画像の段も字下げの位置から始まるので、その分も引く。
             // 箇条書きなら印（•）のぶんも引く（2026-11-02。画像の段は印の後ろから始まる）。
-            var room = textView.ActualWidth - 8 - LeadWidth(CurrentContext.VisualLine.FirstDocumentLine);
+            var room = StableWidth(textView) - 8 - LeadWidth(CurrentContext.VisualLine.FirstDocumentLine);
 
             var panel = new StackPanel();
             panel.Orientation = Orientation.Vertical;
@@ -221,7 +221,7 @@ namespace Tsuzuri.Views
             var source = document.GetText(first.Offset, length);
 
             var indent = IndentOf(first);
-            var room = CurrentContext.TextView.ActualWidth - 8 - indent;
+            var room = StableWidth(CurrentContext.TextView) - 8 - indent;
             var firstNumber = first.LineNumber;
 
             // 同じ表（元の文字・行・使える幅・字下げ）を前に組んでいれば、その部品を使い回す（2026-11-23）。
@@ -300,6 +300,26 @@ namespace Tsuzuri.Views
             }
 
             return null;
+        }
+
+        /// <summary>
+        /// 画像・表を合わせる本文の幅（2026-12-07。利用者の指摘: 画像が膨らんだり縮んだりを繰り返した。perf.log では1打ごとに行の組み立てが数百回）。
+        /// 縦のスクロールバーは要るときだけ出るので、本文の幅（TextView の幅）に合わせると、画像を広げる → 高くなってスクロールバーが出る →
+        /// 本文が狭まって画像を縮める → 低くなってスクロールバーが消える、を繰り返すことがあった。スクロールバーが出ていなくても、出たときの幅に合わせる。
+        /// 組み版の途中では ScrollViewer がスクロールバーを出す・消すを試しながら測るので、そのときの表示の有無（ComputedVerticalScrollBarVisibility）ではなく、
+        /// 前の組み版で確定した幅どうし（TextView の幅と、スクロールバーの実際の幅。隠れていれば 0）から求める（レビュー）。
+        /// </summary>
+        internal static double StableWidth(TextView textView)
+        {
+            var width = textView.ActualWidth;
+            DependencyObject node = textView;
+            while (node != null && !(node is ScrollViewer)) node = VisualTreeHelper.GetParent(node);
+            var scroll = node as ScrollViewer;
+            if (scroll == null || scroll.VerticalScrollBarVisibility != ScrollBarVisibility.Auto) return width;
+            var bar = scroll.Template != null ? scroll.Template.FindName("PART_VerticalScrollBar", scroll) as System.Windows.Controls.Primitives.ScrollBar : null;
+            if (bar == null) return width - SystemParameters.VerticalScrollBarWidth;
+            var barWidth = !double.IsNaN(bar.Width) && bar.Width > 0 ? bar.Width : SystemParameters.VerticalScrollBarWidth;
+            return width + bar.ActualWidth - barWidth;   // 出ていた（ActualWidth = 幅）ならそのまま、隠れていた（0）なら幅のぶん引く
         }
 
         /// <summary>行頭の字下げの要素の幅（見出しの深さの字下げと、箇条書きの印）。</summary>

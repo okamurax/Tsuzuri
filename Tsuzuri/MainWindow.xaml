@@ -22,7 +22,7 @@
         <Border DockPanel.Dock="Top" Height="40"
                 Background="{StaticResource ChromeBackground}"
                 MouseLeftButtonDown="Toolbar_MouseLeftButtonDown">
-            <!-- 左から、新規作成と開いている文書に対する操作｜ウィンドウ全体の機能（AI）｜終了。ランチャーは本文の左下のつまみ（2026-11-24）。全部を左に寄せる（2026-11-01。前は右端、その前はページの上端の段に置いていた） -->
+            <!-- 左から、新規作成と開いている文書に対する操作｜ウィンドウ全体の機能（AI）｜終了。ランチャーは左端の帯の下のつまみ（2026-11-24。2026-12-07 から帯の下）。全部を左に寄せる（2026-11-01。前は右端、その前はページの上端の段に置いていた） -->
             <DockPanel Margin="8,0,8,0" VerticalAlignment="Center" LastChildFill="False"
                        TextElement.FontSize="13">
                 <StackPanel Orientation="Horizontal">
@@ -37,8 +37,6 @@
                             ToolTip="ファイルからリンクを辿って行き着けないサブページを探す" />
                     <Button Content="未参照の添付(_N)" Style="{StaticResource ToolButton}" Click="UnreferencedAttachments_Click"
                             ToolTip="添付フォルダのファイルのうち、本文のどこからもリンクされていないものを探す" />
-                    <Button Content="図を追加(_D)" Style="{StaticResource ToolButton}" Click="InsertDrawing_Click"
-                            ToolTip="図エディタで直線・四角・丸・文字・寸法線を描き、カーソルの位置に図として入れる。入れた図は押すと描き直せる" />
                     <Button Content="WordPress(_P)" Style="{StaticResource ToolButton}" Click="WordPress_Click"
                             ToolTip="WordPress の記事を選んで開く・開いている .md を新しい記事にする。WordPress への反映は、このメニューの「アップロード」だけ（保存では送らない）" />
                     <Button Content="エクスポート(_W)" Style="{StaticResource ToolButton}" Click="Export_Click"
@@ -57,7 +55,7 @@
         <Border DockPanel.Dock="Top" Height="30"
                 Background="{StaticResource ChromeBackground}"
                 MouseLeftButtonDown="Toolbar_MouseLeftButtonDown">
-            <!-- 開いている画面のタブと「＋」（ランチャーは 2026-11-24 から本文の左下のつまみ。MainWindow.SideTabs.cs）。
+            <!-- 開いている画面のタブと「＋」（ランチャーは 2026-11-24 からつまみ。MainWindow.SideTabs.cs）。
                  中身は MainWindow.Windows.cs（BuildWindowList）が組む -->
             <DockPanel Margin="8,0,8,2" VerticalAlignment="Center" LastChildFill="False" TextElement.FontSize="13">
                 <StackPanel x:Name="WindowList" DockPanel.Dock="Left" Orientation="Horizontal" />
@@ -96,7 +94,10 @@
         <!-- ============ サイドバー + 本文 + ファイラー ============ -->
         <!-- Mattermost と同じく、作業面全体を角の丸い1枚の板にして、紺の枠の中に少し浮かせる。
              Border の角丸は中身を切り抜かないので、中の Grid は大きさが変わるたびに角丸の形で切り抜く -->
-        <Border Margin="4,0,4,0" CornerRadius="8"
+        <!-- ============ 左端の帯と、その下のつまみ（2026-12-07。利用者の考え: エディタも機能の1つ。アプリのウィンドウと同じ部品・同じ場所。中身は MainWindow.SideTabs.cs が入れる） ============ -->
+        <Border x:Name="SideStrip" DockPanel.Dock="Left" Width="48" />
+
+        <Border Margin="0,0,4,0" CornerRadius="8"
                 BorderBrush="{StaticResource FrameBorder}" BorderThickness="1"
                 Background="{StaticResource SidebarBackground}">
         <Grid x:Name="Workspace" SizeChanged="Workspace_SizeChanged">
@@ -174,84 +175,7 @@
 
             <!-- MailComposeHost は 2026-12-04 から独立したウィンドウ（MainWindow.MailHost.cs・MailCompose.cs） -->
 
-            <!-- 本文の左下のつまみ（2026-11-24。利用者の考え。MainWindow.SideTabs.cs）。上からメーラー・カレンダー・ランチャー・COM のエクスプローラのアイコンを縦に4つ並べた、浮いた小さな板（COM のエクスプローラは 2026-11-27、メーラーは 2026-11-29。2026-11-30 に並びを今の順に。利用者の判断）。
-                 Mattermost の左のチームの切り替えに寄せる（角の丸い板・角の丸いアイコンのボタン・載せると地・出しているものは青い地と左の縁の棒）。
-                 本文・カレンダー・ランチャー・図エディタの上に重ねる（ZIndex 5。カレンダーをランチャーの上に出すときの StackHost は 4）。押すたびに開け閉めする。板の外の透けた所は押しても下に届く -->
-            <Border x:Name="SideTabs" Grid.Column="2" Panel.ZIndex="5" HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="8,0,0,12"
-                    Padding="4" CornerRadius="10" Background="{StaticResource SidebarBackground}"
-                    BorderBrush="{StaticResource FrameBorder}" BorderThickness="1">
-                <Border.Effect>
-                    <DropShadowEffect BlurRadius="12" ShadowDepth="2" Direction="270" Opacity="0.35" Color="Black" />
-                </Border.Effect>
-                <StackPanel>
-                    <!-- 一番上: 自前のメーラー（2026-11-29。前は COM のエクスプローラの「メール」のタブ。MainWindow.MailHost.cs。2026-11-30 に4つ目から一番上へ。利用者の判断） -->
-                    <Grid x:Name="MailTab" Width="32" Height="32" Cursor="Hand" Background="Transparent"
-                          MouseLeftButtonDown="MailTab_Click" MouseEnter="SideTab_Hover" MouseLeave="SideTab_Hover">
-                        <Border x:Name="MailTabBack" CornerRadius="8" Background="Transparent" />
-                        <Border x:Name="MailTabBar" Width="3" Height="16" CornerRadius="1.5" HorizontalAlignment="Left" Margin="-5,0,0,0"
-                                Background="{StaticResource AccentBrush}" Visibility="Hidden" />
-                        <TextBlock x:Name="MailTabIcon" Text="&#xE715;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16"
-                                   HorizontalAlignment="Center" VerticalAlignment="Center"
-                                   Foreground="{StaticResource SidebarText}" IsHitTestVisible="False" />
-                        <!-- 受信トレイの未読の数（2026-12-01。iPhone のバッジのように右上に重ねる。0 なら出さない。MainWindow.MailBadge.cs） -->
-                        <Border x:Name="MailTabBadge" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,-4,-4,0"
-                                MinWidth="16" Height="16" CornerRadius="8" Padding="4,0" Background="#E5484D"
-                                Visibility="Collapsed" IsHitTestVisible="False">
-                            <TextBlock x:Name="MailTabBadgeText" FontSize="10" FontWeight="SemiBold" Foreground="White"
-                                       HorizontalAlignment="Center" VerticalAlignment="Center" />
-                        </Border>
-                    </Grid>
-                    <Grid x:Name="CalendarTab" Width="32" Height="32" Margin="0,4,0,0" Cursor="Hand" Background="Transparent"
-                          MouseLeftButtonDown="CalendarTab_Click" MouseEnter="SideTab_Hover" MouseLeave="SideTab_Hover">
-                        <Border x:Name="CalendarTabBack" CornerRadius="8" Background="Transparent" />
-                        <!-- 出しているものの印: 左の縁の短い縦の棒（Mattermost のチームの切り替えと同じ） -->
-                        <Border x:Name="CalendarTabBar" Width="3" Height="16" CornerRadius="1.5" HorizontalAlignment="Left" Margin="-5,0,0,0"
-                                Background="{StaticResource AccentBrush}" Visibility="Hidden" />
-                        <TextBlock x:Name="CalendarTabIcon" Text="&#xE787;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16"
-                                   HorizontalAlignment="Center" VerticalAlignment="Center"
-                                   Foreground="{StaticResource SidebarText}" IsHitTestVisible="False" />
-                    </Grid>
-                    <Grid x:Name="LauncherTab" Width="32" Height="32" Margin="0,4,0,0" Cursor="Hand" Background="Transparent"
-                          MouseLeftButtonDown="LauncherTab_Click" MouseEnter="SideTab_Hover" MouseLeave="SideTab_Hover">
-                        <Border x:Name="LauncherTabBack" CornerRadius="8" Background="Transparent" />
-                        <!-- 出しているものの印: 左の縁の短い縦の棒（Mattermost のチームの切り替えと同じ） -->
-                        <Border x:Name="LauncherTabBar" Width="3" Height="16" CornerRadius="1.5" HorizontalAlignment="Left" Margin="-5,0,0,0"
-                                Background="{StaticResource AccentBrush}" Visibility="Hidden" />
-                        <TextBlock x:Name="LauncherTabIcon" Text="&#xE8A9;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16"
-                                   HorizontalAlignment="Center" VerticalAlignment="Center"
-                                   Foreground="{StaticResource SidebarText}" IsHitTestVisible="False" />
-                    </Grid>
-                    <Grid x:Name="ComTab" Width="32" Height="32" Margin="0,4,0,0" Cursor="Hand" Background="Transparent"
-                          MouseLeftButtonDown="ComTab_Click" MouseEnter="SideTab_Hover" MouseLeave="SideTab_Hover">
-                        <Border x:Name="ComTabBack" CornerRadius="8" Background="Transparent" />
-                        <Border x:Name="ComTabBar" Width="3" Height="16" CornerRadius="1.5" HorizontalAlignment="Left" Margin="-5,0,0,0"
-                                Background="{StaticResource AccentBrush}" Visibility="Hidden" />
-                        <TextBlock x:Name="ComTabIcon" Text="&#xE8F1;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16"
-                                   HorizontalAlignment="Center" VerticalAlignment="Center"
-                                   Foreground="{StaticResource SidebarText}" IsHitTestVisible="False" />
-                    </Grid>
-                    <!-- 一番下: 図エディタ（2026-12-04。利用者の判断: 図エディタもつまみから出す独立したウィンドウに。MainWindow.Drawing.cs） -->
-                    <Grid x:Name="DrawingTab" Width="32" Height="32" Margin="0,4,0,0" Cursor="Hand" Background="Transparent"
-                          MouseLeftButtonDown="DrawingTab_Click" MouseEnter="SideTab_Hover" MouseLeave="SideTab_Hover">
-                        <Border x:Name="DrawingTabBack" CornerRadius="8" Background="Transparent" />
-                        <Border x:Name="DrawingTabBar" Width="3" Height="16" CornerRadius="1.5" HorizontalAlignment="Left" Margin="-5,0,0,0"
-                                Background="{StaticResource AccentBrush}" Visibility="Hidden" />
-                        <TextBlock x:Name="DrawingTabIcon" Text="&#xE70F;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16"
-                                   HorizontalAlignment="Center" VerticalAlignment="Center"
-                                   Foreground="{StaticResource SidebarText}" IsHitTestVisible="False" />
-                    </Grid>
-                    <!-- その下: セッションの切り替え（2026-12-05。AI の会話のタブを 3D のカードで並べる独立したウィンドウ。MainWindow.Sessions.cs） -->
-                    <Grid x:Name="SessionsTab" Width="32" Height="32" Margin="0,4,0,0" Cursor="Hand" Background="Transparent"
-                          MouseLeftButtonDown="SessionsTab_Click" MouseEnter="SideTab_Hover" MouseLeave="SideTab_Hover">
-                        <Border x:Name="SessionsTabBack" CornerRadius="8" Background="Transparent" />
-                        <Border x:Name="SessionsTabBar" Width="3" Height="16" CornerRadius="1.5" HorizontalAlignment="Left" Margin="-5,0,0,0"
-                                Background="{StaticResource AccentBrush}" Visibility="Hidden" />
-                        <TextBlock x:Name="SessionsTabIcon" Text="&#xE8BD;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16"
-                                   HorizontalAlignment="Center" VerticalAlignment="Center"
-                                   Foreground="{StaticResource SidebarText}" IsHitTestVisible="False" />
-                    </Grid>
-                </StackPanel>
-            </Border>
+            <!-- 本文の左下に浮いていたつまみ（SideTabs。2026-11-24〜12-07）は、ウィンドウの左端の帯（SideStrip）に移した（ほかのウィンドウと同じ場所。MainWindow.SideTabs.cs） -->
 
             <!-- COM のエクスプローラ（ComHost）は 2026-12-04 から独立したウィンドウ（MainWindow.Excel.cs） -->
 

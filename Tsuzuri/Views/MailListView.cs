@@ -103,6 +103,8 @@ namespace Tsuzuri.Views
 #pragma warning restore 0067
         /// <summary>開いているフォルダの名前と数の見出し（一覧の中、スター付き・下書きの下に置く）。</summary>
         private readonly DockPanel _titleRow = new DockPanel { Margin = new Thickness(12, 14, 12, 6) };
+        /// <summary>_titleRow を包む帯（受信トレイでスター付き・下書きと並べるときだけ地の色と線を付ける）。</summary>
+        private readonly Border _titleBand = new Border();
         private readonly TextBlock _listTitle = new TextBlock();
         private readonly TextBlock _listCount = new TextBlock();
         private readonly StackPanel _head;
@@ -264,6 +266,7 @@ namespace Tsuzuri.Views
             DockPanel.SetDock(_listCount, Dock.Right);
             _titleRow.Children.Add(_listCount);
             _titleRow.Children.Add(_listTitle);
+            _titleBand.Child = _titleRow;
 
             _mailScroll.Content = _mails;
             _mailScroll.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
@@ -316,15 +319,32 @@ namespace Tsuzuri.Views
         {
         }
 
-        /// <summary>スター付き・下書きの見出し（名前・数。アイコンは付けない。2026-11-30 の利用者の指摘）。</summary>
+        /// <summary>
+        /// スター付き・下書きの見出し（名前・数。アイコンは付けない。2026-11-30 の利用者の指摘）。
+        /// 受信トレイの見出しと同じ帯（2026-12-07。利用者の希望: スター付き・下書き・受信トレイの境目を分かりやすく）。
+        /// </summary>
         private static UIElement PinnedHead(string title, int count, string tip, bool first)
         {
-            var head = new DockPanel { Margin = new Thickness(12, first ? 6 : 10, 12, 3), Background = Brushes.Transparent, ToolTip = tip };
-            var number = new TextBlock { Text = count + " 通", FontSize = 12, Foreground = Brush("TextMuted"), VerticalAlignment = VerticalAlignment.Center };
+            var head = new DockPanel { Margin = SectionPadding, ToolTip = tip };
+            var number = new TextBlock { Text = count + " 通", FontSize = 12, Foreground = Brush("TextMuted"), VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(8, 0, 0, 1) };
             DockPanel.SetDock(number, Dock.Right);
             head.Children.Add(number);
-            head.Children.Add(new TextBlock { Text = title, FontSize = 13, FontWeight = FontWeights.SemiBold, Foreground = Brush("TextPrimary"), VerticalAlignment = VerticalAlignment.Center });
-            return head;
+            head.Children.Add(new TextBlock { Text = title, FontSize = 15, FontWeight = FontWeights.SemiBold, Foreground = Brush("TextPrimary"), VerticalAlignment = VerticalAlignment.Center });
+            var band = new Border { Child = head };
+            SectionBand(band, true, first);
+            return band;
+        }
+
+        /// <summary>段の見出しの帯の中の余白。</summary>
+        private static readonly Thickness SectionPadding = new Thickness(12, 8, 12, 8);
+
+        /// <summary>段の見出しの帯（少し明るい地と上下の線。頭の段のほかは上を空ける）。on でなければ、地も線も付けない。</summary>
+        private static void SectionBand(Border band, bool on, bool first)
+        {
+            band.Background = on ? Brush("ChromeBackground") : Brushes.Transparent;
+            band.BorderBrush = Brush("BorderBrushSoft");
+            band.BorderThickness = on ? new Thickness(0, first ? 0 : 1, 0, 1) : new Thickness(0);
+            band.Margin = on && !first ? new Thickness(0, 20, 0, 0) : new Thickness(0);
         }
 
         /// <summary>
@@ -342,6 +362,19 @@ namespace Tsuzuri.Views
             foreach (var hit in drafts) _mails.Children.Add(MailRow(hit.Account, hit.Folder, hit.Account + " / " + hit.FolderName, hit.Item, false));
             foreach (var state in states.Where(each => each.DraftsProblem != null)) _mails.Children.Add(SmallNote((states.Count > 1 ? state.Account.Name + ": " : string.Empty) + state.DraftsProblem));
             if (drafts.Count == 0 && !states.Any(each => each.DraftsProblem != null)) _mails.Children.Add(SmallNote("下書きはありません"));
+        }
+
+        /// <summary>folderKey（アカウント名 \u0001 フォルダの名前）が受信トレイか。</summary>
+        private static bool IsInbox(List<MailAccountState> states, string folderKey)
+        {
+            if (folderKey == null || folderKey == StarredKey) return false;
+            var cut = folderKey.IndexOf('\u0001');
+            if (cut < 0) return false;
+            var account = folderKey.Substring(0, cut);
+            var name = folderKey.Substring(cut + 1);
+            var state = states.FirstOrDefault(item => item.Account.Name == account);
+            var info = state != null ? state.Folders.FirstOrDefault(item => item.FullName == name) : null;
+            return info != null && info.Role == "inbox";
         }
 
         private static UIElement SmallNote(string text)
@@ -833,11 +866,14 @@ namespace Tsuzuri.Views
             _order.Clear();
             _rows.Clear();
             _allRows.Clear();
-            var titleParent = _titleRow.Parent as Panel;
-            if (titleParent != null) titleParent.Children.Remove(_titleRow);
-            // 探した結果と「スター付き」のフォルダのほかは、頭にスター付きと下書きを並べ、その下に開いているフォルダ（2026-12-04）
-            if (search == null && folderKey != StarredKey) ShowPinned(states);
-            _mails.Children.Add(_titleRow);
+            var titleParent = _titleBand.Parent as Panel;
+            if (titleParent != null) titleParent.Children.Remove(_titleBand);
+            // 受信トレイを開いているときだけ、頭にスター付きと下書きを並べ、その下に受信トレイ（2026-12-04。2026-12-06 から受信トレイだけ。利用者の判断: ほかのフォルダでは要らない）
+            var pinned = search == null && IsInbox(states, folderKey);
+            if (pinned) ShowPinned(states);
+            SectionBand(_titleBand, pinned, false);
+            _titleRow.Margin = pinned ? SectionPadding : new Thickness(12, 14, 12, 6);
+            _mails.Children.Add(_titleBand);
             if (search != null)
             {
                 _listTitle.Text = "「" + search.Text + "」";
@@ -896,7 +932,7 @@ namespace Tsuzuri.Views
 
         /// <summary>
         /// メールの行（2行。2026-12-04 に Gmail のように並べ替えた。利用者の判断）: 1行目に差出人（未読は白の太字）・件名・印（返信済み・添付）・日時・星、
-        /// 2行目に操作のボタン（返信・全員に返信・転送・カレンダーに登録・未読にする／既読にする・移動・削除。下書きは編集する・移動・削除。前は右の読む欄の上にあった）。未読は左の端に青い線。
+        /// 2行目に操作のボタン（未読にする／既読にする・返信・全員に返信・転送・カレンダーに登録・移動・削除。下書きは編集する・移動・削除。前は右の読む欄の上にあった）。未読は左の端に青い線。
         /// place があれば（探した結果・スター付き・下書き）、1行目の日時の左にアカウントとフォルダも出す。counted が false なら ↑↓・Shift の範囲に数えない（頭のスター付き・下書き）。
         /// </summary>
         private UIElement MailRow(string account, string folder, string place, MailItem item, bool counted)
@@ -953,7 +989,7 @@ namespace Tsuzuri.Views
             var fromText = new TextBlock
             {
                 Text = sender.Length > 0 ? sender : "（差出人なし）",
-                FontSize = 13,
+                FontSize = 14,   // 差出人と件名は 14（2026-12-07。利用者の希望: Gmail より読みにくかった）
                 Width = 180,
                 FontWeight = unread ? FontWeights.SemiBold : FontWeights.Normal,
                 TextTrimming = TextTrimming.CharacterEllipsis,
@@ -964,7 +1000,7 @@ namespace Tsuzuri.Views
             // 件名の後ろに、灰色で本文の頭（2026-12-04。利用者の希望: Gmail のように。まだ読んでいなければ件名だけ。MailLink が裏で読んで埋める）
             var subjectText = new TextBlock
             {
-                FontSize = 13,
+                FontSize = 14,
                 Margin = new Thickness(12, 0, 0, 0),
                 TextTrimming = TextTrimming.CharacterEllipsis,
                 VerticalAlignment = VerticalAlignment.Center,
@@ -1099,7 +1135,7 @@ namespace Tsuzuri.Views
 
         /// <summary>
         /// 行の2行目の操作のボタン（2026-12-04。前は右の読む欄の上の段。どれもこの1通だけに効く。押しても行は選ばない）。
-        /// 下書きは編集する・移動・削除、ほかは返信・全員に返信・転送・カレンダーに登録・未読にする（未読なら既読にする）・移動・削除（ごみ箱なら完全に削除）。
+        /// 下書きは編集する・移動・削除、ほかは未読にする（未読なら既読にする）・返信・全員に返信・転送・カレンダーに登録・移動・削除（ごみ箱なら完全に削除）。
         /// </summary>
         private UIElement RowButtons(string account, string folder, MailItem item)
         {
@@ -1117,13 +1153,14 @@ namespace Tsuzuri.Views
             if (draft) add("", "編集する", "edit");
             else
             {
+                // 未読にする・既読にするは一番左（2026-12-07。利用者の判断: 一番使う）
+                if (item.Seen) add("", "未読にする", "unseen");
+                else add("", "既読にする", "seen");
                 add("", "返信", "reply");
                 add("", "全員に返信", "replyAll");
                 add("", "転送", "forward");
                 var calendar = add("", "カレンダーに登録", null);
                 calendar.Click += delegate { PickCalendarDate(calendar, account, folder, item.Uid, item.UidValidity); };
-                if (item.Seen) add("", "未読にする", "unseen");
-                else add("", "既読にする", "seen");
             }
             if (state != null)
             {

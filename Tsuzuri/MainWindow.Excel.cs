@@ -610,7 +610,7 @@ namespace Tsuzuri
                 if (process.ExitCode == ExcelNotRunningExit) return ExcelScriptAnswer(false, "Excel が動いていない。何もしていない");
                 if (process.ExitCode == ExcelRefusedExit)
                     return ExcelScriptAnswer(false, "台本を動かさなかった（台本で使えない書き方: " + text + "）。何もしていない。"
-                                                    + "台本で使える形は、指示の「COM の台本」の段のとおり（決まった Excel のメンバーと決まったコマンド・型だけ。コレクションは変数に入れない。"
+                                                    + "台本で使える形は、Excel の決まりのファイル（基本の指示の「決まりのファイル」）の「COM の台本」の段のとおり（決まった Excel のメンバーと決まったコマンド・型だけ。コレクションは変数に入れない。"
                                                     + "台本の中で作る表はハッシュ表にして $h['名前'] で読む）。返ったわけを見て、使える形で書き直す。使える形で書けない操作なら、利用者に伝える");
                 if (process.ExitCode != 0)
                     return ExcelScriptAnswer(false, "台本がエラーで止まった（終わりの番号 " + process.ExitCode + "）。止まるまでの操作は Excel に残っているので、読んで確かめる。出力:\n" + text);
@@ -682,7 +682,7 @@ namespace Tsuzuri
         // ---------------------------------------------------------------
         // COM のエクスプローラ（2026-11-27。利用者の判断。Excel と Outlook の一覧。前はランチャーのファイラーの下の段）
         // 2026-12-04 から独立したウィンドウ（Views/AppWindow。アプリに1つ。利用者の判断: つまみで出すものは独立したウィンドウで開き、エディタの画面とは結びつけない）。
-        // 本文の左下のつまみ（一番下）・Alt+X で出す（出していれば前に出す。閉じるのはウィンドウの ×。隠すだけ）。一覧と選んだもの（シート・Outlook のフォルダとメール）はアプリに1つ。
+        // ウィンドウの左端の帯の下のつまみ（上から5つ目）・Alt+X で出す（つまみは出す・前に出す。閉じるのはウィンドウの ×・つまみの右クリック・Alt+X。隠すだけ）。一覧と選んだもの（シート・Outlook のフォルダとメール）はアプリに1つ。
         // 前は本文の場所いっぱいに重ね、カレンダー・メーラーとはどれか1つだけだった。
         // ---------------------------------------------------------------
 
@@ -717,13 +717,6 @@ namespace Tsuzuri
             else Status(message);
         }
 
-        private void ComTab_Click(object sender, System.Windows.Input.MouseButtonEventArgs e)
-        {
-            e.Handled = true;
-            if (e.ClickCount > 1) return;   // つい2度押しても、2回出さない
-            ToggleComExplorer();
-        }
-
         /// <summary>Excel と Outlook の一覧とタブを作って、COM のエクスプローラのウィンドウに入れる（初めて出すとき）。</summary>
         private void EnsureOfficeTabs()
         {
@@ -745,7 +738,7 @@ namespace Tsuzuri
 
         private static ExcelListView _excelList;
 
-        /// <summary>自前のメーラー（2026-11-28。SPEC 23章。2026-11-29 から本文の左下のつまみ（2026-11-30 から一番上）。MainWindow.MailHost.cs）。初めて出したときに作る。</summary>
+        /// <summary>自前のメーラー（2026-11-28。SPEC 23章。2026-11-29 からつまみ（2026-12-07 から上から2つ目）。MainWindow.MailHost.cs）。初めて出したときに作る。</summary>
         private static Tsuzuri.Mail.MailLink Mail;   // アプリに1つ（2026-12-04 から独立したウィンドウ）
 
         /// <summary>Excel・Outlook の一覧を切り替えるタブ（2026-11-26。2026-11-28〜29 は3つ目に「メール」があった）。</summary>
@@ -991,12 +984,6 @@ namespace Tsuzuri
         private void OpenExcelNotes()
         {
             Status(ExcelNotes.Open());
-        }
-
-        /// <summary>AI に渡す指示の最後に足す段（ファイルが無い・空なら空の文字）。</summary>
-        private static string ExcelNotesSection()
-        {
-            return ExcelNotes.Section();
         }
     }
 }

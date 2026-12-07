@@ -13,7 +13,7 @@ using System.Windows.Threading;
 
 namespace Tsuzuri.Views
 {
-    /// <summary>セッションの切り替えに並べる会話1つ（AI の欄の会話のタブ1つ）。</summary>
+    /// <summary>セッションの切り替えに並べる会話1つ（このウィンドウの会話。2026-12-07 から AI の欄の会話は並べない）。</summary>
     public sealed class SessionCardInfo
     {
         /// <summary>タブを見分ける番号（AiTab.Id）。</summary>
@@ -22,39 +22,52 @@ namespace Tsuzuri.Views
         public string Title;
         /// <summary>作業しているフォルダ（無ければ空）。</summary>
         public string Folder;
-        /// <summary>どの画面のタブか（「画面 2」など。画面が1つなら空）。</summary>
+        /// <summary>添える一言（今は使わない。空）。</summary>
         public string Where;
     }
 
     /// <summary>
     /// セッションの切り替え（2026-12-05。利用者の希望: 昔の Windows の 3D の Alt+Tab のように、Claude のセッションを素早く見回して、そのまま会話を続けられる画面）。
-    /// AI の欄の会話のタブを、3D のカード（中は端末の今の文字）で横に並べ、正面のカードの会話へ、下の欄から切り替えずに送れる。
-    /// ホイール・←→ でくるくる回す（端から反対の端へ回る）。カードを押すと、それを正面に出して「確定」し、確定している間のホイールは、そのカードの中身
-    /// （端末の文字）を AI の欄の端末と同じにスクロールする（2026-12-05。利用者の希望）。Esc・何もない所を押す・←→ で確定をやめ、また回せる。
-    /// Enter で送る（空なら、その会話のタブを開く）。確定していないときの Esc で閉じる。
-    /// 中身は端末の画像ではなく文字（terminal.html の tsuzuriScreen）を読んで描く（隠れているタブも今の中身が出る。画像より軽い）。見えている間だけ1秒ごとに読む。
+    /// このウィンドウの会話（エディタに結びつけない、つまみで出すアプリを扱うための会話。2026-12-07）を、3D のカード（中は端末の今の文字）で横に並べる。ホイール・←→ でくるくる回す（端から反対の端へ回る）。
+    /// 2026-12-07 から、会話はこのウィンドウのもので、エディタの AI の欄の会話は並べない（利用者の判断: 同じ会話を2か所に出さない。前は AI の欄の端末を借りていた）。
+    /// 端末（TerminalView）はこのウィンドウが持ち、カードを押して「確定」すると、その会話の本物の端末をカードに重ねて出す（AI の欄の端末と同じに、選択肢を選ぶ・画像を貼るなど）。
+    /// 端末は、初めて出したときに claude を起動する（大きさが決まらないと起動しないため。戻した会話は、カードを押すと続きから起動する）。
+    /// 端末にキーボードがある間のキー（Esc・←→ も）は端末のもの。確定していないときの Esc で閉じる。
+    /// 中身は端末の画像ではなく文字（terminal.html の tsuzuriScreen）を読んで描く（画像より軽い）。見えている間だけ1秒ごとに読む。
     /// </summary>
     public sealed class SessionSwitcherView : Grid
     {
-        /// <summary>並べる会話（全部の画面の AI の欄のタブ）。</summary>
+        /// <summary>並べる会話（このウィンドウの会話。全部の画面の分）。</summary>
         public Func<List<SessionCardInfo>> List;
         /// <summary>会話の端末の今の文字（終わりの何行か）。読めなければ null。</summary>
         /// <summary>会話の端末の今の文字。2つ目は終わりの何行か（0 なら、さかのぼれる全部）。</summary>
         public Func<string, int, Task<string[]>> ReadScreen;
-        /// <summary>会話に送る（打って Enter と同じ）。送れたら true。</summary>
-        public Func<string, string, bool> Send;
-        /// <summary>その会話のタブを、エディタの AI の欄で開く。</summary>
-        public Action<string> OpenTab;
-        /// <summary>閉じてほしい（Esc・タブを開いたあと）。</summary>
+        /// <summary>その会話を閉じる（claude も終わる）。</summary>
+        public Action<string> CloseSession;
+        /// <summary>閉じてほしい（Esc）。</summary>
         public Action CloseRequested;
         /// <summary>下の知らせの行へ。</summary>
         public Action<string> Status;
-        /// <summary>新しい会話を作れるエディタの画面（キーと、出す名前）。2つ以上なら、どこに作るかを選ぶ欄を出す（2026-12-05）。</summary>
-        public Func<List<KeyValuePair<string, string>>> Screens;
-        /// <summary>初めに選んでおく画面（最後に使ったエディタの画面）のキー。</summary>
-        public Func<string> DefaultScreen;
-        /// <summary>その画面の AI の欄に新しい会話のタブを作る。作ったタブの番号（作らなかったら null）。</summary>
-        public Func<string, string> NewSession;
+        /// <summary>このウィンドウに新しい会話を作る。作った会話の番号（作らなかったら null）。</summary>
+        public Func<string> NewSession;
+
+        /// <summary>出している端末が替わった（出した会話の番号。しまったら null）。下の段（渡した状態など）を出し直すため。</summary>
+        public event Action<string> LiveChanged;
+
+        /// <summary>端末の下に置く段（渡した状態・Claude が読むファイル・プロジェクトフォルダ・画面。MainWindow.SessionBar.cs が作る）。</summary>
+        public UIElement Footer
+        {
+            set
+            {
+                if (_footer != null) _liveDock.Children.Remove(_footer);
+                _footer = value;
+                if (value == null) return;
+                DockPanel.SetDock(value, Dock.Bottom);
+                _liveDock.Children.Insert(1, value);   // 上の段の次、端末の前（DockPanel は最後のものが残りを取る）
+            }
+        }
+        private UIElement _footer;
+        private readonly DockPanel _liveDock = new DockPanel();
 
         /// <summary>カードの文字の大きさと行の高さ（AI の欄の端末と同じ。terminal.html の fontSize 15・lineHeight 1.15）。ウィンドウの大きさでは変えない（2026-12-05。利用者の希望）。</summary>
         private const double ScreenFontSize = 15;
@@ -94,20 +107,30 @@ namespace Tsuzuri.Views
         private readonly List<Card> _cards = new List<Card>();
         private readonly TextBlock _heading = new TextBlock { FontSize = 14, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis };
         private readonly TextBlock _sub = new TextBlock { FontSize = 12, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 2, 0, 0) };
-        private readonly TextBox _input = new TextBox
+        /// <summary>確定したカードに重ねる、本物の端末の枠。</summary>
+        private readonly Border _live = new Border
         {
-            AcceptsReturn = true,
-            TextWrapping = TextWrapping.Wrap,
-            MinHeight = 34,
-            MaxHeight = 120,
-            FontSize = 13,
-            Padding = new Thickness(8, 6, 8, 6),
-            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-            VerticalContentAlignment = VerticalAlignment.Center,
+            Visibility = Visibility.Collapsed,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+            CornerRadius = new CornerRadius(10),
+            BorderThickness = new Thickness(1),
+            Padding = new Thickness(8, 6, 8, 8),
         };
+        /// <summary>このウィンドウの会話の端末（重ねて置き、確定した会話のものだけを見せる）。</summary>
+        private readonly Grid _terminals = new Grid();
+        private readonly Dictionary<string, TerminalView> _owned = new Dictionary<string, TerminalView>();
+        private readonly TextBlock _liveTitle = new TextBlock { FontSize = 14, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis };
+
+        /// <summary>端末にキーボードを渡す前に、いったん移す見えない欄（AI の欄と同じ。日本語の変換の位置がずれないように）。</summary>
+        private readonly TextBox _liveSink = new TextBox { Width = 1, Height = 1, Opacity = 0, IsTabStop = false, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top };
+
+        /// <summary>出している端末と、その会話（出していなければ null）。</summary>
+        private TerminalView _liveView;
+        private string _liveId;
         private readonly TextBlock _empty = new TextBlock
         {
-            Text = "AI の会話のタブがありません。エディタの AI の欄の「＋」で会話を始めると、ここに並びます。",
+            Text = "このウィンドウの会話はまだありません。下の「＋ 新しい会話」で始めると、ここに並びます。ここの会話は、つまみで出すアプリ（メール・カレンダーなど）を扱うためのもので、エディタの文書は渡しません（文書はエディタの AI の欄の会話で）。",
             FontSize = 14,
             TextWrapping = TextWrapping.Wrap,
             Margin = new Thickness(32),
@@ -186,6 +209,7 @@ namespace Tsuzuri.Views
             {
                 FitCamera();
                 Layout(false);
+                SizeLive();
             };
             _viewport.Children.Add(_light);
             var stage = new Grid { Background = Brushes.Transparent };
@@ -206,75 +230,60 @@ namespace Tsuzuri.Views
             stage.Children.Add(_empty);
             Children.Add(stage);
 
-            // 下: 正面の会話の名前と、送る欄
-            _heading.Foreground = Brush("TextPrimary");
-            _sub.Foreground = Brush("TextMuted");
-            _input.Background = Brush("SidebarBackground");
-            _input.Foreground = Brush("TextPrimary");
-            _input.CaretBrush = Brush("TextPrimary");
-            _input.BorderBrush = Brush("BorderBrushSoft");
-            var send = new Button { Content = "送る", Padding = new Thickness(14, 4, 14, 4), Margin = new Thickness(8, 0, 0, 0), Focusable = false, ToolTip = "正面の会話に送る（Enter。改行は Shift+Enter）" };
-            var open = new Button { Content = "タブを開く", Padding = new Thickness(14, 4, 14, 4), Margin = new Thickness(4, 0, 0, 0), Focusable = false, ToolTip = "正面の会話のタブを、エディタの AI の欄で開く（欄が空のときの Enter）" };
+            // 確定したカードに重ねる、その会話の本物の端末（2026-12-07。利用者の希望: 確定したら AI の欄の端末と同じに使いたい。選択肢を選ぶ・画像を貼るなど）
+            _liveTitle.Foreground = Brush("TextPrimary");
+            var back = new Button { Content = "カードに戻す", Padding = new Thickness(12, 2, 12, 2), Focusable = false, ToolTip = "端末をしまって、またカードを回せるようにする（会話は動いたまま。何もない所を押しても同じ）" };
+            var openHere = new Button { Content = "この会話を閉じる", Padding = new Thickness(12, 2, 12, 2), Margin = new Thickness(4, 0, 0, 0), Focusable = false, ToolTip = "この会話を閉じる（中の PowerShell と Claude Code も終わる。AI の欄のタブの × と同じ）" };
             var style = Application.Current != null ? Application.Current.TryFindResource("ToolButton") as Style : null;
             if (style != null)
             {
-                send.Style = style;
-                open.Style = style;
+                back.Style = style;
+                openHere.Style = style;
             }
-            send.Foreground = Brush("AccentText");
-            open.Foreground = Brush("SidebarText");
-            send.Click += delegate { SendNow(); };
-            open.Click += delegate { OpenNow(); };
-            var names = new StackPanel();
+            back.Foreground = Brush("SidebarText");
+            openHere.Foreground = Brush("SidebarText");
+            back.Click += delegate { Confirm(false); };
+            openHere.Click += delegate { CloseNow(); };
+            var liveHead = new DockPanel { Margin = new Thickness(4, 0, 0, 6) };
+            var liveButtons = new StackPanel { Orientation = Orientation.Horizontal };
+            liveButtons.Children.Add(back);
+            liveButtons.Children.Add(openHere);
+            DockPanel.SetDock(liveButtons, Dock.Right);
+            liveHead.Children.Add(liveButtons);
+            _liveTitle.VerticalAlignment = VerticalAlignment.Center;
+            liveHead.Children.Add(_liveTitle);
+            DockPanel.SetDock(liveHead, Dock.Top);
+            var liveBody = new Grid();
+            liveBody.Children.Add(_liveSink);
+            liveBody.Children.Add(_terminals);
+            _liveDock.Children.Add(liveHead);
+            _liveDock.Children.Add(liveBody);
+            _live.Child = _liveDock;
+            _live.Background = new SolidColorBrush(Color.FromRgb(0x10, 0x18, 0x27));
+            _live.BorderBrush = Brush("BorderBrushSoft");
+            _live.MouseLeftButtonDown += (sender, e) => e.Handled = true;   // 端末の枠を押しても、確定をやめない
+            stage.Children.Add(_live);
+
+            // 下: 正面の会話の名前と、「＋ 新しい会話」（送る欄は 2026-12-07 にやめた。確定すれば本物の端末で打てる。「タブを開く」も同じ日にやめた）
+            _heading.Foreground = Brush("TextPrimary");
+            _sub.Foreground = Brush("TextMuted");
+            var names = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
             names.Children.Add(_heading);
             names.Children.Add(_sub);
-            // 右に「＋ 新しい会話」と、どの画面に作るか（画面が2つ以上のときだけ）。2026-12-05。利用者の判断: 最後に使ったエディタの画面の AI の欄のタブにする
-            var add = new Button { Content = "＋ 新しい会話", Padding = new Thickness(12, 4, 12, 4), Focusable = false, VerticalAlignment = VerticalAlignment.Center, ToolTip = "選んだエディタの画面の AI の欄に、新しい会話のタブを作る（AI の欄を閉じていれば開く）" };
+            // 右に「＋ 新しい会話」（2026-12-07 から、エディタの画面を選ぶ欄は無い。会話はエディタに結びつけない）
+            var add = new Button { Content = "＋ 新しい会話", Padding = new Thickness(12, 4, 12, 4), Margin = new Thickness(8, 0, 0, 0), Focusable = false, VerticalAlignment = VerticalAlignment.Center, ToolTip = "このウィンドウに新しい会話を作る（つまみで出すアプリを扱うための会話。エディタの文書は渡さない。文書を扱うのはエディタの AI の欄の会話）" };
             if (style != null) add.Style = style;
             add.Foreground = Brush("AccentText");
             add.Click += delegate { CreateNow(); };
-            _screen.VerticalAlignment = VerticalAlignment.Center;
-            _screen.Margin = new Thickness(12, 0, 0, 0);
-            _screen.MinWidth = 180;
-            _screen.MaxWidth = 320;
-            _screen.Focusable = false;
-            _screen.ToolTip = "新しい会話を作るエディタの画面";
-            var dark = Application.Current != null ? Application.Current.TryFindResource("DarkComboBox") as Style : null;   // ほかの選ぶ欄と同じ暗い配色
-            if (dark != null) _screen.Style = dark;
-            _screen.DropDownOpened += delegate { FillScreens(false); };
-            // 上の段と下の段の右の端をそろえる（2026-12-05。利用者の指摘: 右側のずれが気持ち悪い）。列は 送る欄・「送る」・「タブを開く」の3つで、
-            // 画面を選ぶ欄は送る欄と同じ列の右に（右の端が送る欄とそろう）、「＋ 新しい会話」は「送る」「タブを開く」の2列の右に（右の端が「タブを開く」とそろう）
-            var grid = new Grid();
-            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            grid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(8) });
-            grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             var top = new DockPanel();
-            DockPanel.SetDock(_screen, Dock.Right);
-            top.Children.Add(_screen);
+            DockPanel.SetDock(add, Dock.Right);
+            top.Children.Add(add);
             top.Children.Add(names);
-            grid.Children.Add(top);
-            add.HorizontalAlignment = HorizontalAlignment.Right;
-            Grid.SetColumn(add, 1);
-            Grid.SetColumnSpan(add, 2);
-            grid.Children.Add(add);
-            Grid.SetRow(_input, 2);
-            Grid.SetRow(send, 2);
-            Grid.SetColumn(send, 1);
-            Grid.SetRow(open, 2);
-            Grid.SetColumn(open, 2);
-            send.VerticalAlignment = VerticalAlignment.Center;
-            open.VerticalAlignment = VerticalAlignment.Center;
-            grid.Children.Add(_input);
-            grid.Children.Add(send);
-            grid.Children.Add(open);
             var bottom = new StackPanel { Margin = new Thickness(24, 6, 24, 16) };
-            bottom.Children.Add(grid);
+            bottom.Children.Add(top);
             bottom.Children.Add(new TextBlock
             {
-                Text = "ホイール・←→ で回す　カードを押すと確定（ホイールで中身をスクロール。Esc・何もない所で戻る）　Enter で送る（空なら、その会話のタブを開く）　Shift+Enter で改行",
+                Text = "ホイール・←→ で回す　カードを押すと、その会話の端末をここでそのまま使える（AI の欄の端末と同じ。選択肢・画像の貼り付けも）　「カードに戻す」・何もない所で戻る",
                 FontSize = 11,
                 Foreground = Brush("TextMuted"),
                 Margin = new Thickness(0, 6, 0, 0),
@@ -291,12 +300,16 @@ namespace Tsuzuri.Views
                 HookWheel(IsVisible);
                 if (IsVisible)
                 {
-                    FillScreens(true);
                     Reload();
                     _timer.Start();
-                    Dispatcher.BeginInvoke(new Action(() => _input.Focus()), DispatcherPriority.Input);
+                    Dispatcher.BeginInvoke(new Action(() => Focus()), DispatcherPriority.Input);
                 }
-                else _timer.Stop();
+                else
+                {
+                    _timer.Stop();
+                    if (_confirmed) Confirm(false);   // 隠したら、端末をしまう（会話は動いたまま）
+                    else HideLive();
+                }
             };
         }
 
@@ -323,7 +336,7 @@ namespace Tsuzuri.Views
         {
             const int WM_MOUSEWHEEL = 0x020A, WM_MOUSEHWHEEL = 0x020E;
             if (msg != WM_MOUSEWHEEL && msg != WM_MOUSEHWHEEL) return IntPtr.Zero;
-            if (_input.IsMouseOver || _screen.IsMouseOver || _screen.IsDropDownOpen) return IntPtr.Zero;
+            if (_liveView != null) return IntPtr.Zero;   // 端末を出している間のホイールは端末のもの
             var delta = (short)((wParam.ToInt64() >> 16) & 0xFFFF);
             handled = true;
             OnWheel(msg == WM_MOUSEHWHEEL ? -delta : delta);   // 横は右へ動かすと次（縦の下へと同じ）
@@ -359,6 +372,12 @@ namespace Tsuzuri.Views
                 else card = MakeCard(info);
                 _cards.Add(card);
                 _viewport.Children.Add(card.Visual);
+            }
+            if (_liveId != null && !list.Any(item => item.Id == _liveId))
+            {
+                // 出していた会話が閉じた（端末はもう外してある）
+                HideLive();
+                _confirmed = false;
             }
             var at = _selectedId != null ? _cards.FindIndex(card => card.Info.Id == _selectedId) : -1;
             _selected = at >= 0 ? at : Math.Min(_selected, Math.Max(0, _cards.Count - 1));
@@ -409,15 +428,9 @@ namespace Tsuzuri.Views
                 e.Handled = true;
                 var index = _cards.IndexOf(card);
                 if (index < 0) return;
-                if (index == _selected && e.ClickCount >= 2)
-                {
-                    OpenNow();
-                    return;
-                }
                 // 押したカードを正面に出して確定する（確定している間のホイールは、中身のスクロール）
                 Select(index);
                 Confirm(true);
-                _input.Focus();
             };
 
             var mesh = new MeshGeometry3D
@@ -514,16 +527,111 @@ namespace Tsuzuri.Views
         private void Confirm(bool on)
         {
             var card = Current;
-            if (_confirmed == on && !on) return;
+            if (_confirmed == on && !on)
+            {
+                HideLive();
+                return;
+            }
             _confirmed = on && card != null;
             if (card != null && !_confirmed)
             {
                 card.Scroll = 0;
                 Render(card);
             }
+            if (_confirmed) ShowLive(card);
+            else HideLive();
             Layout(true);
             ShowHeading();
-            if (card != null) Read(card);
+            if (card != null && _liveView == null) Read(card);
+        }
+
+        /// <summary>
+        /// このウィンドウの会話の端末を受け取る（会話を作った・戻したとき）。見せずに置いておき、確定したときに見せる。
+        /// 置くのは見えていない枠の中で、ウィンドウを初めて出したときに端末の部品ができ、初めて見せたときに claude を起動する。
+        /// </summary>
+        public void Adopt(string id, TerminalView view)
+        {
+            if (view == null || id == null) return;
+            view.Visibility = Visibility.Collapsed;
+            _owned[id] = view;
+            if (!_terminals.Children.Contains(view)) _terminals.Children.Add(view);
+        }
+
+        /// <summary>会話を閉じる（その会話の端末を外す。片付けは持ち主の画面がする）。</summary>
+        public void Remove(TerminalView view)
+        {
+            if (view == null) return;
+            if (ReferenceEquals(view, _liveView))
+            {
+                HideLive();
+                _confirmed = false;
+                Layout(true);
+                ShowHeading();
+            }
+            foreach (var pair in _owned.Where(pair => ReferenceEquals(pair.Value, view)).ToList()) _owned.Remove(pair.Key);
+            _terminals.Children.Remove(view);
+        }
+
+        /// <summary>確定したカードの会話の端末を、カードに重ねて出す（無ければ、今までどおりカードの文字をスクロールする）。</summary>
+        private void ShowLive(Card card)
+        {
+            if (_liveView != null && _liveId == card.Info.Id) return;
+            HideLive();
+            TerminalView view;
+            if (!_owned.TryGetValue(card.Info.Id, out view) || view == null)
+            {
+                if (Status != null) Status("この会話の端末を出せませんでした（カードの文字をスクロールして見られます）");
+                return;
+            }
+            _liveView = view;
+            _liveId = card.Info.Id;
+            view.Visibility = Visibility.Visible;
+            _liveTitle.Text = card.Info.Title;
+            view.FocusRequested += FocusLive;
+            SizeLive();
+            _live.Visibility = Visibility.Visible;
+            FocusLive();
+            var changed = LiveChanged;
+            if (changed != null) changed(_liveId);
+        }
+
+        /// <summary>出している端末をしまう（会話は動いたまま）。</summary>
+        private void HideLive()
+        {
+            _live.Visibility = Visibility.Collapsed;
+            var view = _liveView;
+            if (view == null) return;
+            view.FocusRequested -= FocusLive;
+            view.Visibility = Visibility.Collapsed;
+            _liveView = null;
+            _liveId = null;
+            var changed = LiveChanged;
+            if (changed != null) changed(null);
+        }
+
+        /// <summary>出している端末にキーボードを戻す（下の段のボタンを押したあと）。</summary>
+        public void FocusLiveTerminal()
+        {
+            FocusLive();
+        }
+
+        /// <summary>端末の枠の大きさ（確定したカードと同じ）。</summary>
+        private void SizeLive()
+        {
+            _live.Width = _confirmedWidth;
+            _live.Height = _confirmedHeight;
+        }
+
+        /// <summary>出している端末にキーボードを渡す（いったん見えない欄を経る。AI の欄と同じ）。</summary>
+        private void FocusLive()
+        {
+            if (_liveView == null) return;
+            Keyboard.Focus(_liveSink);
+            var view = _liveView;
+            Dispatcher.BeginInvoke(new Action(delegate
+            {
+                if (ReferenceEquals(view, _liveView)) view.FocusTerminal();
+            }), DispatcherPriority.Background);
         }
 
         private static void Animate(Animatable target, DependencyProperty property, double to, bool animate)
@@ -549,6 +657,7 @@ namespace Tsuzuri.Views
             if (index == _selected || index < 0 || index >= _cards.Count) return;
             var old = Current;
             if (_confirmed) _confirmed = false;
+            HideLive();
             if (old != null && old.Scroll != 0)
             {
                 old.Scroll = 0;
@@ -576,7 +685,7 @@ namespace Tsuzuri.Views
                 return;
             }
             _selectedId = card.Info.Id;
-            _heading.Text = card.Info.Title + (string.IsNullOrEmpty(card.StateText) ? string.Empty : "　— " + card.StateText) + (_confirmed ? "　（確定。ホイールで中身をスクロール）" : string.Empty);
+            _heading.Text = card.Info.Title + (string.IsNullOrEmpty(card.StateText) ? string.Empty : "　— " + card.StateText) + (_confirmed ? (_liveView != null ? "　（確定。この会話の端末をそのまま使えます）" : "　（確定。ホイールで中身をスクロール）") : string.Empty);
             _sub.Text = string.Join("　", new[] { card.Info.Where, card.Info.Folder }.Where(part => !string.IsNullOrEmpty(part)));
         }
 
@@ -595,7 +704,7 @@ namespace Tsuzuri.Views
             string[] lines = null;
             try
             {
-                var task = ReadScreen(card.Info.Id, ReferenceEquals(card, Current) && _confirmed ? 0 : 60);
+                var task = ReadScreen(card.Info.Id, ReferenceEquals(card, Current) && _confirmed && _liveView == null ? 0 : 60);
                 if (task != null) lines = await task;
             }
             catch (Exception)
@@ -609,7 +718,7 @@ namespace Tsuzuri.Views
             if (!_cards.Contains(card)) return;
             if (lines == null)
             {
-                if (card.Text == null) card.Screen.Text = "（まだ読めません。エディタの AI の欄でこのタブを一度出すと読めます）";
+                if (card.Text == null) card.Screen.Text = "（まだ起動していません。カードを押すと起動します）";
                 return;
             }
             // さかのぼって見ている間に新しい出力が来たら、見ている所を動かさない（足された行の分だけさかのぼる量を増やす）
@@ -658,8 +767,8 @@ namespace Tsuzuri.Views
 
         private void OnKey(object sender, KeyEventArgs e)
         {
-            var empty = _input.Text.Length == 0;
-            var ctrl = (Keyboard.Modifiers & ModifierKeys.Control) != 0;
+            // 端末にキーボードがある間のキー（Esc・←→・Enter も）は端末のもの（Claude Code の取り消し・選択肢を選ぶなど）
+            if (_liveView != null && (_liveView.IsKeyboardFocusWithin || ReferenceEquals(Keyboard.FocusedElement, _liveSink))) return;
             switch (e.Key)
             {
                 case Key.Escape:
@@ -669,84 +778,33 @@ namespace Tsuzuri.Views
                     break;
                 case Key.Left:
                 case Key.Right:
-                    if (!empty && !ctrl) return;   // 書いている間は、欄の中でカーソルを動かす（Ctrl+←→ なら回す）
                     e.Handled = true;
                     Move(e.Key == Key.Left ? -1 : 1);
                     break;
-                case Key.Enter:
-                    if ((Keyboard.Modifiers & ModifierKeys.Shift) != 0) return;   // 改行
-                    e.Handled = true;
-                    if (empty) OpenNow();
-                    else SendNow();
-                    break;
             }
-        }
-
-        private void SendNow()
-        {
-            var card = Current;
-            var text = _input.Text.TrimEnd();
-            if (card == null || text.Length == 0 || Send == null) return;
-            if (!Send(card.Info.Id, text))
-            {
-                if (Status != null) Status(card.Info.Title + " に送れませんでした（会話が動いていない）");
-                return;
-            }
-            _input.Clear();
-            if (Status != null) Status(card.Info.Title + " に送りました");
-            var later = new DispatcherTimer(DispatcherPriority.Background, Dispatcher) { Interval = TimeSpan.FromMilliseconds(600) };
-            later.Tick += delegate
-            {
-                later.Stop();
-                Read(card);
-            };
-            later.Start();
-        }
-
-        private readonly ComboBox _screen = new ComboBox();
-
-        /// <summary>どの画面に作るかの欄を作り直す。reset なら最後に使った画面を選ぶ（出したとき）。そうでなければ今の選びを残す（開いたとき）。</summary>
-        private void FillScreens(bool reset)
-        {
-            var screens = Screens != null ? Screens() ?? new List<KeyValuePair<string, string>>() : new List<KeyValuePair<string, string>>();
-            var keep = reset ? (DefaultScreen != null ? DefaultScreen() : null) : (_screen.SelectedItem as ComboBoxItem)?.Tag as string ?? (DefaultScreen != null ? DefaultScreen() : null);
-            _screen.Items.Clear();
-            foreach (var screen in screens)
-            {
-                var item = new ComboBoxItem { Content = screen.Value, Tag = screen.Key };
-                _screen.Items.Add(item);
-                if (screen.Key == keep) _screen.SelectedItem = item;
-            }
-            if (_screen.SelectedItem == null && _screen.Items.Count > 0) _screen.SelectedIndex = 0;
-            _screen.Visibility = screens.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
         }
 
         private void CreateNow()
         {
             if (NewSession == null) return;
-            FillScreens(false);   // 閉じた画面を選んだままにしない
-            var key = (_screen.SelectedItem as ComboBoxItem)?.Tag as string ?? (DefaultScreen != null ? DefaultScreen() : null);
-            if (key == null)
-            {
-                if (Status != null) Status("新しい会話を作るエディタの画面がありません");
-                return;
-            }
-            var id = NewSession(key);
+            var id = NewSession();
             if (id == null) return;
             _selectedId = id;
             _confirmed = false;
             Reload();
             var at = _cards.FindIndex(card => card.Info.Id == id);
             if (at >= 0 && at != _selected) Select(at);
+            Confirm(true);   // すぐ端末を出す（出すと claude が起動する）
             if (Status != null) Status("新しい会話を作りました（claude を起動しています）");
-            _input.Focus();
         }
 
-        private void OpenNow()
+        /// <summary>出している会話を閉じる（「この会話を閉じる」）。</summary>
+        private void CloseNow()
         {
             var card = Current;
-            if (card == null || OpenTab == null) return;
-            OpenTab(card.Info.Id);
+            if (card == null || CloseSession == null) return;
+            CloseSession(card.Info.Id);
+            Reload();
         }
 
         private static Brush Brush(string key)

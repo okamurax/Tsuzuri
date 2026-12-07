@@ -62,6 +62,31 @@ namespace DrawingEditor
         /// <summary>閉じた（保存した・保存せずに閉じた）。本体はこのあと図エディタを外す。保存したかは WasSaved。</summary>
         public event EventHandler Finished;
 
+        /// <summary>
+        /// 「カーソル位置に挿入」（2026-12-07。新しい図だけ）。本体が図を文書の添付フォルダに書き、カーソルの位置にリンクを入れられたら true（この図を閉じる）。
+        /// 入れられなければ false（本体が知らせる。図は開いたまま）。
+        /// </summary>
+        public Func<DrawingResult, bool> Inserting;
+
+        private Button _save;
+        private Button _insert;
+        private bool _unplaced;
+
+        /// <summary>
+        /// まだ文書に入れていない新しい図か（2026-12-07。利用者の判断: 図は図エディタで作り、「カーソル位置に挿入」で文書に入れる）。
+        /// true なら「保存」の代わりに「カーソル位置に挿入」を出し、閉じるときは「捨てるか」を尋ねる。
+        /// </summary>
+        public bool Unplaced
+        {
+            get { return _unplaced; }
+            set
+            {
+                _unplaced = value;
+                _save.Visibility = value ? Visibility.Collapsed : Visibility.Visible;
+                _insert.Visibility = value ? Visibility.Visible : Visibility.Collapsed;
+            }
+        }
+
         /// <summary>保存して閉じたか。</summary>
         public bool WasSaved { get; private set; }
 
@@ -204,7 +229,7 @@ namespace DrawingEditor
         }
 
         /// <summary>
-        /// 閉じる（「終了」と同じ。本体の画面を閉じるときにも呼ぶ）。変えていれば保存するかを尋ねる。
+        /// 閉じる（「閉じる」のボタンと同じ。本体の画面を閉じるときにも呼ぶ）。変えていれば保存するかを尋ねる。
         /// 閉じたら true（Finished が来る）。「キャンセル」・保存できなかったときは false で、開いたまま。
         /// </summary>
         public bool TryClose()
@@ -219,7 +244,18 @@ namespace DrawingEditor
                 return true;
             }
 
+            if (_unplaced)   // まだ文書に入れていない新しい図（保存する先が無いので、捨てるかだけを尋ねる。2026-12-07）
+            {
+                if (Ask("この図は、まだ文書に入れていません。捨てて閉じますか？" + Environment.NewLine + "（文書に入れるには「カーソル位置に挿入」）",
+                        MessageBoxButton.OKCancel, MessageBoxImage.Question, MessageBoxResult.Cancel) != MessageBoxResult.OK)
+                    return _finished;
+                if (_finished) return true;   // 尋ねている間に本体が閉じた（Abandon）
+                Finish(false);
+                return true;
+            }
+
             var answer = Ask("変更を保存しますか？", MessageBoxButton.YesNoCancel, MessageBoxImage.Question, MessageBoxResult.Cancel);
+            if (_finished) return true;   // 尋ねている間に本体が閉じた（メールを書く画面を閉じたなど。2026-12-07 の安定性のレビュー）
             if (answer == MessageBoxResult.Cancel) return false;
             if (answer == MessageBoxResult.No)
             {
@@ -230,6 +266,12 @@ namespace DrawingEditor
             return SaveAndFinish();
         }
 
+        /// <summary>尋ねずに閉じる（保存しない。本体が、図の置き場を片付けるときに使う。2026-12-07）。</summary>
+        public void Abandon()
+        {
+            if (!_finished) Finish(false);
+        }
+
         private void Finish(bool saved)
         {
             _finished = true;
@@ -238,12 +280,30 @@ namespace DrawingEditor
             if (handler != null) handler(this, EventArgs.Empty);
         }
 
+        /// <summary>
+        /// 尋ねるダイアログ（本体が入れる。2026-12-07 の安定性のレビュー）。本体のダイアログは ShowDialog で、アプリのどの窓も止める
+        /// （MessageBox は親の窓しか止めず、尋ねている間にほかの窓から図を閉じる・メールを閉じるなどができ、閉じかけの窓を閉じ直して落ちた）。無ければ MessageBox。
+        /// </summary>
+        public static Func<Window, string, string, MessageBoxButton, MessageBoxImage, MessageBoxResult, MessageBoxResult> Asker;
+
+        /// <summary>尋ねている最中か（本体は、その間に図を読み込み直さない）。</summary>
+        public bool IsAsking { get; private set; }
+
         private MessageBoxResult Ask(string message, MessageBoxButton buttons, MessageBoxImage image, MessageBoxResult otherwise)
         {
             var owner = Window.GetWindow(this);
-            return owner != null
-                ? MessageBox.Show(owner, message, "図エディタ", buttons, image, otherwise)
-                : MessageBox.Show(message, "図エディタ", buttons, image, otherwise);
+            IsAsking = true;
+            try
+            {
+                if (Asker != null) return Asker(owner, message, "図エディタ", buttons, image, otherwise);
+                return owner != null
+                    ? MessageBox.Show(owner, message, "図エディタ", buttons, image, otherwise)
+                    : MessageBox.Show(message, "図エディタ", buttons, image, otherwise);
+            }
+            finally
+            {
+                IsAsking = false;
+            }
         }
 
         private string Serialize()
@@ -263,11 +323,17 @@ namespace DrawingEditor
             row.VerticalAlignment = VerticalAlignment.Center;
 
             // Alt の字は付けない（2026-11-23。本体の画面の中に出すので、本体の「保存(_S)」「終了(_X)」とぶつかる）
-            var save = CreateButton("保存 (Ctrl+S)", "Ctrl+S。図を保存して閉じる（本文の図も描き直す）");
-            save.Click += delegate { Save(); };
-            row.Children.Add(save);
+            _save = CreateButton("保存 (Ctrl+S)", "Ctrl+S。図を保存して閉じる（本文の図も描き直す）");
+            _save.Click += delegate { Save(); };
+            row.Children.Add(_save);
 
-            var close = CreateButton("終了", "閉じる。変えていれば、保存するかを聞く（保存しなければ、AI が書き換えた分も開く前の図に戻す）");
+            // 新しい図だけ（2026-12-07）: 文書の添付フォルダに書き、最後にカーソルを置いた本文の位置にリンクを入れて、この図を閉じる
+            _insert = CreateButton("カーソル位置に挿入", "最後にカーソルを置いた本文（文書か、メールを書く画面）のカーソルの位置に、この図を入れる。図はその文書の添付フォルダに置き、この図は閉じる");
+            _insert.Click += delegate { Insert(); };
+            _insert.Visibility = Visibility.Collapsed;
+            row.Children.Add(_insert);
+
+            var close = CreateButton("閉じる", "この図を閉じる。変えていれば、保存するかを聞く（保存しなければ、AI が書き換えた分も開く前の図に戻す。新しい図なら、捨てるかを聞く）");
             close.Click += delegate { TryClose(); };
             row.Children.Add(close);
 
@@ -775,7 +841,24 @@ namespace DrawingEditor
         {
             CommitFields();   // 右の欄に打ちかけの値も入れてから（2026-10-27）
             _canvas.CommitText();
+            if (_unplaced)   // 新しい図には保存する先がまだ無い（Ctrl+S。2026-12-07）
+            {
+                Ask("新しい図は、「カーソル位置に挿入」で文書に入れると保存します。", MessageBoxButton.OK, MessageBoxImage.Information, MessageBoxResult.OK);
+                return;
+            }
             SaveAndFinish();
+        }
+
+        /// <summary>「カーソル位置に挿入」（新しい図。2026-12-07）。本体が文書に入れられたら閉じる。</summary>
+        private void Insert()
+        {
+            if (_finished || !_unplaced) return;
+            CommitFields();
+            _canvas.CommitText();
+            var result = MakeResult();
+            if (result == null) return;
+            if (Inserting == null || !Inserting(result)) return;   // 入れられなかった。開いたまま
+            Finish(true);
         }
 
         /// <summary>保存するもの（JSON と画像）を作り、本体に書いてもらう。書けたら閉じて true。</summary>

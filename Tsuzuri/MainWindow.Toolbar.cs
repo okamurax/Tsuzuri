@@ -342,39 +342,8 @@ namespace Tsuzuri
         // 図エディタ（DrawingEditor）で直線・四角・丸・文字・寸法線を描き、文書の添付フォルダに
         // 同じ名前の .png（本文に表示する・Word に載る）と .json（描き直すため）で置く。本文には画像のリンクを入れる。
         // 本文の図を押すと、同じ名前の .json がある画像なら、図エディタで描き直せる（OnLinkActivated）。
+        // 2026-12-07 から、図を作るのは図エディタから（「＋ 新しい図」と「カーソル位置に挿入」。MainWindow.Drawing.cs）。ツールバーの「図を追加」はやめた（利用者の判断）。
         // ---------------------------------------------------------------
-
-        /// <summary>
-        /// ツールバーの「図を追加」。図エディタを出し（MainWindow.Drawing.cs）、保存したら、カーソルの位置に図のリンクを入れる。
-        /// </summary>
-        private void InsertDrawing_Click(object sender, RoutedEventArgs e)
-        {
-            // メールを書く画面を出していれば、その本文へ入れる（2026-11-29。下の文書は覆われて見えないので）
-            InsertDrawingInto(Active);   // ツールバーは文書のもの（メールを書く画面は自分の「図を足す」。2026-12-04）
-        }
-
-        /// <summary>図エディタで新しい図を描き、保存したら view のカーソルの位置にリンクを入れる。</summary>
-        private void InsertDrawingInto(MarkdownView view)
-        {
-            if (!CanInsertInto(view) || !HasAttachmentFolder(view, "図を足せません") || DrawingBusy()) return;
-
-            string folder, stem;
-            try
-            {
-                // フォルダは開いたときに必ずある（SPEC 4章）。名前は画像の貼り付けと同じく日時から。
-                folder = Attachments.FolderOf(view.FilePath);
-                stem = "図 " + DateTime.Now.ToString("yyyy-MM-dd HHmmss");
-                for (var n = 2; File.Exists(Path.Combine(folder, stem + ".png")) || File.Exists(Path.Combine(folder, stem + ".json")); n++)
-                    stem = "図 " + DateTime.Now.ToString("yyyy-MM-dd HHmmss") + " (" + n + ")";
-            }
-            catch (Exception ex)
-            {
-                Status("図を足せません（添付フォルダを見られませんでした）: " + ex.Message);
-                return;
-            }
-
-            OpenDrawingEditor(folder, stem, null, true, view);
-        }
 
         /// <summary>
         /// 本文の画像を押したとき、それが図（同じ名前の .json が図エディタの図）なら、図エディタで描き直す（MainWindow.Drawing.cs）。
@@ -399,7 +368,7 @@ namespace Tsuzuri
 
             if (!DrawingEditor.DrawingEditorHost.IsDrawing(json)) return false;
 
-            OpenDrawingEditor(Path.GetDirectoryName(imagePath), Path.GetFileNameWithoutExtension(imagePath), json, false, null);
+            OpenDrawingEditor(Path.GetDirectoryName(imagePath), Path.GetFileNameWithoutExtension(imagePath), json);
             return true;
         }
 
@@ -443,9 +412,9 @@ namespace Tsuzuri
                 message.Append("描いた図は、控えに残しました:").Append(Environment.NewLine).Append(recovered).Append(Environment.NewLine);
                 message.Append("（同じ名前の .png を本文にリンクして押すと、図エディタで開けます）").Append(Environment.NewLine).Append(Environment.NewLine);
             }
-            message.Append("図エディタは開いたままです。直してから、もう一度保存してください。");
+            message.Append("図エディタは開いたままです。直してから、もう一度保存（新しい図なら「カーソル位置に挿入」）してください。");
 
-            Tsuzuri.Views.Dialog.Show(this, message.ToString(), "図エディタ", MessageBoxButton.OK, MessageBoxImage.Warning);
+            Tsuzuri.Views.Dialog.Show(DrawingDialogOwner, message.ToString(), "図エディタ", MessageBoxButton.OK, MessageBoxImage.Warning);
             if (recovered != null) Status("図を保存できませんでした。控え: " + recovered);
             return false;
         }

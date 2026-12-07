@@ -14,14 +14,14 @@ using Tsuzuri.Views;
 namespace Tsuzuri
 {
     // MainWindow の一部: メールを書く画面（2026-11-29。SPEC 23章。利用者の判断。前は別の窓）。
-    // 2026-12-04 から、メーラーのウィンドウ（独立したウィンドウ）の中に、一覧の上に重ねて出す（_mailOverlay。前は本文の場所を覆っていた）。エディタの窓と AI の欄はそのまま使える。
+    // 2026-12-04 から、メーラーのウィンドウ（独立したウィンドウ）の中に出す（2026-12-07 から、見る画面と左右に並べる。MainWindow.MailHost.cs の AddMailPane）。エディタの窓と AI の欄はそのまま使える。
     // 本文は文書と同じエディタ（MarkdownView）で書く。そのために、書くたびに手元に作業用のフォルダを作り、その中の mail.md と添付フォルダ（.mail.md）を開く:
     //   %LOCALAPPDATA%\Tsuzuri\mail-compose\<日時>-<印>\mail.md
-    // 画像の貼り付け・ファイルの取り込み・図（ツールバーの「図を追加」・下の帯の「図を足す」）は、文書と同じくその添付フォルダに置く。送るときに MailMarkdown が HTML にして埋め込む。
+    // 画像の貼り付け・ファイルの取り込み・図（下の帯の「図を足す」で図エディタに新しい図を開き、「カーソル位置に挿入」で入れる）は、文書と同じくその添付フォルダに置く。送るときに MailMarkdown が HTML にして埋め込む。
     // 送れた・下書きに保存できた・捨てると決めたら、作業用のフォルダを消す。Ctrl+S・落ちるとき・ログオフのときは、本文を mail.md、宛先・件名を headers.txt に書く（SaveComposeWork）。
     // 残ったフォルダは、次に書く画面を出したときに数を知らせる。作業用のフォルダ全体（mail-compose）には AI に読ませない目印（AiGuard）を置く。
-    // ・同時に書けるのはアプリに1通（2026-12-04 から。前は画面ごとに1通）。図エディタで図を開いている間は開かない（書く画面の図と取り違えないため）
-    // ・メーラーの一覧は下に隠れたまま残し、閉じると戻る。書く画面から出した図エディタは、図エディタのウィンドウで開く
+    // ・同時に書けるのはアプリに1通（2026-12-04 から。前は画面ごとに1通）。図エディタで図を開いていても開ける（2026-12-07 から。前は開かなかった）
+    // ・書く画面から出した図エディタは、図エディタのウィンドウで開く
     public partial class MainWindow
     {
         private sealed class ComposeSession
@@ -62,14 +62,6 @@ namespace Tsuzuri
                 _compose.View.Note("書きかけのメールがあります。送るか「閉じる」で閉じてから、新しく書いてください");
                 return null;
             }
-            if (_drawing != null)
-            {
-                var notice = "図エディタで「" + _drawing.Stem + "」を開いています。図を保存するか終了してから、メールを書いてください";
-                MailStatus(notice);
-                if (Mail != null && MailVisible) Mail.View.Notice(notice);
-                return null;
-            }
-            if (_savedMail != null) EndSavedMail(_savedMail, false);   // 写しを見る画面と同じ場所に出すので、先に閉じる
 
             var root = Path.Combine(ComposeStore, DateTime.Now.ToString("yyyyMMdd-HHmmss") + "-" + Guid.NewGuid().ToString("N").Substring(0, 8));
             string path, folder;
@@ -138,16 +130,21 @@ namespace Tsuzuri
             // 画面に出すのはエディタ自身ではなく、検索欄などと一緒に入った枠（Frame）。エディタはもう枠の中にあるので、そのまま入れると「既に別の要素の子」で落ちた（2026-11-29）
             var view = new MailComposeView(accounts, draft, editor.Frame, () => editor.Text, locked => editor.IsReadOnly = locked, folder);
             var session = new ComposeSession { View = view, Editor = editor, Root = root };
-            view.DrawingRequested += delegate { InsertDrawingInto(editor); };
+            // 「図を足す」: 図エディタに新しい図を開く。描いたら図エディタの「カーソル位置に挿入」で、この本文のカーソルの位置に入れる（2026-12-07）
+            view.DrawingRequested += delegate
+            {
+                _caretInCompose = true;
+                NewDrawing();
+            };
+            // 「カーソル位置に挿入」の入れ先: 利用者が書く画面の本文を押した・そこで打ったとき（メーラーのウィンドウを前に出しただけでキーボードが戻るのは数えない。レビュー）
+            editor.TextArea.PreviewMouseDown += delegate { _caretInCompose = true; };
+            editor.TextArea.PreviewKeyDown += delegate { _caretInCompose = true; };
             LoadAddressSuggestions(view, accounts);
             view.Closed += delegate { EndCompose(session); };
             _compose = session;
             view.IsOpen = true;
-            HideMailUnderOverlay(true);
-            _mailOverlay.Child = view;
-            _mailOverlay.Visibility = Visibility.Visible;
-            PaintSideTabs();
-            MailStatus("メールを書く画面（エディタの AI の欄はそのまま使えます。送るか「閉じる」で一覧に戻ります）");
+            AddMailPane(session);
+            MailStatus("メールを書く画面（エディタの AI の欄はそのまま使えます。送るか「閉じる」で閉じます）");
             if (leftovers > 0)
                 view.Note("前に閉じずに終わった書きかけが " + leftovers + " 件、" + ComposeStore + " に残っています（各フォルダの mail.md と headers.txt。要らなければフォルダごと消してください）");
 
@@ -198,26 +195,11 @@ namespace Tsuzuri
         {
             if (session != _compose) return;
             session.View.IsOpen = false;
-            var hadFocus = _mailOverlay != null && _mailOverlay.IsKeyboardFocusWithin;
             _compose = null;
-            if (_mailOverlay != null)
-            {
-                _mailOverlay.Child = null;
-                _mailOverlay.Visibility = Visibility.Collapsed;
-            }
-            HideMailUnderOverlay(false);
-            PaintSideTabs();
+            _caretInCompose = false;
+            RemoveMailPane(session);
+            DropComposeDrawings();   // このメールの本文の図を開いていれば閉じる（作業用のフォルダを消すので。2026-12-07）
             DeleteComposeFolder(session.Root);
-            if (hadFocus && Mail != null) Keyboard.Focus(Mail.View);
-        }
-
-        /// <summary>
-        /// 書く画面・写しを見る画面の下に隠れたメーラーの中身を隠す・戻す（2026-11-29）。読む欄の HTML（WebView2）は別の窓なので、
-        /// 隠さないと上に重ねた画面を突き抜けて見える。メーラーを出しているか（MailOpen）は変えない（閉じると戻る）。
-        /// </summary>
-        private void HideMailUnderOverlay(bool hide)
-        {
-            if (Mail != null) Mail.View.Visibility = hide ? Visibility.Hidden : Visibility.Visible;
         }
 
         /// <summary>作業用のフォルダを消す（消せなくても止めない。次に消せるとは限らないが、中は書きかけの写しだけ）。</summary>

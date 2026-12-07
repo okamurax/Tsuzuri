@@ -417,7 +417,7 @@ namespace Tsuzuri
             }
 
             // 中に ``` があっても囲みが切れないように、Fenced で囲む（2026-11-22）
-            text.Append("の画面の最後の ").Append(screen.Lines.Count).Append(" 行（全部は指示のとおり -Read で）:\n")
+            text.Append("の画面の最後の ").Append(screen.Lines.Count).Append(" 行（全部は、共通ターミナルの決まりのファイル（基本の指示の「決まりのファイル」）のとおり -Read で）:\n")
                 .Append(Fenced(string.Join("\n", screen.Lines)));
             if (screen.Selection.Trim().Length > 0)
                 text.Append("共通ターミナルで選んでいる文字:\n").Append(Fenced(screen.Selection));

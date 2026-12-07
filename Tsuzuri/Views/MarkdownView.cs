@@ -292,9 +292,15 @@ namespace Tsuzuri.Views
 
             // 画像は本文の幅に合わせて縮める。幅は組み版のあとで確定するので、
             // 変わったら組み直す。
+            // スクロールバーが出た・消えただけなら、画像・表の幅（MarkerHideGenerator.StableWidth）は変わらないので組み直さない（2026-12-07 の安定性のレビュー）
+            var laidWidth = double.NaN;
             TextArea.TextView.SizeChanged += (sender, e) =>
             {
-                if (e.WidthChanged) TextArea.TextView.Redraw(DispatcherPriority.Normal);
+                if (!e.WidthChanged) return;
+                var stable = MarkerHideGenerator.StableWidth(TextArea.TextView);
+                if (!double.IsNaN(laidWidth) && Math.Abs(stable - laidWidth) < 0.5) return;
+                laidWidth = stable;
+                TextArea.TextView.Redraw(DispatcherPriority.Normal);
             };
 
             TextArea.TextView.BackgroundRenderers.Add(new RuleRenderer(this));

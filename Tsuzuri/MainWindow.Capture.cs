@@ -100,8 +100,11 @@ namespace Tsuzuri
         }
 
         /// <summary>Mac の受け口に画面の一覧を聞き、メニューで選ばせる。sendAfter なら、選んだらそのまま撮って付ける。</summary>
-        private void PickCaptureWindow(bool sendAfter)
+        /// <param name="placement">メニューを出す所（null なら AI の欄の「選ぶ」）。</param>
+        /// <param name="tab">付ける会話（null なら AI の欄で選んでいる会話）。status・focus は知らせる先とキーボードを戻す先（null なら AI の欄のもの）。</param>
+        private void PickCaptureWindow(bool sendAfter, UIElement placement = null, AiTab tab = null, Action<string> status = null, Action focus = null)
         {
+            status = status ?? Status;
             if (_captureBusy) return;
             var folder = CaptureFolder;
             SetCaptureBusy(true, "画面の一覧を聞いています…");
@@ -114,22 +117,22 @@ namespace Tsuzuri
                     SetCaptureBusy(false, null);
                     if (list == null)
                     {
-                        Status(problem);
+                        status(problem);
                         return;
                     }
                     if (list.Count == 0)
                     {
-                        Status("撮れる画面が無い（Mac の「画面収録」で TsuzuriCapture を許可しているか確かめる）");
+                        status("撮れる画面が無い（Mac の「画面収録」で TsuzuriCapture を許可しているか確かめる）");
                         return;
                     }
-                    ShowCaptureMenu(list, sendAfter);
+                    ShowCaptureMenu(list, sendAfter, placement, tab, status, focus);
                 }));
             });
         }
 
-        private void ShowCaptureMenu(System.Collections.Generic.List<CaptureWindow> list, bool sendAfter)
+        private void ShowCaptureMenu(System.Collections.Generic.List<CaptureWindow> list, bool sendAfter, UIElement placement, AiTab tab, Action<string> status, Action focus)
         {
-            var menu = new ContextMenu { PlacementTarget = _capturePick, Placement = System.Windows.Controls.Primitives.PlacementMode.Top };
+            var menu = new ContextMenu { PlacementTarget = placement ?? _capturePick, Placement = System.Windows.Controls.Primitives.PlacementMode.Top };
             menu.Items.Add(Views.FilerView.MenuTitle("撮る画面（Mac の画面と、Coherence の Windows の画面）"));
             menu.Items.Add(new Separator());
             var current = _settings.CaptureWindow;
@@ -148,7 +151,8 @@ namespace Tsuzuri
                         _settings.CaptureWindow = chosen;
                         _settings.Save();
                         ShowCaptureTarget();
-                        if (sendAfter) SendCapture();
+                        RefreshSessionBar();   // セッションの切り替えの段にも出す
+                        if (sendAfter) SendCapture(tab, status, focus);
                     };
                     menu.Items.Add(item);
                 }
@@ -157,19 +161,21 @@ namespace Tsuzuri
         }
 
         /// <summary>選んだ画面を撮って、選んでいる会話の Claude Code に画像として付ける。選んでいなければ、まず選ばせる。</summary>
-        private void SendCapture()
+        /// <param name="tab">付ける会話（null なら AI の欄で選んでいる会話。セッションの切り替えの会話にも付ける。2026-12-07）。status・focus は知らせる先とキーボードを戻す先。</param>
+        private void SendCapture(AiTab tab = null, Action<string> status = null, Action focus = null)
         {
             if (_captureBusy) return;
-            var tab = _aiTab;
+            tab = tab ?? _aiTab;
+            status = status ?? Status;
             if (tab == null || !tab.View.IsRunning)
             {
-                Status("画像を付ける会話が無い（AI の欄で会話を開いてから押す）");
+                status(tab != null && tab.InSwitcher ? "画像を付ける会話がまだ起動していない" : "画像を付ける会話が無い（AI の欄で会話を開いてから押す）");
                 return;
             }
             var target = _settings.CaptureWindow;
             if (target == null)
             {
-                PickCaptureWindow(true);
+                PickCaptureWindow(true, null, tab, status, focus);
                 return;
             }
             var folder = CaptureFolder;
@@ -192,24 +198,25 @@ namespace Tsuzuri
                     SetCaptureBusy(false, null);
                     if (!ok)
                     {
-                        Status(problem);
+                        status(problem);
                         return;
                     }
-                    if (!_aiTabs.Contains(tab) || !tab.View.IsRunning)
+                    if (!OpenWindows.Any(window => window._aiTabs.Contains(tab)) || !tab.View.IsRunning)
                     {
-                        Status("撮っている間に会話が閉じた（画像は " + save + "）");
+                        status("撮っている間に会話が閉じた（画像は " + save + "）");
                         return;
                     }
                     string why;
                     if (!PutImageOnClipboard(save, out why))
                     {
-                        Status("撮った画像をクリップボードに入れられなかった（" + why + "。画像は " + save + "）");
+                        status("撮った画像をクリップボードに入れられなかった（" + why + "。画像は " + save + "）");
                         return;
                     }
                     // Claude Code は Alt+V で、クリップボードの画像を入力欄に付ける（手で貼るときと同じ。terminal.html）
                     tab.View.WriteInput("\u001bv");
-                    if (ReferenceEquals(_aiTab, tab) && AiPane.Visibility == Visibility.Visible) FocusAiTerminal(tab);
-                    Status("「" + (shot ?? target).Label + "」を撮って、" + (tab.Name ?? "会話") + " に付けた（送るのは Enter）");
+                    if (focus != null) focus();
+                    else if (ReferenceEquals(_aiTab, tab) && AiPane.Visibility == Visibility.Visible) FocusAiTerminal(tab);
+                    status("「" + (shot ?? target).Label + "」を撮って、" + (tab.Name ?? "会話") + " に付けた（送るのは Enter）");
                 }));
             });
         }

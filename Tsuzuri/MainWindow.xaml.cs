@@ -133,7 +133,7 @@ namespace Tsuzuri
             var building = PerfLog.Start();
             InitializeComponent();
             var parts = PerfLog.Start();
-            PaintSideTabs();   // 本文の左下のつまみ（メーラー・カレンダー・ランチャー・COM のエクスプローラ）の色と説明
+            BuildSideTabs();   // 左端の帯の下のつまみ（2026-12-07 からアプリのウィンドウと同じ部品。MainWindow.SideTabs.cs）
             RegisterWindow(session);
             if (PerfLog.Booting) PerfLog.BootNote("画面" + _windowNumber + ":部品", (parts - building).ToString("0.0") + "ms");
             UseInlineConfirm();   // 確かめは、別の窓でなくこの画面の中の帯で尋ねる（2026-11-30。MainWindow.Confirm.cs）
@@ -209,7 +209,7 @@ namespace Tsuzuri
             PreviewMouseDown += (sender, e) => NoteEditorTouched(e.OriginalSource);
             PreviewKeyDown += (sender, e) => NoteEditorTouched(e.OriginalSource);
 
-            // Alt+C でカレンダーを、Alt+L でランチャーを出し入れする（SPEC 22章・4章。どちらも本文の左下のつまみなので、アクセスキーの代わりにここで受ける。
+            // Alt+C でカレンダーを、Alt+L でランチャーを出し入れする（SPEC 22章・4章。つまみのものなので、アクセスキーの代わりにここで受ける。
             // Alt+L は 2026-11-24 から）。AI の欄の端末にキーボードがあるときは、端末のキーとして向こうに渡す。
             PreviewKeyDown += (sender, e) =>
             {
@@ -294,7 +294,8 @@ namespace Tsuzuri
             Loaded += delegate
             {
                 RefreshWindowLists();   // ほかの画面の一覧にも、この画面を足す
-                _aiRestorePending = SavedAiTabs != null && SavedAiTabs.Count > 0;
+                RestoreSwitcherTabs();   // セッションの切り替えの会話は、隠れた画面のものも先に戻す（端末はそのウィンドウに置くので、待つ理由が無い。MainWindow.Sessions.cs）
+                _aiRestorePending = SavedAiTabs != null && SavedAiTabs.Any(state => !state.Switcher);
 
                 if (!IsPrimary)
                 {
@@ -492,16 +493,17 @@ namespace Tsuzuri
 
             StatusText.Text = HasDocument
                 ? Active.FilePath
-                : "本文の左下の、上から3つ目のつまみ（ランチャー。Alt+L）からファイルを選ぶか、「新規作成」で作ってください。";
+                : "ウィンドウの左端の帯の下の、上から4つ目のつまみ（ランチャー。Alt+L）からファイルを選ぶか、「新規作成」で作ってください。";
         }
 
         private void OnClosing(object sender, CancelEventArgs e)
         {
-            // 図エディタを出していれば、先に閉じる（変えていれば保存するかを尋ねる。キャンセル・保存できなければ、画面も閉じない。2026-11-23）
-            if (_drawing != null && (_drawing.Owner == this || OpenWindows.Count <= 1))   // 図を開いた画面を閉じるとき（図エディタはアプリに1つ。2026-12-04）
+            // 図エディタで図を開いていれば、最後の画面を閉じるときに先に閉じる（変えていればそれぞれ保存するかを尋ねる。キャンセル・保存できなければ、画面も閉じない。2026-11-23）
+            // 図エディタはアプリに1つで、どの画面の文書の図でも開けるので、ほかの画面が残るなら閉じない（2026-12-07）。「終了」（すべて閉じる）なら初めの画面で閉じる（レビュー）
+            if (_drawings.Count > 0 && (OpenWindows.Count <= 1 || _closingAll))
             {
                 ShowAppWindow(_drawingWindow, true);
-                if (!_drawing.View.TryClose())
+                if (!CloseAllDrawings())
                 {
                     if (_closingAll) CancelClosingAll();
                     e.Cancel = true;
@@ -566,6 +568,7 @@ namespace Tsuzuri
             StoreLayout();
             if (OpenWindows.Count <= 1) CloseAppWindows();   // 最後の画面なら、つまみで出すアプリのウィンドウも閉じる（隠したウィンドウが残るとアプリが終わらない。MainWindow.AppWindows.cs）
             StopAi();
+            if (!_closingAll && OpenWindows.Count > 1) HandOverSwitcherSessions();   // この画面だけを閉じるなら、セッションの切り替えの会話をほかの画面で開き直す（MainWindow.Sessions.cs）
             DeleteWordPressSession();   // 読み込んだ WordPress の記事の一時ファイルは、閉じたら消す（SPEC 20章）
         }
 

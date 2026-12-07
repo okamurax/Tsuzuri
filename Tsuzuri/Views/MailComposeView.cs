@@ -72,7 +72,7 @@ namespace Tsuzuri.Views
         private readonly Button _send = new Button { Content = "送る", Margin = new Thickness(8, 0, 0, 0) };
         private readonly Button _save = new Button { Content = "下書きに保存", Margin = new Thickness(8, 0, 0, 0) };
         private readonly Button _attach = new Button { Content = "添付する…", VerticalAlignment = VerticalAlignment.Center };
-        private readonly Button _drawing = new Button { Content = "図を足す", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 0, 0), ToolTip = "図エディタで描いて、本文のカーソルの位置に入れる（送るときはメールの中の画像になる）" };
+        private readonly Button _drawing = new Button { Content = "図を足す", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 0, 0), ToolTip = "図エディタに新しい図を開く。描いたら図エディタの「カーソル位置に挿入」で、この本文のカーソルの位置に入れる（送るときはメールの中の画像になる）" };
         private readonly List<string> _paths = new List<string>();
         private readonly List<MimeEntity> _entities;
         private readonly List<string> _accountNames;

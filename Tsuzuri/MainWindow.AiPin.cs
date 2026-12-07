@@ -329,7 +329,8 @@ namespace Tsuzuri
         // =====================================================================
 
         /// <summary>この会話のプロジェクトフォルダの行（入っていなくても毎回）。</summary>
-        private void AppendAiProject(StringBuilder text, AiTab tab)
+        /// <param name="appSession">セッションの切り替えの会話（エディタの文書を渡さない）に書く。2026-12-07。</param>
+        private void AppendAiProject(StringBuilder text, AiTab tab, bool appSession = false)
         {
             if (tab == null) return;
             if (string.IsNullOrEmpty(tab.Project))
@@ -347,6 +348,11 @@ namespace Tsuzuri
             }
             text.Append("プロジェクトフォルダ（利用者がこの会話のために指定した）: ").Append(tab.Project);
             if (!DirectoryExists(tab.Project)) text.Append("（今は見つからない）");
+            if (appSession)
+            {
+                text.Append("。会話を始めたフォルダ（作業フォルダ）とは別。ソースを読む・書く・コマンドを動かすのは、断りが無ければこのフォルダで。\n");
+                return;
+            }
             text.Append("。文書のフォルダ（下の「ファイル」の行の文書があるフォルダ。あれば）・会話を始めたフォルダとは別。ソースを読む・書く・コマンドを動かすのは、断りが無ければこのフォルダで。")
                 .Append("話題の文書（メモ・手順など）を読み書きするのは、今までどおり「ファイル」の行の文書。\n");
         }

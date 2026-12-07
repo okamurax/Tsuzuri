@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -7,15 +8,28 @@ using Tsuzuri.Views;
 namespace Tsuzuri
 {
     // MainWindow の一部: 自前のメーラーの出し入れ（2026-11-29。利用者の判断。前は COM のエクスプローラの3つ目のタブ「メール」）。
-    // 2026-12-04 から独立したウィンドウ（Views/AppWindow。アプリに1つ。MainWindow.AppWindows.cs。利用者の判断）。本文の左下のつまみの一番上・Alt+M で出す（出していれば前に出す。閉じるのはウィンドウの ×）。
-    // メールを書く画面・写しを見る画面・大きく見る画面は、メーラーのウィンドウの中に重ねて出す（_mailOverlay。前は本文の場所を覆っていた）。中身は Mail/MailLink.cs と Views/MailListView.cs。
+    // 2026-12-04 から独立したウィンドウ（Views/AppWindow。アプリに1つ。MainWindow.AppWindows.cs。利用者の判断）。左下のつまみの上から2つ目・Alt+M で出す（つまみは出す・前に出す。閉じるのはウィンドウの ×・つまみの右クリック・Alt+M）。
+    // メールを書く画面・写しを見る画面・大きく見る画面は、メーラーのウィンドウの中に出す（2026-12-07 から左右に並べる。利用者の判断: 1つ目はウィンドウの右半分（左半分は一覧のまま）、
+    // 2つ目は左半分（一覧は隠れる）。右のを閉じると左のが右へ移る。出せるのは2つまで。前は一覧の上に1つだけ重ねていた）。中身は Mail/MailLink.cs と Views/MailListView.cs。
     public partial class MainWindow
     {
         /// <summary>メーラーのウィンドウ（初めて出すときに作る）。</summary>
         private static AppWindow _mailWindow;
 
-        /// <summary>メーラーのウィンドウの中で、一覧の上に重ねる所（メールを書く画面・写しを見る画面・大きく見る画面）。</summary>
-        private static Border _mailOverlay;
+        /// <summary>メーラーのウィンドウの中身（左右の2列。一覧（_mailRoot）と、書く画面・見る画面の枠を置く）。</summary>
+        private static Grid _mailLayers;
+
+        /// <summary>上の段と一覧（画面を2つ出している間は隠す）。</summary>
+        private static FrameworkElement _mailRoot;
+
+        /// <summary>出している書く画面・見る画面（ComposeSession か SavedMailSession）。[0] が右半分（先に開いた方）、[1] が左半分。</summary>
+        private static readonly System.Collections.Generic.List<object> _mailPanes = new System.Collections.Generic.List<object>();
+
+        /// <summary>画面ごとの枠（並べ替えても枠ごと列を替えるだけで、中身（WebView2・エディタ）を付け替えない）。</summary>
+        private static readonly System.Collections.Generic.Dictionary<object, Border> _mailPaneFrames = new System.Collections.Generic.Dictionary<object, Border>();
+
+        /// <summary>メーラーのウィンドウの中で最後に触った画面（_mailPanes のどれか。一覧なら null）。AI に渡す「このメール」などを決める。</summary>
+        private static object _mailTouched;
 
         /// <summary>メーラーのウィンドウを出しているか（しまっていても出しているうち）。</summary>
         private static bool MailOpen
@@ -23,7 +37,7 @@ namespace Tsuzuri
             get { return _mailWindow != null && _mailWindow.IsVisible; }
         }
 
-        /// <summary>つまみ・Alt+M: メーラーのウィンドウを出す（出していれば前に出す）。</summary>
+        /// <summary>Alt+M: メーラーのウィンドウを出す（出していて最小化していなければ閉じる）。</summary>
         private void ToggleMail()
         {
             if (HideIfShown(_mailWindow)) return;   // 書く画面を出していれば、書く画面の「閉じる」と同じ
@@ -81,19 +95,13 @@ namespace Tsuzuri
             }
         }
 
-        private void MailTab_Click(object sender, MouseButtonEventArgs e)
-        {
-            e.Handled = true;
-            if (e.ClickCount > 1) return;   // つい2度押しても、開いてすぐ閉じない
-            ToggleMail();
-        }
-
         /// <summary>メーラーを作って、上の段（題と「新規作成」「設定」）と一緒にメーラーのウィンドウに入れる（初めて出すとき）。</summary>
         private void EnsureMail()
         {
             if (Mail != null) return;
             Mail = new Tsuzuri.Mail.MailLink(() => _mailWindow != null && _mailWindow.IsVisible ? (Window)_mailWindow : (Window)(FrontWindow() ?? this));   // ダイアログはメーラーのウィンドウの前に
-            Mail.ComposeHost = (accounts, draft) => (FrontWindow() ?? this).ShowCompose(accounts, draft);   // 書く画面は、メーラーのウィンドウの中に重ねて出す（MainWindow.MailCompose.cs）
+            Mail.ComposeHost = (accounts, draft) => (FrontWindow() ?? this).ShowCompose(accounts, draft);   // 書く画面は、メーラーのウィンドウの中に出す（左右に並べる。MainWindow.MailCompose.cs）
+            Mail.ComposeBusy = () => _compose != null;   // 書く画面を出せないときは、返信の元のメールも出さない
             Mail.CalendarRequested += (account, message, date) => (FrontWindow() ?? this).RegisterMailOnCalendar(account, message, date);   // 読む欄の「カレンダーに登録」（MainWindow.ScheduleMail.cs）
             Mail.LargeRequested += (request, message, heading) => (FrontWindow() ?? this).OpenLargeMail(request, message, heading);   // 一覧のメールをダブルクリック: メーラーのウィンドウの中に大きく見る（2026-12-03）
             // 列の幅は app.json に覚え、次に出したとき・次の起動で戻す（2026-11-29。全部の画面で共有）
@@ -136,19 +144,25 @@ namespace Tsuzuri
             var root = new DockPanel();
             root.Children.Add(top);
             root.Children.Add(Mail.View);
-            // 一覧の上に、書く画面・見る画面を重ねる所
-            _mailOverlay = new Border { Visibility = Visibility.Collapsed, Background = (System.Windows.Media.Brush)FindResource("PageBackground"),
-                                        Focusable = false };
-            KeyboardNavigation.SetTabNavigation(_mailOverlay, KeyboardNavigationMode.Cycle);
-            var layers = new Grid();
-            layers.Children.Add(root);
-            layers.Children.Add(_mailOverlay);
-            _mailWindow = CreateAppWindow("メール — Tsuzuri", layers, "mail");
+            // 左右の2列。一覧は画面を出していなければ2列にまたがる（LayoutMailPanes）
+            _mailLayers = new Grid();
+            _mailLayers.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            _mailLayers.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            _mailRoot = root;
+            Grid.SetColumnSpan(root, 2);
+            _mailLayers.Children.Add(root);
+            root.PreviewMouseDown += delegate { _mailTouched = null; };
+            root.AddHandler(UIElement.GotFocusEvent, new RoutedEventHandler(delegate { _mailTouched = null; }), true);   // 中の WebView2 を押したときも（2026-12-07 のレビュー）
+            root.IsKeyboardFocusWithinChanged += (sender, e) =>
+            {
+                if ((bool)e.NewValue) _mailTouched = null;
+            };
+            _mailWindow = CreateAppWindow("メール — Tsuzuri", _mailLayers, "mail");
             // × は、書く画面を出していれば書く画面の「閉じる」と同じ（書いた中身があれば捨てるか尋ねる）。見る画面は閉じてから隠す
             _mailWindow.CanHide = () =>
             {
                 if (_compose != null && !_compose.View.RequestClose()) return false;
-                if (_savedMail != null) (FrontWindow() ?? this).EndSavedMail(_savedMail, false);
+                foreach (var saved in SavedMails.ToList()) (FrontWindow() ?? this).EndSavedMail(saved, false);
                 return true;
             };
             // Ctrl+S: 書く画面を出していれば、書いている中身を作業用のフォルダに書く（2026-11-29 のレビュー。前は本体の Ctrl+S で）
@@ -158,6 +172,90 @@ namespace Tsuzuri
                 e.Handled = true;
                 _compose.View.Note((FrontWindow() ?? this).SaveComposeWork() ? "書きかけを手元に書きました（落ちても残ります。サーバーに残すなら「下書きに保存」）" : "書きかけを手元に書けませんでした");
             };
+        }
+
+        /// <summary>書く画面・見る画面の中身。</summary>
+        private static FrameworkElement MailPaneView(object pane)
+        {
+            var compose = pane as ComposeSession;
+            return compose != null ? (FrameworkElement)compose.View : ((SavedMailSession)pane).View;
+        }
+
+        /// <summary>
+        /// 書く画面・見る画面を出す（2026-12-07）。1つ目は右半分、2つ目は左半分。もう2つ出していれば、見る画面のうち最後に触っていない方（同じなら先に開いた方）を閉じて場所を空ける
+        /// （書く画面は1通までなので、見る画面が必ず1つはある）。出した画面を、最後に触った画面にする（キー入力も移す）。
+        /// </summary>
+        /// <param name="right">右半分（先頭）に入れる（今ある画面は左へ。一覧から大きく見る画面を出すとき。2026-12-07）。</param>
+        private void AddMailPane(object pane, bool right = false)
+        {
+            if (_mailPanes.Count >= 2)
+            {
+                var saved = SavedMails.ToList();
+                var old = saved.FirstOrDefault(each => each != _mailTouched) ?? saved.FirstOrDefault();
+                if (old != null) EndSavedMail(old, false);
+            }
+            var frame = new Border
+            {
+                Background = (System.Windows.Media.Brush)FindResource("PageBackground"),
+                BorderBrush = (System.Windows.Media.Brush)FindResource("BorderBrushSoft"),
+                BorderThickness = new Thickness(1, 0, 0, 0),
+                Focusable = false,
+                Child = MailPaneView(pane),
+            };
+            KeyboardNavigation.SetTabNavigation(frame, KeyboardNavigationMode.Cycle);
+            frame.PreviewMouseDown += delegate { _mailTouched = pane; };
+            // 本文の HTML（WebView2。別の窓なので PreviewMouseDown は来ない）を押したときも、キー入力が入れば触ったことにする（2026-12-07 のレビュー）
+            frame.AddHandler(UIElement.GotFocusEvent, new RoutedEventHandler(delegate { _mailTouched = pane; }), true);
+            frame.IsKeyboardFocusWithinChanged += (sender, e) =>
+            {
+                if ((bool)e.NewValue) _mailTouched = pane;
+            };
+            _mailPaneFrames[pane] = frame;
+            _mailLayers.Children.Add(frame);
+            if (right) _mailPanes.Insert(0, pane);
+            else _mailPanes.Add(pane);
+            _mailTouched = pane;
+            LayoutMailPanes();
+            PaintSideTabs();
+        }
+
+        /// <summary>書く画面・見る画面を外す（中身の後始末は呼ぶ側）。残った画面を右へ寄せる。外した画面にキー入力があれば、残った画面（無ければ一覧）へ移す。</summary>
+        private void RemoveMailPane(object pane)
+        {
+            Border frame;
+            // キー入力がこの画面にあったか（本文の HTML の中だと WPF からは見えないので、最後に触った画面だったかでも見る）
+            var hadFocus = _mailPaneFrames.TryGetValue(pane, out frame) && (frame.IsKeyboardFocusWithin || _mailTouched == pane);
+            _mailPanes.Remove(pane);
+            if (frame != null)
+            {
+                frame.Child = null;
+                _mailLayers.Children.Remove(frame);
+                _mailPaneFrames.Remove(pane);
+            }
+            var rest = _mailPanes.LastOrDefault();
+            if (_mailTouched == pane) _mailTouched = rest;
+            LayoutMailPanes();
+            PaintSideTabs();
+            if (!hadFocus || _mailWindow == null || !_mailWindow.IsActive) return;   // しまうときに、メーラーを前に出さない（2026-12-07 のレビュー）
+            var composeRest = rest as ComposeSession;   // 書く画面の枠（DockPanel）はキーを受けないので、本文のエディタへ（2026-12-07 の安定性のレビュー）
+            if (composeRest != null) composeRest.Editor.TextArea.Focus();
+            else if (rest != null) Keyboard.Focus(MailPaneView(rest));
+            else if (Mail != null) Keyboard.Focus(Mail.View);
+        }
+
+        /// <summary>画面の並びを列に映す（[0] は右、[1] は左。2つなら一覧を隠す。1つなら一覧は左半分、無ければ全体）。</summary>
+        private static void LayoutMailPanes()
+        {
+            if (_mailLayers == null) return;
+            for (var i = 0; i < _mailPanes.Count; i++)
+            {
+                Border frame;
+                if (_mailPaneFrames.TryGetValue(_mailPanes[i], out frame)) Grid.SetColumn(frame, i == 0 ? 1 : 0);
+            }
+            Grid.SetColumnSpan(_mailRoot, _mailPanes.Count > 0 ? 1 : 2);
+            // 隠すのは画面を2つ出している間だけ（一覧の中身はそのまま残し、閉じると戻る）
+            _mailRoot.Visibility = _mailPanes.Count > 1 ? Visibility.Hidden : Visibility.Visible;
+            if (_mailPanes.Count > 1 && _mailTouched == null) _mailTouched = _mailPanes[_mailPanes.Count - 1];
         }
     }
 }

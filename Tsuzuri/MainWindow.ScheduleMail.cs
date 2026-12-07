@@ -1,6 +1,7 @@
 using System;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Text;
 using System.Windows;
 using System.Windows.Input;
@@ -15,10 +16,11 @@ namespace Tsuzuri
     // MainWindow の一部: メールをカレンダーに登録する・登録したメールの写しを見る（2026-11-29。SPEC 22・23章。利用者の判断）。
     // ・メーラーの読む欄の「カレンダーに登録」で日を選ぶと、そのメールの写し（.eml）を予定のファイルの添付フォルダの mail\ に保存し、その日の予定を足す（<!-- mail: mail/… -->）。
     //   サーバーのメールとは結ばない（一方通行。サーバーで消えても動いても、写しを開く）。
-    // ・カレンダーでその帯を2度押すと、写しを見る画面を、メールを書く画面と同じ場所（2026-12-04 からメーラーのウィンドウの中）に出す。返信・転送はそこから書く画面を開く。
+    // ・カレンダーでその帯を2度押すと、写しを見る画面を、メーラーのウィンドウの中に出す（2026-12-07 から、書く画面・ほかの見る画面と左右に並べる。MainWindow.MailHost.cs の AddMailPane）。
+    //   返信・転送は、写しを見る画面を残したまま、隣に書く画面を開く（2026-12-07。前は閉じてから開いた）。
     //   写しを見る画面を「閉じる」とカレンダーのウィンドウを前に出す。
     // ・メーラーの一覧でメールをダブルクリックしても、同じ画面でそのメールを大きく見る（2026-12-03。利用者の希望。SavedMailSession.Server。写しではなくサーバーのメール）。
-    //   返信・転送は一覧の右クリックと同じ（返信済みの印も付く）。「閉じる」・Esc でメーラーに戻る。
+    //   返信・転送は一覧の右クリックと同じ（返信済みの印も付く。この画面は残す）。「閉じる」・Esc で閉じる。
     public partial class MainWindow
     {
         private sealed class SavedMailSession
@@ -34,18 +36,10 @@ namespace Tsuzuri
             public MailRequest Server;
         }
 
-        private static SavedMailSession _savedMail;   // アプリに1つ（2026-12-04）
-
-        /// <summary>カレンダーに登録したメールの写しを見る画面か、メーラーのメールを大きく見る画面（_savedMail.Server が null でない）を出しているか。</summary>
-        private static bool SavedMailOpen
+        /// <summary>出している写しを見る画面・大きく見る画面（Server が null でない）。メーラーのウィンドウの中に、書く画面と合わせて2つまで（2026-12-07）。</summary>
+        private static System.Collections.Generic.IEnumerable<SavedMailSession> SavedMails
         {
-            get { return _savedMail != null; }
-        }
-
-        /// <summary>メールを書く画面か、写しを見る画面・大きく見る画面を出しているか（どれもメーラーのウィンドウの中で一覧を覆う。2026-12-04）。</summary>
-        private static bool MailOverlayOpen
-        {
-            get { return _compose != null || _savedMail != null; }
+            get { return _mailPanes.OfType<SavedMailSession>(); }
         }
 
         /// <summary>メールの写しを置くフォルダ（予定のファイルの添付フォルダの mail）。</summary>
@@ -197,15 +191,16 @@ namespace Tsuzuri
                 CalendarStatus("メールの写しを読めませんでした: " + ex.Message);
                 return;
             }
-            if (_compose != null)
+            // 同じ写しをもう出していれば、それを前に（2つ並べない）
+            var same = SavedMails.FirstOrDefault(each => each.Server == null && SamePath(each.View.FilePath, path));
+            ShowMail(true);   // 写しはメーラーのウィンドウの中に出す
+            if (same != null)
             {
-                CalendarStatus("メールを書いている間は、写しを見られません。送るか「閉じる」で書く画面を閉じてから開いてください");
-                ShowMail(true);
+                _mailTouched = same;
+                Keyboard.Focus(same.View);
                 return;
             }
-            if (_savedMail != null) EndSavedMail(_savedMail, false);
             var fromCalendar = _calendar != null;
-            ShowMail(true);   // 写しはメーラーのウィンドウの中に出す
 
             var view = new MailSavedView(message, path);
             var session = new SavedMailSession { View = view, FromCalendar = fromCalendar, Account = item.MailAccount, Item = item };
@@ -217,81 +212,76 @@ namespace Tsuzuri
                 ShowCalendarWindow(true);
                 if (_calendar != null) _calendar.DeleteMail(session.Item);
             };
+            // 返信・転送は、この画面を残したまま隣に書く画面を出す（2026-12-07。利用者の判断: 左右に並べる）
             view.ReplyRequested += all =>
             {
-                EndSavedMail(session, false);
                 EnsureMail();
                 Mail.ComposeFromSaved(message, all ? "replyAll" : "reply", session.Account);
             };
             view.ForwardRequested += delegate
             {
-                EndSavedMail(session, false);
                 EnsureMail();
                 Mail.ComposeFromSaved(message, "forward", session.Account);
             };
-            _savedMail = session;
-            HideMailUnderOverlay(true);
-            _mailOverlay.Child = view;
-            _mailOverlay.Visibility = Visibility.Visible;
-            PaintSideTabs();
-            Dispatcher.BeginInvoke(new Action(delegate
-            {
-                if (_savedMail != session) return;
-                Keyboard.Focus(view);
-            }), DispatcherPriority.Loaded);
+            ShowSavedMail(session);
         }
 
         /// <summary>メーラーの一覧でダブルクリックしたメールを、メーラーのウィンドウの中に大きく出す（2026-12-03。MailLink.LargeRequested）。</summary>
         private void OpenLargeMail(MailRequest request, MimeMessage message, string heading)
         {
-            if (_compose != null)
+            if (!MailOpen) return;   // 読んでいる間にメーラーを閉じた
+            // 同じメールをもう出していれば、それを前に（2つ並べない）
+            var same = SavedMails.FirstOrDefault(each => each.Server != null && each.Server.Account == request.Account && each.Server.Folder == request.Folder
+                                                         && each.Server.Uid == request.Uid && each.Server.Validity == request.Validity);
+            if (same != null)
             {
-                MailStatus("メールを書いている間は出せません。送るか「閉じる」で書く画面を閉じてから出してください");
+                _mailTouched = same;
+                Keyboard.Focus(same.View);
                 return;
             }
-            if (_savedMail != null) EndSavedMail(_savedMail, false);
-            if (!MailOpen) return;   // 読んでいる間にメーラーを閉じた
 
             var view = new MailSavedView(message, null, heading, false);
             var session = new SavedMailSession { View = view, Account = request.Account, Server = request };
             view.CloseRequested += delegate { EndSavedMail(session, false); };
+            // 返信・転送は、この画面を残したまま隣に書く画面を出す（2026-12-07）
             view.ReplyRequested += all =>
             {
-                EndSavedMail(session, false);
                 if (Mail != null) Mail.Act(request, all ? "replyAll" : "reply");
             };
             view.ForwardRequested += delegate
             {
-                EndSavedMail(session, false);
                 if (Mail != null) Mail.Act(request, "forward");
             };
-            _savedMail = session;
-            HideMailUnderOverlay(true);
-            _mailOverlay.Child = view;
-            _mailOverlay.Visibility = Visibility.Visible;
-            PaintSideTabs();
+            // 一覧から出すとき（一覧が見えている＝画面は1つまで）は、右半分に出す（2026-12-07。利用者の判断）。右半分が見る画面なら閉じて入れ替え、
+            // 書く画面なら書く画面を左半分へ移す（返信の元のメールを右、書く画面を左に並べる決まりと同じ形）
+            if (_mailPanes.Count == 1)
+            {
+                var only = _mailPanes[0] as SavedMailSession;
+                if (only != null) EndSavedMail(only, false);
+                ShowSavedMail(session, true);
+                return;
+            }
+            ShowSavedMail(session);
+        }
+
+        /// <summary>見る画面を出し、キー入力を移す。</summary>
+        private void ShowSavedMail(SavedMailSession session, bool right = false)
+        {
+            AddMailPane(session, right);
             Dispatcher.BeginInvoke(new Action(delegate
             {
-                if (_savedMail != session) return;
-                Keyboard.Focus(view);
+                if (!_mailPanes.Contains(session)) return;
+                Keyboard.Focus(session.View);
             }), DispatcherPriority.Loaded);
         }
 
-        /// <summary>写しを見る画面を閉じる。backToCalendar なら、出す前にカレンダーを出していればカレンダーに戻る。</summary>
+        /// <summary>写しを見る画面・大きく見る画面を閉じる。backToCalendar なら、出す前にカレンダーを出していればカレンダーに戻る。</summary>
         private void EndSavedMail(SavedMailSession session, bool backToCalendar)
         {
-            if (session != _savedMail) return;
-            _savedMail = null;
+            if (!_mailPanes.Contains(session)) return;
             session.View.Release();
-            if (_mailOverlay != null)
-            {
-                _mailOverlay.Child = null;
-                _mailOverlay.Visibility = Visibility.Collapsed;
-            }
-            HideMailUnderOverlay(false);
-            PaintSideTabs();
+            RemoveMailPane(session);
             if (backToCalendar && session.FromCalendar) ShowCalendarWindow(true);
-            else if (Mail != null) Keyboard.Focus(Mail.View);
         }
     }
 }

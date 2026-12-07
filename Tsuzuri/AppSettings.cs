@@ -379,6 +379,10 @@ namespace Tsuzuri
         /// <summary>この会話の題（AI の欄のタブの段の下の欄。2026-11-22）。無ければ null。</summary>
         [DataMember(Name = "topic", EmitDefaultValue = false)]
         public string Topic { get; set; }
+
+        /// <summary>セッションの切り替えのウィンドウの会話（AI の欄には出さない。2026-12-07）。</summary>
+        [DataMember(Name = "switcher", EmitDefaultValue = false)]
+        public bool Switcher { get; set; }
     }
 
     /// <summary>AI の会話で固定したカーソルの位置（AiTabState.Pin）。</summary>

@@ -55,6 +55,9 @@ namespace Tsuzuri.Mail
         /// </summary>
         public Func<List<MailAccount>, MailDraft, MailComposeView> ComposeHost;
 
+        /// <summary>今は書く画面を出せない（もう書いている・図エディタで図を開いている）か。返信・転送の元のメールを先に出すかを決める（2026-12-07）。</summary>
+        public Func<bool> ComposeBusy;
+
         /// <summary>読む欄の「カレンダーに登録」で日を選んだ（2026-11-29。アカウントの名前・メール・日。MainWindow が写しを保存して予定に入れる）。</summary>
         public event Action<string, MimeMessage, DateTime> CalendarRequested;
 
@@ -654,6 +657,23 @@ namespace Tsuzuri.Mail
             });
         }
 
+        /// <summary>返信・転送の元のメールを、大きく見る画面で出す（既読にはしない。ダブルクリックと同じ題）。</summary>
+        private void ShowSource(string account, string folder, uint uid, uint validity, MimeMessage message)
+        {
+            var handler = LargeRequested;
+            if (handler == null) return;
+            // 選んでいるのは元のメールだけにする（ダブルクリックと同じ。AI に渡す「選んだメール」と、大きく見ているメールを食い違わせない。2026-12-07 のレビュー）
+            var key = MailListView.Key(account, folder, uid);
+            if (_selected.Count != 1 || !_selected.ContainsKey(key))
+            {
+                _selected.Clear();
+                _selected[key] = validity;
+                RenderSelection();
+            }
+            var info = FolderInfo(account, folder);
+            handler(new MailRequest { Account = account, Folder = folder, Uid = uid, Validity = validity }, message, "メール（" + account + " · " + (info != null ? info.Name : folder) + "）");
+        }
+
         /// <summary>大きく見る画面の「返信」などを、一覧の右クリックと同じく行う（"reply"・"replyAll"・"forward"）。</summary>
         public void Act(MailRequest request, string command)
         {
@@ -916,9 +936,14 @@ namespace Tsuzuri.Mail
                 case "replyAll":
                 case "forward":
                 case "edit":
-                    WithMessage(mailAccount, folder, uid, validity, message => Compose(command == "forward" ? Forward(mailAccount, message)
-                                                                                      : command == "edit" ? EditDraft(mailAccount, message, folder, uid, validity)
-                                                                                      : Reply(mailAccount, message, command == "replyAll", folder, uid, validity)));
+                    WithMessage(mailAccount, folder, uid, validity, message =>
+                    {
+                        // 返信・転送は、元のメールを先に大きく見る画面で出す（2026-12-07。利用者の判断: 元のメールを右、書く画面を左に並べる。もう出していれば、それを選び直すだけ）
+                        if (command != "edit" && (ComposeBusy == null || !ComposeBusy())) ShowSource(account, folder, uid, validity, message);
+                        Compose(command == "forward" ? Forward(mailAccount, message)
+                                : command == "edit" ? EditDraft(mailAccount, message, folder, uid, validity)
+                                : Reply(mailAccount, message, command == "replyAll", folder, uid, validity));
+                    });
                     return;
                 case "calendar":
                     {

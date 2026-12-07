@@ -12,7 +12,9 @@ namespace Tsuzuri
 {
     // MainWindow の一部: セッションの切り替え（2026-12-05。利用者の希望: 昔の Windows の 3D の Alt+Tab のように、Claude のセッションを素早く見回して、
     // そのまま会話を続けられる画面。軽く単体で動かしたいので、つまみから出す独立したウィンドウ）。
-    // 並べるのは、全部の画面の AI の欄の会話のタブ（今は開いていない過去の会話は並べない。利用者の判断で、まずこれだけ）。中身は Views/SessionSwitcherView。
+    // 並べるのは、このウィンドウの会話だけ（2026-12-07。利用者の判断: AI の欄の会話を2か所に出さない。前は全部の画面の AI の欄の会話のタブを並べ、確定すると端末を借りていた）。
+    // 会話はどれかのエディタの画面のもの（AiTab.InSwitcher。作るときに選んだ画面の文書を話題にし、フック・今の状態・名前 #1…・次の起動で戻すのは AI の欄の会話と同じ）で、
+    // 端末だけをこのウィンドウに置く。AI の欄の会話とは、名前（#1…）で互いに頼み合える。中身は Views/SessionSwitcherView。
     // 最後に触ったウィンドウ（AI に渡す「開いているウィンドウ」の段）には数えない（会話を選ぶための道具で、AI に頼む相手ではないため）。
     public partial class MainWindow
     {
@@ -21,16 +23,9 @@ namespace Tsuzuri
 
         private static SessionSwitcherView _sessions;
 
-        private bool SessionsShown
+        private static bool SessionsShown
         {
             get { return _sessionsWindow != null && _sessionsWindow.IsVisible && _sessionsWindow.WindowState != WindowState.Minimized; }
-        }
-
-        private void SessionsTab_Click(object sender, System.Windows.Input.MouseButtonEventArgs e)
-        {
-            e.Handled = true;
-            if (e.ClickCount > 1) return;
-            ToggleSessions();
         }
 
         /// <summary>つまみ: セッションの切り替えを出す（出していれば閉じる）。</summary>
@@ -42,43 +37,44 @@ namespace Tsuzuri
 
         private void ShowSessions(bool activate)
         {
+            EnsureSessions();
+            ShowAppWindow(_sessionsWindow, activate);
+        }
+
+        /// <summary>セッションの切り替えのウィンドウを作る（出さない。会話を戻すとき・作るときにも呼ぶ）。</summary>
+        private SessionSwitcherView EnsureSessions()
+        {
             if (_sessionsWindow == null)
             {
                 _sessions = new SessionSwitcherView
                 {
                     List = SessionCards,
                     ReadScreen = ReadSessionScreen,
-                    Send = SendToSession,
-                    OpenTab = OpenSessionTab,
-                    Screens = SessionScreens,
-                    DefaultScreen = () => FrontWindow()?._windowNumber.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                    CloseSession = CloseSession,
                     NewSession = NewSessionIn,
                 };
+                _sessions.Footer = BuildSessionBar();   // 端末の下の段（渡した状態・ファイル・プロジェクトフォルダ・画面。MainWindow.SessionBar.cs）
+                _sessions.LiveChanged += OnSessionLiveChanged;
                 _sessionsWindow = CreateAppWindow("セッション — Tsuzuri", _sessions, "sessions", false);
                 _sessions.CloseRequested = () => _sessionsWindow.Close();
                 _sessions.Status = message => _sessionsWindow.Status(message);
             }
-            ShowAppWindow(_sessionsWindow, activate);
+            return _sessions;
         }
 
-        /// <summary>全部の画面の AI の欄の会話のタブ（画面の順、その中はタブの順）。</summary>
+        /// <summary>このウィンドウの会話（持ち主の画面の順、その中は作った順。持ち主の画面は仕組みのためだけなので、題には出さない）。</summary>
         private static List<SessionCardInfo> SessionCards()
         {
-            var many = OpenWindows.Count(window => window._aiTabs.Count > 0) > 1;
             var cards = new List<SessionCardInfo>();
             foreach (var window in OpenWindows)
-            {
-                // 題の前に、その画面で開いている文書の名前を付ける（2026-12-06。利用者の希望: どのファイルの端末か分かるように）
-                var document = window.HasDocument ? System.IO.Path.GetFileNameWithoutExtension(window.Active.FilePath) + " — " : string.Empty;
-                foreach (var tab in window._aiTabs)
+                foreach (var tab in window._aiTabs.Where(item => item.InSwitcher))
                     cards.Add(new SessionCardInfo
                     {
                         Id = tab.Id,
-                        Title = document + AiTabHeaderText(tab),
-                        Folder = tab.Folder ?? string.Empty,
-                        Where = many ? "画面 " + window._windowNumber : string.Empty,
+                        Title = AiTabHeaderText(tab),
+                        Folder = !string.IsNullOrEmpty(tab.Project) ? "プロジェクトフォルダ: " + tab.Project : string.Empty,
+                        Where = string.Empty,
                     });
-            }
             return cards;
         }
 
@@ -115,68 +111,62 @@ namespace Tsuzuri
         }
 
         /// <summary>
-        /// 会話に送る（打って Enter と同じ）。1行なら打つのと同じに文字を送り、何行もあれば貼り付けの形（bracketed paste）で送る（途中の改行で送られないように）。
-        /// Enter は少しあとに送る（続けて送ると、貼り付けの途中と取られることがある）。
+        /// このウィンドウに新しい会話を作る（2026-12-07。エディタに結びつけない、つまみで出すアプリを扱うための会話。作業フォルダは AppSessionFolder）。作った会話の番号（作らなかったら null）。
+        /// 会話のフック・名前の仕組みは画面ごとなので、前に出ている画面に預ける（その画面の文書は渡さない）。
         /// </summary>
-        private static bool SendToSession(string id, string text)
+        private static string NewSessionIn()
         {
-            var found = FindAiTab(id);
-            if (found == null || found.Item2.View == null || !found.Item2.View.IsRunning) return false;
-            var view = found.Item2.View;
-            var body = text.Replace("\r\n", "\n");
-            var sent = body.Contains("\n") ? view.WriteInput("\u001b[200~" + body.Replace("\n", "\r") + "\u001b[201~") : view.WriteInput(body);
-            if (!sent) return false;
-            var enter = new DispatcherTimer(DispatcherPriority.Normal, found.Item1.Dispatcher) { Interval = TimeSpan.FromMilliseconds(150) };
-            enter.Tick += delegate
-            {
-                enter.Stop();
-                view.WriteInput("\r");
-            };
-            enter.Start();
-            return true;
-        }
-
-        /// <summary>新しい会話を作れるエディタの画面（「画面 2 — 文書の名前」）。</summary>
-        private static List<KeyValuePair<string, string>> SessionScreens()
-        {
-            return OpenWindows.Select(window => new KeyValuePair<string, string>(
-                window._windowNumber.ToString(System.Globalization.CultureInfo.InvariantCulture),
-                "画面 " + window._windowNumber + (window.HasDocument ? " — " + System.IO.Path.GetFileNameWithoutExtension(window.Active.FilePath) : "（文書なし）"))).ToList();
+            var window = FrontWindow() ?? OpenWindows.FirstOrDefault();
+            if (window == null) return null;
+            return window.AddAiTab(string.Empty, null, true).Id;
         }
 
         /// <summary>
-        /// その画面の AI の欄に、新しい会話のタブを作る（エディタの AI の欄の「＋」と同じ。2026-12-05。利用者の判断: 最後に使ったエディタの画面の AI の欄のタブにする）。
-        /// 文書を開いていない画面なら、「＋」と同じく .md を作って開くかを尋ねる（CanStartAi）。AI の欄を閉じていれば開く（閉じたままだと端末の大きさが無く、claude が起動しないため）。
-        /// 作ったあとは、セッションの切り替えを前に戻す（作った会話は、切り替えの中でそのまま続けられる）。
+        /// 起動したとき、この画面のものだったセッションの切り替えの会話を戻す（2026-12-07 のレビュー。AI の欄の会話と違い、画面が前に出るのを待たない）。
+        /// 端末はセッションの切り替えのウィンドウに置き、claude はカードを押して初めて端末を出したときに続きから起動する。
         /// </summary>
-        private static string NewSessionIn(string key)
+        private void RestoreSwitcherTabs()
         {
-            var window = OpenWindows.FirstOrDefault(item => item._windowNumber.ToString(System.Globalization.CultureInfo.InvariantCulture) == key);
-            if (window == null) return null;
-            if (!window.CanStartAi()) return null;
-            var before = window._aiTabs.ToList();
-            window.AddAiTab(string.Empty);
-            var tab = window._aiTabs.FirstOrDefault(item => !before.Contains(item));
-            if (tab == null) return null;
-            if (window.AiPane.Visibility != Visibility.Visible) window.ShowAiPane();
-            if (_sessionsWindow != null)
-                window.Dispatcher.BeginInvoke(new Action(() => _sessionsWindow.Activate()), DispatcherPriority.ApplicationIdle);   // 端末に移ったキーボードを、切り替えへ戻す
-            return tab.Id;
+            var saved = SavedAiTabs;
+            if (saved == null) return;
+            foreach (var state in saved.Where(item => item.Switcher).ToList())
+            {
+                if (!ClaudeConversationExists(state.Session)) continue;
+                if (_aiTabs.Any(tab => tab.SessionId == state.Session)) continue;
+                AddAiTab(null, state);
+            }
         }
 
-        /// <summary>その会話のタブを、エディタの AI の欄で開く（画面を前に出し、欄を出してタブを選ぶ）。セッションの切り替えは閉じる。</summary>
-        private static void OpenSessionTab(string id)
+        /// <summary>このウィンドウの会話を閉じる（中の PowerShell と claude も終わる。AI の欄のタブの × と同じ）。</summary>
+        private static void CloseSession(string id)
         {
             var found = FindAiTab(id);
-            if (found == null) return;
-            var window = found.Item1;
-            if (_sessionsWindow != null) _sessionsWindow.Close();
-            if (!window.IsOnScreen) window.BringForward(FrontWindow(), true);
-            if (window.WindowState == WindowState.Minimized) window.WindowState = WindowState.Normal;
-            window.Activate();
-            if (window.AiPane.Visibility != Visibility.Visible) window.ShowAiPane();
-            window.SelectAiTab(found.Item2);
-            window.FocusAiTerminal(found.Item2);
+            if (found == null || !found.Item2.InSwitcher) return;
+            found.Item1.CloseAiTab(found.Item2);
+        }
+
+        /// <summary>
+        /// この画面だけを閉じるとき（アプリは続く）: この画面に預けていたセッションの切り替えの会話を、ほかの画面に預け直して続きから開き直す（2026-12-07）。
+        /// 会話のフック・今の状態は画面ごとなので、端末はそのまま移せず、claude を --resume で起動し直す（考えている途中なら、そこで止まる）。
+        /// まだ話しかけていない会話は claude が残していないので、開き直さない。StopAi のあとに呼ぶ。
+        /// </summary>
+        private void HandOverSwitcherSessions()
+        {
+            var front = FrontWindow();
+            var target = front != null && !ReferenceEquals(front, this) ? front : OpenWindows.FirstOrDefault(window => !ReferenceEquals(window, this));
+            if (target == null) return;
+            var moved = 0;
+            foreach (var tab in _aiTabs.Where(item => item.InSwitcher && item.SessionId != null).ToList())
+            {
+                if (!ClaudeConversationExists(tab.SessionId)) continue;
+                var state = new AiTabState { Session = tab.SessionId, Folder = tab.Folder, Name = tab.Name, Project = tab.Project, Pin = tab.Pin, Topic = tab.Topic, Switcher = true };
+                tab.Name = null;   // 名前（#1…）を、開き直す会話がそのまま使えるように空ける
+                target.AddAiTab(null, state);
+                moved++;
+            }
+            if (moved == 0) return;
+            target.StoreAiTabs();
+            if (_sessionsWindow != null) _sessionsWindow.Status("閉じた画面に預けていた会話 " + moved + " つを、続きから開き直しました（カードを押すと起動します）");
         }
     }
 }

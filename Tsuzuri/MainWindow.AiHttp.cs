@@ -277,6 +277,21 @@ namespace Tsuzuri
                 var path = _aiContextPath;
                 try
                 {
+                    // その会話の分があれば、それを渡す（ほかの会話の分を渡さないように。2026-12-07 のレビュー）。会話の一覧は画面のスレッドで見る
+                    var session = Text(input, "session_id");
+                    var own = (string)Dispatcher.Invoke(new Func<string>(() =>
+                    {
+                        var asked = FindAiTab(null, session);
+                        return asked != null ? AiTabContextPath(asked) : null;
+                    }), TimeSpan.FromSeconds(2));
+                    if (own != null && File.Exists(own)) path = own;
+                }
+                catch (Exception)
+                {
+                    // 見つけられなければ、画面の分を渡す
+                }
+                try
+                {
                     // 前に書いた状態は、ほかのタブの会話のために書いたものかもしれない（2026-11-22）。固定・フォルダを信じないよう、頭に断る
                     if (path != null && File.Exists(path))
                         context = AiStaleNote + File.ReadAllText(path, Encoding.UTF8);   // 指示と同じ断りの文（パイプのフックとも同じ）

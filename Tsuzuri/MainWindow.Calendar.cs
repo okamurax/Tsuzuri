@@ -19,7 +19,7 @@ namespace Tsuzuri
 {
     // MainWindow の一部: カレンダー（SPEC 22章。2026-11-20）。
     // 予定を週の行で下へずっと並べ、カレンダーの画面で直接打つ。保存先は .md（ScheduleFile）で、裏に置くだけ（利用者の考え）。
-    // 2026-12-04 から独立したウィンドウ（Views/AppWindow。アプリに1つ。MainWindow.AppWindows.cs）で、本文の左下のつまみか Alt+C で出す（出していれば前に出す。閉じるのはウィンドウの ×）。
+    // 2026-12-04 から独立したウィンドウ（Views/AppWindow。アプリに1つ。MainWindow.AppWindows.cs）で、左下のつまみか Alt+C で出す（つまみは出す・前に出す。閉じるのはウィンドウの ×・つまみの右クリック・Alt+C）。
     // 前は本文の場所いっぱいに重ね（2026-11-23）、COM のエクスプローラ・メーラー（とランチャー）とはどれか1つだけ、図エディタの間は出せなかった。
     // アウトラインの見出しをカレンダーの日へドラッグすると、その見出しと結んだ予定になる（2026-11-20）。結ぶのは見出しの文字で、名前が変わっても追わない。
     public partial class MainWindow
@@ -63,7 +63,7 @@ namespace Tsuzuri
             if (_calendar != null) _calendar.Focus();
         }
 
-        /// <summary>つまみ・Alt+C: カレンダーのウィンドウを出す（出していれば前に出す。閉じるのはウィンドウの ×）。</summary>
+        /// <summary>つまみ・Alt+C: カレンダーのウィンドウを出す（出していれば前に出す。閉じるのはウィンドウの × かつまみの右クリック）。</summary>
         private void ToggleCalendar()
         {
             if (HideIfShown(_calendarWindow)) return;

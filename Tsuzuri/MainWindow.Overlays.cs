@@ -61,7 +61,7 @@ namespace Tsuzuri
         }
 
         /// <summary>
-        /// 本文の左下のつまみの「ランチャー」・Alt+L。ランチャーとファイラーのウィンドウを出す（出していれば前に出す。閉じるのはウィンドウの ×）。
+        /// 左端の帯の下のつまみの「ランチャー」・Alt+L。ランチャーとファイラーのウィンドウを出す（出していれば前に出す。閉じるのはウィンドウの × かつまみの右クリック）。
         /// エディタは閉じない・動かさない。
         /// </summary>
         private void ToggleLauncher()
@@ -173,11 +173,11 @@ namespace Tsuzuri
 
         /// <summary>
         /// ファイラーの上の「このフォルダをプロジェクトフォルダにする」（2026-11-24。AI の会話のプロジェクトフォルダはここから渡す）。
-        /// ファイラーで今見ているフォルダを、前に出ている画面の AI の欄で選んでいる会話のプロジェクトフォルダにする。
+        /// ファイラーで今見ているフォルダを、最後に使った会話（AI の欄で選んだ会話か、セッションの切り替えで出した会話。2026-12-07）のプロジェクトフォルダにする。
         /// </summary>
         private void UseFilerFolderForAi()
         {
-            var tab = _aiTab;
+            var tab = ProjectTargetTab();
             var folder = _filer != null ? _filer.Folder : null;
             Action<string> status = message => { if (_launcherWindow != null) _launcherWindow.Status(message); };
             if (tab == null)
@@ -191,8 +191,10 @@ namespace Tsuzuri
                 return;
             }
             tab.Project = folder;
-            RefreshAiPinRows();
-            StoreAiTabs();
+            var owner = OpenWindows.FirstOrDefault(window => window._aiTabs.Contains(tab)) ?? this;
+            owner.RefreshAiPinRows();
+            owner.StoreAiTabs();
+            RefreshSessionBar();
             status("AI の会話" + (string.IsNullOrEmpty(tab.Name) ? string.Empty : " " + tab.Name) + " のプロジェクトフォルダにしました: " + folder);
         }
 
@@ -200,11 +202,12 @@ namespace Tsuzuri
         private void PaintFilerUseFolder()
         {
             if (_filerUseFolder == null || !ReferenceEquals(FrontWindow(), this)) return;
-            var tab = _aiTab;
+            var tab = ProjectTargetTab();
             _filerUseFolder.IsEnabled = tab != null;
             _filerUseFolder.ToolTip = tab == null
                 ? "AI の会話が無いので渡せない（AI の欄を出して会話を始めてから）"
-                : "ファイラーで今見ているフォルダを、AI の欄で選んでいる会話" + (string.IsNullOrEmpty(tab.Name) ? string.Empty : "（" + tab.Name + "）")
+                : "ファイラーで今見ているフォルダを、最後に使った会話" + (string.IsNullOrEmpty(tab.Name) ? string.Empty : "（" + tab.Name + "。"
+                    + (tab.InSwitcher ? "セッションの切り替えのウィンドウの会話" : "AI の欄の会話") + "）")
                   + "のプロジェクトフォルダにする。話しかけるたびに Claude に伝える";
         }
 

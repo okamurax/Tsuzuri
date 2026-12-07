@@ -8,7 +8,7 @@ using Tsuzuri.Mail;
 
 namespace Tsuzuri
 {
-    // MainWindow の一部: 本文の左下のつまみ「メール」の右上に、受信トレイの未読の数を出す（2026-12-01。利用者の希望: iPhone のバッジのように）。
+    // MainWindow の一部: 左端の帯の下のつまみ「メール」の右上に、受信トレイの未読の数を出す（2026-12-01。利用者の希望: iPhone のバッジのように）。
     // 数は全部のアカウントの受信トレイの合計で、全部の画面で同じ（Mail/MailBadge.cs）。0 なら出さない。100 以上は「99+」。
     // メーラーを出したことのある画面があれば、そのメーラーが 5 分ごとの読み直しと既読にしたときに数を知らせる。
     // どの画面もメーラーを出していなければ、起動して少しあとと 5 分ごとに、裏で受信トレイの数だけを数える（パスワードは尋ねない。覚えていないアカウントは数えない）。
@@ -46,8 +46,7 @@ namespace Tsuzuri
         {
             var total = MailBadge.Shared.Total;
             var label = MailBadge.Label(total);
-            MailTabBadge.Visibility = label != null ? Visibility.Visible : Visibility.Collapsed;
-            MailTabBadgeText.Text = label ?? string.Empty;
+            foreach (var tabs in AppTabs) tabs.SetBadge(label);   // どのウィンドウのつまみにも（2026-12-07 からエディタの画面のつまみも同じ部品）
             PaintSideTabs();   // つまみの説明にも数を出す
         }
 

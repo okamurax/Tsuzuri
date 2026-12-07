@@ -32,21 +32,47 @@ namespace Tsuzuri
 
         /// <summary>
         /// つまみで出すアプリのウィンドウを出して前に出す（AppCore.Summon から。位置は呼ぶ前に合わせてある）。
-        /// 中身を作るのはまだエディタの画面の部分クラスなので、前に出ている画面に頼む（組み替えの 1b でエディタに頼らない形にする）。
+        /// どのアプリもエディタの画面に頼らずに作る（2026-12-08。組み替えの 1b）。
         /// </summary>
         internal static void ShowApp(string key)
         {
-            var front = FrontWindow() ?? OpenWindows.FirstOrDefault();
-            if (front == null) return;
             switch (key)
             {
-                case "mail": front.ShowMail(true); break;
-                case "calendar": front.ShowCalendarWindow(true); break;
-                case "launcher": front.ShowLauncherWindow(true); break;
-                case "com": front.ShowComExplorer(true); break;
-                case "drawing": front.ShowDrawingWindow(); break;
-                case "sessions": front.ShowSessions(true); break;
+                case "mail": ShowMail(true); break;
+                case "calendar": ShowCalendarWindow(true); break;
+                case "launcher": ShowLauncherWindow(true); break;
+                case "com": ShowComExplorer(true); break;
+                case "drawing": ShowDrawingWindow(); break;
+                case "sessions": ShowSessions(true); break;
             }
+        }
+
+        /// <summary>
+        /// エディタの画面に頼むこと（文書を開く・エディタの知らせ）の頼み先。前に出ている画面、無ければ最初の画面（2026-12-08。組み替えの 1b）。
+        /// アプリのウィンドウ（カレンダー・メーラーなど）の中身は、エディタの画面に頼らず作る。エディタにしかできないことだけ、ここで選んだ画面に頼む。
+        /// </summary>
+        internal static MainWindow Editor()
+        {
+            return FrontWindow() ?? OpenWindows.FirstOrDefault();
+        }
+
+        /// <summary>エディタの画面のステータスバーに知らせる（エディタの画面が無ければ何もしない）。</summary>
+        private static void EditorStatus(string message)
+        {
+            var editor = Editor();
+            if (editor != null) editor.Status(message);
+        }
+
+        /// <summary>アプリの画面のスレッド（エディタの画面に頼らずに、裏のスレッドから画面のことを頼む）。</summary>
+        private static Dispatcher AppDispatcher
+        {
+            get { return Application.Current.Dispatcher; }
+        }
+
+        /// <summary>アプリのウィンドウから出すダイアログの持ち主（そのウィンドウを出していればそれ、無ければエディタの画面）。</summary>
+        private static Window DialogOwnerFor(AppWindow window)
+        {
+            return window != null && window.IsVisible ? window : (Window)Editor();
         }
 
         /// <summary>つまみの「終了」。ツールバーの「終了」と同じ（全部の画面を閉じる）。</summary>
@@ -92,15 +118,16 @@ namespace Tsuzuri
         /// 終えたときに出していたアプリのウィンドウを、窓が落ち着いてから前に出さずに出す（最初の画面が起動したときに1回。2026-12-04）。
         /// 図エディタは図を開いていないと出せないので戻さない。
         /// </summary>
-        private void RestoreAppWindows()
+        private static void RestoreAppWindows()
         {
-            Dispatcher.BeginInvoke(new Action(delegate
+            AppDispatcher.BeginInvoke(new Action(delegate
             {
-                if (_settings.AppWindowOf("launcher").Open) ShowLauncherWindow(false);
-                if (_settings.AppWindowOf("com").Open) ShowComExplorer(false);
-                if (_settings.AppWindowOf("calendar").Open) ShowCalendarWindow(false);
-                if (_settings.AppWindowOf("mail").Open) ShowMail(false);
-                if (_settings.AppWindowOf("sessions").Open) ShowSessions(false);
+                var settings = AppCore.Settings;
+                if (settings.AppWindowOf("launcher").Open) ShowLauncherWindow(false);
+                if (settings.AppWindowOf("com").Open) ShowComExplorer(false);
+                if (settings.AppWindowOf("calendar").Open) ShowCalendarWindow(false);
+                if (settings.AppWindowOf("mail").Open) ShowMail(false);
+                if (settings.AppWindowOf("sessions").Open) ShowSessions(false);
             }), DispatcherPriority.ApplicationIdle);
         }
 

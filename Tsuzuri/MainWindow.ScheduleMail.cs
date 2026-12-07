@@ -43,13 +43,13 @@ namespace Tsuzuri
         }
 
         /// <summary>メールの写しを置くフォルダ（予定のファイルの添付フォルダの mail）。</summary>
-        private string ScheduleMailFolder
+        private static string ScheduleMailFolder
         {
             get { return Path.Combine(Attachments.FolderOf(ScheduleFilePath), "mail"); }
         }
 
         /// <summary>予定の mail の行（「mail/…」）から、写しのファイルの場所。添付フォルダの外を指していれば null。</summary>
-        private string ScheduleMailPath(ScheduleItem item)
+        private static string ScheduleMailPath(ScheduleItem item)
         {
             if (item == null || !item.IsMail) return null;
             var inside = MailMarkdown.Inside(Attachments.FolderOf(ScheduleFilePath), item.Mail, false);
@@ -77,7 +77,7 @@ namespace Tsuzuri
         }
 
         /// <summary>読む欄の「カレンダーに登録」で日を選んだ: 写しを保存し、予定のファイルにその日の予定を足す。</summary>
-        private void RegisterMailOnCalendar(string account, MimeMessage message, DateTime date)
+        private static void RegisterMailOnCalendar(string account, MimeMessage message, DateTime date)
         {
             var schedule = ScheduleFilePath;
             string name;
@@ -173,7 +173,7 @@ namespace Tsuzuri
         }
 
         /// <summary>カレンダーで、メールを登録した予定を2度押した: 写しを見る画面を、メーラーのウィンドウの中に出す（閉じたらカレンダーのウィンドウを前に出す）。</summary>
-        private void OpenScheduleMail(ScheduleItem item)
+        private static void OpenScheduleMail(ScheduleItem item)
         {
             var path = ScheduleMailPath(item);
             if (path == null || !File.Exists(path))
@@ -227,7 +227,7 @@ namespace Tsuzuri
         }
 
         /// <summary>メーラーの一覧でダブルクリックしたメールを、メーラーのウィンドウの中に大きく出す（2026-12-03。MailLink.LargeRequested）。</summary>
-        private void OpenLargeMail(MailRequest request, MimeMessage message, string heading)
+        private static void OpenLargeMail(MailRequest request, MimeMessage message, string heading)
         {
             if (!MailOpen) return;   // 読んでいる間にメーラーを閉じた
             // 同じメールをもう出していれば、それを前に（2つ並べない）
@@ -265,10 +265,10 @@ namespace Tsuzuri
         }
 
         /// <summary>見る画面を出し、キー入力を移す。</summary>
-        private void ShowSavedMail(SavedMailSession session, bool right = false)
+        private static void ShowSavedMail(SavedMailSession session, bool right = false)
         {
             AddMailPane(session, right);
-            Dispatcher.BeginInvoke(new Action(delegate
+            AppDispatcher.BeginInvoke(new Action(delegate
             {
                 if (!_mailPanes.Contains(session)) return;
                 Keyboard.Focus(session.View);
@@ -276,7 +276,7 @@ namespace Tsuzuri
         }
 
         /// <summary>写しを見る画面・大きく見る画面を閉じる。backToCalendar なら、出す前にカレンダーを出していればカレンダーに戻る。</summary>
-        private void EndSavedMail(SavedMailSession session, bool backToCalendar)
+        private static void EndSavedMail(SavedMailSession session, bool backToCalendar)
         {
             if (!_mailPanes.Contains(session)) return;
             session.View.Release();

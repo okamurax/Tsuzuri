@@ -124,9 +124,9 @@ namespace Tsuzuri
         }
 
         /// <summary>図エディタの確かめのダイアログの親（図エディタのウィンドウを出していればその前に出す）。</summary>
-        private Window DrawingDialogOwner
+        private static Window DrawingDialogOwner
         {
-            get { return _drawingWindow != null && _drawingWindow.IsVisible ? (Window)_drawingWindow : this; }
+            get { return DialogOwnerFor(_drawingWindow); }
         }
 
         /// <summary>図エディタのウィンドウを出しているか。</summary>
@@ -136,14 +136,14 @@ namespace Tsuzuri
         }
 
         /// <summary>図エディタのウィンドウを出す・閉じる（閉じるのは、開いている図をすべて閉じること）。2026-12-07 から、つまみは閉じない（ShowDrawingWindow）。</summary>
-        private void ToggleDrawingWindow()
+        private static void ToggleDrawingWindow()
         {
             if (AppCore.HideIfShown(_drawingWindow)) return;
             ShowDrawingWindow();
         }
 
         /// <summary>図エディタのウィンドウを出して前に出す（図を1つも開いていなければ、新しい図を1つ開く。2026-12-07）。</summary>
-        private void ShowDrawingWindow()
+        private static void ShowDrawingWindow()
         {
             EnsureDrawingWindow();
             if (_drawings.Count == 0)
@@ -155,7 +155,7 @@ namespace Tsuzuri
             if (_drawing != null) _drawing.View.FocusCanvas();
         }
 
-        private void EnsureDrawingWindow()
+        private static void EnsureDrawingWindow()
         {
             if (_drawingWindow != null) return;
 
@@ -167,9 +167,9 @@ namespace Tsuzuri
                 ToolTip = "新しい図をタブで開く。描いたら「カーソル位置に挿入」で、最後にカーソルを置いた本文に入れる",
                 VerticalAlignment = VerticalAlignment.Center,
                 Margin = new Thickness(6, 0, 0, 2),
-                Style = TryFindResource("ToolButton") as Style,
+                Style = Application.Current.TryFindResource("ToolButton") as Style,
             };
-            add.Click += delegate { (FrontWindow() ?? this).NewDrawing(); };
+            add.Click += delegate { NewDrawing(); };
             var row = new StackPanel { Orientation = Orientation.Horizontal };
             row.Children.Add(_drawingStrip);
             row.Children.Add(add);
@@ -198,10 +198,10 @@ namespace Tsuzuri
             // × は、開いている図をすべて閉じる（変えていればそれぞれ保存するかを尋ねる。どれかで「キャンセル」なら、そこで止めて隠さない）。最後の図を閉じたら EndDrawing が隠す
             _drawingWindow.CanHide = () =>
             {
-                (FrontWindow() ?? this).CloseAllDrawings();
+                CloseAllDrawings();
                 return _drawings.Count == 0;
             };
-            _drawingWindow.Activated += delegate { (FrontWindow() ?? this).ReloadDrawingIfChanged(); };
+            _drawingWindow.Activated += delegate { ReloadDrawingIfChanged(); };
             // 図エディタの確かめは本体のダイアログで（アプリのどの窓も止める。2026-12-07 の安定性のレビュー）
             DrawingEditor.DrawingEditorView.Asker = (owner, message, caption, buttons, image, otherwise) => Tsuzuri.Views.Dialog.Show(owner, message, caption, buttons, image, otherwise);
 
@@ -218,7 +218,7 @@ namespace Tsuzuri
         }
 
         /// <summary>開いている図をすべて閉じる（それぞれのタブに切り替えてから「閉じる」と同じ。キャンセルされたらそこで止める）。すべて閉じたら true。</summary>
-        private bool CloseAllDrawings()
+        private static bool CloseAllDrawings()
         {
             if (_closingAllDrawings) return false;   // もう尋ねている最中（× の確かめの間に画面の × を押したなど。同じ図を2度尋ねない。2026-12-07 の安定性のレビュー）
             _closingAllDrawings = true;
@@ -241,7 +241,7 @@ namespace Tsuzuri
         private static bool _closingAllDrawings;
 
         /// <summary>新しい図をタブで開く（2026-12-07。作業用のフォルダに置き、「カーソル位置に挿入」で文書に入れる）。</summary>
-        private void NewDrawing()
+        private static void NewDrawing()
         {
             string refusal;
             var view = DrawingEditor.DrawingEditorView.Create(null, out refusal);
@@ -256,7 +256,7 @@ namespace Tsuzuri
             catch (Exception ex)
             {
                 var message = "新しい図の作業用のフォルダを作れませんでした: " + ex.Message;
-                Status(message);
+                EditorStatus(message);
                 if (_drawingWindow != null) _drawingWindow.Status(message);
                 return;
             }
@@ -268,23 +268,23 @@ namespace Tsuzuri
         }
 
         /// <summary>図をタブに足して見せる。</summary>
-        private void AddDrawing(DrawingSession session, DrawingEditor.DrawingEditorView view)
+        private static void AddDrawing(DrawingSession session, DrawingEditor.DrawingEditorView view)
         {
             session.View = view;
             // 図を開いた画面が先に閉じても動くよう、そのとき前にある画面で扱う
-            view.Saving = result => (FrontWindow() ?? this).SaveDrawing(session, result);
-            view.Inserting = result => (FrontWindow() ?? this).InsertDrawing(session, result);
-            view.Finished += delegate { (FrontWindow() ?? this).EndDrawing(session); };
+            view.Saving = result => SaveDrawing(session, result);
+            view.Inserting = result => InsertDrawing(session, result);
+            view.Finished += delegate { EndDrawing(session); };
             EnsureDrawingWindow();
             _drawings.Add(session);
             MakeDrawingTab(session);
             SelectDrawing(session);
             AppCore.ShowAppWindow(_drawingWindow, true);
-            foreach (var window in OpenWindows) window.PaintSideTabs();
+            AppCore.PaintTabs();
         }
 
         /// <summary>タブの並びに、この図のつまみ（名前と ×）を作る。押すとこの図に切り替え、× か真ん中のボタンで閉じる。</summary>
-        private void MakeDrawingTab(DrawingSession session)
+        private static void MakeDrawingTab(DrawingSession session)
         {
             session.TabText = new TextBlock
             {
@@ -341,7 +341,7 @@ namespace Tsuzuri
         }
 
         /// <summary>この図のタブに切り替えてから閉じる（変えていれば保存するかを尋ねる）。</summary>
-        private void CloseDrawing(DrawingSession session)
+        private static void CloseDrawing(DrawingSession session)
         {
             if (!_drawings.Contains(session)) return;
             SelectDrawing(session);
@@ -349,7 +349,7 @@ namespace Tsuzuri
         }
 
         /// <summary>この図を見せる（タブを切り替える）。</summary>
-        private void SelectDrawing(DrawingSession session)
+        private static void SelectDrawing(DrawingSession session)
         {
             if (!_drawings.Contains(session)) return;
             var changed = _drawing != session;
@@ -359,7 +359,7 @@ namespace Tsuzuri
             PaintDrawingTabs();
             if (changed) session.Tab.BringIntoView();
             // キー入力を図エディタへ移す（組み版のあとで）
-            Dispatcher.BeginInvoke(new Action(delegate
+            AppDispatcher.BeginInvoke(new Action(delegate
             {
                 if (_drawing == session && _drawingWindow.IsActive) session.View.FocusCanvas();
             }), DispatcherPriority.Loaded);
@@ -381,7 +381,7 @@ namespace Tsuzuri
         /// 本文の図を押した: 図エディタのタブで開く（もう開いていれば、そのタブに切り替える）。json は図の中身。
         /// 開けない図（新しい版の図）は知らせて開かない。
         /// </summary>
-        private void OpenDrawingEditor(string folder, string stem, string json)
+        private static void OpenDrawingEditor(string folder, string stem, string json)
         {
             var existing = _drawings.FirstOrDefault(other => !other.IsNew && string.Equals(other.JsonPath, Path.Combine(folder, stem + ".json"), StringComparison.OrdinalIgnoreCase));
             if (existing != null)
@@ -395,7 +395,7 @@ namespace Tsuzuri
             if (forCompose && _compose.View.IsBusy)
             {
                 // 送っている途中に出すと、送り終わって作業用のフォルダを消したあとに、直した図が行き場を失う（2026-11-29 のレビュー）
-                Status("メールを送っている途中は、図エディタを出せません。終わるまで待ってください");
+                EditorStatus("メールを送っている途中は、図エディタを出せません。終わるまで待ってください");
                 return;
             }
 
@@ -435,7 +435,7 @@ namespace Tsuzuri
         /// 図エディタの「保存」（文書の図）。書けたら true（そのタブを閉じる）。
         /// 書く前に、図のファイルがほかで（AI など）書き換わっていれば、それを図エディタに読み込んで知らせ、保存しない（黙って上書きすると、その書き換えが消える）。
         /// </summary>
-        private bool SaveDrawing(DrawingSession session, DrawingEditor.DrawingResult result)
+        private static bool SaveDrawing(DrawingSession session, DrawingEditor.DrawingResult result)
         {
             if (!_drawings.Contains(session) || session.IsNew) return false;   // 新しい図は「カーソル位置に挿入」で入れる
             if (!ConfirmDrawingFile(session, "保存")) return false;
@@ -443,7 +443,7 @@ namespace Tsuzuri
             if (!WriteDrawing(session.Folder, session.Stem, result, false)) return false;
 
             RefreshDrawingImages();   // 同じ図を見せているページすべてで、画像を読み直す
-            Status("図を保存しました: " + session.Stem + ".png");
+            EditorStatus("図を保存しました: " + session.Stem + ".png");
             return true;
         }
 
@@ -451,7 +451,7 @@ namespace Tsuzuri
         /// 保存・挿入の前: 図のファイルがほかで書き換わっていれば読み込んで知らせ、false（確かめてからもう一度）。
         /// 読み込めない書き換えのままなら、上書きしてよいか尋ねる。続けてよければ true。
         /// </summary>
-        private bool ConfirmDrawingFile(DrawingSession session, string what)
+        private static bool ConfirmDrawingFile(DrawingSession session, string what)
         {
             if (ReloadDrawingIfChanged(session))
             {
@@ -487,7 +487,7 @@ namespace Tsuzuri
         /// 新しい図の「カーソル位置に挿入」（2026-12-07）。図を入れ先の文書の添付フォルダに書き、カーソルの位置にリンクを入れる。入れられたら true（そのタブを閉じる）。
         /// 入れられなければ知らせて false（図は開いたまま）。
         /// </summary>
-        private bool InsertDrawing(DrawingSession session, DrawingEditor.DrawingResult result)
+        private static bool InsertDrawing(DrawingSession session, DrawingEditor.DrawingResult result)
         {
             if (!_drawings.Contains(session) || !session.IsNew) return false;
             if (!ConfirmDrawingFile(session, "挿入")) return false;
@@ -562,7 +562,7 @@ namespace Tsuzuri
         }
 
         /// <summary>図を閉じた（保存した・入れた・保存せずに閉じた）。保存しなかった文書の図なら、開く前のファイルに戻す。タブを外す。最後の図なら図エディタを隠し、キーを本文へ戻す。</summary>
-        private void EndDrawing(DrawingSession session)
+        private static void EndDrawing(DrawingSession session)
         {
             if (!_drawings.Contains(session)) return;
 
@@ -579,12 +579,12 @@ namespace Tsuzuri
                 _drawingBody.Content = null;
                 if (_drawings.Count > 0) SelectDrawing(_drawings[Math.Min(index, _drawings.Count - 1)]);
             }
-            foreach (var window in OpenWindows) window.PaintSideTabs();
+            AppCore.PaintTabs();
             if (_drawings.Count > 0) return;   // ほかの図がまだ開いている
 
             _drawingWindow.Title = "図エディタ — Tsuzuri";
             _drawingWindow.Hide();   // 最後の図を閉じたら隠す（次につまみで出すと、新しい図を開く）
-            foreach (var window in OpenWindows) window.PaintSideTabs();
+            AppCore.PaintTabs();
             if (session.Quiet) return;   // メールを書く画面を閉じたついでに閉じた（メーラーの前にエディタを出さない）
 
             // 図を入れた本文・図を開いた所へ戻す
@@ -607,7 +607,7 @@ namespace Tsuzuri
         /// メールを書く画面を閉じるとき（作業用のフォルダを消すので。2026-12-07）: その本文の図を開いているタブを片付ける。
         /// 変えていなければ尋ねずに閉じる。保存していない手直しがあれば、捨てずに、まだ文書に入れていない新しい図に移す（「カーソル位置に挿入」で入れ直せる。2026-12-07 のレビュー）。
         /// </summary>
-        private void DropComposeDrawings()
+        private static void DropComposeDrawings()
         {
             foreach (var session in _drawings.Where(session => session.ForCompose).ToList())
             {
@@ -653,7 +653,7 @@ namespace Tsuzuri
         /// 保存せずに閉じたとき、開いてから書き換わった .json・.png を開く前に戻す（AI に渡すために書いた分・Claude が書き換えた分）。
         /// 戻したら true。戻せなければ知らせる。（新しい図は作業用のフォルダごと消すので、ここへは来ない）
         /// </summary>
-        private bool RestoreDrawingFiles(DrawingSession session)
+        private static bool RestoreDrawingFiles(DrawingSession session)
         {
             try
             {
@@ -666,13 +666,13 @@ namespace Tsuzuri
                 {
                     // 画像は、保存しなかった手直しの図かもしれないので開く前に戻す（本文に捨てた図が出ないように）
                     RestoreDrawingPng(session);
-                    Status("保存しなかったので画像を開く前に戻しました。図のファイル（.json）は、ほかで書き換わったまま残しました: " + session.Stem);
+                    EditorStatus("保存しなかったので画像を開く前に戻しました。図のファイル（.json）は、ほかで書き換わったまま残しました: " + session.Stem);
                     return true;
                 }
 
                 WriteDrawingFile(session.JsonPath, session.OriginalJson, false);
                 RestoreDrawingPng(session);
-                Status("保存しなかったので、図を開く前に戻しました（AI が書き換えた分も）: " + session.Stem);
+                EditorStatus("保存しなかったので、図を開く前に戻しました（AI が書き換えた分も）: " + session.Stem);
                 return true;
             }
             catch (Exception ex)
@@ -687,7 +687,7 @@ namespace Tsuzuri
         /// 開いている図のファイルがほかで（AI の欄の Claude など）書き換わっていたら、図エディタに読み込む（元に戻すの1段になる）。どれかを読み込んだら true。
         /// 外で変わった文書を読み直すとき（窓が前に出た・Claude が書いた）に呼ぶ。
         /// </summary>
-        private bool ReloadDrawingIfChanged()
+        private static bool ReloadDrawingIfChanged()
         {
             var any = false;
             foreach (var session in _drawings.ToList())
@@ -696,7 +696,7 @@ namespace Tsuzuri
         }
 
         /// <summary>この図のファイルがほかで書き換わっていたら、図エディタに読み込む。読み込んだら true。</summary>
-        private bool ReloadDrawingIfChanged(DrawingSession session)
+        private static bool ReloadDrawingIfChanged(DrawingSession session)
         {
             if (!_drawings.Contains(session)) return false;
             if (session.View.IsAsking) return false;   // 保存するかを尋ねている間に読み込むと、利用者が確かめた図と違う図を保存する（ダイアログを閉じると窓が前に出てここへ来る。レビュー）
@@ -749,9 +749,9 @@ namespace Tsuzuri
         }
 
         /// <summary>図エディタの知らせ（エディタの画面と、図エディタのウィンドウの下の行に）。</summary>
-        private void DrawingNotice(string message)
+        private static void DrawingNotice(string message)
         {
-            Status(message);
+            EditorStatus(message);
             if (_drawingWindow != null) _drawingWindow.Status(message);
         }
 
@@ -797,7 +797,7 @@ namespace Tsuzuri
         }
 
         /// <summary>画像（.png）を開く前に戻す（無かったなら消す）。</summary>
-        private void RestoreDrawingPng(DrawingSession session)
+        private static void RestoreDrawingPng(DrawingSession session)
         {
             if (session.PngExisted)
             {
@@ -819,7 +819,7 @@ namespace Tsuzuri
         /// Claude に話しかけたとき、開いている図をそれぞれ .json と .png に書く（Claude はファイルを読むので。2026-11-23。2026-12-07 からタブの図すべて）。
         /// 書く前に、ほかでの書き換えがあれば読み込む。見えている図を書けなかったら、AI に伝える断りを返す（書けた・図を開いていなければ null）。
         /// </summary>
-        private string FlushDrawingForAi()
+        private static string FlushDrawingForAi()
         {
             string note = null;
             foreach (var session in _drawings.ToList())
@@ -831,7 +831,7 @@ namespace Tsuzuri
         }
 
         /// <summary>1つの図を AI に渡すために書く。書けなかったら断りを返す。</summary>
-        private string FlushDrawing(DrawingSession session)
+        private static string FlushDrawing(DrawingSession session)
         {
             session.FileIsCurrent = false;
             if (AiGuard.IsGuarded(session.JsonPath)) return null;   // AI に渡さない場所の図。Claude は読まないので書かない（知らせに場所も載せない）
@@ -857,7 +857,7 @@ namespace Tsuzuri
             }
             catch (Exception ex)
             {
-                Status("図エディタの図を AI に渡すために書けませんでした: " + ex.Message);
+                EditorStatus("図エディタの図を AI に渡すために書けませんでした: " + ex.Message);
                 return File.Exists(session.JsonPath)
                     ? "図エディタの今の図をファイルに書けなかった。図のファイルは、図エディタに見えている図より古い。"
                     : "図エディタの今の図をファイルに書けなかった。図のファイルはまだ無い。";

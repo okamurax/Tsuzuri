@@ -18,7 +18,7 @@ namespace Tsuzuri
         private static readonly OfficeNotes OutlookNotes = new OfficeNotes("Tsuzuri", "Outlook", "Claude");
 
         /// <summary>Outlook のつなぎ（初めて要るときに作る。画面のスレッドで）。</summary>
-        private OutlookLink Outlook
+        private static OutlookLink Outlook
         {
             get
             {

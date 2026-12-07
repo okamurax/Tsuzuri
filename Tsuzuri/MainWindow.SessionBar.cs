@@ -37,11 +37,12 @@ namespace Tsuzuri
         private static AiTab _lastTerminalTab;
 
         /// <summary>ファイラーのボタンが渡す会話。最後に使った会話がもう無ければ、前に出ている画面の AI の欄で選んでいる会話。</summary>
-        private AiTab ProjectTargetTab()
+        private static AiTab ProjectTargetTab()
         {
             var last = _lastTerminalTab;
             if (last != null && OpenWindows.Any(window => window._aiTabs.Contains(last))) return last;
-            return _aiTab;
+            var front = FrontWindow();
+            return front != null ? front._aiTab : null;
         }
 
         private static AiTab SessionBarTab()
@@ -203,7 +204,7 @@ namespace Tsuzuri
             if (found != null) _lastTerminalTab = found.Item2;
             RefreshSessionBar();
             var front = FrontWindow();
-            if (front != null) front.PaintFilerUseFolder();
+            PaintFilerUseFolder();
         }
 
         /// <summary>段を、出している会話の分で出し直す（渡した・選んだ画面を替えた・プロジェクトフォルダを入れた・会話を替えた）。</summary>

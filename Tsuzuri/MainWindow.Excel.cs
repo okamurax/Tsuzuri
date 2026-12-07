@@ -702,7 +702,7 @@ namespace Tsuzuri
             ShowComExplorer(true);
         }
 
-        private void ShowComExplorer(bool activate)
+        private static void ShowComExplorer(bool activate)
         {
             if (_comWindow == null) MeasureSideTab("COM のエクスプローラ（作る）");
             EnsureOfficeTabs();
@@ -711,21 +711,25 @@ namespace Tsuzuri
         }
 
         /// <summary>COM のエクスプローラの知らせ（ウィンドウの下の行。まだ無ければエディタのステータスバー）。</summary>
-        private void ComStatus(string message)
+        private static void ComStatus(string message)
         {
             if (_comWindow != null) _comWindow.Status(message);
-            else Status(message);
+            else
+            {
+                var editor = Editor();
+                if (editor != null) editor.Status(message);
+            }
         }
 
         /// <summary>Excel と Outlook の一覧とタブを作って、COM のエクスプローラのウィンドウに入れる（初めて出すとき）。</summary>
-        private void EnsureOfficeTabs()
+        private static void EnsureOfficeTabs()
         {
             if (_excelList != null) return;
             _excelList = new ExcelListView();
-            _excelList.RefreshRequested += () => { var front = FrontWindow() ?? this; front.RefreshExcelList(); };
+            _excelList.RefreshRequested += () => { RefreshExcelList(); };
             _excelList.NotesRequested += () => ComStatus(ExcelNotes.Open());
-            _excelList.RowClicked += (book, sheet, instance, control, shift) => { var front = FrontWindow() ?? this; front.ChooseExcelRow(book, sheet, instance, control, shift); };
-            _excelList.EmptyClicked += () => { var front = FrontWindow() ?? this; front.ClearExcelChoices(); };
+            _excelList.RowClicked += (book, sheet, instance, control, shift) => { ChooseExcelRow(book, sheet, instance, control, shift); };
+            _excelList.EmptyClicked += () => { ClearExcelChoices(); };
             // Excel と Outlook はタブで切り替える（2026-11-26。利用者の判断。MainWindow.Outlook.cs）。Outlook のタブを初めて出したときに読む
             _officeTabs = new OfficeTabs(_excelList, Outlook.View);
             _officeTabs.Switched += index =>
@@ -733,7 +737,7 @@ namespace Tsuzuri
                 if (index == 1) Outlook.Refresh(false);
             };
             _comWindow = AppCore.CreateAppWindow("COM のエクスプローラ — Tsuzuri", _officeTabs, "com");
-            _comWindow.Activated += delegate { var front = FrontWindow() ?? this; front.RefreshExcelListSoon(); };
+            _comWindow.Activated += delegate { RefreshExcelListSoon(); };
         }
 
         private static ExcelListView _excelList;
@@ -749,7 +753,7 @@ namespace Tsuzuri
         private static System.Windows.Threading.DispatcherTimer _excelListSoon;
 
         /// <summary>少し待ってから一覧を読み直す（AI がツールを使うたびに読み直すと、AI の Excel の読み書きと取り合うため。続けて来た分は 1 回にまとめる）。</summary>
-        private void RefreshExcelListSoon()
+        private static void RefreshExcelListSoon()
         {
             if (_excelListSoon == null)
             {
@@ -765,7 +769,7 @@ namespace Tsuzuri
         }
 
         /// <summary>一覧を読み直す（裏で。COM のエクスプローラを出していなければ何もしない）。選んだシートが無くなっていれば外す。</summary>
-        private void RefreshExcelList()
+        private static void RefreshExcelList()
         {
             if (!ComExplorerOpen) return;
             EnsureOfficeTabs();
@@ -825,7 +829,7 @@ namespace Tsuzuri
         /// <summary>最後に読めた一覧のうち、AI に渡さない場所のブック（フルパス）。</summary>
         private static HashSet<string> _excelGuarded;
 
-        private void ShowExcelList(List<ExcelBridge.Book> books)
+        private static void ShowExcelList(List<ExcelBridge.Book> books)
         {
             if (_excelList == null) return;
             var guarded = _excelGuarded;
@@ -846,7 +850,7 @@ namespace Tsuzuri
         private static long _excelAnchorInstance;
 
         /// <summary>一覧の並びの、選べるシート（AI に渡さない場所のブックを除く）。</summary>
-        private List<ExcelChoice> SelectableExcelSheets()
+        private static List<ExcelChoice> SelectableExcelSheets()
         {
             var all = new List<ExcelChoice>();
             var books = _lastExcelBooks;
@@ -899,7 +903,7 @@ namespace Tsuzuri
         /// そのまま押す: それだけを選ぶ（ほかは外れる）。Ctrl: 足す（全部選んでいれば外す）。Shift: 起点からの範囲だけを選ぶ。Ctrl＋Shift: 起点からの範囲を足す。
         /// 起点は Shift なしで最後に押した行（起点が一覧に無ければ、押した行を起点にする。Shift ならその行だけ、Ctrl＋Shift ならその行を足す）。AI に渡さない場所のブックは選ばない（範囲にも入れない）。Excel の側は何も切り替えない。
         /// </summary>
-        private void ChooseExcelRow(string book, string sheet, long instance, bool control, bool shift)
+        private static void ChooseExcelRow(string book, string sheet, long instance, bool control, bool shift)
         {
             var all = SelectableExcelSheets();
             int first, last;
@@ -950,7 +954,7 @@ namespace Tsuzuri
         }
 
         /// <summary>一覧の何もない所を押した: 選んでいるシートを全部外す。</summary>
-        private void ClearExcelChoices()
+        private static void ClearExcelChoices()
         {
             _excelAnchorBook = null;
             _excelAnchorSheet = null;
@@ -960,7 +964,7 @@ namespace Tsuzuri
             ShowExcelList(_lastExcelBooks);
         }
 
-        private void ShowExcelChoiceStatus()
+        private static void ShowExcelChoiceStatus()
         {
             var choices = _excelChoices;
             if (choices.Length == 0)

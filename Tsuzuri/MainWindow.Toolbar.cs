@@ -396,7 +396,7 @@ namespace Tsuzuri
         /// ・図エディタは開いたままにする（2026-11-23。前は閉じてから「開き直すか」を尋ねていた）。直してから、もう一度保存できる
         /// </summary>
         /// <param name="isNew">新しい図。同じ名前が先にできていても上書きしない。</param>
-        private bool WriteDrawing(string folder, string stem, DrawingEditor.DrawingResult result, bool isNew)
+        private static bool WriteDrawing(string folder, string stem, DrawingEditor.DrawingResult result, bool isNew)
         {
             var error = folder == null
                 ? "添付フォルダが分かりませんでした。"
@@ -415,7 +415,7 @@ namespace Tsuzuri
             message.Append("図エディタは開いたままです。直してから、もう一度保存（新しい図なら「カーソル位置に挿入」）してください。");
 
             Tsuzuri.Views.Dialog.Show(DrawingDialogOwner, message.ToString(), "図エディタ", MessageBoxButton.OK, MessageBoxImage.Warning);
-            if (recovered != null) Status("図を保存できませんでした。控え: " + recovered);
+            if (recovered != null) EditorStatus("図を保存できませんでした。控え: " + recovered);
             return false;
         }
 

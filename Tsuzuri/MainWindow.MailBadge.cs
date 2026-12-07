@@ -24,16 +24,17 @@ namespace Tsuzuri
         /// <summary>ログインではねられたアカウントの名前 → そのときのパスワード（パスワードを入れ直すまで数えない。何度も失敗して締め出されないように）。</summary>
         private static readonly Dictionary<string, string> BadgeAuthFailed = new Dictionary<string, string>(StringComparer.Ordinal);
 
-        /// <summary>起動のとき（画面ごと）: つまみのバッジを数の変化に合わせて出し直すようにし、裏の見回りを始める（アプリで一度だけ）。</summary>
-        private void HookMailBadge()
+        /// <summary>
+        /// 起動のとき: つまみのバッジを数の変化に合わせて出し直すようにし、裏の見回りを始める（アプリで一度だけ。2 回目からは何もしない）。
+        /// つまみはどの画面のものも AppCore が塗るので、画面ごとにはつながない（2026-12-08。組み替えの 1b）。
+        /// </summary>
+        private static void StartMailBadge()
         {
-            Action paint = PaintMailBadge;
-            MailBadge.Shared.Changed += paint;
-            Closed += delegate { MailBadge.Shared.Changed -= paint; };
-            PaintMailBadge();
             if (_badgeTimer != null) return;
+            MailBadge.Shared.Changed += PaintMailBadge;
+            PaintMailBadge();
             // 起動の邪魔をしないよう、初めは少し待ってから。あとは 5 分ごと（メーラーの読み直しと同じ）
-            _badgeTimer = new DispatcherTimer(DispatcherPriority.Background, Dispatcher) { Interval = TimeSpan.FromSeconds(20) };
+            _badgeTimer = new DispatcherTimer(DispatcherPriority.Background, AppDispatcher) { Interval = TimeSpan.FromSeconds(20) };
             _badgeTimer.Tick += delegate
             {
                 _badgeTimer.Interval = TimeSpan.FromMinutes(5);
@@ -42,12 +43,12 @@ namespace Tsuzuri
             _badgeTimer.Start();
         }
 
-        private void PaintMailBadge()
+        private static void PaintMailBadge()
         {
             var total = MailBadge.Shared.Total;
             var label = MailBadge.Label(total);
             AppCore.SetBadge(label);   // どのウィンドウのつまみにも（2026-12-07 からエディタの画面のつまみも同じ部品）
-            PaintSideTabs();   // つまみの説明にも数を出す
+            AppCore.PaintTabs();   // つまみの説明にも数を出す
         }
 
         /// <summary>つまみの説明に足す、未読の数（無ければ空）。</summary>
@@ -129,10 +130,8 @@ namespace Tsuzuri
         /// <summary>新しいメールの通知を押した: メーラーのウィンドウを出して読み直す。</summary>
         internal static void ShowMailFromNotice()
         {
-            var window = FrontWindow();
-            if (window == null) return;
             var first = Mail == null || !_mailRefreshed;   // 初めて出すなら、出したときに読む（2度読まない）
-            window.ShowMail(true);
+            ShowMail(true);
             if (!first && Mail != null) Mail.Refresh(true);
         }
     }

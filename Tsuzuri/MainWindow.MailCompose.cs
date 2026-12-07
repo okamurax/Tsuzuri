@@ -53,7 +53,7 @@ namespace Tsuzuri
         }
 
         /// <summary>書く画面を出す（MailLink.ComposeHost）。出せなければ知らせて null。</summary>
-        private MailComposeView ShowCompose(List<MailAccount> accounts, MailDraft draft)
+        private static MailComposeView ShowCompose(List<MailAccount> accounts, MailDraft draft)
         {
             ShowMail(true);   // 書く画面はメーラーのウィンドウの中に出す
             if (_compose != null)
@@ -115,11 +115,12 @@ namespace Tsuzuri
             var editor = new MarkdownView();
             editor.AllowDrop = true;
             editor.TextArea.AllowDrop = true;
-            AddDropHandlers(editor.TextArea);
-            AddPasteHandlers(editor.TextArea);
-            editor.LinkActivated += OnLinkActivated;
-            editor.SetLinkTextOnly(_settings.ImageLinkTextOnly);
-            editor.SetResultAreaHeight(_settings.SearchResultHeight);
+            // 落とす・貼る・リンクを押したときは、そのときのエディタの画面に頼む（書く画面はメーラーのウィンドウにあり、どのエディタの画面のものでもない。2026-12-08）
+            AddDropHandlers(editor.TextArea, Editor);
+            AddPasteHandlers(editor.TextArea, Editor);
+            editor.LinkActivated += (sender, e) => { var host = Editor(); if (host != null) host.OnLinkActivated(sender, e); };
+            editor.SetLinkTextOnly(AppCore.Settings.ImageLinkTextOnly);
+            editor.SetResultAreaHeight(AppCore.Settings.SearchResultHeight);
             editor.StatusRequested += (sender, message) => MailStatus(message);
             editor.Bind(document, PageDocument.RootId);
             editor.HideChrome();   // 検索欄・パンくずは要らない（文書ではない）
@@ -149,7 +150,7 @@ namespace Tsuzuri
                 view.Note("前に閉じずに終わった書きかけが " + leftovers + " 件、" + ComposeStore + " に残っています（各フォルダの mail.md と headers.txt。要らなければフォルダごと消してください）");
 
             // キー入力を書く画面へ移す（組み版のあとで）
-            Dispatcher.BeginInvoke(new Action(delegate
+            AppDispatcher.BeginInvoke(new Action(delegate
             {
                 if (_compose != session) return;
                 if (view.WantsToField) view.FocusTo();
@@ -166,7 +167,7 @@ namespace Tsuzuri
         /// 宛先の候補を裏で作り、書く画面に渡す（2026-12-01。Mail/MailAddresses.cs。手元の一覧を全部読むので、画面を止めないように）。
         /// 作れなければ候補を出さないだけ（宛先は手で打てる）。
         /// </summary>
-        private void LoadAddressSuggestions(MailComposeView view, List<MailAccount> accounts)
+        private static void LoadAddressSuggestions(MailComposeView view, List<MailAccount> accounts)
         {
             var list = accounts.ToList();
             System.Threading.Tasks.Task.Run(() =>
@@ -183,7 +184,7 @@ namespace Tsuzuri
                 {
                 }
                 if (book == null) return;
-                Dispatcher.BeginInvoke(new Action(delegate
+                AppDispatcher.BeginInvoke(new Action(delegate
                 {
                     if (view.IsOpen) view.Addresses = book;
                 }));
@@ -191,7 +192,7 @@ namespace Tsuzuri
         }
 
         /// <summary>書く画面が閉じた（送れた・保存できた・捨てると決めた）。画面から外し、作業用のフォルダを消す。</summary>
-        private void EndCompose(ComposeSession session)
+        private static void EndCompose(ComposeSession session)
         {
             if (session != _compose) return;
             session.View.IsOpen = false;
@@ -218,7 +219,7 @@ namespace Tsuzuri
         /// 書いている中身（宛先・件名と本文）を作業用のフォルダに書く（Ctrl+S・落ちるとき・ログオフのとき。2026-11-29 のレビュー。前は初めの本文しか書かず、落ちると打った分が消えた）。
         /// 書けなくても止めない。書けたら true。
         /// </summary>
-        private bool SaveComposeWork()
+        private static bool SaveComposeWork()
         {
             var session = _compose;
             if (session == null) return false;
@@ -237,7 +238,7 @@ namespace Tsuzuri
         }
 
         /// <summary>画面を閉じる前に、書く画面も閉じる（書いた中身があれば捨てるか尋ねる）。閉じられなければ false。</summary>
-        private bool CloseComposeForClosing()
+        private static bool CloseComposeForClosing()
         {
             if (_compose == null) return true;
             return _compose.View.RequestClose();

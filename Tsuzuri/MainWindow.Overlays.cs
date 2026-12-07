@@ -71,7 +71,7 @@ namespace Tsuzuri
         }
 
         /// <summary>ランチャーのウィンドウを出す。activate が false なら前に出さない（起動したときに戻す）。</summary>
-        private void ShowLauncherWindow(bool activate)
+        private static void ShowLauncherWindow(bool activate)
         {
             var created = _launcherWindow == null;
             if (created) MeasureSideTab("ランチャー（作る）");
@@ -82,20 +82,20 @@ namespace Tsuzuri
         }
 
         /// <summary>ランチャーとファイラーのウィンドウを作る（初めて出すとき）。開く・作る・名前を変えるなどは、そのとき前に出ている画面に頼む。</summary>
-        private void EnsureLauncherWindow()
+        private static void EnsureLauncherWindow()
         {
             if (_launcherWindow != null) return;
-            var settings = _settings;
+            var settings = AppCore.Settings;
             Action<string> status = message => { if (_launcherWindow != null) _launcherWindow.Status(message); };
 
             _filer = new FilerView(status,
-                path => { var front = FrontWindow(); if (front != null) front.OpenInApp(path); },
-                path => { var front = FrontWindow(); return front != null && front.CreateFromFiler(path); },
-                path => { var front = FrontWindow(); return front != null && front.IsInUse(path); },
-                (from, to, isFolder) => { var front = FrontWindow(); return front != null ? front.OnFilerRenamed(from, to, isFolder) : null; });
+                path => { var front = Editor(); if (front != null) front.OpenInApp(path); },
+                path => { var front = Editor(); return front != null && front.CreateFromFiler(path); },
+                path => { var front = Editor(); return front != null && front.IsInUse(path); },
+                (from, to, isFolder) => { var front = Editor(); return front != null ? front.OnFilerRenamed(from, to, isFolder) : null; });
             // 前回最後に見ていたフォルダから。無ければ見ているページのフォルダ、それも無ければドキュメント。
             var folder = settings.FilerFolder;
-            if (string.IsNullOrEmpty(folder) || !Directory.Exists(folder)) folder = CurrentFolder();
+            if (string.IsNullOrEmpty(folder) || !Directory.Exists(folder)) folder = Editor() != null ? Editor().CurrentFolder() : null;
             if (string.IsNullOrEmpty(folder)) folder = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
             _filer.Navigate(folder);
             // 移ったらすぐ覚える（2026-11-05）。アプリで1つ。
@@ -107,7 +107,7 @@ namespace Tsuzuri
             };
 
             _launcherKept = new LauncherView(settings,
-                path => { var front = FrontWindow(); if (front != null) front.OpenFromLauncher(path); },
+                path => { var front = Editor(); if (front != null) front.OpenFromLauncher(path); },
                 status,
                 moved =>
                 {
@@ -144,10 +144,10 @@ namespace Tsuzuri
                 VerticalAlignment = VerticalAlignment.Center,
                 HorizontalAlignment = HorizontalAlignment.Left,
             };
-            var toolButton = TryFindResource("ToolButton") as Style;
+            var toolButton = Application.Current.TryFindResource("ToolButton") as Style;
             if (toolButton != null) _filerUseFolder.Style = toolButton;
-            _filerUseFolder.Click += delegate { var front = FrontWindow(); if (front != null) front.UseFilerFolderForAi(); };
-            var head = new Border { Height = 32, BorderBrush = (Brush)FindResource("BorderBrushSoft"), BorderThickness = new Thickness(0, 0, 0, 1), Child = _filerUseFolder };
+            _filerUseFolder.Click += delegate { UseFilerFolderForAi(); };
+            var head = new Border { Height = 32, BorderBrush = (Brush)Application.Current.FindResource("BorderBrushSoft"), BorderThickness = new Thickness(0, 0, 0, 1), Child = _filerUseFolder };
             DockPanel.SetDock(head, Dock.Top);
             right.Children.Add(head);
             right.Children.Add(_filer);
@@ -157,8 +157,7 @@ namespace Tsuzuri
             // 前に出たら: どの画面の会話に渡すかを出し直し、Claude が変えたかもしれないファイラーの一覧を確かめる
             _launcherWindow.Activated += delegate
             {
-                var front = FrontWindow();
-                if (front != null) front.PaintFilerUseFolder();
+                PaintFilerUseFolder();
                 if (_filer != null) _filer.ReloadIfChanged();
             };
         }
@@ -175,7 +174,7 @@ namespace Tsuzuri
         /// ファイラーの上の「このフォルダをプロジェクトフォルダにする」（2026-11-24。AI の会話のプロジェクトフォルダはここから渡す）。
         /// ファイラーで今見ているフォルダを、最後に使った会話（AI の欄で選んだ会話か、セッションの切り替えで出した会話。2026-12-07）のプロジェクトフォルダにする。
         /// </summary>
-        private void UseFilerFolderForAi()
+        private static void UseFilerFolderForAi()
         {
             var tab = ProjectTargetTab();
             var folder = _filer != null ? _filer.Folder : null;
@@ -191,17 +190,20 @@ namespace Tsuzuri
                 return;
             }
             tab.Project = folder;
-            var owner = OpenWindows.FirstOrDefault(window => window._aiTabs.Contains(tab)) ?? this;
-            owner.RefreshAiPinRows();
-            owner.StoreAiTabs();
+            var owner = OpenWindows.FirstOrDefault(window => window._aiTabs.Contains(tab));
+            if (owner != null)
+            {
+                owner.RefreshAiPinRows();
+                owner.StoreAiTabs();
+            }
             RefreshSessionBar();
             status("AI の会話" + (string.IsNullOrEmpty(tab.Name) ? string.Empty : " " + tab.Name) + " のプロジェクトフォルダにしました: " + folder);
         }
 
         /// <summary>どの会話に渡すかをツールチップに出す。会話が無ければ押せない（ランチャーのウィンドウを出すとき・前に出たとき・会話を選び直したとき）。</summary>
-        private void PaintFilerUseFolder()
+        private static void PaintFilerUseFolder()
         {
-            if (_filerUseFolder == null || !ReferenceEquals(FrontWindow(), this)) return;
+            if (_filerUseFolder == null) return;
             var tab = ProjectTargetTab();
             _filerUseFolder.IsEnabled = tab != null;
             _filerUseFolder.ToolTip = tab == null

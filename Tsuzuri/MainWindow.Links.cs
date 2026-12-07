@@ -496,8 +496,17 @@ namespace Tsuzuri
         /// </summary>
         private void AddDropHandlers(TextArea area)
         {
-            var over = new DragEventHandler(Editor_DragOver);
-            var drop = new DragEventHandler(Editor_Drop);
+            AddDropHandlers(area, () => this);
+        }
+
+        /// <summary>
+        /// host は、落としたときに頼むエディタの画面（そのときに選ぶ）。メールを書く画面の本文はメーラーのウィンドウにあって、どのエディタの画面のものでもないので、
+        /// そのときのエディタの画面（Editor）に頼む（2026-12-08。組み替えの 1b）。
+        /// </summary>
+        private static void AddDropHandlers(TextArea area, Func<MainWindow> host)
+        {
+            var over = new DragEventHandler((sender, e) => { var window = host(); if (window != null) window.Editor_DragOver(sender, e); });
+            var drop = new DragEventHandler((sender, e) => { var window = host(); if (window != null) window.Editor_Drop(sender, e); });
 
             area.AddHandler(DragDrop.PreviewDragEnterEvent, over, true);
             area.AddHandler(DragDrop.PreviewDragOverEvent, over, true);
@@ -639,8 +648,14 @@ namespace Tsuzuri
 
         private void AddPasteHandlers(TextArea area)
         {
-            CommandManager.AddPreviewCanExecuteHandler(area, Editor_CanPaste);
-            CommandManager.AddPreviewExecutedHandler(area, Editor_Paste);
+            AddPasteHandlers(area, () => this);
+        }
+
+        /// <summary>host は、貼り付けるときに頼むエディタの画面（AddDropHandlers と同じ）。</summary>
+        private static void AddPasteHandlers(TextArea area, Func<MainWindow> host)
+        {
+            CommandManager.AddPreviewCanExecuteHandler(area, (sender, e) => { var window = host(); if (window != null) window.Editor_CanPaste(sender, e); });
+            CommandManager.AddPreviewExecutedHandler(area, (sender, e) => { var window = host(); if (window != null) window.Editor_Paste(sender, e); });
         }
 
         /// <summary>

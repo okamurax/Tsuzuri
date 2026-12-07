@@ -35,14 +35,14 @@ namespace Tsuzuri
             ShowSessions(true);
         }
 
-        private void ShowSessions(bool activate)
+        private static void ShowSessions(bool activate)
         {
             EnsureSessions();
             AppCore.ShowAppWindow(_sessionsWindow, activate);
         }
 
         /// <summary>セッションの切り替えのウィンドウを作る（出さない。会話を戻すとき・作るときにも呼ぶ）。</summary>
-        private SessionSwitcherView EnsureSessions()
+        private static SessionSwitcherView EnsureSessions()
         {
             if (_sessionsWindow == null)
             {

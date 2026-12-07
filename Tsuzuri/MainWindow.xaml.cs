@@ -282,7 +282,7 @@ namespace Tsuzuri
 
             RebuildStack(false);
 
-            HookMailBadge();   // つまみ「メール」の未読の数（2026-12-01）
+            StartMailBadge();   // つまみ「メール」の未読の数（2026-12-01。アプリで一度だけ）
             PerfLog.BootStep("画面" + _windowNumber + ":組み立て計", building);
 
             // 開けないときのダイアログをこのウィンドウに付けたいので、出てから開く。

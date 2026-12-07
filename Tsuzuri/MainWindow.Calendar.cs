@@ -41,9 +41,9 @@ namespace Tsuzuri
         /// 予定の保存先。app.json の scheduleFile。無ければ app.json の隣の schedule.md。
         /// 人が直接開かないファイルなので、名前に日本語を使わない（2026-11-21。前は 予定.md。前の名前からの移し替えは持たない）。
         /// </summary>
-        private string ScheduleFilePath
+        private static string ScheduleFilePath
         {
-            get { return SchedulePathOf(_settings); }
+            get { return SchedulePathOf(AppCore.Settings); }
         }
 
         /// <summary>予定の保存先（ScheduleFilePath と同じ。通知を出す ScheduleNotifier からも使う）。</summary>
@@ -57,9 +57,7 @@ namespace Tsuzuri
         /// <summary>予定の通知（Windows の通知）を押したとき（2026-11-22）。カレンダーのウィンドウを出して前に出す。</summary>
         internal static void ShowCalendarFromNotice()
         {
-            var window = FrontWindow();
-            if (window == null) return;
-            window.ShowCalendarWindow(true);
+            ShowCalendarWindow(true);
             if (_calendar != null) _calendar.Focus();
         }
 
@@ -74,7 +72,7 @@ namespace Tsuzuri
         /// カレンダーのウィンドウを出す（2026-12-04 から独立したウィンドウ。アプリに1つ。前は本文の場所に重ね、COM のエクスプローラ・メーラーとはどれか1つだけ、図エディタの間は出せなかった）。
         /// activate が false なら前に出さない（起動したときに戻す）。
         /// </summary>
-        private void ShowCalendarWindow(bool activate)
+        private static void ShowCalendarWindow(bool activate)
         {
             if (_calendarKept != null && !string.Equals(_calendarKept.FilePath, ScheduleFilePath, StringComparison.OrdinalIgnoreCase))
             {
@@ -85,18 +83,18 @@ namespace Tsuzuri
             {
                 MeasureSideTab("カレンダー（作る）");
                 var heights = ReadWeekHeights();
-                var settings = _settings;
+                var settings = AppCore.Settings;
                 // 知らせはカレンダーのウィンドウの下の行に。開く・送るなどは、そのとき前に出ている画面に頼む
                 _calendarKept = new CalendarView(ScheduleFilePath, CalendarStatus, ScheduleHeadings,
-                                                 item => { var front = FrontWindow() ?? this; front.OpenScheduleLink(item); },
+                                                 OpenScheduleLink,
                                                  heights, delegate { WriteWeekHeights(heights); },
                                                  settings.CalendarRowHeight ?? 0, WriteRowHeight,
-                                                 () => { var front = FrontWindow() ?? this; front.SendScheduleToGoogle(); });
-                _calendarKept.OpenMail = item => { var front = FrontWindow() ?? this; front.OpenScheduleMail(item); };   // メーラーから登録した予定を2度押したら、写しを見る（MainWindow.ScheduleMail.cs）
+                                                 SendScheduleToGoogle);
+                _calendarKept.OpenMail = OpenScheduleMail;   // メーラーから登録した予定を2度押したら、写しを見る（MainWindow.ScheduleMail.cs）
                 if (_calendarWindow == null)
                 {
                     _calendarWindow = AppCore.CreateAppWindow("カレンダー — Tsuzuri", _calendarKept, "calendar");
-                    _calendarWindow.CanHide = () => (FrontWindow() ?? this).CloseCalendar();
+                    _calendarWindow.CanHide = CloseCalendar;
                     _calendarWindow.ShownChanged += delegate { if (_calendarWindow.IsVisible) _calendar = _calendarKept; };
                 }
                 else _calendarWindow.SetContent(_calendarKept);
@@ -104,21 +102,25 @@ namespace Tsuzuri
             _calendar = _calendarKept;
             _calendar.SetSendingToGoogle(_googleSending);
             AppCore.ShowAppWindow(_calendarWindow, activate);
-            PaintSideTabs();
+            AppCore.PaintTabs();
         }
 
         /// <summary>カレンダーの知らせ（ウィンドウの下の行。まだ無ければエディタのステータスバー）。</summary>
-        private void CalendarStatus(string message)
+        private static void CalendarStatus(string message)
         {
             if (_calendarWindow != null && _calendarWindow.IsVisible) _calendarWindow.Status(message);
-            else Status(message);
+            else
+            {
+                var editor = Editor();
+                if (editor != null) editor.Status(message);
+            }
         }
 
         /// <summary>高さを広げた週（app.json の calendarWeekHeights。「yyyy-MM-dd=高さ」）。読めない項目は捨てる。</summary>
-        private Dictionary<DateTime, double> ReadWeekHeights()
+        private static Dictionary<DateTime, double> ReadWeekHeights()
         {
             var heights = new Dictionary<DateTime, double>();
-            foreach (var entry in _settings.CalendarWeekHeights ?? new List<string>())
+            foreach (var entry in AppCore.Settings.CalendarWeekHeights ?? new List<string>())
             {
                 var parts = (entry ?? string.Empty).Split('=');
                 DateTime week;
@@ -133,20 +135,20 @@ namespace Tsuzuri
         }
 
         /// <summary>全部の週の高さ（app.json の calendarRowHeight）。元の高さなら持たない。</summary>
-        private void WriteRowHeight(double height)
+        private static void WriteRowHeight(double height)
         {
-            _settings.CalendarRowHeight = height > 0 ? Math.Round(height) : (double?)null;
-            _settings.Save();
+            AppCore.Settings.CalendarRowHeight = height > 0 ? Math.Round(height) : (double?)null;
+            AppCore.Settings.Save();
         }
 
-        private void WriteWeekHeights(Dictionary<DateTime, double> heights)
+        private static void WriteWeekHeights(Dictionary<DateTime, double> heights)
         {
             var list = heights.OrderBy(pair => pair.Key)
                               .Select(pair => pair.Key.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) + "="
                                               + Math.Round(pair.Value).ToString(CultureInfo.InvariantCulture))
                               .ToList();
-            _settings.CalendarWeekHeights = list.Count > 0 ? list : null;
-            _settings.Save();
+            AppCore.Settings.CalendarWeekHeights = list.Count > 0 ? list : null;
+            AppCore.Settings.Save();
         }
 
         /// <summary>
@@ -232,7 +234,7 @@ namespace Tsuzuri
         /// <summary>送っている間（アプリで1つ。ほかの画面のカレンダーからも重ねて送らない）。</summary>
         private static bool _googleSending;
 
-        private async void SendScheduleToGoogle()
+        private static async void SendScheduleToGoogle()
         {
             if (_googleSending)
             {
@@ -252,7 +254,7 @@ namespace Tsuzuri
             }
             catch (Exception ex)
             {
-                Tsuzuri.Views.Dialog.Show(this, "google.json を読めませんでした。書き方を確かめてください。" + Environment.NewLine + ex.Message, "Google へ送る",
+                Tsuzuri.Views.Dialog.Show(DialogOwnerFor(_calendarWindow), "google.json を読めませんでした。書き方を確かめてください。" + Environment.NewLine + ex.Message, "Google へ送る",
                                 MessageBoxButton.OK, MessageBoxImage.Warning);
                 return;
             }
@@ -271,13 +273,13 @@ namespace Tsuzuri
             }
             catch (Exception ex)
             {
-                Tsuzuri.Views.Dialog.Show(this, "予定のファイルを読めませんでした。" + Environment.NewLine + ex.Message, "Google へ送る", MessageBoxButton.OK, MessageBoxImage.Warning);
+                Tsuzuri.Views.Dialog.Show(DialogOwnerFor(_calendarWindow), "予定のファイルを読めませんでした。" + Environment.NewLine + ex.Message, "Google へ送る", MessageBoxButton.OK, MessageBoxImage.Warning);
                 return;
             }
             var today = DateTime.Today;
 
             // 押し間違えで送らないように、送る前に尋ねる（2026-11-24 利用者の希望）。ログインの前・送る前
-            if (Tsuzuri.Views.Dialog.Show(this,
+            if (Tsuzuri.Views.Dialog.Show(DialogOwnerFor(_calendarWindow),
                     "今日以降（前に送った日がそれより前なら、その日以降）に掛かる予定を、Google の「Tsuzuri」カレンダーへ送ります。" + Environment.NewLine +
                     "そのカレンダーの同じ範囲の予定は、送った予定に入れ替わります。送りますか？",
                     "Google へ送る", MessageBoxButton.OKCancel, MessageBoxImage.Question, MessageBoxResult.Cancel) != MessageBoxResult.OK)
@@ -290,16 +292,16 @@ namespace Tsuzuri
             PaintGoogleSending();
             try
             {
-                Action<string> progress = message => Dispatcher.BeginInvoke(new Action(() => CalendarStatus(message)));
-                Func<int, bool> confirmEmpty = count => (bool)Dispatcher.Invoke(new Func<bool>(() =>
-                    Tsuzuri.Views.Dialog.Show(this, "送る予定がありません（今日以降（前に送った日がそれより前なら、その日以降）に掛かる予定が無い）。" + Environment.NewLine +
+                Action<string> progress = message => AppDispatcher.BeginInvoke(new Action(() => CalendarStatus(message)));
+                Func<int, bool> confirmEmpty = count => (bool)AppDispatcher.Invoke(new Func<bool>(() =>
+                    Tsuzuri.Views.Dialog.Show(DialogOwnerFor(_calendarWindow), "送る予定がありません（今日以降（前に送った日がそれより前なら、その日以降）に掛かる予定が無い）。" + Environment.NewLine +
                                     "Google の「Tsuzuri」カレンダーにある同じ範囲の予定 " + count + " 件を、全部消してよいですか？",
                                     "Google へ送る", MessageBoxButton.OKCancel, MessageBoxImage.Question, MessageBoxResult.Cancel) == MessageBoxResult.OK));
                 // ブラウザでのログインを待つ間は、URL を貼る窓を出す（ブラウザが Mac 側で開くと 127.0.0.1 へ戻れないため）
                 var client = new GoogleCalendarClient(google, progress);
                 Window paste = null;
-                client.LoginWaiting = () => Dispatcher.BeginInvoke(new Action(() => paste = ShowGooglePaste(client)));
-                client.LoginDone = () => Dispatcher.BeginInvoke(new Action(() =>
+                client.LoginWaiting = () => AppDispatcher.BeginInvoke(new Action(() => paste = ShowGooglePaste(client)));
+                client.LoginDone = () => AppDispatcher.BeginInvoke(new Action(() =>
                 {
                     if (paste == null) return;
                     paste.Tag = "done";
@@ -316,12 +318,12 @@ namespace Tsuzuri
             catch (GoogleException ex)
             {
                 CalendarStatus("Google へ送れませんでした");
-                Tsuzuri.Views.Dialog.Show(this, ex.Message, "Google へ送る", MessageBoxButton.OK, MessageBoxImage.Warning);
+                Tsuzuri.Views.Dialog.Show(DialogOwnerFor(_calendarWindow), ex.Message, "Google へ送る", MessageBoxButton.OK, MessageBoxImage.Warning);
             }
             catch (Exception ex)
             {
                 CalendarStatus("Google へ送れませんでした");
-                Tsuzuri.Views.Dialog.Show(this, "Google へ送れませんでした。" + Environment.NewLine + ex.Message, "Google へ送る", MessageBoxButton.OK, MessageBoxImage.Warning);
+                Tsuzuri.Views.Dialog.Show(DialogOwnerFor(_calendarWindow), "Google へ送れませんでした。" + Environment.NewLine + ex.Message, "Google へ送る", MessageBoxButton.OK, MessageBoxImage.Warning);
             }
             finally
             {
@@ -340,7 +342,7 @@ namespace Tsuzuri
         /// ブラウザでログインしている間の小さな窓。ブラウザが「127.0.0.1 に接続できません」になったら、そのタブのアドレス欄の URL を貼って続ける
         /// （Parallels の設定で、Windows から開いたリンクが Mac のブラウザで開くと、Windows の Tsuzuri へ戻れないため。2026-11-23）。閉じるとログインをやめる。
         /// </summary>
-        private Window ShowGooglePaste(GoogleCalendarClient client)
+        private static Window ShowGooglePaste(GoogleCalendarClient client)
         {
             var box = new TextBox { Margin = new Thickness(0, 10, 0, 10), MinWidth = 420, MinHeight = 30 };
             var ok = new Button { Content = "続ける", IsDefault = true, Margin = new Thickness(8, 0, 0, 0) };
@@ -363,7 +365,7 @@ namespace Tsuzuri
             {
                 Title = "Google にログイン",
                 Content = panel,
-                Owner = this,
+                Owner = DialogOwnerFor(_calendarWindow),
                 SizeToContent = SizeToContent.WidthAndHeight,
                 ResizeMode = ResizeMode.NoResize,
                 WindowStartupLocation = WindowStartupLocation.CenterOwner,
@@ -384,7 +386,7 @@ namespace Tsuzuri
         }
 
         /// <summary>google.json が無い・埋めていない。ひな形を作ってメモ帳で開き、作り方を知らせる（WordPress の wordpress.json と同じやり方）。</summary>
-        private void ShowGoogleSetup(bool missing)
+        private static void ShowGoogleSetup(bool missing)
         {
             try
             {
@@ -392,11 +394,11 @@ namespace Tsuzuri
             }
             catch (Exception ex)
             {
-                Tsuzuri.Views.Dialog.Show(this, "google.json を作れませんでした。" + Environment.NewLine + ex.Message, "Google へ送る", MessageBoxButton.OK, MessageBoxImage.Warning);
+                Tsuzuri.Views.Dialog.Show(DialogOwnerFor(_calendarWindow), "google.json を作れませんでした。" + Environment.NewLine + ex.Message, "Google へ送る", MessageBoxButton.OK, MessageBoxImage.Warning);
                 return;
             }
 
-            Tsuzuri.Views.Dialog.Show(this,
+            Tsuzuri.Views.Dialog.Show(DialogOwnerFor(_calendarWindow),
                 (missing ? "Google へ送る設定がまだありません。ひな形の google.json を作りました。" : "google.json の clientId・clientSecret が埋まっていません（ひな形のまま等）。") +
                 Environment.NewLine + Environment.NewLine +
                 "Google Cloud のプロジェクトで Google Calendar API を有効にし、OAuth クライアント（種類は「デスクトップ アプリ」）を作って、" +
@@ -417,7 +419,7 @@ namespace Tsuzuri
         /// <summary>
         /// カレンダーのウィンドウの ×（AppWindow.CanHide から）。打ちかけの予定を保存してから隠す。保存できなければ false（隠さない）。
         /// </summary>
-        private bool CloseCalendar()
+        private static bool CloseCalendar()
         {
             if (_calendar == null) return true;
             if (!_calendar.CommitEdit())
@@ -441,7 +443,7 @@ namespace Tsuzuri
         /// 結んだ文書の見出しの文字（どのページでも。ブックマークと同じ探し方）。文書が無ければ null。カレンダーが組み直すたびに、文書ごとに1回呼ぶ。
         /// どこかの画面で開いていれば、その中身（保存していない編集も）で見る。閉じていればファイルを読む（更新日時で覚える）。
         /// </summary>
-        private HashSet<string> ScheduleHeadings(string file)
+        private static HashSet<string> ScheduleHeadings(string file)
         {
             foreach (var window in OpenWindows)
             {
@@ -469,7 +471,7 @@ namespace Tsuzuri
         }
 
         /// <summary>結んだ見出しへ飛ぶ。文書を出して（ほかの画面で開いていればその画面を前に出し、閉じていれば開く）、見出しへ移り、エディタの窓を前に出す（カレンダーのウィンドウは閉じない。2026-12-04）。</summary>
-        private void OpenScheduleLink(ScheduleItem item)
+        private static void OpenScheduleLink(ScheduleItem item)
         {
             if (!File.Exists(item.LinkFile))
             {
@@ -478,7 +480,9 @@ namespace Tsuzuri
             }
 
             var mark = new HeadingBookmark { File = item.LinkFile, Page = item.LinkPage ?? string.Empty, Text = item.LinkHeading };
-            OpenFileThen(item.LinkFile, (window, document) =>
+            var editor = Editor();
+            if (editor == null) return;
+            editor.OpenFileThen(item.LinkFile, (window, document) =>
             {
                 mark.File = document.FilePath;
                 window.OpenHeadingBookmark(mark);

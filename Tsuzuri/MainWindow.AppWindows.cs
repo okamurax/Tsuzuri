@@ -117,6 +117,13 @@ namespace Tsuzuri
             catch (Exception)
             {
             }
+            try
+            {
+                SaveStickies(true);   // 付箋の、まだ書いていない分（MainWindow.Stickies.cs）
+            }
+            catch (Exception)
+            {
+            }
         }
 
         /// <summary>
@@ -342,6 +349,8 @@ namespace Tsuzuri
                 _appAi.Stop();
             }
             CloseSessionShells();
+            StopWatchQuietly();   // Claude の画面の見張りが動いていれば、止めさせる（MainWindow.Watch.cs）
+            SaveStickies(true);   // 付箋の書きかけ（MainWindow.Stickies.cs）
             if (OpenWindows.Count == 0 && Application.Current != null) Application.Current.Shutdown();
         }
 

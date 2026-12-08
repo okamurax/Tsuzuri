@@ -453,6 +453,24 @@ namespace Tsuzuri
                             writer.Flush();
                             server.WaitForPipeDrain();
                         }
+                        else if (request != null && request.StartsWith("watch-", StringComparison.Ordinal))
+                        {
+                            // 画面の見張り（2026-12-09。watch.ps1。MainWindow.Watch.cs）。答えは「ok・run・error」と Base64 で包んだ文の1行
+                            var answer = ServeWatch(request);
+                            var writer = new StreamWriter(server, new UTF8Encoding(false), 256, true);
+                            writer.WriteLine(answer);
+                            writer.Flush();
+                            server.WaitForPipeDrain();
+                        }
+                        else if (request != null && request.StartsWith("sticky-", StringComparison.Ordinal))
+                        {
+                            // 付箋（2026-12-08。sticky.ps1。MainWindow.Stickies.cs）。答えは Base64 で包んだ1行
+                            var answer = ServeSticky(request);
+                            var writer = new StreamWriter(server, new UTF8Encoding(false), 256, true);
+                            writer.WriteLine(answer);
+                            writer.Flush();
+                            server.WaitForPipeDrain();
+                        }
                         else if (request != null && (request.StartsWith("excel-read\t", StringComparison.Ordinal) || request.StartsWith("excel-write\t", StringComparison.Ordinal)
                                                      || request.StartsWith("excel-script\t", StringComparison.Ordinal) || request.StartsWith("excel-overview\t", StringComparison.Ordinal)))
                         {

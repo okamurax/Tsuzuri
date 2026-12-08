@@ -9,5 +9,6 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../../Tsuzuri/Capture/MacCapture.cs" />
+    <Compile Include="../../Tsuzuri/Capture/ScreenWatch.cs" />
   </ItemGroup>
 </Project>

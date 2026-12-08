@@ -4,7 +4,7 @@ using System.Linq;
 using Tsuzuri.Capture;
 
 // 「画面を渡す」の確かめ（2026-12-03）。本物の Mac の受け口を作業用のフォルダで動かし（capture-check.sh）、本体の MacCapture で頼む。
-// 引数: 受け口のフォルダ・作業用のフォルダ・受け口のプロセスの番号（止まったときの試験で止める）
+// 引数: 受け口のフォルダ・作業用のフォルダ・受け口のプロセスの番号（止まったときの試験で止める）・偽の画面で動かした受け口のフォルダ・その偽の画面のフォルダ
 internal static class Program
 {
     private static int _failed;
@@ -50,6 +50,9 @@ internal static class Program
 
         // 選んでいない
         Expect("選んでいなければ断る", !MacCapture.Shot(folder, null, save3, timeout, out shot, out problem), problem);
+
+        // 前に渡した絵と比べる・見張る（偽の画面で動かした、もう 1 つの受け口。WatchCheck.cs）
+        WatchCheck.Run(args[3], args[4], work, Expect);
 
         // 一覧の読み方
         var parsed = MacCapture.ParseList("12\tApp\tTitle\t100\t200\nxx\tbad\n\n34\tOther\t\t1\t1\n");

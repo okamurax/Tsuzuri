@@ -80,6 +80,8 @@
     <Content Include="Ai\ssh-askpass.ps1"><CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory></Content>
     <Content Include="Ai\ssh-session.ps1"><CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory></Content>
     <Content Include="Ai\terminal.ps1"><CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory></Content>
+    <Content Include="Ai\sticky.ps1"><CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory></Content>
+    <Content Include="Ai\watch.ps1"><CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory></Content>
     <Content Include="Ai\excel.ps1"><CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory></Content>
     <Content Include="Ai\outlook.ps1"><CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory></Content>
     <Content Include="Ai\mail.ps1"><CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory></Content>
@@ -144,6 +146,9 @@
     <Compile Include="MainWindow.Boot.cs">
       <DependentUpon>MainWindow.xaml</DependentUpon>
     </Compile>
+    <Compile Include="MainWindow.Stickies.cs">
+      <DependentUpon>MainWindow.xaml</DependentUpon>
+    </Compile>
     <Compile Include="MainWindow.Confirm.cs">
       <DependentUpon>MainWindow.xaml</DependentUpon>
     </Compile>
@@ -201,6 +206,9 @@
     <Compile Include="MainWindow.Capture.cs">
       <DependentUpon>MainWindow.xaml</DependentUpon>
     </Compile>
+    <Compile Include="MainWindow.Watch.cs">
+      <DependentUpon>MainWindow.xaml</DependentUpon>
+    </Compile>
     <Compile Include="MainWindow.Outlook.cs">
       <DependentUpon>MainWindow.xaml</DependentUpon>
     </Compile>
@@ -239,6 +247,7 @@
     <Compile Include="AppCore.cs" />
     <Compile Include="AppSettings.cs" />
     <Compile Include="SharedTerminal.cs" />
+    <Compile Include="StickyNotes.cs" />
     <Compile Include="TerminalText.cs" />
     <Compile Include="WordPress\HtmlToMarkdown.cs" />
     <Compile Include="WordPress\CrayonCodeRenderer.cs" />
@@ -278,6 +287,7 @@
     <Compile Include="Office\OutlookInstructions.cs" />
     <Compile Include="Office\OutlookLink.cs" />
     <Compile Include="Capture\MacCapture.cs" />
+    <Compile Include="Capture\ScreenWatch.cs" />
     <Compile Include="Views\AppSideTabs.cs" />
     <Compile Include="Views\AppWindow.cs" />
     <Compile Include="Mail\MailAccount.cs" />

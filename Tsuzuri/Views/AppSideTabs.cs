@@ -135,16 +135,19 @@ namespace Tsuzuri.Views
         /// <summary>
         /// つまみの色と説明。光らせる（青い地と左の縁の棒）のは、このウィンドウに出ているアプリのつまみだけ（2026-12-08。利用者の判断: 自分のウィンドウのアプリだけを光らせる。
         /// 光っているつまみをもう一度押すと、このウィンドウを閉じる）。マウスが載れば地を付ける。tip は説明。
+        /// ほかのウィンドウに出ているアプリ（elsewhere）のつまみには、地は付けず、左の縁に灰色の棒だけを出す（2026-12-08。利用者の考え: 押すと自分のウィンドウに持ってきてしまうことが分かるように）。
         /// </summary>
-        public void Paint(Func<string, string> tip)
+        public void Paint(Func<string, string> tip, Func<string, bool> elsewhere)
         {
             foreach (var tab in _tabs)
             {
                 var shown = tab.Key == Owner;
                 var hover = tab.Grid.IsMouseOver;
                 tab.Back.Background = shown ? DarkUi.Res(hover ? "AccentFillHover" : "AccentFill") : hover ? DarkUi.Res("HoverFill") : Brushes.Transparent;
-                tab.Bar.Visibility = shown ? Visibility.Visible : Visibility.Hidden;
-                tab.Icon.Foreground = DarkUi.Res(shown ? "AccentText" : hover ? "SidebarTextActive" : "SidebarText");
+                var away = !shown && elsewhere != null && elsewhere(tab.Key);
+                tab.Bar.Background = DarkUi.Res(shown ? "AccentBrush" : "TextMuted");
+                tab.Bar.Visibility = shown || away ? Visibility.Visible : Visibility.Hidden;
+                tab.Icon.Foreground = DarkUi.Res(shown ? "AccentText" : hover || away ? "SidebarTextActive" : "SidebarText");
                 tab.Grid.ToolTip = tip(tab.Key);
             }
         }

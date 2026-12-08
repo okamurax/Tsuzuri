@@ -112,7 +112,7 @@ namespace Tsuzuri
             foreach (var tabs in Tabs)
             {
                 var owner = tabs.Owner;
-                tabs.Paint(key => TabTip(key, owner));
+                tabs.Paint(key => TabTip(key, owner), key => key != owner && ShownWindowOf(key) != null);
             }
         }
 
@@ -123,7 +123,9 @@ namespace Tsuzuri
             if (key == "newframe") return "つまみだけの空のウィンドウを1つ開く（ほかのディスプレイに置いて、そこでつまみを押してアプリを出す）";
             if (key == owner)
                 return "このウィンドウに出ている" + AppName(key) + "。もう一度押すと、" + AppName(key) + "を隠して、このウィンドウをつまみだけの空のウィンドウにする（" + AppName(key) + "は閉じない。つまみで出し直せば続きから。ウィンドウを閉じるのは ×）";
-            var tip = AppName(key) + "をここに出す（このウィンドウに出ていたものは隠れる。閉じずに、つまみで出し直せる。" + AppName(key) + "をほかのウィンドウに出していれば、そちらはつまみだけの空のウィンドウになる）";
+            var tip = ShownWindowOf(key) != null
+                ? "ほかのウィンドウに出ている" + AppName(key) + "を、ここへ持ってくる（そちらはつまみだけの空のウィンドウになる。このウィンドウに出ていたものは隠れる。閉じずに、つまみで出し直せる）"
+                : AppName(key) + "をここに出す（このウィンドウに出ていたものは隠れる。閉じずに、つまみで出し直せる）";
             return key == "mail" ? tip + MainWindow.MailBadgeTip() : tip;
         }
 

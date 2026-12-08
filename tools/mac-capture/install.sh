@@ -7,7 +7,7 @@
 # ~/Applications/TsuzuriCapture.app を作り、ログインしたら動くようにする（~/Library/LaunchAgents）。
 # 受け口のフォルダは ~/Library/Application Support/TsuzuriCapture。Parallels が Mac のホームを共有していれば、
 # Windows からは \\Mac\Home\Library\Application Support\TsuzuriCapture に見える（違う場所なら app.json の captureFolder に書く）。
-# 初めて撮るとき、システム設定 → プライバシーとセキュリティ → 画面収録 で TsuzuriCapture を許可する（入れ直すと、許可し直しを求められることがある）。
+# 初めて撮るとき、システム設定 → プライバシーとセキュリティ → 画面収録 で TsuzuriCapture を許可する（入れ直すたびに、許可し直しが要る。前の許可はこの台本が消す）。
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -44,6 +44,9 @@ cat > "$app/Contents/Info.plist" <<PLIST
 </plist>
 PLIST
 codesign --force --sign - "$app" >/dev/null 2>&1 || true
+# 入れ直すと中身が変わり、前の「画面収録」の許可は効かなくなる（一覧ではオンに見えるのに、撮ると「許可が無い」と断られる。2026-12-09）。
+# 前の許可を消しておき、初めてのときと同じに、撮るときに尋ね直させる
+tccutil reset ScreenCapture "$label" >/dev/null 2>&1 || true
 
 cat > "$plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -62,5 +65,5 @@ PLIST
 launchctl bootstrap "$domain" "$plist"
 
 echo "入れました（${app}）。"
-echo "初めて撮るときに「画面収録」の許可を求められます。出なければ、システム設定 → プライバシーとセキュリティ → 画面収録 で TsuzuriCapture を許可してください。"
+echo "「画面収録」の許可は、入れ直すたびに要ります。Tsuzuri の「渡す」を一度押してから、システム設定 → プライバシーとセキュリティ → 画面収録 で TsuzuriCapture をオンにし、10 秒ほど置いてもう一度「渡す」を押してください。"
 echo "Windows からは \\\\Mac\\Home\\Library\\Application Support\\TsuzuriCapture に見えます（違う場所なら app.json の captureFolder に書く）。"

@@ -180,6 +180,40 @@ namespace Tsuzuri.Views
             }
         }
 
+        /// <summary>
+        /// 右の列の上の付箋（2026-12-08。利用者の希望: 共通ターミナルと同じ場所に、カードの形のメモを置く。文字だけ。高さは文字の分だけで、空なら1行。
+        /// 足すと一番下。左の握りをつかんで上下に動かすと並び替える）。中身は StickyNotes が持ち、ここは見せるだけ（MainWindow.Stickies.cs がつなぐ）。
+        /// </summary>
+        private sealed class StickyCard
+        {
+            public int Id;
+            public Border Frame;
+            public TextBox Box;
+            /// <summary>× の「消す?」を元に戻す。</summary>
+            public Action ResetClose;
+        }
+
+        private readonly List<StickyCard> _stickies = new List<StickyCard>();
+        private readonly StackPanel _stickyStack = new StackPanel();
+        private readonly ScrollViewer _stickyScroll = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Focusable = false, Visibility = Visibility.Collapsed };
+        private readonly RowDefinition _stickyRow = new RowDefinition { Height = new GridLength(0) };
+        private readonly RowDefinition _shellRow = new RowDefinition { Height = new GridLength(1, GridUnitType.Star) };
+
+        /// <summary>画面の側から付箋の文字を入れている最中（打ったことにしない）。</summary>
+        private bool _stickySync;
+
+        /// <summary>「＋ 付箋」を押した（足すのは MainWindow.Stickies.cs）。</summary>
+        public Action NewSticky;
+
+        /// <summary>付箋の文字を打った（番号・文字。改行は \n）。</summary>
+        public Action<int, string> StickyEdited;
+
+        /// <summary>付箋の × を押した。</summary>
+        public Action<int> StickyRemoved;
+
+        /// <summary>付箋を並び替えた（番号・上から何枚目か。0 が一番上）。</summary>
+        public Action<int, int> StickyMoved;
+
         private int _selected;
         private string _selectedId;
 
@@ -347,6 +381,13 @@ namespace Tsuzuri.Views
             addShell.Click += delegate { if (NewShell != null) NewShell(); };
             DockPanel.SetDock(addShell, Dock.Right);
             top.Children.Insert(0, addShell);
+            // 「＋ 付箋」（2026-12-08）。右の列の上に、文字だけのカードを足す
+            var addSticky = new Button { Content = "＋ 付箋", Padding = new Thickness(12, 4, 12, 4), Margin = new Thickness(8, 0, 0, 0), Focusable = false, VerticalAlignment = VerticalAlignment.Center, ToolTip = "右に付箋（文字だけのメモ）を1枚足す。一番下に入る。Claude に「付箋に書いておいて」と頼んでも足せる（付箋は Claude にも見えている）" };
+            if (style != null) addSticky.Style = style;
+            addSticky.Foreground = Brush("AccentText");
+            addSticky.Click += delegate { if (NewSticky != null) NewSticky(); };
+            DockPanel.SetDock(addSticky, Dock.Right);
+            top.Children.Insert(0, addSticky);
             _shellSplitter.Background = Brush("BorderBrushSoft");
             _shellSplitter.DragCompleted += delegate
             {
@@ -359,10 +400,20 @@ namespace Tsuzuri.Views
             SetColumn(_shellSplitter, 1);
             SetRowSpan(_shellSplitter, 2);
             Children.Add(_shellSplitter);
+            // 右の列: 上に付箋、下に共通ターミナル（どちらかだけなら、その全部）
             _shellPanel.Margin = new Thickness(4, 8, 8, 8);
-            SetColumn(_shellPanel, 2);
-            SetRowSpan(_shellPanel, 2);
-            Children.Add(_shellPanel);
+            var right = new Grid();
+            right.RowDefinitions.Add(_stickyRow);
+            right.RowDefinitions.Add(_shellRow);
+            _stickyScroll.Content = _stickyStack;
+            _stickyScroll.Margin = new Thickness(4, 8, 8, 2);
+            SetRow(_stickyScroll, 0);
+            right.Children.Add(_stickyScroll);
+            SetRow(_shellPanel, 1);
+            right.Children.Add(_shellPanel);
+            SetColumn(right, 2);
+            SetRowSpan(right, 2);
+            Children.Add(right);
             Children.Add(_shellSink);
 
             PreviewKeyDown += OnKey;
@@ -454,7 +505,7 @@ namespace Tsuzuri.Views
             const int WM_MOUSEWHEEL = 0x020A, WM_MOUSEHWHEEL = 0x020E;
             if (msg != WM_MOUSEWHEEL && msg != WM_MOUSEHWHEEL) return IntPtr.Zero;
             if (_liveView != null) return IntPtr.Zero;   // 端末を出している間のホイールは端末のもの
-            if (_shellPanel.IsVisible && Mouse.GetPosition(_shellSplitter).X >= 0) return IntPtr.Zero;   // 共通ターミナルの列（仕切りから右）の上のホイールは、共通ターミナルのもの
+            if (_shellSplitter.IsVisible && Mouse.GetPosition(_shellSplitter).X >= 0) return IntPtr.Zero;   // 右の列（仕切りから右）の上のホイールは、共通ターミナル・付箋のもの
             var delta = (short)((wParam.ToInt64() >> 16) & 0xFFFF);
             handled = true;
             OnWheel(msg == WM_MOUSEHWHEEL ? -delta : delta);   // 横は右へ動かすと次（縦の下へと同じ）
@@ -1055,14 +1106,246 @@ namespace Tsuzuri.Views
 
         private void ApplyShellColumn()
         {
-            var shown = _shells.Count > 0;
-            _shellPanel.Visibility = shown ? Visibility.Visible : Visibility.Collapsed;
+            var shells = _shells.Count > 0;
+            var notes = _stickies.Count > 0;
+            var shown = shells || notes;
+            _shellPanel.Visibility = shells ? Visibility.Visible : Visibility.Collapsed;
+            _stickyScroll.Visibility = notes ? Visibility.Visible : Visibility.Collapsed;
+            // 付箋だけなら列の全部、共通ターミナルもあれば、付箋は文字の分だけ（列の高さの半分まで。超えたらスクロール）で、残りが共通ターミナル
+            _stickyRow.Height = !notes ? new GridLength(0) : shells ? GridLength.Auto : new GridLength(1, GridUnitType.Star);
+            _shellRow.Height = shells ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
+            _stickyScroll.MaxHeight = notes && shells ? Math.Max(80, ActualHeight * 0.5) : double.PositiveInfinity;
             _shellSplitter.Visibility = shown ? Visibility.Visible : Visibility.Collapsed;
             _shellSplitterColumn.Width = new GridLength(shown ? 4 : 0);
             // ウィンドウが狭いときは、左（会話のカード。最小 360）を残して縮める（覚えた幅は変えない。2026-12-08 のレビュー: 前は右にはみ出して切れた）
             var room = ActualWidth > 0 ? Math.Max(200, ActualWidth - 364) : _shellWidth;
             _shellColumn.Width = new GridLength(shown ? Math.Min(_shellWidth, room) : 0);
             _shellColumn.MinWidth = shown ? 200 : 0;
+        }
+
+        /// <summary>付箋の紙と字の色（黄色い紙に濃い字）。</summary>
+        private static readonly Brush StickyPaper = Frozen(Color.FromRgb(0xF4, 0xE5, 0x9A)), StickyInk = Frozen(Color.FromRgb(0x2A, 0x26, 0x14)), StickyFaint = Frozen(Color.FromRgb(0x8C, 0x7F, 0x45)), StickyDanger = Frozen(Color.FromRgb(0xB0, 0x2A, 0x1E));
+
+        private static Brush Frozen(Color color)
+        {
+            var brush = new SolidColorBrush(color);
+            brush.Freeze();
+            return brush;
+        }
+
+        /// <summary>付箋を、渡した並び（番号と文字。上から）に合わせる。今あるカードは使い回す（打っている最中のカーソルを残す）。</summary>
+        public void SetStickies(IList<KeyValuePair<int, string>> notes)
+        {
+            _stickySync = true;
+            try
+            {
+                var ordered = new List<StickyCard>();
+                foreach (var note in notes)
+                {
+                    var card = _stickies.FirstOrDefault(each => each.Id == note.Key) ?? MakeSticky(note.Key);
+                    if (StickyNotes.Normalize(card.Box.Text) != note.Value)
+                    {
+                        card.Box.Text = note.Value;
+                        card.ResetClose();   // 「消す?」のまま中身が替わったら、確かめ直す（見ていない中身を2度目で消さない）
+                    }
+                    ordered.Add(card);
+                }
+                _stickies.Clear();
+                _stickies.AddRange(ordered);
+                // 違う所だけ当てる（全部を外して付け直すと、打っている・変換している最中の付箋からキーボードが外れる。足すだけなら、今あるカードには触らない）
+                for (var i = _stickyStack.Children.Count - 1; i >= 0; i--)
+                    if (!ordered.Any(card => ReferenceEquals(card.Frame, _stickyStack.Children[i]))) _stickyStack.Children.RemoveAt(i);
+                for (var i = 0; i < ordered.Count; i++)
+                {
+                    var frame = ordered[i].Frame;
+                    // 順が違う: そこへ来るべきカードを差し込む（新しいカードは足すだけ）。来るべきカードがキーボードを持っているときは、それを動かさず、
+                    // 手前にいるカードのほうを後ろへ送る（打っている・変換している最中のカードを外さない）
+                    while (i < _stickyStack.Children.Count && !ReferenceEquals(_stickyStack.Children[i], frame))
+                    {
+                        if (!ordered[i].Box.IsKeyboardFocusWithin || !_stickyStack.Children.Contains(frame)) break;
+                        var ahead = _stickyStack.Children[i];
+                        _stickyStack.Children.RemoveAt(i);
+                        _stickyStack.Children.Add(ahead);
+                    }
+                    if (i < _stickyStack.Children.Count && ReferenceEquals(_stickyStack.Children[i], frame)) continue;
+                    if (_stickyStack.Children.Contains(frame)) _stickyStack.Children.Remove(frame);
+                    _stickyStack.Children.Insert(i, frame);
+                }
+            }
+            finally
+            {
+                _stickySync = false;
+            }
+            ApplyShellColumn();
+        }
+
+        /// <summary>その付箋にキーボードを渡し、見える所までスクロールする（「＋ 付箋」で足したとき）。</summary>
+        public void FocusSticky(int id)
+        {
+            var card = _stickies.FirstOrDefault(each => each.Id == id);
+            if (card == null) return;
+            Dispatcher.BeginInvoke(new Action(delegate
+            {
+                if (!_stickies.Contains(card)) return;
+                card.Frame.BringIntoView();
+                Keyboard.Focus(card.Box);
+                card.Box.CaretIndex = card.Box.Text.Length;
+            }), DispatcherPriority.Input);
+        }
+
+        private StickyCard MakeSticky(int id)
+        {
+            var box = new TextBox
+            {
+                AcceptsReturn = true,
+                AcceptsTab = false,
+                TextWrapping = TextWrapping.Wrap,
+                BorderThickness = new Thickness(0),
+                Background = Brushes.Transparent,
+                Foreground = StickyInk,
+                CaretBrush = StickyInk,
+                FontSize = 13,
+                Padding = new Thickness(0),
+                VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
+                HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+                VerticalAlignment = VerticalAlignment.Center,
+            };
+            box.TextChanged += delegate
+            {
+                if (_stickySync) return;
+                var edited = StickyEdited;
+                if (edited != null) edited(id, StickyNotes.Normalize(box.Text));
+            };
+            var grip = new Border
+            {
+                Width = 16,
+                Background = Brushes.Transparent,
+                Cursor = Cursors.SizeNS,
+                ToolTip = "つかんで上下に動かすと、並び替える",
+                Child = new TextBlock { Text = "⋮", FontSize = 14, Foreground = StickyFaint, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Top },
+            };
+            var close = new TextBlock
+            {
+                Text = "×",
+                FontSize = 14,
+                Width = 18,
+                TextAlignment = TextAlignment.Center,
+                Foreground = StickyFaint,
+                Background = Brushes.Transparent,
+                Cursor = Cursors.Hand,
+                VerticalAlignment = VerticalAlignment.Top,
+                ToolTip = "この付箋を消す（中身があれば、もう一度押して消す。消したものは戻せない）",
+                Opacity = 0,
+            };
+            var grid = new Grid();
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            grid.Children.Add(grip);
+            SetColumn(box, 1);
+            grid.Children.Add(box);
+            SetColumn(close, 2);
+            grid.Children.Add(close);
+            var frame = new Border
+            {
+                Child = grid,
+                CornerRadius = new CornerRadius(4),
+                Background = StickyPaper,
+                Padding = new Thickness(2, 7, 2, 7),
+                Margin = new Thickness(0, 0, 0, 6),
+            };
+            var card = new StickyCard { Id = id, Frame = frame, Box = box, ResetClose = delegate { } };
+            // × は、中身のある付箋では2度押しで消す（1度目で「消す?」に変わる。握りや字のすぐ横なので、押し間違いで消さない。消したものは戻せない）
+            var asking = false;
+            Action reset = delegate
+            {
+                asking = false;
+                close.Text = "×";
+                close.Width = 18;
+                close.FontSize = 14;
+                close.Foreground = StickyFaint;
+                close.FontWeight = FontWeights.Normal;
+            };
+            card.ResetClose = reset;
+            frame.MouseEnter += delegate { close.Opacity = 1; };
+            frame.MouseLeave += delegate
+            {
+                close.Opacity = 0;
+                reset();
+            };
+            // 紙の余白を押しても、字を打てるように
+            frame.MouseLeftButtonDown += (sender, e) =>
+            {
+                if (e.Handled) return;
+                Keyboard.Focus(box);
+                e.Handled = true;
+            };
+            close.MouseLeftButtonDown += (sender, e) =>
+            {
+                e.Handled = true;
+                if (!asking && box.Text.Trim().Length > 0)
+                {
+                    asking = true;
+                    close.Text = "消す?";
+                    close.Width = double.NaN;
+                    close.FontSize = 12;
+                    close.Foreground = StickyDanger;
+                    close.FontWeight = FontWeights.SemiBold;
+                    return;
+                }
+                var removed = StickyRemoved;
+                if (removed != null) removed(id);
+            };
+            HookStickyDrag(card, grip);
+            return card;
+        }
+
+        /// <summary>握りをつかんで上下に動かすと、放した所へ並び替える（動かしている間は、そのカードが付いてくる）。</summary>
+        private void HookStickyDrag(StickyCard card, Border grip)
+        {
+            var dragging = false;
+            var startY = 0.0;
+            var shift = new TranslateTransform();
+            Action<bool> finish = commit =>
+            {
+                if (!dragging) return;
+                dragging = false;
+                grip.ReleaseMouseCapture();
+                var moved = shift.Y;
+                card.Frame.RenderTransform = null;
+                card.Frame.Opacity = 1;
+                Panel.SetZIndex(card.Frame, 0);
+                if (!commit || Math.Abs(moved) < 4) return;
+                // 放した所: 動かしたカードの真ん中より上に真ん中があるほかのカードの数が、新しい順番
+                var from = _stickies.IndexOf(card);
+                if (from < 0) return;
+                var middle = card.Frame.TranslatePoint(new Point(0, card.Frame.ActualHeight / 2), _stickyStack).Y + moved;
+                var index = _stickies.Count(each => !ReferenceEquals(each, card) && each.Frame.TranslatePoint(new Point(0, each.Frame.ActualHeight / 2), _stickyStack).Y < middle);
+                if (index == from) return;
+                var done = StickyMoved;
+                if (done != null) done(card.Id, index);
+            };
+            grip.MouseLeftButtonDown += (sender, e) =>
+            {
+                e.Handled = true;
+                if (!grip.CaptureMouse()) return;
+                dragging = true;
+                startY = e.GetPosition(_stickyStack).Y;
+                shift.Y = 0;
+                card.Frame.RenderTransform = shift;
+                card.Frame.Opacity = 0.85;
+                Panel.SetZIndex(card.Frame, 1);
+            };
+            grip.MouseMove += (sender, e) =>
+            {
+                if (dragging) shift.Y = e.GetPosition(_stickyStack).Y - startY;
+            };
+            grip.MouseLeftButtonUp += (sender, e) =>
+            {
+                e.Handled = true;
+                finish(true);
+            };
+            grip.LostMouseCapture += delegate { finish(false); };
         }
 
         private void CreateNow()

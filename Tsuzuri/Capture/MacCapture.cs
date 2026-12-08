@@ -95,7 +95,19 @@ namespace Tsuzuri.Capture
         /// </summary>
         public static bool Shot(string folder, CaptureWindow target, string saveTo, TimeSpan timeout, out CaptureWindow shot, out string problem)
         {
-            shot = null;
+            ShotResult result;
+            var ok = Shot(folder, target, saveTo, null, true, timeout, out result, out problem);
+            shot = result != null ? result.Window : null;
+            return ok;
+        }
+
+        /// <summary>
+        /// 画面を撮る。key があれば、同じ key で前に撮った絵と比べ、変わった所だけを置く・同じなら何も置かない（result.Kind が part・same。2026-12-09）。
+        /// whole なら比べずに全体を置く（次に比べる「前の絵」にはなる）。古い受け口は比べないので、いつも全体。
+        /// </summary>
+        public static bool Shot(string folder, CaptureWindow target, string saveTo, string key, bool whole, TimeSpan timeout, out ShotResult result, out string problem)
+        {
+            result = null;
             if (target == null)
             {
                 problem = "撮る画面を選んでいない";
@@ -103,28 +115,136 @@ namespace Tsuzuri.Capture
             }
             if (!Alive(folder, out problem)) return false;
             var token = NewToken();
-            var request = target.Id + "\t" + Clean(target.Owner) + "\t" + Clean(target.Title) + "\n";
-            string result;
-            if (!Ask(folder, token, ".shot.req", request, ".shot.txt", timeout, out result, out problem)) return false;
+            var request = target.Id + "\t" + Clean(target.Owner) + "\t" + Clean(target.Title) + (string.IsNullOrEmpty(key) ? string.Empty : "\t" + Clean(key) + (whole ? "\twhole" : string.Empty)) + "\n";
+            string answer;
+            if (!Ask(folder, token, ".shot.req", request, ".shot.txt", timeout, out answer, out problem)) return false;
+            var parsed = ShotResult.Parse(answer, target);
             var image = Path.Combine(folder, token + ".png");
+            if (parsed.Kind != ShotResult.Same)
+            {
+                try
+                {
+                    var directory = Path.GetDirectoryName(saveTo);
+                    if (!string.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
+                    File.Copy(image, saveTo, true);
+                }
+                catch (Exception ex)
+                {
+                    problem = "撮った画像を持ってこられなかった（" + ex.Message + "）";
+                    TryDelete(image);
+                    if (!string.IsNullOrEmpty(key)) Forget(folder, key, timeout);   // 渡せなかった絵を「前の絵」にしない
+                    return false;
+                }
+            }
+            TryDelete(image);
+            result = parsed;
+            return true;
+        }
+
+        /// <summary>key の「前の絵」を捨てさせる（撮ったが付けられなかったとき。次は全体を渡す）。</summary>
+        public static void Forget(string folder, string key, TimeSpan timeout)
+        {
+            string answer, problem;
+            Ask(folder, NewToken(), ".forget.req", Clean(key) + "\n", ".forget.txt", timeout, out answer, out problem);
+        }
+
+        /// <summary>受け口が、比べる・見張るを知っているか（alive.txt の 2 行目。古い受け口には無い）。</summary>
+        public static bool CanWatch(string folder)
+        {
             try
             {
-                var directory = Path.GetDirectoryName(saveTo);
-                if (!string.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
-                File.Copy(image, saveTo, true);
+                var lines = File.ReadAllText(Path.Combine(folder, "alive.txt"), Encoding.UTF8).Replace("\r\n", "\n").Split('\n');
+                return lines.Length > 1 && lines[1].Trim() == "v2";
             }
-            catch (Exception ex)
+            catch (Exception)
             {
-                problem = "撮った画像を持ってこられなかった（" + ex.Message + "）";
                 return false;
             }
-            finally
+        }
+
+        public const string OldHelper = "Mac の受け口が古い（画面の見張りを知らない）。Mac のターミナルで bash tools/mac-capture/install.sh を動かし直す";
+
+        /// <summary>
+        /// 見張りを始めさせる（2026-12-09）。始まれば true と、見張りの番号（WatchRead・WatchStop に渡す）・撮る画面。
+        /// seconds が 0 なら、今の画面を 1 枚撮って済む。
+        /// </summary>
+        public static bool WatchStart(string folder, CaptureWindow target, int intervalMs, int seconds, int maxFrames, bool small, TimeSpan timeout, out string token, out CaptureWindow shot, out string problem)
+        {
+            token = null;
+            shot = null;
+            if (target == null)
             {
-                TryDelete(image);
+                problem = "撮る画面を選んでいない";
+                return false;
             }
-            var list = ParseList(result);
+            if (!Alive(folder, out problem)) return false;
+            if (!CanWatch(folder))
+            {
+                problem = OldHelper;
+                return false;
+            }
+            var asked = NewToken();
+            var request = target.Id + "\t" + Clean(target.Owner) + "\t" + Clean(target.Title) + "\t" + intervalMs + "\t" + seconds + "\t" + maxFrames + "\t" + (small ? "1" : "0") + "\n";
+            string answer;
+            if (!Ask(folder, asked, ".watch.req", request, ".watch.txt", timeout, out answer, out problem))
+            {
+                // 応えを待ちきれなかっただけで、受け口は頼みを受けて始めているかもしれない。誰も知らない見張りを残さないよう、止めさせる
+                WatchStop(folder, asked, TimeSpan.FromSeconds(2));
+                return false;
+            }
+            var list = ParseList(answer);
             shot = list.Count > 0 ? list[0] : target;
+            token = asked;
             return true;
+        }
+
+        /// <summary>見張りのフォルダ（コマの絵がある）。</summary>
+        public static string WatchFolder(string folder, string token)
+        {
+            return Path.Combine(folder, "watch-" + token);
+        }
+
+        /// <summary>見張りの今の様子を読む。まだ読めない・書き換えの最中なら null（次で読む）。</summary>
+        public static WatchState WatchRead(string folder, string token)
+        {
+            try
+            {
+                var directory = WatchFolder(folder, token);
+                var state = Path.Combine(directory, "state.txt");
+                var log = Path.Combine(directory, "log.txt");
+                if (!File.Exists(state) || !File.Exists(log)) return null;
+                return WatchState.Parse(File.ReadAllText(state, Encoding.UTF8), File.ReadAllText(log, Encoding.UTF8));
+            }
+            catch (IOException)
+            {
+                return null;
+            }
+            catch (UnauthorizedAccessException)
+            {
+                return null;
+            }
+        }
+
+        /// <summary>見張りを止める頼みを置くだけ（答えを待たない。終えるとき）。</summary>
+        public static void WatchStopNoWait(string folder, string token)
+        {
+            try
+            {
+                var path = Path.Combine(folder, NewToken() + ".stop.req");
+                File.WriteAllText(path + ".tmp", token + "\n", new UTF8Encoding(false));
+                File.Move(path + ".tmp", path);
+            }
+            catch (Exception)
+            {
+                // 届かなくても、受け口が頼んだ長さで止める
+            }
+        }
+
+        /// <summary>見張りを止めさせる。受け口が応えれば true。</summary>
+        public static bool WatchStop(string folder, string token, TimeSpan timeout)
+        {
+            string answer, problem;
+            return Ask(folder, NewToken(), ".stop.req", token + "\n", ".stop.txt", timeout, out answer, out problem);
         }
 
         /// <summary>一覧の行（「番号\tアプリ\t題\t…」）を読む。読めない行は飛ばす。</summary>
@@ -228,6 +348,17 @@ namespace Tsuzuri.Capture
                 if (!Directory.Exists(captures)) return;
                 var old = DateTime.Now.AddDays(-3);
                 foreach (var file in Directory.GetFiles(captures, "screen-*.png").Where(file => File.GetLastWriteTime(file) < old)) TryDelete(file);
+                // 見張りのコマ（watch-日時 のフォルダ）
+                foreach (var directory in Directory.GetDirectories(captures, "watch-*").Where(directory => Directory.GetLastWriteTime(directory) < old))
+                {
+                    try
+                    {
+                        Directory.Delete(directory, true);
+                    }
+                    catch (Exception)
+                    {
+                    }
+                }
             }
             catch (Exception)
             {

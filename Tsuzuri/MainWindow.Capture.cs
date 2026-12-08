@@ -17,6 +17,10 @@ namespace Tsuzuri
     // 撮るのは Mac の受け口（tools/mac-capture。Capture/MacCapture.cs）。Coherence なら Windows のアプリの画面も Mac の画面として出ているので、
     // Mac と Windows の画面を同じ一覧から選べ、ほかの画面の裏にあっても撮れる（Dock にしまった画面は撮れない）。
     // 付けるのは、手で貼るときと同じく、画像をクリップボードに入れて Alt+V（Claude Code がクリップボードの画像を付ける。terminal.html の貼り付けと同じ）。
+    // 2026-12-09 から、同じ会話に前に渡した絵と比べる（利用者の希望: トークンを無駄にしない。絵のトークンは画素の数で決まる）。
+    // 変わっていなければ付けない。少し変わっただけなら、変わった所だけを切り出して付け、入力欄に「前の画面のどこか」の一言を添える。
+    // 比べるのは Mac の受け口（会話ごとの鍵で「前の絵」を 30 分まで持つ）。Shift を押しながら「渡す」なら、比べずに全体（会話を /clear したあとなど）。
+    // Claude が自分で撮る・見張るのは MainWindow.Watch.cs。
     // 撮った画像は %LOCALAPPDATA%\Tsuzuri\ai\captures にも残す（3 日で消す）。選んだ画面は会話どうしで共有し、app.json には覚えない（起動し直すと空。撮ろうとして見つからなければ空に戻す）。
     public partial class MainWindow
     {
@@ -87,7 +91,7 @@ namespace Tsuzuri
                     {
                         AppCore.Settings.CaptureWindow = chosen;   // app.json には覚えない（起動し直すと空）
                         RefreshSessionBar();   // セッションの切り替えの下の段に出す
-                        if (sendAfter) SendCapture(tab, status, focus);
+                        if (sendAfter) SendCapture(tab, status, focus, false);
                     };
                     menu.Items.Add(item);
                 }
@@ -97,7 +101,8 @@ namespace Tsuzuri
 
         /// <summary>選んだ画面を撮って、選んでいる会話の Claude Code に画像として付ける。選んでいなければ、まず選ばせる。</summary>
         /// <param name="tab">付ける会話（セッションの切り替えの会話）。status・focus は知らせる先とキーボードを戻す先。</param>
-        private static void SendCapture(AiTab tab, Action<string> status, Action focus)
+        /// <param name="whole">前に渡した絵と比べずに、全体を付ける（Shift を押しながら）。</param>
+        private static void SendCapture(AiTab tab, Action<string> status, Action focus, bool whole)
         {
             if (_captureBusy) return;
             if (tab == null || !tab.View.IsRunning)
@@ -111,6 +116,10 @@ namespace Tsuzuri
                 PickCaptureWindow(true, null, tab, status, focus);
                 return;
             }
+            // 鍵: 会話（起動ごとに違う）・Claude の会話の番号（/clear や起動し直しで変わる）・撮る画面。どれかが替われば、前の絵とは比べずに全体を渡す
+            // （別の画面の絵や、Claude がもう持っていない絵との違いだけを渡さない）
+            var session = new string((tab.SessionId ?? string.Empty).Where(char.IsLetterOrDigit).Take(12).ToArray());
+            var key = tab.Id + "-" + session + "-" + target.Id;
             var folder = CaptureFolder;
             var save = Path.Combine(CaptureSaveFolder, "screen-" + DateTime.Now.ToString("yyyyMMdd-HHmmss-fff") + ".png");
             _captureBusy = true;
@@ -118,9 +127,12 @@ namespace Tsuzuri
             Task.Run(() =>
             {
                 MacCapture.Sweep(CaptureSaveFolder);
-                CaptureWindow shot;
+                ShotResult result;
                 string problem;
-                var ok = MacCapture.Shot(folder, target, save, CaptureTimeout, out shot, out problem);
+                var ok = MacCapture.Shot(folder, target, save, key, whole, CaptureTimeout, out result, out problem);
+                var shot = result != null ? result.Window : null;
+                // 撮ったのに付けられなかったら、受け口の「前の絵」を捨てさせる（次に、Claude が見ていない絵との違いだけを渡さない）
+                Action forget = () => Task.Run(() => MacCapture.Forget(folder, key, CaptureTimeout));
                 AppDispatcher.BeginInvoke(new Action(delegate
                 {
                     // 撮った画面の番号・題を覚え直す（アプリを起動し直して番号が変わっても、次からはすぐ見つかる）
@@ -140,21 +152,33 @@ namespace Tsuzuri
                         status(problem);
                         return;
                     }
+                    if (result.Kind == ShotResult.Same)
+                    {
+                        status("「" + (shot ?? target).Label + "」は、この会話に前に渡したときから変わっていないので、付けなかった（それでも付けるなら、Shift を押しながら「渡す」）");
+                        return;
+                    }
                     if (!AllAiTabs.Contains(tab) || !tab.View.IsRunning)
                     {
+                        forget();
                         status("撮っている間に会話が閉じた（画像は " + save + "）");
                         return;
                     }
                     string why;
                     if (!PutImageOnClipboard(save, out why))
                     {
+                        forget();
                         status("撮った画像をクリップボードに入れられなかった（" + why + "。画像は " + save + "）");
                         return;
                     }
                     // Claude Code は Alt+V で、クリップボードの画像を入力欄に付ける（手で貼るときと同じ。terminal.html）
                     tab.View.WriteInput("\u001bv");
+                    // 変わった所だけのときは、どの画面のどこかを入力欄に添える（これが無いと、Claude は切れ端だけを見て取り違える）
+                    // 貼り付けの印で包む（打ったキーとして送ると、会話が選択肢を尋ねている最中に、一言の中の数字が答えになってしまう。別のエージェントの見直しの指摘）
+                    if (result.Kind == ShotResult.Part) tab.View.WriteInput("\u001b[200~" + result.PartNote() + " \u001b[201~");
                     if (focus != null) focus();
-                    status("「" + (shot ?? target).Label + "」を撮って、" + (tab.Name ?? "会話") + " に付けた（送るのは Enter）");
+                    status(result.Kind == ShotResult.Part
+                        ? "「" + (shot ?? target).Label + "」の、前に渡したときから変わった所だけ（" + result.Width + "×" + result.Height + "）を、" + (tab.Name ?? "会話") + " に付けた（送るのは Enter。全体を付けるなら、Shift を押しながら「渡す」）"
+                        : "「" + (shot ?? target).Label + "」を撮って、" + (tab.Name ?? "会話") + " に付けた（送るのは Enter）");
                 }));
             });
         }

@@ -116,6 +116,7 @@ namespace Tsuzuri
             // カレンダーの予定の通知を Windows の通知で出す（2026-11-22。カレンダーを開いていなくても、動いている間は出す）
             ScheduleNotifier.Start(() => Tsuzuri.MainWindow.SchedulePathOf(settings), Tsuzuri.MainWindow.ShowCalendarFromNotice);
             Exit += delegate { ScheduleNotifier.Stop(); };
+            Exit += delegate { Tsuzuri.MainWindow.SaveStickies(true); };   // 付箋の書きかけ（どの終わり方でも）
             PerfLog.BootMark("OnStartup終わり");
         }
 

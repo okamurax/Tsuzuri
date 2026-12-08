@@ -21,7 +21,7 @@ namespace Tsuzuri
         /// <summary>カレンダーのウィンドウを出しているか（2026-12-04 から独立したウィンドウ。しまっていても出しているうち）。</summary>
         private static bool CalendarOnTop
         {
-            get { return _calendar != null && _calendarWindow != null && _calendarWindow.IsVisible; }
+            get { return _calendar != null && _calendarWindow != null && _calendarWindow.IsShown; }
         }
 
         /// <summary>

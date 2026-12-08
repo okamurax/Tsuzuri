@@ -93,6 +93,7 @@ namespace Tsuzuri.Views
 
             IsVisibleChanged += delegate
             {
+                if (Warming) return;   // 下ごしらえで見えないまま出している間は、出した・隠したに数えない
                 var changed = ShownChanged;
                 if (changed != null) changed();
             };
@@ -138,6 +139,7 @@ namespace Tsuzuri.Views
         /// </summary>
         public void Stow()
         {
+            EndWarm();
             if (IsClosed || IsClosing || !IsVisible) return;
             FinishPainting(false);   // 描き終わるのを待っている最中なら、待つのをやめてから隠す
             Remember(true);
@@ -155,6 +157,7 @@ namespace Tsuzuri.Views
                 Activate();
                 return;
             }
+            EndWarm();
             if (!IsVisible) ShowPainted(true);
             else
             {
@@ -181,6 +184,7 @@ namespace Tsuzuri.Views
         public void ShowPainted(bool activate)
         {
             if (IsClosed || IsClosing) return;
+            EndWarm();   // 下ごしらえで見えないまま出している最中なら、いったん隠してから（位置・大きさを合わせて出し直す）
             if (IsVisible)
             {
                 if (_painting) _activateWhenPainted |= activate;
@@ -269,6 +273,130 @@ namespace Tsuzuri.Views
             }
         }
 
+        // ---------------------------------------------------------------
+        // 起動のあとの下ごしらえ: 見えないまま一度出して、描かせてから隠す（2026-12-08。利用者の指摘: 起動して最初のつまみが遅い）。
+        // 出さないままの配置と描画（MainWindow.Warm）だけでは、初めて出すときの仕事が残った（perf.log: メーラーは見えるまで 0.7 秒、2回目からは 0.1 秒。
+        // 本当に出したときにしか走らない処理がある）。DWM の cloak で見えなくし、前に出さず、タスクバーにも出さずに出して、描画を2回待ってから隠す。
+        // この間は Warming。IsVisible は true になるので、「出ているウィンドウ」を見る所は IsVisible ではなく IsShown を見る（出した・隠したの知らせ ShownChanged も出さない）。
+        // 途中でつまみなどから出す・しまう・閉じることになったら、先に EndWarm で隠してから、ふつうの流れに入る。
+        // ---------------------------------------------------------------
+
+        /// <summary>下ごしらえで、見えないまま出している最中。</summary>
+        public bool Warming { get; private set; }
+
+        /// <summary>利用者に出しているか（下ごしらえで見えないまま出している間は false）。「出ているウィンドウ」を見る所は、IsVisible ではなくこちらを見る。</summary>
+        public bool IsShown
+        {
+            get { return IsVisible && !Warming; }
+        }
+
+        private Action _warmDone;
+        private bool _warmTaskbar;
+
+        /// <summary>見えないまま一度出して、描かせてから隠す。済んだら（しなかったときも）done を呼ぶ。もう出ている・閉じているなら何もしない。</summary>
+        public void WarmShow(Action done)
+        {
+            // 最大化・最小化のウィンドウではしない（最大化で出すと、前に出さない指定が効かず、見えないウィンドウがキーボードを取る。2026-12-08 のレビュー）
+            if (IsClosed || IsClosing || IsVisible || _painting || Warming || WindowState != WindowState.Normal)
+            {
+                if (done != null) done();
+                return;
+            }
+
+            Warming = true;
+            _warmDone = done;
+            _warmTaskbar = ShowInTaskbar;
+            try
+            {
+                ShowInTaskbar = false;   // 見えないウィンドウのボタンをタスクバーに出さない
+                Cloak(true);
+                var activated = ShowActivated;
+                ShowActivated = false;
+                try
+                {
+                    Show();
+                }
+                finally
+                {
+                    ShowActivated = activated;
+                }
+                Cloak(true);
+            }
+            catch (Exception)
+            {
+                EndWarm();
+                return;
+            }
+
+            // 描画の合図が来ない（画面のロックなど）ときは、1.5 秒で諦めて隠す
+            var fallback = new DispatcherTimer(DispatcherPriority.Background, Dispatcher) { Interval = TimeSpan.FromSeconds(1.5) };
+            fallback.Tick += delegate
+            {
+                fallback.Stop();
+                EndWarm();
+            };
+            fallback.Start();
+
+            Dispatcher.BeginInvoke(new Action(delegate
+            {
+                var frames = 0;
+                EventHandler rendering = null;
+                rendering = delegate
+                {
+                    if (!Warming)
+                    {
+                        CompositionTarget.Rendering -= rendering;
+                        fallback.Stop();
+                        return;
+                    }
+                    if (++frames < 2) return;
+                    CompositionTarget.Rendering -= rendering;
+                    Dispatcher.BeginInvoke(new Action(delegate
+                    {
+                        fallback.Stop();
+                        EndWarm();
+                    }), DispatcherPriority.Background);
+                };
+                if (Warming) CompositionTarget.Rendering += rendering;
+                else fallback.Stop();
+            }), DispatcherPriority.Loaded);
+        }
+
+        /// <summary>下ごしらえで見えないまま出していたら、隠して終える（していなければ何もしない）。</summary>
+        private void EndWarm()
+        {
+            if (!Warming) return;
+            try
+            {
+                if (!IsClosed && IsVisible) Hide();   // Warming のうちに隠す（出した・隠したの知らせを出さない）
+            }
+            catch (Exception)
+            {
+            }
+            Warming = false;
+            try
+            {
+                if (!IsClosed)
+                {
+                    ShowInTaskbar = _warmTaskbar;
+                    Cloak(false);
+                }
+            }
+            catch (Exception)
+            {
+            }
+            var done = _warmDone;
+            _warmDone = null;
+            if (done == null) return;
+            try
+            {
+                done();
+            }
+            catch (Exception)
+            {
+            }
+        }
+
         /// <summary>DWM にこのウィンドウを見えなくさせる・見せる（Hide と違い、ウィンドウは出たままで中身も描かれる）。</summary>
         private void Cloak(bool cloaked)
         {
@@ -301,12 +429,14 @@ namespace Tsuzuri.Views
         protected override void OnClosed(EventArgs e)
         {
             IsClosed = true;
+            EndWarm();
             FinishPainting(false);   // 待っていた続き（元のウィンドウをしまうなど）を止めたままにしない
             base.OnClosed(e);
         }
 
         protected override void OnClosing(System.ComponentModel.CancelEventArgs e)
         {
+            EndWarm();   // 下ごしらえの最中に閉じることになった（アプリを終えるなど）
             Remember(true);
             if (!Ending)
             {

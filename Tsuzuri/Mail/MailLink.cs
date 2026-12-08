@@ -24,6 +24,9 @@ namespace Tsuzuri.Mail
         public readonly MailListView View = new MailListView();
 
         private readonly Func<Window> _owner;
+
+        /// <summary>このメーラーを入れているウィンドウ（閉じたら、見回りとつなぎを止める）。</summary>
+        public Window Host;
         private List<MailAccount> _accounts;
         private string _store;
         private List<MailAccountState> _states = new List<MailAccountState>();
@@ -212,7 +215,9 @@ namespace Tsuzuri.Mail
                 };
                 _timer.Start();
                 // 本体の画面を閉じたら止める（止めないと、タイマーがこの画面を持ち続け、閉じた画面のメーラーが受け取りを続けた。2026-11-28 のレビュー）
-                var owner = _owner();
+                // メーラーのウィンドウ（Host）が閉じたら止める。Host が無いときだけ、ダイアログの持ち主で代える
+                // （2026-12-08 のレビュー: 起動のあとの下ごしらえで読むと、メーラーはまだ出ていないので持ち主はエディタの画面になり、その画面を閉じると見回りが止まった）
+                var owner = Host ?? _owner();
                 if (owner != null)
                     owner.Closed += delegate
                     {

@@ -132,7 +132,7 @@ namespace Tsuzuri
         /// <summary>図エディタのウィンドウを出しているか。</summary>
         private static bool DrawingShown
         {
-            get { return _drawingWindow != null && _drawingWindow.IsVisible; }
+            get { return _drawingWindow != null && _drawingWindow.IsShown; }
         }
 
         /// <summary>図エディタのウィンドウを出す・閉じる（閉じるのは、開いている図をすべて閉じること）。2026-12-07 から、つまみは閉じない（ShowDrawingWindow）。</summary>
@@ -539,7 +539,7 @@ namespace Tsuzuri
             // 隠れているエディタに入れた（InsertAtCaret は本文にキーボードを移す）: ほかの図がまだ開いていて図エディタが残るなら、図エディタを前に出し直す
             // （隠れたエディタがキーボードを受けると、見えているウィンドウへ渡し直す仕組みが、図エディタでないウィンドウを選ぶことがあるため。2026-12-08 のレビュー）
             if (target != ComposeEditor && FrontWindow() == null && _drawings.Count > 1)
-                AppDispatcher.BeginInvoke(new Action(delegate { if (_drawingWindow != null && _drawingWindow.IsVisible && _drawings.Count > 0) _drawingWindow.Activate(); }), DispatcherPriority.ApplicationIdle);
+                AppDispatcher.BeginInvoke(new Action(delegate { if (_drawingWindow != null && _drawingWindow.IsShown && _drawings.Count > 0) _drawingWindow.Activate(); }), DispatcherPriority.ApplicationIdle);
             session.InsertedInto = target;
             RefreshDrawingImages();
             var message = "図を入れました（" + (target == ComposeEditor ? "メールを書く画面の本文" : Path.GetFileName(target.FilePath)) + "）: " + Path.GetFileName(folder) + "/" + stem + ".png";

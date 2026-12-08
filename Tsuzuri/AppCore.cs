@@ -53,10 +53,10 @@ namespace Tsuzuri
             window.ShownChanged += delegate
             {
                 PaintTabs();
-                if (!window.IsVisible && LastTouchedApp == key) LastTouchedApp = "editor";
+                if (!window.IsShown && LastTouchedApp == key) LastTouchedApp = "editor";
             };
             // touched が false なら、最後に触ったものに数えない（セッションの切り替え。AI に頼む相手ではないため。2026-12-05）
-            if (touched) window.Activated += delegate { LastTouchedApp = key; };
+            if (touched) window.Activated += delegate { if (!window.Warming) LastTouchedApp = key; };   // 下ごしらえで見えないまま出している間は数えない
             // しまった（最小化）ら、隠したときと同じくエディタに戻す（利用者には見えていないため。2026-12-04 のレビュー）
             window.StateChanged += delegate
             {
@@ -234,7 +234,7 @@ namespace Tsuzuri
         {
             if (key == "editor") return MainWindow.ShownEditor();
             AppWindow window;
-            return AppWindows.TryGetValue(key, out window) && window != null && !window.IsClosed && window.IsVisible ? window : null;
+            return AppWindows.TryGetValue(key, out window) && window != null && !window.IsClosed && window.IsShown ? window : null;
         }
 
         /// <summary>アプリのウィンドウを bounds に移して出す（まだ作っていなければ、覚えの位置を合わせてから作る）。</summary>
@@ -262,7 +262,7 @@ namespace Tsuzuri
             MainWindow.ShowApp(key);
             AppWindows.TryGetValue(key, out target);
             // 隠していたウィンドウは、出してから最大化する（隠したまま最大化すると、出したときに元の画面で最大化することがある）
-            if (target != null && maximized && target.IsVisible && target.WindowState != WindowState.Maximized) target.WindowState = WindowState.Maximized;
+            if (target != null && maximized && target.IsShown && target.WindowState != WindowState.Maximized) target.WindowState = WindowState.Maximized;
         }
 
         /// <summary>つまみを押したウィンドウの中身をしまう（エディタはしまう、アプリのウィンドウは尋ねずにしまう、空のウィンドウは閉じる）。</summary>
@@ -347,15 +347,15 @@ namespace Tsuzuri
         /// <summary>出している空のウィンドウ（ダイアログの持ち主の候補）。無ければ null。</summary>
         internal static Window FirstShownFrame()
         {
-            return Frames.FirstOrDefault(window => !window.IsClosed && window.IsVisible);
+            return Frames.FirstOrDefault(window => !window.IsClosed && window.IsShown);
         }
 
         /// <summary>出ているウィンドウ（エディタ・アプリ・空。しまっている（最小化）ものも）があるか。except は数えない。</summary>
         internal static bool AnyShown(Window except = null)
         {
             if (MainWindow.EditorShownExcept(except)) return true;
-            if (AppWindows.Values.Any(window => window != null && !ReferenceEquals(window, except) && !window.IsClosed && window.IsVisible)) return true;
-            return Frames.Any(window => !ReferenceEquals(window, except) && !window.IsClosed && window.IsVisible);
+            if (AppWindows.Values.Any(window => window != null && !ReferenceEquals(window, except) && !window.IsClosed && window.IsShown)) return true;
+            return Frames.Any(window => !ReferenceEquals(window, except) && !window.IsClosed && window.IsShown);
         }
 
         /// <summary>
@@ -444,7 +444,7 @@ namespace Tsuzuri
         /// </summary>
         internal static bool HideIfShown(AppWindow window)
         {
-            if (window == null || window.IsClosed || !window.IsVisible || window.WindowState == WindowState.Minimized) return false;
+            if (window == null || window.IsClosed || !window.IsShown || window.WindowState == WindowState.Minimized) return false;
             if (window.IsClosing)   // もう × の確かめを尋ねている（もう一度 Close すると例外。2026-12-07 の安定性のレビュー）
             {
                 window.Activate();

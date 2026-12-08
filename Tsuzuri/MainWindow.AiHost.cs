@@ -70,7 +70,7 @@ namespace Tsuzuri
             /// <summary>知らせ（セッションの切り替えのウィンドウの下の行。出していなければ前に出ているエディタの画面）。</summary>
             internal void Status(string message)
             {
-                if (_sessionsWindow != null && _sessionsWindow.IsVisible) _sessionsWindow.Status(message);
+                if (_sessionsWindow != null && _sessionsWindow.IsShown) _sessionsWindow.Status(message);
                 else EditorStatus(message);
             }
 

@@ -692,7 +692,7 @@ namespace Tsuzuri
         /// <summary>COM のエクスプローラのウィンドウを出しているか（しまっていても出しているうち）。</summary>
         private static bool ComExplorerOpen
         {
-            get { return _comWindow != null && _comWindow.IsVisible; }
+            get { return _comWindow != null && _comWindow.IsShown; }
         }
 
         /// <summary>つまみ・Alt+X: COM のエクスプローラのウィンドウを出す（出していれば前に出す）。</summary>

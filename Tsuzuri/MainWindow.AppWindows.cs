@@ -86,7 +86,7 @@ namespace Tsuzuri
         /// <summary>アプリのウィンドウから出すダイアログの持ち主（そのウィンドウを出していればそれ、無ければ見えているウィンドウ。しまったエディタを持ち主にすると、ダイアログが見えなくなる）。</summary>
         private static Window DialogOwnerFor(AppWindow window)
         {
-            return window != null && window.IsVisible ? window : VisibleOwner();
+            return window != null && window.IsShown ? window : VisibleOwner();
         }
 
         /// <summary>見えているウィンドウ（前に出ているエディタの画面、無ければ出しているアプリのウィンドウ）。無ければ null。</summary>
@@ -95,7 +95,7 @@ namespace Tsuzuri
             // 最小化していないものを先に（最小化したエディタの中の帯で尋ねると、気づけない。2026-12-08 のレビュー）
             var front = FrontWindow();
             if (front != null && front.WindowState != WindowState.Minimized) return front;
-            var apps = AppCore.AppWindows.Values.Where(window => window != null && !window.IsClosed && window.IsVisible).ToList();
+            var apps = AppCore.AppWindows.Values.Where(window => window != null && !window.IsClosed && window.IsShown).ToList();
             return apps.FirstOrDefault(window => window.WindowState != WindowState.Minimized) ?? AppCore.FirstShownFrame() ?? (Window)front ?? apps.FirstOrDefault();
         }
 
@@ -462,36 +462,44 @@ namespace Tsuzuri
         /// <summary>
         /// 起動のあと、手すきの間に、つまみのアプリを全部裏で作っておく（2026-12-08。利用者の希望: 初めてつまみで出すときに待たされる。とくにエディタ）。
         /// ・エディタをしまって終えていて、エディタの画面が無ければ、見えなくしたまま作って前回の文書を開いておく（つまみで出すと、すぐ出る）
-        /// ・ランチャー・カレンダー・メーラー・COM のエクスプローラ・セッションの切り替え・図エディタは、中身とウィンドウを作るだけで出さない
+        /// ・ランチャー・カレンダー・メーラー・COM のエクスプローラ・セッションの切り替えは、中身とウィンドウを作り、見えないまま一度出して描かせてから隠す（利用者には出さない。IsShown は false のまま）
+        /// ・図エディタは、中身とウィンドウを作るだけ
         /// 1つずつ、手すきのたびに作る（まとめて作って画面を止めない）。出しているか・次の起動で戻すかの覚えは変えない。
         /// </summary>
         internal static void PrewarmApps()
         {
-            var steps = new Queue<Action>();
+            // 段は、済んだら done を呼ぶ（見えないまま一度出す段は、描き終えて隠してから呼ぶ。AppWindow.WarmShow）
+            var steps = new Queue<Action<Action>>();
             var names = new Queue<string>(new[] { "エディタ", "ランチャー", "カレンダー", "メーラー", "COM", "セッションの切り替え", "図エディタ", "メーラーの一覧" });
-            steps.Enqueue(delegate
+            steps.Enqueue(done =>
             {
-                if (OpenWindows.Count > 0) return;
-                // 見えなくしたまま作る（しまったエディタと同じ扱い。前回の文書は Loaded で開く。尋ねることがあれば、その画面が出てきて尋ねる。WatchDialogs）
-                var made = new MainWindow(AppCore.Settings);
-                if (Application.Current != null && Application.Current.MainWindow == null) Application.Current.MainWindow = made;
-                _editorStowed = true;
-                made.ShowCloaked();
-                AppCore.PaintTabs();
+                if (OpenWindows.Count == 0)
+                {
+                    // 見えなくしたまま作る（しまったエディタと同じ扱い。前回の文書は Loaded で開く。尋ねることがあれば、その画面が出てきて尋ねる。WatchDialogs）
+                    var made = new MainWindow(AppCore.Settings);
+                    if (Application.Current != null && Application.Current.MainWindow == null) Application.Current.MainWindow = made;
+                    _editorStowed = true;
+                    made.ShowCloaked();
+                    AppCore.PaintTabs();
+                }
+                done();
             });
-            steps.Enqueue(delegate { EnsureLauncherWindow(); Warm(_launcherWindow); });
-            steps.Enqueue(delegate { EnsureCalendar(); Warm(_calendarWindow); });
-            steps.Enqueue(delegate
+            steps.Enqueue(done => { EnsureLauncherWindow(); Warm(_launcherWindow); WarmShow(_launcherWindow, done); });
+            // カレンダーは、見えないまま出すことはしない（初めて出したときに今週へ合わせる処理が Loaded にあり、見えないまま走らせると、あとで出す大きさと合わない恐れがある。2026-12-08 のレビュー）
+            steps.Enqueue(done => { EnsureCalendar(); Warm(_calendarWindow); done(); });
+            steps.Enqueue(done =>
             {
                 EnsureMail();
                 // 初めの読み込み（手元の一覧を出す・サーバーに合わせ始める）も済ませておく（尋ねることがあるときはしない。そのときは今までどおり、出したときに読む）
                 if (!_mailRefreshed && Mail.RefreshQuietly()) _mailRefreshed = true;
                 Warm(_mailWindow);
+                done();
             });
-            steps.Enqueue(delegate { EnsureOfficeTabs(); Warm(_comWindow); });
-            steps.Enqueue(delegate { EnsureSessions(); Warm(_sessionsWindow); });
-            steps.Enqueue(delegate { EnsureDrawingWindow(); Warm(_drawingWindow); });
-            steps.Enqueue(delegate { Warm(_mailWindow); });   // 読み込んだ一覧の行も、配置と描画を済ませておく
+            steps.Enqueue(done => { EnsureOfficeTabs(); Warm(_comWindow); WarmShow(_comWindow, done); });
+            steps.Enqueue(done => { EnsureSessions(); Warm(_sessionsWindow); WarmShow(_sessionsWindow, done); });
+            // 図エディタは、見えないまま出すことはしない（図を開いていないと出せないウィンドウ。出しているかで「図を開いている」を見る所がある）
+            steps.Enqueue(done => { EnsureDrawingWindow(); Warm(_drawingWindow); done(); });
+            steps.Enqueue(done => { Warm(_mailWindow); WarmShow(_mailWindow, done); });   // 読み込んだ一覧の行も済ませてから、見えないまま一度出す
 
             PrewarmLeft = steps.Count;
             Action next = null;
@@ -505,19 +513,40 @@ namespace Tsuzuri
                 var step = steps.Dequeue();
                 var name = names.Dequeue();
                 var started = PerfLog.Start();
+                var finished = false;
+                Action done = delegate
+                {
+                    if (finished) return;
+                    finished = true;
+                    PrewarmLeft = steps.Count;
+                    PerfLog.Write("[下ごしらえ] " + name + "=" + PerfLog.Since(started).ToString("0") + "ms 残り=" + steps.Count);   // 1つにかかった時間（見えないまま出す段は、描き終えて隠すまで）
+                    AppDispatcher.BeginInvoke(next, DispatcherPriority.SystemIdle);
+                };
                 try
                 {
-                    step();
+                    step(done);
                 }
                 catch (Exception ex)
                 {
                     NoteUi("下ごしらえで例外（続ける）: " + ex.GetType().Name + " " + ex.Message);   // 作れなくても、つまみで出すときにもう一度作る
+                    done();
                 }
-                PrewarmLeft = steps.Count;
-                PerfLog.Write("[下ごしらえ] " + name + "=" + PerfLog.Since(started).ToString("0") + "ms 残り=" + steps.Count);   // 1つにかかった時間（この間は画面が止まる）
-                AppDispatcher.BeginInvoke(next, DispatcherPriority.SystemIdle);
             };
             AppDispatcher.BeginInvoke(next, DispatcherPriority.SystemIdle);
+        }
+
+        /// <summary>
+        /// 下ごしらえ: 見えないまま一度出して、描かせてから隠す（AppWindow.WarmShow）。済んだら done。
+        /// もう出している・エディタなどでダイアログを出している最中（持ち主の取り違えを避ける）なら、しないで done。
+        /// </summary>
+        private static void WarmShow(AppWindow window, Action done)
+        {
+            if (window == null || window.IsClosed || window.IsVisible || ExitingApp || AnyWindowAsking())
+            {
+                done();
+                return;
+            }
+            window.WarmShow(done);
         }
 
         /// <summary>下ごしらえでまだ作っていないものの数（perf.log のつまみの行に書く。0 なら済んだ）。</summary>

@@ -106,7 +106,7 @@ namespace Tsuzuri
                     _calendarWindow.CanHide = CloseCalendar;
                     // 出ている間だけ _calendar に置く。隠れたら外す（× の確かめでは外さない。2026-12-08 のレビュー: 前は × で隠す前に外していて、
                     // 最後のウィンドウで終了を取りやめると、見えているのに外れたままになり、打ちかけの予定を確かめずに終えた）
-                    _calendarWindow.ShownChanged += delegate { _calendar = _calendarWindow.IsVisible ? _calendarKept : null; };
+                    _calendarWindow.ShownChanged += delegate { _calendar = _calendarWindow.IsShown ? _calendarKept : null; };
                 }
                 else _calendarWindow.SetContent(_calendarKept);
             }
@@ -116,7 +116,7 @@ namespace Tsuzuri
         /// <summary>カレンダーの知らせ（ウィンドウの下の行。まだ無ければエディタのステータスバー）。</summary>
         private static void CalendarStatus(string message)
         {
-            if (_calendarWindow != null && _calendarWindow.IsVisible) _calendarWindow.Status(message);
+            if (_calendarWindow != null && _calendarWindow.IsShown) _calendarWindow.Status(message);
             else
             {
                 var editor = Editor();

@@ -121,7 +121,7 @@ namespace Tsuzuri
         private static void NotifyArrivals(List<MailArrival> arrived, bool manyAccounts)
         {
             if (arrived.Count == 0) return;
-            if (_mailWindow != null && _mailWindow.IsVisible && _mailWindow.IsActive && _mailWindow.WindowState != WindowState.Minimized) return;
+            if (_mailWindow != null && _mailWindow.IsShown && _mailWindow.IsActive && _mailWindow.WindowState != WindowState.Minimized) return;
             var text = MailArrivals.Text(arrived, manyAccounts);
             if (text == null) return;
             ScheduleNotifier.Notify(text.Item1, text.Item2, ShowMailFromNotice);

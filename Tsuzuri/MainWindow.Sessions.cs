@@ -25,7 +25,7 @@ namespace Tsuzuri
 
         private static bool SessionsShown
         {
-            get { return _sessionsWindow != null && _sessionsWindow.IsVisible && _sessionsWindow.WindowState != WindowState.Minimized; }
+            get { return _sessionsWindow != null && _sessionsWindow.IsShown && _sessionsWindow.WindowState != WindowState.Minimized; }
         }
 
         /// <summary>つまみ: セッションの切り替えを出す（出していれば閉じる）。</summary>

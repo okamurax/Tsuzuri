@@ -34,7 +34,7 @@ namespace Tsuzuri
         /// <summary>メーラーのウィンドウを出しているか（しまっていても出しているうち）。</summary>
         private static bool MailOpen
         {
-            get { return _mailWindow != null && _mailWindow.IsVisible; }
+            get { return _mailWindow != null && _mailWindow.IsShown; }
         }
 
         /// <summary>Alt+M: メーラーのウィンドウを出す（出していて最小化していなければ閉じる）。</summary>
@@ -62,7 +62,7 @@ namespace Tsuzuri
         /// <summary>メーラーの知らせ（ウィンドウの下の行。まだ無ければエディタのステータスバー）。</summary>
         private static void MailStatus(string message)
         {
-            if (_mailWindow != null && _mailWindow.IsVisible) _mailWindow.Status(message);
+            if (_mailWindow != null && _mailWindow.IsShown) _mailWindow.Status(message);
             else
             {
                 var editor = Editor();
@@ -162,6 +162,7 @@ namespace Tsuzuri
                 if ((bool)e.NewValue) _mailTouched = null;
             };
             _mailWindow = AppCore.CreateAppWindow("メール — Tsuzuri", _mailLayers, "mail");
+            Mail.Host = _mailWindow;   // 見回りとつなぎは、このウィンドウが閉じたら止める（エディタの画面を閉じても止めない）
             // × は、書く画面を出していれば書く画面の「閉じる」と同じ（書いた中身があれば捨てるか尋ねる）。見る画面は閉じてから隠す
             _mailWindow.CanHide = () =>
             {

@@ -57,7 +57,7 @@ namespace Tsuzuri
         /// <summary>ランチャーのウィンドウを出しているか（しまっていても出しているうち）。</summary>
         private static bool LauncherShown
         {
-            get { return _launcherWindow != null && _launcherWindow.IsVisible; }
+            get { return _launcherWindow != null && _launcherWindow.IsShown; }
         }
 
         /// <summary>

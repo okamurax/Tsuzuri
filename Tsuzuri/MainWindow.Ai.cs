@@ -1014,7 +1014,7 @@ namespace Tsuzuri
             if (OpenWindows.Any(window => window.IsShowingDialog())) return true;
             foreach (var window in AppCore.AppWindows.Values)
             {
-                if (window == null || window.IsClosed || !window.IsVisible) continue;
+                if (window == null || window.IsClosed || !window.IsShown) continue;
                 var handle = new System.Windows.Interop.WindowInteropHelper(window).Handle;
                 if (handle != IntPtr.Zero && !IsWindowEnabled(handle)) return true;
             }

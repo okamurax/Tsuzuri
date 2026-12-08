@@ -551,6 +551,7 @@ namespace Tsuzuri
                     return command;
                 },
                 folder);
+            tab.View.ShiftEnterNewline = true;   // Shift+Enter は改行、Enter で送信（2026-12-08。利用者の希望）
             tab.View.Visibility = Visibility.Collapsed;
             return tab;
         }

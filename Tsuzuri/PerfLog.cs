@@ -368,6 +368,22 @@ namespace Tsuzuri
             total[1] += 1;
         }
 
+        /// <summary>
+        /// 1行をそのまま書く（2026-12-08。つまみの切り替え・起動のあとの下ごしらえ。ページの移動の行（BeginSteps）と重なっても混ざらないよう、別に書く）。
+        /// </summary>
+        public static void Write(string text)
+        {
+            if (!Enabled) return;
+            try
+            {
+                File.AppendAllText(FilePath, DateTime.Now.ToString("HH:mm:ss.fff") + " " + text + Environment.NewLine, Encoding.UTF8);
+            }
+            catch (Exception)
+            {
+                // 書けなくても動作は止めない。
+            }
+        }
+
         /// <summary>今の時計（ミリ秒）。かかった時間を測るときの始まりに使う。</summary>
         public static double Start()
         {

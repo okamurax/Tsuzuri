@@ -34,7 +34,18 @@ namespace Tsuzuri.Views
 
         private readonly Func<string> _commandLine;
         private readonly Func<string> _folder;
-        private readonly WebView2 _web = new WebView2();
+        private WebView2 _web = NewWeb();
+
+        /// <summary>端末を描く WebView2 を作る（初めと、ブラウザのプロセスが落ちて作り直すとき）。</summary>
+        private static WebView2 NewWeb()
+        {
+            var web = new WebView2();
+            // ページが出るまでの一瞬、白く光らないように、地をエディタの色にしておく。
+            web.DefaultBackgroundColor = System.Drawing.Color.FromArgb(0x10, 0x18, 0x27);
+            // ファイルやリンクを落としても、ページがそれを開きに行かないようにする（2026-10-27。落とすと端末のページから離れてしまう）。
+            web.AllowExternalDrop = false;
+            return web;
+        }
         private readonly JavaScriptSerializer _json = new JavaScriptSerializer();
 
         private PseudoConsole _console;
@@ -55,8 +66,8 @@ namespace Tsuzuri.Views
 
         // 出力はためて、まとめて渡す（2026-10-27）。前は 8KB ごとに画面のスレッドへ頼んでいて（優先度も普通）、
         // 出力が多いとき（長い差分など）にエディタの打鍵や描画が待たされた。
-        // ためる口は読む側のスレッド、渡すのは画面のスレッド。頼みは1つだけ出しておき、普通の優先度（Normal）で動かす（QueueOutput。
-        // 2026-10-28。前は打鍵より低い Background で、打った文字が出るまでの遅れに足されていた）。
+        // ためる口は読む側のスレッド、渡すのは画面のスレッド。頼みは1つだけ出しておく。静かな所からの最初の分は普通の優先度（Normal。2026-10-28。打った文字のエコーを待たせない）、
+        // 出力が続いている間の分と見えていない端末の分は Background で動かす（QueueOutput。2026-12-08）。
         private readonly object _outputGate = new object();
         private readonly StringBuilder _output = new StringBuilder();
         private PseudoConsole _outputConsole;
@@ -70,17 +81,18 @@ namespace Tsuzuri.Views
             _folder = folder;
 
             Background = ResourceBrush("PageBackground");
-
-            // ページが出るまでの一瞬、白く光らないように、地をエディタの色にしておく。
-            _web.DefaultBackgroundColor = System.Drawing.Color.FromArgb(0x10, 0x18, 0x27);
-
-            // ファイルやリンクを落としても、ページがそれを開きに行かないようにする（2026-10-27。落とすと端末のページから離れてしまう）。
-            _web.AllowExternalDrop = false;
+            IsVisibleChanged += delegate { _visibleForOutput = IsVisible; };
 
             Child = _web;
 
             Loaded += delegate { Initialize(); };
         }
+
+        /// <summary>
+        /// Shift+Enter を改行にする（2026-12-08。利用者の希望。AI の会話の端末だけ。中の claude に ESC + CR を送る。terminal.html）。
+        /// 共通ターミナルは false のまま（PowerShell・機器では Shift+Enter に意味が無い）。ページが用意できるたびに伝える（表示を作り直したあとも）。
+        /// </summary>
+        public bool ShiftEnterNewline;
 
         /// <summary>端末のタイトルが変わった（中のプログラムが付けたもの。PowerShell・Claude Code など）。</summary>
         public event Action<string> TitleChanged;
@@ -162,6 +174,7 @@ namespace Tsuzuri.Views
         {
             if (_disposed) return;
             _disposed = true;
+            lock (_outputGate) System.Threading.Monitor.PulseAll(_outputGate);   // 上限で待っている読むスレッドを起こす
 
             Stop();
             TitleChanged = null;
@@ -184,12 +197,13 @@ namespace Tsuzuri.Views
                 // 既定では覆われた窓を描かないので、前に出たあとで端末が遅れて描かれた。
                 // 作業フォルダが同じなら、どこで作っても同じ設定にしないと作れない（作るのはここだけ）。
                 var options = new CoreWebView2EnvironmentOptions("--disable-features=CalculateNativeWinOcclusion");
+                var web = _web;
                 var environment = await CoreWebView2Environment.CreateAsync(null, data, options);
-                if (_disposed) return;   // 用意している間にタブを閉じた
-                await _web.EnsureCoreWebView2Async(environment);
-                if (_disposed) return;
+                if (_disposed || !ReferenceEquals(web, _web)) return;   // 用意している間に閉じた・作り直した
+                await web.EnsureCoreWebView2Async(environment);
+                if (_disposed || !ReferenceEquals(web, _web)) return;
 
-                var core = _web.CoreWebView2;
+                var core = web.CoreWebView2;
                 core.Settings.AreDefaultContextMenusEnabled = false;
                 core.Settings.AreBrowserAcceleratorKeysEnabled = false;   // F5 で読み直す・Ctrl+F で探す等を止める（端末のキーにする）
                 core.Settings.IsStatusBarEnabled = false;
@@ -214,6 +228,25 @@ namespace Tsuzuri.Views
             catch (Exception ex)
             {
                 if (_disposed) return;
+
+                // 作り直しの途中の失敗（ブラウザのプロセスが落ちた直後など）は、回数の内ならもう一度試す。諦めるときは、中のプログラムを終わらせて、そう出す
+                if (_recreating)
+                {
+                    var now = DateTime.UtcNow;
+                    _recreations.RemoveAll(time => now - time > TimeSpan.FromMinutes(1));
+                    _recreations.Add(now);
+                    if (_recreations.Count <= 3)
+                    {
+                        _initialized = false;
+                        QueueRecreate();
+                        return;
+                    }
+                    _recreating = false;
+                    Stop();
+                    ShowProblem("端末の表示（WebView2）が止まり、作り直せませんでした。中の PowerShell と Claude Code も終わらせました。" + Environment.NewLine +
+                                "「この会話を閉じる」（共通ターミナルならタイルの「閉じる」）で閉じて、作り直してください。" + Environment.NewLine + ex.Message);
+                    return;
+                }
 
                 // WebView2 の実行環境が無い等。Windows 11 には入っている。
                 ShowProblem("端末を出せませんでした（WebView2 を使えません）。" + Environment.NewLine + ex.Message);
@@ -245,12 +278,14 @@ namespace Tsuzuri.Views
 
         /// <summary>
         /// WebView2 の裏のプロセスが落ちた（2026-10-27）。ページを描くプロセスだけなら、読み直せば戻る（中の PowerShell・claude は動いたまま）。
-        /// ブラウザのプロセスごと落ちたら、この欄はもう描けないので、そう出して、タブを閉じて開き直してもらう。
+        /// ブラウザのプロセスごと落ちたら、WebView2 を作り直す（2026-12-08 のレビュー。中の PowerShell・claude は動かしたまま。前はここで中のプログラムも終わらせていて、
+        /// ブラウザのプロセスは全部の端末で1つなので、1回落ちると全部の会話の claude と共通ターミナルの ssh が一度に終わった）。続けて何度も落ちるときだけ、止まったと出す。
         /// ほか（GPU など）は WebView2 が自分で立て直すので何もしない。
         /// </summary>
         private void OnProcessFailed(object sender, CoreWebView2ProcessFailedEventArgs e)
         {
             if (_disposed || _webReleased) return;
+            if (!ReferenceEquals(sender, _core)) return;   // 作り直す前の古い WebView2 の知らせ
 
             if (e.ProcessFailedKind == CoreWebView2ProcessFailedKind.RenderProcessExited)
             {
@@ -270,10 +305,23 @@ namespace Tsuzuri.Views
             {
                 return;
             }
+            else
+            {
+                // ブラウザのプロセスごと落ちた: 知らせの最中に WebView2 を片付けないよう、あとで作り直す。1 分のうちに 3 回を超えたら諦める
+                var now = DateTime.UtcNow;
+                _recreations.RemoveAll(time => now - time > TimeSpan.FromMinutes(1));
+                _recreations.Add(now);
+                if (_recreations.Count <= 3)
+                {
+                    _ready = false;
+                    QueueRecreate();
+                    return;
+                }
+            }
 
             Stop();
             ShowProblem("端末の表示（WebView2）が止まりました。中の PowerShell と Claude Code も終わらせました。" + Environment.NewLine +
-                        "このタブを × で閉じて、＋ から開き直してください。");
+                        "「この会話を閉じる」（共通ターミナルならタイルの「閉じる」）で閉じて、作り直してください。");
 
             // 知らせの最中に WebView2 を片付けないよう、あとで片付ける。
             Dispatcher.BeginInvoke(new Action(ReleaseWeb), DispatcherPriority.Background);
@@ -312,6 +360,75 @@ namespace Tsuzuri.Views
             }
         }
 
+        private readonly List<DateTime> _recreations = new List<DateTime>();
+        private bool _recreateQueued;
+
+        /// <summary>WebView2 を作り直しているか（Initialize が失敗したら、もう一度試す）。</summary>
+        private bool _recreating;
+
+        /// <summary>作り直す前、端末にキーボードがあった（作り直したら渡し直す）。</summary>
+        private bool _refocusAfterRecreate;
+
+        /// <summary>少し置いてから作り直す（落ちた直後は、ブラウザのプロセスを作り直せないことがある。重ねて頼まない）。</summary>
+        private void QueueRecreate()
+        {
+            if (_recreateQueued || _disposed) return;
+            _recreateQueued = true;
+            var timer = new DispatcherTimer(DispatcherPriority.Background, Dispatcher) { Interval = TimeSpan.FromMilliseconds(700) };
+            timer.Tick += delegate
+            {
+                timer.Stop();
+                _recreateQueued = false;
+                RecreateWeb();
+            };
+            timer.Start();
+        }
+
+        /// <summary>WebView2 を作り直す（ブラウザのプロセスが落ちたあと）。中のプログラムは動かしたまま。画面は、用意ができたら描き直させる（ready の _reloading の道）。</summary>
+        private void RecreateWeb()
+        {
+            if (_disposed || _webReleased) return;
+
+            var core = _core;
+            _core = null;
+            if (core != null)
+            {
+                try
+                {
+                    core.WebMessageReceived -= OnMessage;
+                    core.PermissionRequested -= OnPermissionRequested;
+                    core.NavigationStarting -= OnNavigationStarting;
+                    core.NewWindowRequested -= OnNewWindowRequested;
+                    core.ProcessFailed -= OnProcessFailed;
+                }
+                catch (Exception)
+                {
+                }
+            }
+            var old = _web;
+            try
+            {
+                _refocusAfterRecreate |= old.IsKeyboardFocusWithin;
+            }
+            catch (Exception)
+            {
+            }
+            _recreating = true;
+            _web = NewWeb();
+            Child = _web;
+            try
+            {
+                old.Dispose();
+            }
+            catch (Exception)
+            {
+            }
+            _ready = false;
+            _reloading = true;      // 用意ができても、中のプログラムを起動し直さない（動いていれば描き直させ、終わっていれば Enter を待つ）
+            _initialized = false;
+            Initialize();
+        }
+
         private void ShowProblem(string text)
         {
             Child = new TextBlock
@@ -327,6 +444,7 @@ namespace Tsuzuri.Views
         private void OnMessage(object sender, CoreWebView2WebMessageReceivedEventArgs e)
         {
             if (_disposed) return;
+            if (!ReferenceEquals(sender, _core)) return;   // 作り直す前の古い WebView2 の知らせ
 
             Dictionary<string, object> message;
             try
@@ -348,14 +466,23 @@ namespace Tsuzuri.Views
                 case "ready":
                     ReadSize(message);
                     _ready = true;
+                    if (ShiftEnterNewline && _core != null) _core.PostWebMessageAsJson("{\"type\":\"options\",\"shiftEnterNewline\":true}");
 
                     if (_reloading)
                     {
                         // 表示のプロセスが落ちて読み直したあと（2026-10-27）。中のプログラムは動いたままなので、起動し直さない。
                         // 大きさを伝え直して、描き直させる（ConPTY は大きさが変わると画面を描き直す）。
                         _reloading = false;
+                        _recreating = false;
+                        if (_refocusAfterRecreate)
+                        {
+                            _refocusAfterRecreate = false;
+                            FocusTerminal();
+                        }
                         if (IsRunning)
                         {
+                            // 同じ大きさを伝えても ConPTY は描き直さないので、1行減らしてから戻す（2026-12-08 のレビュー）
+                            if (_rows > 5) _console.Resize(_columns, _rows - 1);
                             _console.Resize(_columns, _rows);
                             Post("\x1b[90m[表示が落ちたので読み直しました。中の PowerShell・claude は動いたままです]\x1b[0m\r\n");
                         }
@@ -434,7 +561,7 @@ namespace Tsuzuri.Views
             var folder = _folder != null ? _folder() : null;
             if (string.IsNullOrEmpty(folder) || !Directory.Exists(folder))
             {
-                Post("\x1b[90m先にファイルを開いてから、Enter を押してください。\x1b[0m\r\n");
+                Post("\x1b[90m起動するフォルダが見つかりません。Enter でもう一度試します。\x1b[0m\r\n");
                 return;
             }
 
@@ -470,6 +597,7 @@ namespace Tsuzuri.Views
         /// <summary>出力をためる（読む側のスレッドから）。渡す頼みがまだ出ていなければ、1つ出す。</summary>
         private void QueueOutput(PseudoConsole console, string text)
         {
+            bool urgent;
             lock (_outputGate)
             {
                 if (!ReferenceEquals(console, _outputConsole))
@@ -478,15 +606,38 @@ namespace Tsuzuri.Views
                     _outputConsole = console;
                 }
 
+                // ためすぎない（2026-12-08 のレビュー）: 画面のスレッドが渡すのに追いつかない間は、読むスレッド（ここ）を待たせる。
+                // 中のプログラムは ConPTY への書き込みで待つことになる（本物の端末と同じ）。前は上限が無く、画面のスレッドが止まっている間に伸び続けた。
+                // 待つのは 0.2 秒ずつ（渡した・止めた・閉じたときに起こす。起こし損ねても止まったままにならない）
+                while (_output.Length > MaxPendingOutput && !_disposed && ReferenceEquals(console, _outputConsole) && ReferenceEquals(console, _console))
+                    System.Threading.Monitor.Wait(_outputGate, 200);
+                // 待っている間に、止めた・別のものを起動した・閉じた: この出力は捨てる（新しいほうの画面に混ぜない）
+                if (_disposed || !ReferenceEquals(console, _outputConsole)) return;
+
                 _output.Append(text);
                 if (_flushQueued) return;
                 _flushQueued = true;
+                // 静かな所からの最初の分は、普通の優先度で渡す（2026-10-28。打った文字のエコーを待たせない。前は Background で、入力や描画の後回しになった）。
+                // 前に渡してから間が無い（出力が続いている）分と、見えていない端末の分は、Background で渡す（2026-12-08 のレビュー。出力が切れ目なく続くと、
+                // 普通の優先度の頼みがいつも待っている形になり、描画・入力・タイマーが後回しになって、エディタとウィンドウの切り替えが止まった）。
+                // 渡す頼みは1つしか出さないので、待つ間に届いた分はまとめて渡る。
+                urgent = _visibleForOutput && _sinceFlush.ElapsedMilliseconds > 30;
             }
 
-            // 普通の優先度で渡す（2026-10-28。前は Background で、入力や描画の後回しになり、打った文字が出るまでの遅れに足されていた）。
-            // 渡す頼みは1つしか出さないので、出力が続いても、その間に届いた分はまとめて渡る。
-            Dispatcher.BeginInvoke(new Action(FlushOutput), DispatcherPriority.Normal);
+            Dispatcher.BeginInvoke(new Action(FlushOutput), urgent ? DispatcherPriority.Normal : DispatcherPriority.Background);
         }
+
+        /// <summary>ためておく出力の上限（字。これを超えたら、読むスレッドを待たせる）。</summary>
+        private const int MaxPendingOutput = 2 * 1024 * 1024;
+
+        /// <summary>端末に1回で渡す大きさ（字。大きな塊を1通で渡さない）。</summary>
+        private const int MaxPostChunk = 256 * 1024;
+
+        /// <summary>前に出力を渡してからの時間。</summary>
+        private readonly System.Diagnostics.Stopwatch _sinceFlush = System.Diagnostics.Stopwatch.StartNew();
+
+        /// <summary>見えているか（読むスレッドから見るので、画面のスレッドで IsVisibleChanged のたびに写しておく）。</summary>
+        private volatile bool _visibleForOutput = true;
 
         /// <summary>ためた出力を端末に書く（画面のスレッドで）。今動かしているものの出力だけ。</summary>
         private void FlushOutput()
@@ -501,10 +652,19 @@ namespace Tsuzuri.Views
                 text = _output.ToString();
                 console = _outputConsole;
                 _output.Clear();
+                _sinceFlush.Restart();
+                System.Threading.Monitor.PulseAll(_outputGate);   // 上限で待っている読むスレッドを起こす
             }
 
             if (!ReferenceEquals(console, _console)) return;
-            Post(text);
+            // 大きな塊は切って渡す（サロゲートの組の途中では切らない）
+            for (var at = 0; at < text.Length;)
+            {
+                var length = Math.Min(MaxPostChunk, text.Length - at);
+                if (at + length < text.Length && char.IsHighSurrogate(text[at + length - 1])) length--;
+                Post(at == 0 && length == text.Length ? text : text.Substring(at, length));
+                at += length;
+            }
             var written = OutputWritten;
             if (written != null) written();
         }

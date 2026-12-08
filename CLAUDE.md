@@ -9,6 +9,7 @@
 - アウトラインの操作（`MarkdownView.Sections.cs`）や解析を変えたら、`tools/struct-fuzz/Port.cs` の写しを合わせ、`bash tools/struct-fuzz.sh` が OK になってからコミットする。見出しの並びだけでなく、親子・リストや引用の中か・ほかの段落が崩れないかを見る（並びの確かめだけで通して、文書の形を壊したことがある。2026-11-07）
 - カレンダーの予定の保存先と繰り返し（`Tsuzuri/Markdown/Schedule*.cs`）を変えたら、`bash tools/schedule-file.sh` と `bash tools/schedule-fuzz.sh` が OK になってからコミットする
 - 自前のメーラー（`Tsuzuri/Mail/`）を変えたら、`bash tools/mail-check.sh` が OK になってからコミットする（コミットの前のフックも回す）。偽の IMAP・SMTP のサーバーと本物の MailKit で、本体の MailClient・MailStore・MailCounts をそのまま動かす。レビューや不具合で見つかった場面は、直す前にまずこの試験に足して NG になるのを確かめ、直して OK にする（コードを読むだけで直したつもりになり、別のスレッドのレビューで同じ所を何度も指摘された。2026-11-29）。画面（MailLink）の決まりは、画面に頼らない部品（MailCounts など）に分けてから試験に足す
+- 共通ターミナル（`Tsuzuri/SharedTerminal.cs`・`Tsuzuri/TerminalText.cs`）を変えたら、`bash tools/terminal-text.sh` が OK になってからコミットする（コミットの前のフックも回す）。Claude が Enter まで押してよいか・行を伏せるかの判断は、間違うと機器に意図しないコマンドが走ったり、パスワードが Claude に渡ったりする。文字だけで決まる判断は `TerminalText.cs` に置き、見つかった場面は直す前にこの試験に足す（2026-12-08）
 - 変更を確かめるための試験は、頼まれていなくても足してよい。残す価値のあるものは `tools/` に置く。公開されるので、絶対パス・個人の名前やサイト名・パスワード・鍵・接続先を入れない
 - ページの読み書き（`Tsuzuri/Markdown/PageDocument.cs`）・表の書き戻し（`TableModel.cs`）・サブページの作成と解除（`MainWindow.Pages.cs`。`tools/page-fuzz/Program.cs` に写しがある）を変えたら、`bash tools/page-fuzz.sh` が OK になってからコミットする（コミットの前のフックも回す）。BUG を known に移すのは、直せない理由（ファイルの形・見分けられない）を TODO.md に書いたものだけ（決まりに入っていなかったので、BUG が7種類残ったまま気づかなかった。2026-11-29）
 - テキストファイル（.txt）の読み書き（`PageDocument.cs` の `_plain`・`_shiftJis` の所）を変えたら、`bash tools/text-file.sh` が OK になってからコミットする

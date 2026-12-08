@@ -384,6 +384,10 @@ namespace Tsuzuri.Views
                     }
                 }
             }
+            catch (Exception)
+            {
+                // 読むスレッドで漏れた例外はアプリごと落とすので、ここで受けて、読み終わった扱いにする（2026-12-08 のレビュー。受け手の中の失敗・メモリ不足など）
+            }
             finally
             {
                 _readDone.Set();
@@ -414,8 +418,15 @@ namespace Tsuzuri.Views
             if (console != IntPtr.Zero) CloseConsole(console);
             _readDone.WaitOne(3000);
 
-            var exited = Exited;
-            if (exited != null) exited();
+            try
+            {
+                var exited = Exited;
+                if (exited != null) exited();
+            }
+            catch (Exception)
+            {
+                // 裏のスレッドなので、受け手の失敗でアプリを落とさない
+            }
         }
 
         // ---------------------------------------------------------------

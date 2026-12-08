@@ -381,9 +381,18 @@ namespace Tsuzuri
                     // 作れなくても、読み直しは続ける
                 }
 
-                AppDispatcher.BeginInvoke(new Action(ReloadDocuments), DispatcherPriority.Background);
+                // 読み直しは、頼みが待っている間は重ねない（2026-12-08 のレビュー。いくつかの会話がツールを続けて使うと、その数だけ全部の画面の文書・カレンダー・
+                // ファイラーなどを確かめ直していた。まだ走っていない頼みが1つあれば、それが新しい分もまとめて見る）
+                if (System.Threading.Interlocked.Exchange(ref _reloadQueued, 1) == 0)
+                    AppDispatcher.BeginInvoke(new Action(delegate
+                    {
+                        System.Threading.Interlocked.Exchange(ref _reloadQueued, 0);
+                        ReloadDocuments();
+                    }), DispatcherPriority.Background);
                 return problem;
             }
+
+            private static int _reloadQueued;
 
             /// <summary>つながった1つの頼みに応える（そのつながり用のスレッドで）。</summary>
             internal void Serve(NamedPipeServerStream server)

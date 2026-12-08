@@ -468,6 +468,7 @@ namespace Tsuzuri
         internal static void PrewarmApps()
         {
             var steps = new Queue<Action>();
+            var names = new Queue<string>(new[] { "エディタ", "ランチャー", "カレンダー", "メーラー", "COM", "セッションの切り替え", "図エディタ" });
             steps.Enqueue(delegate
             {
                 if (OpenWindows.Count > 0) return;
@@ -485,11 +486,18 @@ namespace Tsuzuri
             steps.Enqueue(delegate { EnsureSessions(); Warm(_sessionsWindow); });
             steps.Enqueue(delegate { EnsureDrawingWindow(); Warm(_drawingWindow); });
 
+            PrewarmLeft = steps.Count;
             Action next = null;
             next = delegate
             {
-                if (steps.Count == 0 || ExitingApp || Application.Current == null) return;
+                if (steps.Count == 0 || ExitingApp || Application.Current == null)
+                {
+                    PrewarmLeft = 0;
+                    return;
+                }
                 var step = steps.Dequeue();
+                var name = names.Dequeue();
+                var started = PerfLog.Start();
                 try
                 {
                     step();
@@ -498,10 +506,15 @@ namespace Tsuzuri
                 {
                     NoteUi("下ごしらえで例外（続ける）: " + ex.GetType().Name + " " + ex.Message);   // 作れなくても、つまみで出すときにもう一度作る
                 }
+                PrewarmLeft = steps.Count;
+                PerfLog.Write("[下ごしらえ] " + name + "=" + PerfLog.Since(started).ToString("0") + "ms 残り=" + steps.Count);   // 1つにかかった時間（この間は画面が止まる）
                 AppDispatcher.BeginInvoke(next, DispatcherPriority.SystemIdle);
             };
             AppDispatcher.BeginInvoke(next, DispatcherPriority.SystemIdle);
         }
+
+        /// <summary>下ごしらえでまだ作っていないものの数（perf.log のつまみの行に書く。0 なら済んだ）。</summary>
+        internal static int PrewarmLeft;
 
         /// <summary>作ったウィンドウの下ごしらえ（出さずに、Windows の窓を作っておく）。</summary>
         private static void Warm(AppWindow window)

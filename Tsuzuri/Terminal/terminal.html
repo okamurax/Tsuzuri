@@ -81,10 +81,20 @@
 
   // 描くのは WebGL（2026-10-28。VS Code の端末と同じ）。既定の DOM の描き方は、Claude Code が打つたびに入力欄を描き直すと、
   // 行の要素の作り直しでちらついた。WebGL を使えない・途中で失った（GPU のリセットなど）ときは、DOM の描き方に戻る。
-  try {
+  // 途中で失ったら、少し置いて WebGL を作り直す（2026-12-08 のレビュー。前は DOM に落ちたまま戻らず、スリープ・リモートデスクトップのあと、
+  // 入力欄のちらつきが黙って戻った）。続けて失うときのために、作り直すのは 5 回まで。見えるようになったときにも、DOM のままなら1回試す。
+  let webglOn = false;
+  let webglTries = 0;
+  const loadWebgl = () => {
+    if (webglOn) return;
     const webgl = new WebglAddon.WebglAddon();
-    webgl.onContextLoss(() => webgl.dispose());
+    webgl.onContextLoss(() => {
+      webglOn = false;
+      try { webgl.dispose(); } catch (e) { }
+      if (++webglTries <= 5) setTimeout(() => { try { loadWebgl(); } catch (e) { } }, 2000);
+    });
     term.loadAddon(webgl);
+    webglOn = true;
     // 字の絵の置き場（テクスチャアトラス）のページがまとめ直されたあと、日本語の字がところどころ空白で描かれた（2026-12-01。利用者の不具合:
     // 入力欄の「って表示するようにして」の「っ」「表」「す」「し」が抜けて見えた。抜けた所は空白で、字の幅は残っていた）。
     // ページが減った（まとめ直した）ら、次の描画の前に置き場を作り直して全部描き直す。作り直しでもページが減るので、続けては作り直さない
@@ -97,7 +107,11 @@
         setTimeout(() => { rebuilding = false; }, 1000);
       });
     });
-  } catch (e) { }
+  };
+  try { loadWebgl(); } catch (e) { webglTries = 99; }   // WebGL を使えない所では、試し直さない
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && !webglOn && webglTries < 99) { webglTries = Math.min(webglTries, 4); try { loadWebgl(); } catch (e) { } }
+  });
 
   fit.fit();
 
@@ -114,10 +128,23 @@
   // 選んでいるときの Ctrl+C はコピー（選んでいなければ claude への Ctrl+C）。
   // Ctrl+V・Shift+Insert は xterm に渡さず、ブラウザの貼り付けに回す（2026-10-25）。渡すと xterm は Ctrl+V を制御文字として claude に送り、
   // 貼り付けが起きなかった。ブラウザが貼り付けると、xterm がそれを受けて貼り付けとして渡す。
+  // Ctrl+Shift+C は、いつもコピー（Windows Terminal と同じ。選んでいなければ何もしない。2026-12-08 のレビュー: 前は ^C として渡り、claude に中断が飛んだ）。
+  // CapsLock が入っていても見分けられるよう、キーは小文字にして比べる。
+  // Shift+Enter は改行（2026-12-08。利用者の希望。AI の会話の端末だけ。エディタが options で知らせる）。Enter は今までどおり送信。
+  // claude には Alt+Enter と同じ ESC + CR を送る（Claude Code はこれを入力欄の中の改行として受ける。VS Code の端末の設定と同じ送り方）。
+  // 共通ターミナル（PowerShell・機器）では意味が無いので変えない。日本語の変換を確定する Enter（isComposing）は、そのまま通す。
+  let shiftEnterNewline = false;
   term.attachCustomKeyEventHandler((e) => {
-    if (e.type === 'keydown' && e.ctrlKey && !e.shiftKey && e.key === 'c' && term.hasSelection()) {
-      navigator.clipboard.writeText(term.getSelection());
-      term.clearSelection();
+    const key = (e.key || '').toLowerCase();
+    if (shiftEnterNewline && key === 'enter' && e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey && !e.isComposing) {
+      if (e.type === 'keydown') send({ type: 'input', data: '\x1b\r' });
+      return false;
+    }
+    if (e.ctrlKey && !e.altKey && key === 'c' && (e.shiftKey || term.hasSelection())) {
+      if (e.type === 'keydown' && term.hasSelection()) {
+        navigator.clipboard.writeText(term.getSelection());
+        term.clearSelection();
+      }
       return false;
     }
     if (e.ctrlKey && !e.altKey && (e.key === 'v' || e.key === 'V')) return false;
@@ -262,6 +289,7 @@
     host.addEventListener('message', (e) => {
       if (typeof e.data === 'string') term.write(e.data);
       else if (e.data && e.data.type === 'focus') term.focus();
+      else if (e.data && e.data.type === 'options') shiftEnterNewline = !!e.data.shiftEnterNewline;
     });
   }
 
@@ -288,15 +316,31 @@
   window.tsuzuriScreen = (count, mark) => {
     const buffer = term.buffer.active;
     const last = count > 0 ? buffer.baseY + buffer.cursorY : buffer.length - 1;
-    const lines = [];
-    for (let y = 0; y <= last; y++) {
-      const line = buffer.getLine(y);
-      if (!line) continue;
-      const text = line.translateToString(true);
-      if (line.isWrapped && lines.length > 0) lines[lines.length - 1] += text;
-      else lines.push(text);
+    let lines = [];
+    if (count > 0) {
+      // 要る行数だけ、終わりから上へ読む（2026-12-08 のレビュー。前は毎回、覚えている全部（1 万行まで）を頭から文字にしてから終わりを切り出していた。
+      // カードの文字を1秒ごとに会話の数だけ読むので、何もしていなくても重かった）。折り返した行は、上の行につないで1行に数える。終わりの空の行は数えない。
+      let tail = '';
+      for (let y = last; y >= 0 && lines.length < count; y--) {
+        const line = buffer.getLine(y);
+        if (!line) continue;
+        const text = line.translateToString(true) + tail;
+        if (line.isWrapped && y > 0) { tail = text; continue; }
+        tail = '';
+        if (lines.length === 0 && !text.trim()) continue;
+        lines.push(text);
+      }
+      lines.reverse();
+    } else {
+      for (let y = 0; y <= last; y++) {
+        const line = buffer.getLine(y);
+        if (!line) continue;
+        const text = line.translateToString(true);
+        if (line.isWrapped && lines.length > 0) lines[lines.length - 1] += text;
+        else lines.push(text);
+      }
+      while (lines.length > 0 && !lines[lines.length - 1].trim()) lines.pop();
     }
-    while (lines.length > 0 && !lines[lines.length - 1].trim()) lines.pop();
     // 選んでいる文字のある行の全部（折り返しはつなぐ）。値だけを選んでいても、その行が伏せる行かをエディタが見られるように（2026-12-08）
     const selectionLines = [];
     const range = term.hasSelection() && term.getSelectionPosition ? term.getSelectionPosition() : null;

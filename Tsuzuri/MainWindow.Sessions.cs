@@ -63,7 +63,12 @@ namespace Tsuzuri
                 _sessions.Footer = BuildSessionBar();   // 端末の下の段（渡した状態・ファイル・プロジェクトフォルダ・画面。MainWindow.SessionBar.cs）
                 _sessions.LiveChanged += OnSessionLiveChanged;
                 _sessionsWindow = AppCore.CreateAppWindow("セッション — Tsuzuri", _sessions, "sessions", false);
-                _sessions.CloseRequested = () => _sessionsWindow.Close();
+                // カードの並びでの Esc: ウィンドウを閉じる（隠す）。最後に出ているウィンドウなら何もしない（Esc 一発で、尋ねずにアプリを終えないように。2026-12-08）
+                _sessions.CloseRequested = () =>
+                {
+                    if (AppCore.AnyShown(_sessionsWindow)) _sessionsWindow.Close();
+                    else _sessionsWindow.Status("最後のウィンドウなので、Esc では閉じません（Tsuzuri を終えるなら、ウィンドウの × かつまみの「終了」）");
+                };
                 _sessions.Status = message => _sessionsWindow.Status(message);
             }
             return _sessions;

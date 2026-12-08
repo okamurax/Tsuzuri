@@ -265,7 +265,11 @@ namespace Tsuzuri.Views
             // 何もない所を押したら、確定をやめる（カードを押したときはカードが受ける）
             stage.MouseLeftButtonDown += (sender, e) =>
             {
-                if (!_confirmed) return;
+                if (!_confirmed)
+                {
+                    Keyboard.Focus(this);   // カードの並びへキーボードを戻す（共通ターミナルで打ったあと、←→ で回せるように）
+                    return;
+                }
                 e.Handled = true;
                 Confirm(false);
             };
@@ -350,6 +354,7 @@ namespace Tsuzuri.Views
                 _shellWidth = Math.Floor(_shellColumn.ActualWidth);
                 var changed = ShellWidthChanged;
                 if (changed != null) changed(_shellWidth);
+                ApplyShellColumn();   // 狭いウィンドウで広げすぎたら、縮め直す
             };
             SetColumn(_shellSplitter, 1);
             SetRowSpan(_shellSplitter, 2);
@@ -361,6 +366,36 @@ namespace Tsuzuri.Views
             Children.Add(_shellSink);
 
             PreviewKeyDown += OnKey;
+            // カードの並びで ←→・Esc を受けられるよう、このビューがキーボードを持てるようにする（2026-12-08 のレビュー。前は持てず、端末をしまうと ←→ も Esc も効かなかった）
+            Focusable = true;
+            FocusVisualStyle = null;
+            KeyboardNavigation.SetIsTabStop(this, false);   // Tab の止まりにはしない（見た目が無いので、Tab で消えたように見える）
+            // ウィンドウが前に出たら、キーボードを出している端末（無ければカードの並び）へ渡す。キーボードを渡すのは、ウィンドウが前に出ているときだけ
+            // （2026-12-08 のレビュー。前に出さずに出す道（起動のときの戻し・Claude が共通ターミナルを出すとき）で、ほかのウィンドウで打っている字を奪わないように）
+            Loaded += delegate
+            {
+                var window = Window.GetWindow(this);
+                if (window == null || ReferenceEquals(window, _hooked)) return;
+                _hooked = window;
+                window.Activated += delegate
+                {
+                    Dispatcher.BeginInvoke(new Action(delegate
+                    {
+                        if (!IsVisible || !IsWindowActive()) return;
+                        if (IsMouseOver && (Mouse.LeftButton == MouseButtonState.Pressed || Mouse.RightButton == MouseButtonState.Pressed)) return;   // この中を押して前に出した: 押した所に任せる
+                        if (_liveView != null)
+                        {
+                            if (!_liveView.IsKeyboardFocusWithin && !_shells.Any(tile => tile.View.IsKeyboardFocusWithin) && !(Keyboard.FocusedElement is System.Windows.Controls.Primitives.TextBoxBase && !ReferenceEquals(Keyboard.FocusedElement, _liveSink)))
+                                FocusLive();
+                        }
+                        else if (!IsKeyboardFocusWithin) Keyboard.Focus(this);
+                    }), DispatcherPriority.Input);
+                };
+            };
+            // 見えない欄に残った文字は捨てる（キーボードを端末へ渡す途中で打たれた分）
+            _liveSink.LostKeyboardFocus += delegate { _liveSink.Clear(); };
+            _shellSink.LostKeyboardFocus += delegate { _shellSink.Clear(); };
+            SizeChanged += delegate { ApplyShellColumn(); };
             _timer = new DispatcherTimer(DispatcherPriority.Background, Dispatcher) { Interval = TimeSpan.FromSeconds(1) };
             _timer.Tick += delegate { Tick(); };
             IsVisibleChanged += delegate
@@ -370,12 +405,26 @@ namespace Tsuzuri.Views
                 {
                     Reload();
                     _timer.Start();
-                    Dispatcher.BeginInvoke(new Action(() => Focus()), DispatcherPriority.Input);
+                    // 隠す前に出していた会話の端末を、そのまま出し直す（2026-12-08。利用者の判断: つまみでほかのアプリへ行って戻るたびに、カードを押し直さなくて済むように）
+                    var resume = _resumeId;
+                    _resumeId = null;
+                    Dispatcher.BeginInvoke(new Action(delegate
+                    {
+                        if (!IsVisible) return;
+                        var at = resume != null ? _cards.FindIndex(card => card.Info.Id == resume) : -1;
+                        if (at >= 0 && _liveView == null)
+                        {
+                            if (at != _selected) Select(at);
+                            Confirm(true);   // キーボードは、ウィンドウが前に出ていれば渡る（FocusLive）。出ていなければ、前に出たときに渡す（Activated）
+                        }
+                        else if (_liveView == null && IsWindowActive()) Keyboard.Focus(this);
+                    }), DispatcherPriority.Input);
                 }
                 else
                 {
                     _timer.Stop();
-                    if (_confirmed) Confirm(false);   // 隠したら、端末をしまう（会話は動いたまま）
+                    _resumeId = _liveId;
+                    if (_confirmed) Confirm(false);   // 隠したら、端末をしまう（会話は動いたまま。出し直したときに、同じ会話の端末を出す）
                     else HideLive();
                 }
             };
@@ -412,6 +461,18 @@ namespace Tsuzuri.Views
             return IntPtr.Zero;
         }
 
+        /// <summary>隠す前に出していた会話（出し直したときに、その端末を出す）。</summary>
+        private string _resumeId;
+
+        private Window _hooked;
+
+        /// <summary>このビューのウィンドウが前に出ているか。</summary>
+        private bool IsWindowActive()
+        {
+            var window = Window.GetWindow(this);
+            return window != null && window.IsActive;
+        }
+
         /// <summary>並べる会話を読み直す（出したとき・1秒ごと。タブが増えた・減ったときだけ作り直す）。</summary>
         public void Reload()
         {
@@ -423,6 +484,7 @@ namespace Tsuzuri.Views
                 {
                     _cards[i].Info = list[i];
                     _cards[i].Title.Text = list[i].Title;
+                    if (_liveId != null && list[i].Id == _liveId) _liveTitle.Text = list[i].Title;   // あとから付いた題を、出している端末の見出しにも
                 }
                 ShowHeading();
                 return;
@@ -558,6 +620,7 @@ namespace Tsuzuri.Views
                 card.Frame.BorderBrush = Brush("BorderBrushSoft");
                 card.Frame.BorderThickness = new Thickness(1);
                 card.Frame.Opacity = Math.Abs(d) > 4 ? 0 : 1;
+                card.Frame.IsHitTestVisible = Math.Abs(d) <= 4;   // 見えないカードは押せないように（会話が多いとき、何もない所を押したつもりで遠い会話が出ないように）
             }
         }
 
@@ -616,14 +679,15 @@ namespace Tsuzuri.Views
 
         /// <summary>
         /// このウィンドウの会話の端末を受け取る（会話を作った・戻したとき）。見せずに置いておき、確定したときに見せる。
-        /// 置くのは見えていない枠の中で、ウィンドウを初めて出したときに端末の部品ができ、初めて見せたときに claude を起動する。
+        /// 覚えておくだけで、枠に入れるのは初めて出すとき（ShowLive）。そのときに端末の部品（WebView2）ができ、claude を起動する。
         /// </summary>
         public void Adopt(string id, TerminalView view)
         {
             if (view == null || id == null) return;
             view.Visibility = Visibility.Collapsed;
             _owned[id] = view;
-            if (!_terminals.Children.Contains(view)) _terminals.Children.Add(view);
+            // 枠に入れるのは、初めて出すとき（ShowLive）。2026-12-08 のレビュー: 前はここで入れていて、ウィンドウを初めて出したときに、戻した全部の会話の
+            // 表示の部品（WebView2 のプロセス）が一度にできた。押していない会話の分のメモリと、初めて出すときの引っかかりを減らす
         }
 
         /// <summary>会話を閉じる（その会話の端末を外す。片付けは持ち主の画面がする）。</summary>
@@ -654,6 +718,7 @@ namespace Tsuzuri.Views
             }
             _liveView = view;
             _liveId = card.Info.Id;
+            if (!_terminals.Children.Contains(view)) _terminals.Children.Add(view);
             view.Visibility = Visibility.Visible;
             _liveTitle.Text = card.Info.Title;
             view.FocusRequested += FocusLive;
@@ -671,11 +736,17 @@ namespace Tsuzuri.Views
             var view = _liveView;
             if (view == null) return;
             view.FocusRequested -= FocusLive;
+            var hadKeyboard = view.IsKeyboardFocusWithin || ReferenceEquals(Keyboard.FocusedElement, _liveSink) || _live.IsKeyboardFocusWithin;
             view.Visibility = Visibility.Collapsed;
             _liveView = null;
             _liveId = null;
             var changed = LiveChanged;
             if (changed != null) changed(null);
+            // 端末にあったキーボードは、カードの並びへ移す（←→ で回す・Esc で閉じるが効くように）。端末をマウスで直接押したときは WPF の上の持ち主が変わらないことがあるので、
+            // ウィンドウが前に出ていて、持ち主が共通ターミナル・文字の欄でなければ、移す
+            var elsewhere = _shells.Any(tile => tile.View.IsKeyboardFocusWithin) || ReferenceEquals(Keyboard.FocusedElement, _shellSink)
+                            || (Keyboard.FocusedElement is System.Windows.Controls.Primitives.TextBoxBase && !ReferenceEquals(Keyboard.FocusedElement, _liveSink));
+            if (IsVisible && IsWindowActive() && (hadKeyboard || !elsewhere)) Keyboard.Focus(this);
         }
 
         /// <summary>出している端末にキーボードを戻す（下の段のボタンを押したあと）。</summary>
@@ -695,6 +766,7 @@ namespace Tsuzuri.Views
         private void FocusLive()
         {
             if (_liveView == null) return;
+            if (!IsWindowActive()) return;   // 前に出ていないウィンドウでは、キーボードを取らない（前に出たときに渡す）
             Keyboard.Focus(_liveSink);
             var view = _liveView;
             Dispatcher.BeginInvoke(new Action(delegate
@@ -760,11 +832,18 @@ namespace Tsuzuri.Views
 
         private void Tick()
         {
+            // 最小化している間は読まない（見えていないので。2026-12-08 のレビュー）
+            var window = Window.GetWindow(this);
+            if (window != null && window.WindowState == WindowState.Minimized) return;
             Reload();
             // 正面と両隣は毎秒、ほかは数秒に1回で足りるが、数が少ないので見えているものは全部読む
+            // （端末を出している間、その下に隠れている正面のカードは読まない。様子は下の行に出すので、数秒に1回だけ読む）
+            var skipFront = _liveView != null && ++_frontSkips % 3 != 0;
             for (var i = 0; i < _cards.Count; i++)
-                if (Math.Abs(Distance(i)) <= 4) Read(_cards[i]);
+                if (Math.Abs(Distance(i)) <= 4 && !(skipFront && i == _selected)) Read(_cards[i]);
         }
+
+        private int _frontSkips;
 
         private async void Read(Card card)
         {
@@ -774,7 +853,8 @@ namespace Tsuzuri.Views
             try
             {
                 var task = ReadScreen(card.Info.Id, ReferenceEquals(card, Current) && _confirmed && _liveView == null ? 0 : 60);
-                if (task != null) lines = await task;
+                // 表示が固まって答えが返らないと、このカードが二度と読まれなくなるので、5 秒で諦める（2026-12-08 のレビュー）
+                if (task != null && await System.Threading.Tasks.Task.WhenAny(task, System.Threading.Tasks.Task.Delay(5000)) == task) lines = await task;
             }
             catch (Exception)
             {
@@ -839,6 +919,21 @@ namespace Tsuzuri.Views
             // 端末にキーボードがある間のキー（Esc・←→・Enter も）は端末のもの（Claude Code の取り消し・選択肢を選ぶなど）
             if (_liveView != null && (_liveView.IsKeyboardFocusWithin || ReferenceEquals(Keyboard.FocusedElement, _liveSink))) return;
             if (ReferenceEquals(Keyboard.FocusedElement, _shellSink) || _shells.Any(tile => tile.View.IsKeyboardFocusWithin)) return;   // 共通ターミナルのキーも
+            // キーの出どころが端末（会話・共通ターミナル）の中なら、端末のもの（2026-12-08 のレビュー。端末をマウスで直接押したときは、WPF の上のキーボードの持ち主が変わらないことがあり、
+            // 上の確かめだけでは、端末から回ってきた Esc・←→ をここで取っていた。前の AI の欄は出どころも見ていた）
+            var source = e.OriginalSource as Visual;
+            if (source != null && (Within(_terminals, source) || Within(_shellPanel, source))) return;
+            // 文字を打つ欄（プロジェクトフォルダなど）のキーは、その欄のもの。Esc だけは、端末へキーボードを戻す
+            var box = Keyboard.FocusedElement as System.Windows.Controls.Primitives.TextBoxBase;
+            if (box != null && !ReferenceEquals(box, _liveSink) && !ReferenceEquals(box, _shellSink))
+            {
+                if (e.Key == Key.Escape && _liveView != null)
+                {
+                    e.Handled = true;
+                    FocusLive();
+                }
+                return;
+            }
             switch (e.Key)
             {
                 case Key.Escape:
@@ -852,6 +947,11 @@ namespace Tsuzuri.Views
                     Move(e.Key == Key.Left ? -1 : 1);
                     break;
             }
+        }
+
+        private static bool Within(Visual parent, Visual child)
+        {
+            return ReferenceEquals(parent, child) || parent.IsAncestorOf(child);
         }
 
         /// <summary>共通ターミナルを右に足す（作った・出したとき）。名前の順に並べる。</summary>
@@ -959,7 +1059,9 @@ namespace Tsuzuri.Views
             _shellPanel.Visibility = shown ? Visibility.Visible : Visibility.Collapsed;
             _shellSplitter.Visibility = shown ? Visibility.Visible : Visibility.Collapsed;
             _shellSplitterColumn.Width = new GridLength(shown ? 4 : 0);
-            _shellColumn.Width = new GridLength(shown ? _shellWidth : 0);
+            // ウィンドウが狭いときは、左（会話のカード。最小 360）を残して縮める（覚えた幅は変えない。2026-12-08 のレビュー: 前は右にはみ出して切れた）
+            var room = ActualWidth > 0 ? Math.Max(200, ActualWidth - 364) : _shellWidth;
+            _shellColumn.Width = new GridLength(shown ? Math.Min(_shellWidth, room) : 0);
             _shellColumn.MinWidth = shown ? 200 : 0;
         }
 

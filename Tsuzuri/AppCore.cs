@@ -174,6 +174,10 @@ namespace Tsuzuri
 
             _switching = true;
             var waiting = false;
+            // 切り替えの時間を perf.log に書く（2026-12-08。利用者の指摘: 起動して最初のつまみが遅い。app.json の perfLog が true のときだけ）。
+            // 行は「[つまみ] 元→先」。押してから、出す処理の終わり・見えた（元をしまった）・落ち着きまでの経過と、下ごしらえ（MainWindow.PrewarmApps）の残りの数
+            var began = PerfLog.Start();
+            var measure = PerfLog.Enabled ? "[つまみ] " + fromKey + "→" + key + " | 下ごしらえの残り=" + MainWindow.PrewarmLeft : null;
             try
             {
                 // 先に出してから、from をしまう（出ているウィンドウが一瞬も無くならないように）
@@ -182,6 +186,7 @@ namespace Tsuzuri
                 // 出せなかった（図の作業用のフォルダを作れない等）なら、押したウィンドウをしまわない（出ているウィンドウが無くならないように。2026-12-08 のレビュー）
                 var shown = ShownWindowOf(key);
                 if (shown == null) return;
+                if (measure != null) measure += " 出す=" + PerfLog.Since(began).ToString("0") + "ms";
                 // from をしまうのは、出したウィンドウの中身が描き終わって見えてから（2026-12-08。利用者の指摘: 切り替えるたびに白く光る。AppWindow.ShowPainted）
                 Action finish = delegate
                 {
@@ -198,6 +203,11 @@ namespace Tsuzuri
                         _switching = false;
                     }
                     PaintTabs();
+                    if (measure != null)
+                    {
+                        var line = measure + " 見えた@" + PerfLog.Since(began).ToString("0");
+                        from.Dispatcher.BeginInvoke(new Action(delegate { PerfLog.Write(line + " 落ち着き@" + PerfLog.Since(began).ToString("0")); }), System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+                    }
                 };
                 var app = shown as AppWindow;
                 waiting = true;

@@ -188,7 +188,7 @@ namespace Tsuzuri
         /// </summary>
         private void OpenLastFile()
         {
-            // 終了したときの画面（開いていたページの並び・カーソル・ランチャー・AI の欄）を覚えていれば、そのとおりに戻す（2026-10-25）。
+            // 終了したときの画面（開いていたページの並び・カーソル）を覚えていれば、そのとおりに戻す（2026-10-25）。
             // 戻すときにファイルを開こうとして、フォルダを作るのを断られた・開けないと知らせたときも true（同じことを2度尋ねない。2026-10-27）。
             if (RestoreLastScreen()) return;
 
@@ -225,7 +225,7 @@ namespace Tsuzuri
             }
 
             var folder = Attachments.FolderOf(path);
-            if (!Directory.Exists(folder) && !Attachments.IsBare(path))   // AI の欄から開いた文書は作らない（2026-11-08）
+            if (!Directory.Exists(folder) && !Attachments.IsBare(path))   // Claude が読むファイルのボタンから開いた文書は作らない（2026-11-08）
             {
                 var answer = Tsuzuri.Views.Dialog.Show(this,
                     "このファイルの " + Path.GetFileName(folder) + " フォルダがありません。" + Environment.NewLine +

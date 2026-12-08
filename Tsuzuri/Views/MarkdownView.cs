@@ -499,7 +499,7 @@ namespace Tsuzuri.Views
 
             // 欄の下端（本文との境界）をつかんで上下に動かせる（2026-11-17。SPEC 12章）。高さは全部のページで共有し、app.json に覚える。
             // ダブルクリックで標準の高さ（132）に戻す。
-            // 境界は本文と AI の欄の間の仕切りと同じ見た目（2026-11-20。前は 1px の線だけで細かった）: 4px の窓の地の色の帯に、真ん中に 1px の線。
+            // 境界はアウトラインと本文の間の仕切りと同じ見た目（2026-11-20。前は 1px の線だけで細かった）: 4px の窓の地の色の帯に、真ん中に 1px の線。
             // つかむところはその帯と、その上の欄の 2px。
             _resultLine = new System.Windows.Shapes.Rectangle { Height = 1, VerticalAlignment = VerticalAlignment.Center, Fill = Theme.Divider, SnapsToDevicePixels = true };
             var resultGap = new Border
@@ -2772,7 +2772,7 @@ namespace Tsuzuri.Views
 
         private double _gripStartHeight;
 
-        /// <summary>一覧とお気に入りの欄と本文の間の帯の高さ（AI の欄との仕切りの幅と同じ）。</summary>
+        /// <summary>一覧とお気に入りの欄と本文の間の帯の高さ（仕切りの幅と同じ）。</summary>
         private const double ResultGapHeight = 4;
 
         /// <summary>その帯の真ん中の線。つかめるところに来たら色を変える。</summary>

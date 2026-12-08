@@ -237,7 +237,7 @@ namespace Tsuzuri
         // 1回の起動を「[起動]」の1行にまとめる。数はどれも App.OnStartup に入ってからの経過（ms）で、「入口まで」だけはプロセスが始まってから
         // OnStartup に入るまで（.NET と WPF を読み込み、機械語にする時間）。画面の数の段は「画面N:」を頭に付ける（N は画面の番号。1 が最初の画面）。
         // 起動のあいだに画面のスレッドで 15ms 以上かかった処理も、名前ごとにまとめて行の終わりに書く（タブの切り替えの行と同じ見方）。
-        // 終わりは、最初の画面の Loaded のあと、画面のスレッドが2度手すきになったとき（ほかの画面の作り直しと、AI の会話のタブの戻しのあと）。
+        // 終わりは、最初の画面の Loaded のあと、画面のスレッドが2度手すきになったとき（ほかの画面の作り直しのあと）。
         // ---------------------------------------------------------------
 
         private static readonly StringBuilder BootLine = new StringBuilder();
@@ -313,7 +313,7 @@ namespace Tsuzuri
             if (!Booting) return;
             dispatcher.BeginInvoke(new Action(delegate
             {
-                // 1度目の手すきのあとに、ほかの画面を前に出す・AI の会話のタブを戻す処理が同じ手すきの順で並んでいるので、もう1度待つ
+                // 1度目の手すきのあとに、ほかの画面を前に出す処理が同じ手すきの順で並んでいるので、もう1度待つ
                 dispatcher.BeginInvoke(new Action(EndBoot), DispatcherPriority.ApplicationIdle);
             }), DispatcherPriority.ApplicationIdle);
         }

@@ -6,7 +6,7 @@ namespace Tsuzuri.Markdown
     /// <summary>
     /// 画面の状態（SPEC 4章・7章。2026-10-25）。終了したとき（app.json）とブックマークを登録したとき（state.json）に覚え、
     /// 起動したとき・ブックマークを開いたときに、そのとおりに戻す。
-    /// 開いていたページの並びと、それぞれのカーソル・スクロール・検索欄、フォーカス、ランチャー、つまみで出していたもの、AI の欄。
+    /// 開いていたページの並びと、それぞれのカーソル・スクロール・検索欄、フォーカス、ランチャー、つまみで出していたもの。
     /// </summary>
     [DataContract]
     public sealed class ScreenState
@@ -29,10 +29,6 @@ namespace Tsuzuri.Markdown
         /// </summary>
         [DataMember(Name = "sideTab", EmitDefaultValue = false)]
         public string SideTab { get; set; }
-
-        /// <summary>AI の欄を出していたか。出していれば、戻すときに欄を出す（会話のタブは app.json の aiTabs から claude --resume で戻す）。</summary>
-        [DataMember(Name = "ai", EmitDefaultValue = false)]
-        public bool Ai { get; set; }
 
         /// <summary>
         /// WordPress の記事を開いていたら、そのサイトの URL と記事の番号（2026-10-31）。一時ファイルは閉じたら消すので、Pages は空にして、

@@ -11,7 +11,7 @@
 #
 #   powershell -NoProfile -ExecutionPolicy Bypass -File excel.ps1 -Write -Book "<book>" -Sheet "<sheet>" -Range "B3"
 #       writes the cells in excel-write-<name>.tsv in the work folder (see above) (UTF-8, tab separated, one line = one row; removed once sent, kept when nothing was sent) from B3.
-#       Ask the user before writing (the instructions of the AI pane).
+#       Ask the user before writing (the instructions given to the AI).
 #       Cells are entered as typed: "=" starts a formula (English function names, "," separators).
 #       It does not save the workbook. Excel loses its undo history (Ctrl+Z) when this writes.
 #       To throw changes away, the user closes the workbook without saving.
@@ -34,7 +34,7 @@
 #
 # Reading: the app reads Excel and writes the cells to a file (tab separated); this prints the path of that file.
 # Writing: this prints what was written.
-# It goes through the pipe of the window (TSUZURI_AI_PIPE or AILINK_PIPE, set for the AI of the AI pane). Exit code 1 when it could not read or write.
+# It goes through the pipe of the window (TSUZURI_AI_PIPE or AILINK_PIPE, set for the AI conversations). Exit code 1 when it could not read or write.
 # A wrong call (two modes, an unknown parameter, -Write without -Book/-Sheet/-Range, a -Timeout over 540) fails before sending anything.
 # Keep this file ASCII only: PowerShell 5.1 reads a script without BOM as the ANSI code page.
 

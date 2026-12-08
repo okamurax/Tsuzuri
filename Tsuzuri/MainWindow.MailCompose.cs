@@ -14,7 +14,7 @@ using Tsuzuri.Views;
 namespace Tsuzuri
 {
     // MainWindow の一部: メールを書く画面（2026-11-29。SPEC 23章。利用者の判断。前は別の窓）。
-    // 2026-12-04 から、メーラーのウィンドウ（独立したウィンドウ）の中に出す（2026-12-07 から、見る画面と左右に並べる。MainWindow.MailHost.cs の AddMailPane）。エディタの窓と AI の欄はそのまま使える。
+    // 2026-12-04 から、メーラーのウィンドウ（独立したウィンドウ）の中に出す（2026-12-07 から、見る画面と左右に並べる。MainWindow.MailHost.cs の AddMailPane）。エディタの窓はそのまま使える。
     // 本文は文書と同じエディタ（MarkdownView）で書く。そのために、書くたびに手元に作業用のフォルダを作り、その中の mail.md と添付フォルダ（.mail.md）を開く:
     //   %LOCALAPPDATA%\Tsuzuri\mail-compose\<日時>-<印>\mail.md
     // 画像の貼り付け・ファイルの取り込み・図（下の帯の「図を足す」で図エディタに新しい図を開き、「カーソル位置に挿入」で入れる）は、文書と同じくその添付フォルダに置く。送るときに MailMarkdown が HTML にして埋め込む。

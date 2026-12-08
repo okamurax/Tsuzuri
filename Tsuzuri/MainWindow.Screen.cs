@@ -13,7 +13,7 @@ namespace Tsuzuri
     //
     // 終了したときと同じ画面で起動し、ブックマークを開いたときも登録したときと同じ画面にする。
     // 覚えるのは、開いていたページの並び（別のファイルのページも）と、それぞれのカーソル・スクロール・検索欄、
-    // フォーカスのあったページ（今はいつもいちばん右のページ）、ランチャー、AI の欄（ScreenState）。
+    // フォーカスのあったページ（今はいつもいちばん右のページ）（ScreenState）。
     // 前は、起動ではルートのページとカーソルの行だけ、ブックマークではいちばん右のページと全幅だけを戻していた。
     public partial class MainWindow
     {
@@ -53,7 +53,7 @@ namespace Tsuzuri
             foreach (var view in _stack)
             {
                 // ファイルから消えたページから右は、戻しても開けないので覚えない。
-                // 添付フォルダ無しで開いた文書（AI の欄から。2026-11-08）も覚えない。戻すとフォルダを作るか尋ねてしまう。
+                // 添付フォルダ無しで開いた文書（Claude が読むファイルのボタンから。2026-11-08）も覚えない。戻すとフォルダを作るか尋ねてしまう。
                 if (string.IsNullOrEmpty(view.FilePath) || view.IsReadOnly || (Attachments.IsBare(view.FilePath) && !Attachments.IsPlainText(view.FilePath))) break;
 
                 screen.Pages.Add(new PageState
@@ -73,7 +73,6 @@ namespace Tsuzuri
         /// <summary>
         /// 画面をその状態に戻す。開いていないファイルは開く。ページが無くなっていれば、そこから右は戻さない。
         /// confirm なら、画面から外れるファイルに未保存の編集があるとき保存するか尋ねる（ブックマークを開くとき）。
-        /// ランチャーと AI の欄も、覚えたとおりに開け閉めする。
         /// requiredFile を渡したら、戻した並びにそのファイルが無いときは戻さない（ブックマークのファイル。2026-10-27）。
         ///
         /// 2026-10-27 に順番を変えた。前は先に「覚えた並びにあるファイル」を残るものとして尋ね、そのあと開けない・ページが無いところで
@@ -187,13 +186,12 @@ namespace Tsuzuri
             return ScreenRestored;
         }
 
-        /// <summary>AI の欄を、覚えたとおりに開け閉めする（ランチャーは 2026-12-04 から app.json の appWindows で、RestoreLastScreen が戻す）。</summary>
+        /// <summary>前の形（画面ごとに覚えていた）のランチャーを出す（2026-12-04 から app.json の appWindows で、RestoreLastScreen が戻す）。</summary>
         private void RestorePanels(ScreenState screen)
         {
             if (screen == null) return;
 
             if (screen.Launcher && !LauncherShown) ShowLauncherWindow(false);   // 前の形（画面ごとに覚えていた）の覚えから。次からは appWindows
-
         }
 
         /// <summary>
@@ -221,7 +219,6 @@ namespace Tsuzuri
 
         /// <summary>
         /// 起動したとき、終了したときの画面に戻す（OpenLastFile から）。戻せなければ false（前のファイルのルートを開く）。
-        /// 開いていたページが無くても、ランチャーと AI の欄は戻す。
         /// 左端のファイルを開こうとして、開けないと知らせた・フォルダを作るのを断られたときも true にして、前のファイルを開き直させない
         /// （2026-10-27。前は同じファイルについてもう一度尋ね・知らせていた）。
         /// </summary>

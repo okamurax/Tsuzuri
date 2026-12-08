@@ -13,7 +13,7 @@ using System.Windows.Threading;
 
 namespace Tsuzuri.Views
 {
-    /// <summary>セッションの切り替えに並べる会話1つ（このウィンドウの会話。2026-12-07 から AI の欄の会話は並べない）。</summary>
+    /// <summary>セッションの切り替えに並べる会話1つ（アプリの AI の会話1つ）。</summary>
     public sealed class SessionCardInfo
     {
         /// <summary>タブを見分ける番号（AiTab.Id）。</summary>
@@ -29,8 +29,8 @@ namespace Tsuzuri.Views
     /// <summary>
     /// セッションの切り替え（2026-12-05。利用者の希望: 昔の Windows の 3D の Alt+Tab のように、Claude のセッションを素早く見回して、そのまま会話を続けられる画面）。
     /// このウィンドウの会話（エディタに結びつけない、つまみで出すアプリを扱うための会話。2026-12-07）を、3D のカード（中は端末の今の文字）で横に並べる。ホイール・←→ でくるくる回す（端から反対の端へ回る）。
-    /// 2026-12-07 から、会話はこのウィンドウのもので、エディタの AI の欄の会話は並べない（利用者の判断: 同じ会話を2か所に出さない。前は AI の欄の端末を借りていた）。
-    /// 端末（TerminalView）はこのウィンドウが持ち、カードを押して「確定」すると、その会話の本物の端末をカードに重ねて出す（AI の欄の端末と同じに、選択肢を選ぶ・画像を貼るなど）。
+    /// 2026-12-08 から、アプリの AI の会話は全部ここに並ぶ（エディタの AI の欄はやめた）。
+    /// 端末（TerminalView）はこのウィンドウが持ち、カードを押して「確定」すると、その会話の本物の端末をカードに重ねて出す（選択肢を選ぶ・画像を貼るなど）。
     /// 端末は、初めて出したときに claude を起動する（大きさが決まらないと起動しないため。戻した会話は、カードを押すと続きから起動する）。
     /// 端末にキーボードがある間のキー（Esc・←→ も）は端末のもの。確定していないときの Esc で閉じる。
     /// 中身は端末の画像ではなく文字（terminal.html の tsuzuriScreen）を読んで描く（画像より軽い）。見えている間だけ1秒ごとに読む。
@@ -69,7 +69,7 @@ namespace Tsuzuri.Views
         private UIElement _footer;
         private readonly DockPanel _liveDock = new DockPanel();
 
-        /// <summary>カードの文字の大きさと行の高さ（AI の欄の端末と同じ。terminal.html の fontSize 15・lineHeight 1.15）。ウィンドウの大きさでは変えない（2026-12-05。利用者の希望）。</summary>
+        /// <summary>カードの文字の大きさと行の高さ（terminal.html の fontSize 15・lineHeight 1.15）。ウィンドウの大きさでは変えない（2026-12-05。利用者の希望）。</summary>
         private const double ScreenFontSize = 15;
         private const double ScreenLineHeight = 18;
 
@@ -122,7 +122,7 @@ namespace Tsuzuri.Views
         private readonly Dictionary<string, TerminalView> _owned = new Dictionary<string, TerminalView>();
         private readonly TextBlock _liveTitle = new TextBlock { FontSize = 14, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis };
 
-        /// <summary>端末にキーボードを渡す前に、いったん移す見えない欄（AI の欄と同じ。日本語の変換の位置がずれないように）。</summary>
+        /// <summary>端末にキーボードを渡す前に、いったん移す見えない欄（日本語の変換の位置がずれないように）。</summary>
         private readonly TextBox _liveSink = new TextBox { Width = 1, Height = 1, Opacity = 0, IsTabStop = false, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top };
 
         /// <summary>出している端末と、その会話（出していなければ null）。</summary>
@@ -198,7 +198,7 @@ namespace Tsuzuri.Views
         private double _browseWidth = BrowseWidth, _browseHeight = BrowseHeight, _confirmedWidth = BrowseWidth, _confirmedHeight = BrowseHeight;
 
         /// <summary>
-        /// ウィンドウの大きさに合わせて、カードの大きさを決める（2026-12-05。利用者の希望: 文字は AI の欄の端末と同じ大きさで固定し、ウィンドウを大きくしても全体を拡大しない。
+        /// ウィンドウの大きさに合わせて、カードの大きさを決める（2026-12-05。利用者の希望: 文字は端末と同じ大きさで固定し、ウィンドウを大きくしても全体を拡大しない。
         /// 確定したら上下の空きを無くす）。正面のカードの面で、カードの1点が画面の1点になるようにし（文字が拡大も縮小もされない）、大きくするときはカードそのものを大きくする。
         /// 回しているときのカードは 760×470 点（ウィンドウが小さければ、横の 50%・縦の 70% まで縮める）。確定したカードは、縦はウィンドウいっぱい（上下に 8 点）、横は 82%（1300 点まで）。
         /// </summary>
@@ -273,7 +273,7 @@ namespace Tsuzuri.Views
             stage.Children.Add(_empty);
             Children.Add(stage);
 
-            // 確定したカードに重ねる、その会話の本物の端末（2026-12-07。利用者の希望: 確定したら AI の欄の端末と同じに使いたい。選択肢を選ぶ・画像を貼るなど）
+            // 確定したカードに重ねる、その会話の本物の端末（2026-12-07。利用者の希望: 確定したら端末として使いたい。選択肢を選ぶ・画像を貼るなど）
             _liveTitle.Foreground = Brush("TextPrimary");
             var back = new Button { Content = "カードに戻す", Padding = new Thickness(12, 2, 12, 2), Focusable = false, ToolTip = "端末をしまって、またカードを回せるようにする（会話は動いたまま。何もない所を押しても同じ）" };
             var openHere = new Button { Content = "この会話を閉じる", Padding = new Thickness(12, 2, 12, 2), Margin = new Thickness(4, 0, 0, 0), Focusable = false, ToolTip = "この会話を閉じる（中の PowerShell と Claude Code も終わる）" };
@@ -575,7 +575,7 @@ namespace Tsuzuri.Views
         {
             if (_confirmed)
             {
-                // 確定している: そのカードの中身をスクロール（1目盛り 3 行。AI の欄の端末と同じ）
+                // 確定している: そのカードの中身をスクロール（1目盛り 3 行）
                 var card = Current;
                 if (card == null) return;
                 card.Scroll += delta > 0 ? 3 : -3;
@@ -690,7 +690,7 @@ namespace Tsuzuri.Views
             _live.Height = _confirmedHeight;
         }
 
-        /// <summary>出している端末にキーボードを渡す（いったん見えない欄を経る。AI の欄と同じ）。</summary>
+        /// <summary>出している端末にキーボードを渡す（いったん見えない欄を経る）。</summary>
         private void FocusLive()
         {
             if (_liveView == null) return;

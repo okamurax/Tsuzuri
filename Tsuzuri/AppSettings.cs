@@ -30,17 +30,9 @@ namespace Tsuzuri
         [DataMember(Name = "filerWidth")]
         public double FilerWidth { get; set; }
 
-        /// <summary>右の AI の欄の幅（SPEC 19章）。</summary>
-        [DataMember(Name = "aiWidth")]
-        public double AiWidth { get; set; }
-
         /// <summary>ページの検索欄の下の、一覧とお気に入りの欄の高さ（2026-11-17。全部のページで共有）。0 なら未保存で標準（132）。</summary>
         [DataMember(Name = "searchResultHeight", EmitDefaultValue = false)]
         public double SearchResultHeight { get; set; }
-
-        /// <summary>AI の欄の共通ターミナル（2026-11-08）を出したときの、上の段（claude）の高さの割合。0 なら未保存で 6 割。</summary>
-        [DataMember(Name = "aiShellSplit", EmitDefaultValue = false)]
-        public double AiShellSplit { get; set; }
 
         /// <summary>終えたときにエディタを出していたか（2026-12-08。組み替えの 1d。false なら次の起動でエディタを出さず、アプリのウィンドウだけを戻す）。null は出していた。</summary>
         [DataMember(Name = "editorShown", EmitDefaultValue = false)]
@@ -158,7 +150,7 @@ namespace Tsuzuri
         public string LastFile { get; set; }
 
         /// <summary>
-        /// 終了したときの画面の状態（開いていたページの並び・カーソル・ランチャー・AI の欄など。2026-10-25）。
+        /// 終了したときの画面の状態（開いていたページの並び・カーソルなど。2026-10-25）。
         /// 次の起動でそのとおりに戻す。無ければ null（LastFile のルートを開く）。
         /// </summary>
         [DataMember(Name = "screen", EmitDefaultValue = false)]
@@ -169,21 +161,14 @@ namespace Tsuzuri
         public List<string> Collapsed { get; set; }
 
         /// <summary>
-        /// AI の欄で開いていた会話のタブ（2026-10-27）。次の起動で、それぞれの会話の続き（claude --resume）として開き直す。
-        /// claude の会話が始まるたび（フック）とタブを閉じるたびに書く。落ちても残るように、閉じるときを待たない。無ければ null。
-        /// </summary>
-        [DataMember(Name = "aiTabs", EmitDefaultValue = false)]
-        public List<AiTabState> AiTabs { get; set; }
-
-        /// <summary>
-        /// セッションの切り替えのウィンドウの会話（2026-12-08。アプリの本体の受け持ち。どの画面にも属さない）。次の起動で、それぞれの会話の続きとして開き直す。
-        /// 書くときは AI の欄の会話（aiTabs）と同じ。無ければ null。
+        /// AI の会話（セッションの切り替えのウィンドウの会話。アプリの本体の受け持ち。どの画面にも属さない）。次の起動で、それぞれの会話の続き（claude --resume）として開き直す。
+        /// claude の会話が始まるたび（フック）と会話を閉じるたびに書く。落ちても残るように、閉じるときを待たない。無ければ null。
         /// </summary>
         [DataMember(Name = "sessionTabs", EmitDefaultValue = false)]
         public List<AiTabState> SessionTabs { get; set; }
 
         /// <summary>
-        /// 増やした画面（2026-10-31）。作った順。最初の画面の分は上の Screen・Collapsed・AiTabs。
+        /// 増やした画面（2026-10-31）。作った順。最初の画面の分は上の Screen・Collapsed。
         /// 終了したときに開いていた画面を、次の起動で全部戻すため。画面をタブの × で閉じたら、その分は消す（「終了」・ログオフでは残す）。
         /// </summary>
         [DataMember(Name = "windows", EmitDefaultValue = false)]
@@ -212,24 +197,17 @@ namespace Tsuzuri
                 || !seen.Add(tile.Cell));
 
             // 会話の番号は Guid の形のものだけ（コマンドに書き込むので、ほかのものは捨てる）。
-            if (AiTabs != null) AiTabs.RemoveAll(tab => tab == null || !Guid.TryParse(tab.Session, out _));
             if (SessionTabs != null) SessionTabs.RemoveAll(tab => tab == null || !Guid.TryParse(tab.Session, out _));
 
             if (Windows == null) Windows = new List<WindowSession>();
             Windows.RemoveAll(window => window == null);
-            foreach (var window in Windows)
-            {
-                if (window.AiTabs != null) window.AiTabs.RemoveAll(tab => tab == null || !Guid.TryParse(tab.Session, out _));
-            }
 
             if (SidebarWidth < 110 || SidebarWidth > 2000) SidebarWidth = 190;
             if (FilerWidth < 180 || FilerWidth > 2000) FilerWidth = 300;
-            if (AiWidth < 200 || AiWidth > 4000) AiWidth = 560;
             if (!(SearchResultHeight >= 40 && SearchResultHeight <= 4000)) SearchResultHeight = 132;   // NaN もここで直す
             if (!(MailFolderWidth >= 150 && MailFolderWidth <= 4000)) MailFolderWidth = 0;   // NaN・壊れた値は未保存に戻す
             if (!(MailListWidth >= 240 && MailListWidth <= 4000)) MailListWidth = 0;
             if (!(MailPinnedHeight >= 90 && MailPinnedHeight <= 4000)) MailPinnedHeight = 0;
-            if (!(AiShellSplit >= 0.15 && AiShellSplit <= 0.85)) AiShellSplit = 0.6;   // NaN もここで直す
             if (!(SessionShellWidth >= 200 && SessionShellWidth <= 4000)) SessionShellWidth = 560;
 
             // 壊れた値や小さすぎる大きさは「未保存」に戻す。最小サイズ（640×400）を下回るものは使わない。
@@ -365,7 +343,7 @@ namespace Tsuzuri
         }
     }
 
-    /// <summary>増やした画面1つの、次の起動で戻すもの（AppSettings.Windows。2026-10-31）。中身は最初の画面の Screen・Collapsed・AiTabs と同じ。</summary>
+    /// <summary>増やした画面1つの、次の起動で戻すもの（AppSettings.Windows。2026-10-31）。中身は最初の画面の Screen・Collapsed と同じ。</summary>
     [DataContract]
     public sealed class WindowSession
     {
@@ -374,12 +352,9 @@ namespace Tsuzuri
 
         [DataMember(Name = "collapsed", EmitDefaultValue = false)]
         public List<string> Collapsed { get; set; }
-
-        [DataMember(Name = "aiTabs", EmitDefaultValue = false)]
-        public List<AiTabState> AiTabs { get; set; }
     }
 
-    /// <summary>AI の欄の会話のタブ1つ（AppSettings.AiTabs）。</summary>
+    /// <summary>AI の会話1つ（AppSettings.SessionTabs）。</summary>
     [DataContract]
     public sealed class AiTabState
     {
@@ -391,22 +366,17 @@ namespace Tsuzuri
         [DataMember(Name = "folder", EmitDefaultValue = false)]
         public string Folder { get; set; }
 
-        /// <summary>claude のセッションの名前（#1・#2…。タブの見出し。2026-11-01）。次の起動でも同じ名前にする。</summary>
+        /// <summary>claude のセッションの名前（#1・#2…。カードの見出し。2026-11-01）。次の起動でも同じ名前にする。</summary>
         [DataMember(Name = "name", EmitDefaultValue = false)]
         public string Name { get; set; }
 
-        /// <summary>この会話のプロジェクトフォルダ（AI の欄の下端の「プロジェクトフォルダ」。2026-11-22）。無ければ null。</summary>
+        /// <summary>この会話のプロジェクトフォルダ（セッションの切り替えの下の段の「プロジェクトフォルダ」。2026-11-22）。無ければ null。</summary>
         [DataMember(Name = "project", EmitDefaultValue = false)]
         public string Project { get; set; }
 
-
-        /// <summary>この会話の題（AI の欄のタブの段の下の欄。2026-11-22）。無ければ null。</summary>
+        /// <summary>この会話の題（カードの見出しに「#1  題」と出す。2026-11-22）。無ければ null。</summary>
         [DataMember(Name = "topic", EmitDefaultValue = false)]
         public string Topic { get; set; }
-
-        /// <summary>セッションの切り替えのウィンドウの会話（AI の欄には出さない。2026-12-07）。</summary>
-        [DataMember(Name = "switcher", EmitDefaultValue = false)]
-        public bool Switcher { get; set; }
     }
 
 }

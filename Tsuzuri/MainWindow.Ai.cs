@@ -22,13 +22,13 @@ namespace Tsuzuri
 {
     // MainWindow の一部: AI（Claude Code）と並べて使う（SPEC 19章。2026-10-24）。
     //
-    // ツールバーの「AI」で、本文の右に AI の欄（Views/TerminalView）を出し入れする。
-    // 欄の中は端末（WebView2 の中の xterm.js と ConPTY）で、Claude Code の画面がそのまま動く。
+    // 会話はセッションの切り替えのウィンドウのカードに並ぶ（2026-12-08 の組み替えの 3 から。前はエディタの本文の右の AI の欄）。
+    // 会話の中は端末（Views/TerminalView。WebView2 の中の xterm.js と ConPTY）で、Claude Code の画面がそのまま動く。
     // 見張り続けることはせず、次のきっかけだけで動く。
     // ・話しかけたとき: Claude Code のフックが名前付きパイプで頼んでくる。保存して今の状態を書き出し、フックがそれを Claude に渡す
     // ・Claude がファイルを書き換えた直後: フックがパイプで知らせてくる。外で変わった文書を読み直す
     // ・エディタに戻ったとき（ほかのアプリから）: 念のため、外で変わった文書を読み直す（AI 以外の書き換えも拾う）
-    // 欄の中の端末に移っても、ウィンドウとしてはエディタから離れない（Deactivated が来ない）ので、保存と状態の書き出しは話しかけたときに頼まれてやる。
+    // 保存と状態の書き出しは、話しかけたときに頼まれてやる（前に出ているエディタの文書。MainWindow.Editor()）。
     public partial class MainWindow
     {
         /// <summary>Claude Code に渡す設定・指示・今の状態を置くところ。Dropbox の外（同期を走らせない）。</summary>
@@ -36,25 +36,16 @@ namespace Tsuzuri
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Tsuzuri", "ai");
 
         /// <summary>
-        /// AI の欄の会話（端末）のタブ1つ（2026-10-26）。タブごとに別の PowerShell（と Claude Code）が動く。
-        /// 裏のタブも動き続ける。今の状態を渡す仕組み（フック・パイプ）は、どのタブの claude にも同じに効く。
+        /// AI の会話1つ（2026-10-26。2026-12-08 の組み替えの 3 から、セッションの切り替えのウィンドウのカードだけ。前はエディタの AI の欄のタブでもあった）。
+        /// 会話ごとに別の PowerShell（と Claude Code）が動く。出していない会話も動き続ける。今の状態を渡す仕組み（フック・パイプ）は、どの会話の claude にも同じに効く。
+        /// 受け持ちはアプリの本体（AppAi）。作業フォルダは決まった1か所（AppSessionFolder）。
         /// </summary>
         private sealed class AiTab
         {
             public TerminalView View;
 
-            /// <summary>
-            /// セッションの切り替えのウィンドウの会話（2026-12-07。利用者の判断: AI の欄の会話を2か所に出さない。3D のウィンドウは自分の会話だけを持つ。
-            /// 同じ日に、エディタに結びつけない「つまみで出すアプリを扱うための会話」にした。文書を扱うのはエディタの AI の欄の会話）。
-            /// 端末はセッションの切り替えのウィンドウに置き、AI の欄には出さない。今の状態にはエディタの文書を書かず、アプリの情報だけを書く（AppSessionContext）。作業フォルダは決まった1か所（AppSessionFolder）。
-            /// フック・名前（#1…）・次の起動で戻すのは AI の欄の会話と同じ仕組み（AiHost）で、受け持ちはアプリの本体（AppAi。2026-12-08 から。前はどれかの画面の _aiTabs に入れていた）。
-            /// </summary>
-            public bool InSwitcher;
-
-            /// <summary>最後に渡した状態の一言（セッションの切り替えの会話の下端の段に出す。2026-12-07）。</summary>
+            /// <summary>最後に渡した状態の一言（セッションの切り替えの会話の下の段に出す。2026-12-07）。</summary>
             public string Summary;
-            public Border Header;
-            public TextBlock Title;
 
             /// <summary>タブを見分ける番号。中の PowerShell に環境変数で渡し、claude のフックがどのタブの会話かを知らせてくる（2026-10-27）。</summary>
             public readonly string Id = Guid.NewGuid().ToString("N");
@@ -64,26 +55,23 @@ namespace Tsuzuri
             public string Folder;
 
             /// <summary>
-            /// claude のセッションの名前（#1・#2…。2026-11-01）。claude --name で付け、タブの見出しに出す。
+            /// claude のセッションの名前（#1・#2…。2026-11-01）。claude --name で付け、カードの見出しに出す。
             /// ほかの会話に「#2 にこの会話の要約を渡して」のように頼むときの宛先になる（Claude Code のセッション間のメッセージ）。
             /// # を付けるのは、話の中の数（「2 つ」「2 章」）と取り違えないため。
-            /// アプリの中で（全部の画面を通して）重ねない。
+            /// アプリの中で重ねない。
             /// </summary>
             public string Name;
 
             /// <summary>この会話のプロジェクトフォルダ（2026-11-22。MainWindow.AiProject.cs）。無ければ null。</summary>
             public string Project;
 
-            /// <summary>この会話の題（タブの見出しに「#1  題」と出す。2026-11-22。MainWindow.AiTopic.cs）。無ければ null。</summary>
+            /// <summary>この会話の題（カードの見出しに「#1  題」と出す。2026-11-22。MainWindow.AiTopic.cs）。無ければ null。</summary>
             public string Topic;
 
             /// <summary>題を作るのを頼んだ（この起動の中で、作るのは1回だけ）。</summary>
             public bool TopicRequested;
 
-            /// <summary>端末のタイトル（Claude Code が付ける。ツールチップに出す）。</summary>
-            public string TerminalTitle;
-
-            /// <summary>この会話の受け持ち（エディタの画面のものか、アプリの本体のものか。2026-12-08）。</summary>
+            /// <summary>この会話の受け持ち（アプリの本体の AppAi。2026-12-08）。</summary>
             public AiHost Host;
         }
 
@@ -95,7 +83,7 @@ namespace Tsuzuri
             get { return _appAi ?? (_appAi = new AiHost(Process.GetCurrentProcess().Id + "-app")); }
         }
 
-        /// <summary>アプリの中の全部の会話（全部の画面の AI の欄の会話と、セッションの切り替えの会話）。</summary>
+        /// <summary>アプリの中の全部の会話（セッションの切り替えの会話）。</summary>
         private static IEnumerable<AiTab> AllAiTabs
         {
             get
@@ -458,7 +446,7 @@ namespace Tsuzuri
         /// <summary>図の書き方（2026-11-01。SPEC 19章）。exe の隣に置き、図を頼まれたときだけ Claude に読ませる（毎回は渡さない）。</summary>
         private static readonly string AiDrawingFormat = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Ai", "drawing-format.md");
 
-        /// <summary>AI の欄から SSH でつなぐときの鍵・設定を置くフォルダ（2026-11-04。SPEC 19章）。exe の隣の ssh。</summary>
+        /// <summary>AI の会話から SSH でつなぐときの鍵・設定を置くフォルダ（2026-11-04。SPEC 19章）。exe の隣の ssh。</summary>
         private static readonly string AiSshFolder = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "ssh");
 
         /// <summary>
@@ -503,7 +491,7 @@ namespace Tsuzuri
         /// <summary>会話を1つ作る（端末と、起動するコマンド。どこに置くかは呼ぶ側）。"" なら新しい会話、restore があればその続き。</summary>
         private static AiTab NewAiTab(AiHost host, string start, AiTabState restore, Func<string> folder)
         {
-            var tab = new AiTab { Host = host, InSwitcher = true };
+            var tab = new AiTab { Host = host };
             var first = true;
 
             if (restore != null)
@@ -527,29 +515,13 @@ namespace Tsuzuri
                 },
                 folder);
             tab.View.Visibility = Visibility.Collapsed;
-
-            // 見出しはセッションの名前と題（2026-11-01 にセッションの名前にし、2026-11-22 に題を足した。端末のタイトルはツールチップに出す）。
-            // 見出しは「#1 題」（2026-11-22。題が付けば後ろに出す。宛先の名前は #1 のまま。AiTopic.cs の AiTabHeaderText）
-            tab.Title = new TextBlock { Text = AiTabHeaderText(tab), VerticalAlignment = VerticalAlignment.Center, FontSize = 12, TextTrimming = TextTrimming.CharacterEllipsis };
-            tab.View.TitleChanged += title => SetAiTabTitle(tab, title);
             return tab;
         }
 
         /// <summary>アイコンのフォント（ファイラー・検索欄の ↑↓ と同じ）。</summary>
         private static readonly FontFamily IconFont = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets");
 
-        /// <summary>
-        /// 端末のタイトルが変わった。タブのツールチップに、セッションの名前と並べて出す。
-        /// </summary>
-        private static void SetAiTabTitle(AiTab tab, string title)
-        {
-            // 見出しは「#1  題」のまま。端末のタイトル（Claude Code が会話の中身に合わせて付ける）はツールチップに出す（2026-11-01）。
-            var text = (title ?? string.Empty).Trim();
-            tab.TerminalTitle = text;
-            if (tab.Header != null) tab.Header.ToolTip = AiTabToolTip(tab);   // セッションの切り替えの会話は見出しを持たない
-        }
-
-        /// <summary>アプリの中の（全部の画面の）AI の欄のタブで、その名前を使っているか。</summary>
+        /// <summary>アプリの中の会話で、その名前を使っているか。</summary>
         private static bool AiTabNameUsed(string name)
         {
             if (string.IsNullOrEmpty(name)) return true;
@@ -571,13 +543,13 @@ namespace Tsuzuri
         }
 
         /// <summary>
-        /// 会話を閉じる（AI の欄のタブの ×・セッションの切り替えの「この会話を閉じる」）。中のプログラムを終わらせ、WebView2 も片付ける
+        /// 会話を閉じる（セッションの切り替えの「この会話を閉じる」）。中のプログラムを終わらせ、WebView2 も片付ける
         /// （2026-10-27。前は終わらせるだけで、WebView2 が残っていた）。受け持ちの一覧から外して覚え直す（自分で閉じた会話は、次の起動で戻さない）。
         /// </summary>
         private static void DisposeAiTab(AiTab tab)
         {
             var host = tab.Host;
-            if (tab.InSwitcher && _sessions != null) _sessions.Remove(tab.View);   // セッションの切り替えの会話なら、先にそのウィンドウから外す
+            if (_sessions != null) _sessions.Remove(tab.View);   // 先にセッションの切り替えのウィンドウから外す
             tab.View.Dispose();
             host.Tabs.Remove(tab);
             try
@@ -765,7 +737,7 @@ namespace Tsuzuri
         /// ・会話が始まった・終わったとき（SessionStart・SessionEnd）: SessionHook
         /// ・話しかけたとき（UserPromptSubmit）: 「prompt」。エディタが保存して今の状態を書き出し、「ok」を返す。
         ///   そのあとで今の状態のファイルを出力する。出力は Claude への文脈になる。
-        ///   つながらなくても、状態のファイルが残っていれば前に書いた状態をそのまま出す（エディタを閉じるとファイルは消える（StopAi）ので、そのときは何も出さない）
+        ///   つながらなくても、状態のファイルが残っていれば前に書いた状態をそのまま出す（アプリを終えるとファイルは消える（AiHost.Stop）ので、そのときは何も出さない）
         /// </summary>
         private static string AiSettings(string contextPath, string pipeName, string http)
         {
@@ -1115,7 +1087,7 @@ namespace Tsuzuri
             return files.Where(file => file.Exists || file.Creatable).ToList();
         }
 
-        /// <summary>AI の欄の下端に出すファイル1つ（2026-11-08）。</summary>
+        /// <summary>セッションの切り替えの下の段に出す、Claude が読むファイル1つ（2026-11-08）。</summary>
         private sealed class AiFile
         {
             public string Label;

@@ -345,7 +345,7 @@ namespace Tsuzuri
         }
 
         /// <summary>
-        /// ランチャー・ファイラーのスクリプト（.bat・.cmd・.ps1）を別の窓で動かす（2026-10-30。前の 2026-10-27 からは AI の欄のタブで動かしていた）。
+        /// ランチャー・ファイラーのスクリプト（.bat・.cmd・.ps1）を別の窓で動かす（2026-10-30）。
         /// .bat・.cmd はダブルクリックと同じ（コマンドプロンプトの窓）。.ps1 は Windows に任せるとメモ帳が開くので、PowerShell の窓で動かす。
         /// 実行ポリシーで断られないよう、その実行だけ Bypass にする（利用者が自分で登録して押したものなので）。
         /// 本文のリンクからは使わない（リンクの .ps1 を押しただけで動かさない。リンクは Launch）。
@@ -577,7 +577,7 @@ namespace Tsuzuri
         }
 
         /// <summary>
-        /// 添付フォルダのある文書か（2026-11-08）。AI の欄から添付フォルダ無しで開いた文書なら、what（「画像を貼れません」など）を知らせて false。
+        /// 添付フォルダのある文書か（2026-11-08）。Claude が読むファイルのボタンから添付フォルダ無しで開いた文書なら、what（「画像を貼れません」など）を知らせて false。
         /// </summary>
         private bool HasAttachmentFolder(MarkdownView view, string what)
         {
@@ -822,7 +822,7 @@ namespace Tsuzuri
             // Markdown は文書なので取り込まない。複製すると本体が二つに分かれる。
             if (IsMarkdown(source)) return ToRelativePath(baseDirectory, source);
 
-            // 添付フォルダ無しで開いた文書（AI の欄から。2026-11-08）には取り込めない。InsertFiles が知らせて止める。
+            // 添付フォルダ無しで開いた文書（Claude が読むファイルのボタンから。2026-11-08）には取り込めない。InsertFiles が知らせて止める。
             if (Attachments.IsBare(documentPath))
                 throw new InvalidOperationException((Attachments.IsPlainText(documentPath) ? "テキストファイル（.txt）" : "添付フォルダを作らずに開いた文書") + "には添付フォルダが無いので、ファイルを取り込めません");
 

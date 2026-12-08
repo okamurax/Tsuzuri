@@ -26,15 +26,6 @@ namespace Tsuzuri
             return string.IsNullOrWhiteSpace(tab.Topic) ? tab.Name : tab.Name + "  " + tab.Topic;
         }
 
-        /// <summary>タブのツールチップ（セッションの名前・題・端末のタイトル）。</summary>
-        private static string AiTabToolTip(AiTab tab)
-        {
-            var text = new StringBuilder("セッションの名前: ").Append(tab.Name);
-            if (!string.IsNullOrEmpty(tab.Topic)) text.Append(Environment.NewLine).Append("題: ").Append(tab.Topic);
-            if (!string.IsNullOrEmpty(tab.TerminalTitle)) text.Append(Environment.NewLine).Append(tab.TerminalTitle);
-            return text.ToString();
-        }
-
         /// <summary>
         /// 話しかけられたとき（画面のスレッド）。その会話に題が無ければ、話しかけた文から題を作るよう裏で頼む（この起動の中で1回だけ）。
         /// スラッシュコマンド（/clear など）や空の文では作らない。
@@ -53,8 +44,6 @@ namespace Tsuzuri
                 {
                     if (topic == null || !host.Tabs.Contains(tab) || !string.IsNullOrWhiteSpace(tab.Topic)) return;   // 待つ間に閉じた・付いた
                     tab.Topic = topic;
-                    tab.Title.Text = AiTabHeaderText(tab);
-                    if (tab.Header != null) tab.Header.ToolTip = AiTabToolTip(tab);
                     host.Store();
                 }));
             });

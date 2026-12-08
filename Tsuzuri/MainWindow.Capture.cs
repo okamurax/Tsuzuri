@@ -17,7 +17,7 @@ namespace Tsuzuri
     // 撮るのは Mac の受け口（tools/mac-capture。Capture/MacCapture.cs）。Coherence なら Windows のアプリの画面も Mac の画面として出ているので、
     // Mac と Windows の画面を同じ一覧から選べ、ほかの画面の裏にあっても撮れる（Dock にしまった画面は撮れない）。
     // 付けるのは、手で貼るときと同じく、画像をクリップボードに入れて Alt+V（Claude Code がクリップボードの画像を付ける。terminal.html の貼り付けと同じ）。
-    // 撮った画像は %LOCALAPPDATA%\Tsuzuri\ai\captures にも残す（3 日で消す）。選んだ画面は app.json（captureWindow）に覚え、全部の画面・会話で共有する。
+    // 撮った画像は %LOCALAPPDATA%\Tsuzuri\ai\captures にも残す（3 日で消す）。選んだ画面は会話どうしで共有し、app.json には覚えない（起動し直すと空。撮ろうとして見つからなければ空に戻す）。
     public partial class MainWindow
     {
         /// <summary>撮っている・一覧を聞いている最中（アプリで1つ）。</summary>

@@ -302,7 +302,7 @@ namespace Tsuzuri
             front.NoteEditorState("エディタを出した");
             var shown = front;
             AppDispatcher.BeginInvoke(new Action(() => shown.NoteEditorState("エディタを出して落ち着いた")), DispatcherPriority.ApplicationIdle);
-            // エディタを最後に触ったものにする（前に出たエディタの窓の AI の欄で話しかけたとき、ほかのアプリを「これ」にしないように。2026-12-07 のレビュー）
+            // エディタを最後に触ったものにする（出したエディタを AI への「これ」にする。2026-12-07 のレビュー）
             AppCore.LastTouchedApp = "editor";
             _caretInCompose = false;
             RememberEditorShown(true);

@@ -138,7 +138,7 @@ namespace Tsuzuri
             });
             var top = new Border
             {
-                Height = 32,   // 下の線を含む。左のアウトライン・右の AI の欄・カレンダーの上の段とそろえる（2026-12-03 の利用者の指摘。前は 36）
+                Height = 32,   // 下の線を含む。左のアウトライン・カレンダーの上の段とそろえる（2026-12-03 の利用者の指摘。前は 36）
                 BorderBrush = (System.Windows.Media.Brush)Application.Current.FindResource("BorderBrushSoft"),
                 BorderThickness = new Thickness(0, 0, 0, 1),
                 Padding = new Thickness(0, 0, 8, 0),

@@ -65,7 +65,7 @@ namespace Tsuzuri
             public int Line;
 
             /// <summary>
-            /// 登録したときの画面の状態（ページの並び・カーソル・ランチャー・AI の欄。2026-10-25）。開くとそのとおりに戻す。
+            /// 登録したときの画面の状態（ページの並び・カーソル。2026-10-25）。開くとそのとおりに戻す。
             /// null なら覚えていない。見出しのページをそのまま開く。
             /// </summary>
             public ScreenState Screen;
@@ -116,7 +116,7 @@ namespace Tsuzuri
         private string _headingContext;
 
         /// <summary>
-        /// exe と同階層の app.json（AppSettings。SPEC 2章）。ランチャーの登録・欄の幅・ウィンドウの位置・画面と AI の会話のタブなど。
+        /// exe と同階層の app.json（AppSettings。SPEC 2章）。ランチャーの登録・欄の幅・ウィンドウの位置・画面と AI の会話など。
         /// 起動の入口（App）で読めたものだけを受け取る。全部の画面で同じものを使う。
         /// </summary>
         private readonly AppSettings _settings;
@@ -172,7 +172,7 @@ namespace Tsuzuri
             Closing += OnClosing;
 
             // Ctrl+S で保存（2026-10-25）。ショートカットは既定では付けない方針（SPEC 11章）だが、自動保存をやめたので、これだけは付ける。
-            // Ctrl+S で保存（AI の欄の端末のキーを見分けていたのは、2026-12-08 に AI の欄をやめたので要らない）
+            // Ctrl+S で保存
             PreviewKeyDown += (sender, e) =>
             {
                 if (e.Key != Key.S || Keyboard.Modifiers != ModifierKeys.Control) return;
@@ -216,7 +216,6 @@ namespace Tsuzuri
             };
 
             // Ctrl+PageUp で前の画面、Ctrl+PageDown で次の画面（タブの並び。端で反対の端へ回る。2026-11-01）。
-            // AI の欄の端末にキーボードがあるときも切り替える（端末ではまず使わないキー）。
             PreviewKeyDown += (sender, e) =>
             {
                 if (Keyboard.Modifiers != ModifierKeys.Control || (e.Key != Key.PageUp && e.Key != Key.PageDown)) return;

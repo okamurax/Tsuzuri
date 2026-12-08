@@ -127,7 +127,7 @@ namespace Tsuzuri.Views
             };
             var top = new Border
             {
-                Height = 32,   // 下の線を含む。アウトライン・AI の欄の上の段とそろえる（2026-12-03）
+                Height = 32,   // 下の線を含む。アウトラインの上の段とそろえる（2026-12-03）
                 Background = DarkUi.Res("SidebarBackground"),
                 BorderBrush = DarkUi.Res("BorderBrushSoft"),
                 BorderThickness = new Thickness(0, 0, 0, 1),

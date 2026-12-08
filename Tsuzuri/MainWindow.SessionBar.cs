@@ -11,7 +11,7 @@ namespace Tsuzuri
 {
     // MainWindow の一部: セッションの切り替えのウィンドウの、出した端末の下の段（2026-12-07。利用者の判断: AI の欄の下端の項目のうち、
     // エディタに結びつけない会話でも要るものを置く。カーソルの固定は文書を扱わないので置かない）。
-    // 上から、最後に渡した状態の一言・Claude が読むファイルのボタン（AI の欄と同じ2段）・プロジェクトフォルダ・画面（撮って付ける）。
+    // 上から、最後に渡した状態の一言・Claude が読むファイルのボタン（2段）・プロジェクトフォルダ・画面（撮って付ける）。
     // どれも、出している会話（_sessionBarId）のものに効く。ウィンドウはアプリに1つなので、段も1つ（static）。
     public partial class MainWindow
     {
@@ -32,11 +32,11 @@ namespace Tsuzuri
         private static int _sessionBarGeneration;
 
         /// <summary>
-        /// 最後に使った会話（AI の欄で選んだ会話か、セッションの切り替えで出した会話）。ランチャーのファイラーの「このフォルダをプロジェクトフォルダにする」が渡す先。
+        /// 最後に使った会話（セッションの切り替えで出した会話）。ランチャーのファイラーの「このフォルダをプロジェクトフォルダにする」が渡す先。
         /// </summary>
         private static AiTab _lastTerminalTab;
 
-        /// <summary>ファイラーのボタンが渡す会話。最後に使った会話がもう無ければ、前に出ている画面の AI の欄で選んでいる会話。</summary>
+        /// <summary>ファイラーのボタンが渡す会話。最後に使った会話がもう無ければ null。</summary>
         private static AiTab ProjectTargetTab()
         {
             var last = _lastTerminalTab;
@@ -91,7 +91,7 @@ namespace Tsuzuri
                 return created;
             };
 
-            // プロジェクトフォルダ（AI の欄と同じ。この会話のもの）
+            // プロジェクトフォルダ（この会話のもの）
             label("プロジェクトフォルダ", 2, "この会話で扱うプロジェクトのフォルダ。入れておくと、話しかけるたびに Claude に伝える");
             _sessionBarProject = new TextBox
             {
@@ -139,7 +139,7 @@ namespace Tsuzuri
                 StoreSessionBarTab();
             };
 
-            // 画面（撮って、この会話に画像として付ける。選んだ画面は AI の欄と共有）
+            // 画面（撮って、この会話に画像として付ける。選んだ画面は会話どうしで共有）
             label("画面", 3, "「渡す」を押すたびに、選んだ画面を撮って、この会話に画像として付ける（送るのは自分）");
             _sessionBarCapture = new TextBlock { FontSize = 12, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
             Grid.SetRow(_sessionBarCapture, 3);
@@ -185,7 +185,7 @@ namespace Tsuzuri
             if (_sessions != null) _sessions.FocusLiveTerminal();
         }
 
-        /// <summary>入れたプロジェクトフォルダを、次の起動でも戻すよう覚える（持ち主の画面の覚えに書く）。</summary>
+        /// <summary>入れたプロジェクトフォルダを、次の起動でも戻すよう覚える（app.json の sessionTabs に書く）。</summary>
         private static void StoreSessionBarTab()
         {
             var found = _sessionBarId != null ? FindAiTab(_sessionBarId) : null;
@@ -230,7 +230,7 @@ namespace Tsuzuri
             RefreshSessionBarFiles(found);
         }
 
-        /// <summary>Claude が読むファイルのボタン（AI の欄の下端と同じ2段。ファイルがあるかは裏で見る）。</summary>
+        /// <summary>Claude が読むファイルのボタン（2段。ファイルがあるかは裏で見る）。</summary>
         private static void RefreshSessionBarFiles(AiTab found)
         {
             var generation = ++_sessionBarGeneration;

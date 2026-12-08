@@ -32,7 +32,7 @@ namespace Tsuzuri
         /// <summary>毎回の今の状態に入れる行数。</summary>
         internal const int TailLines = 20;
 
-        /// <summary>名前（セッションの切り替えのものは T1・T2…。エディタの画面のものは null）。</summary>
+        /// <summary>名前（T1・T2…）。</summary>
         internal readonly string Name;
 
         internal readonly TerminalView View;
@@ -319,13 +319,13 @@ namespace Tsuzuri
         /// <summary>Claude に見せる呼び名（「共通ターミナル T1」）。</summary>
         internal string Label
         {
-            get { return Name == null ? "共通ターミナル" : "共通ターミナル " + Name; }
+            get { return "共通ターミナル " + Name; }
         }
 
-        /// <summary>答えの頭に付ける、どこに置いたか（名前付きのときだけ）。</summary>
+        /// <summary>答えの頭に付ける、どこに置いたか。</summary>
         private string Where
         {
-            get { return Name == null ? string.Empty : Label + " に"; }
+            get { return Label + " に"; }
         }
 
         /// <summary>
@@ -420,7 +420,7 @@ namespace Tsuzuri
                 return "error\t書き出せなかった: " + ex.Message.Replace("\r", " ").Replace("\n", " ");
             }
 
-            return "ok\t" + path + "（" + (Name == null ? string.Empty : Label + "。") + screen.Lines.Count + " 行。パスワードなどの行は伏せた）";
+            return "ok\t" + path + "（" + Label + "。" + screen.Lines.Count + " 行。パスワードなどの行は伏せた）";
         }
     }
 }

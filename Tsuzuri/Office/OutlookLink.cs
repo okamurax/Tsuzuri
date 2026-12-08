@@ -827,7 +827,7 @@ namespace Tsuzuri.Office
             return line.Substring(0, cut) + "…";
         }
 
-        /// <summary>AI の欄の下端の行に足す分（「  ・Outlook 受信トレイ」「  ・Outlook メール 2 通」）。</summary>
+        /// <summary>渡した状態の一言に足す分（「  ・Outlook 受信トレイ」「  ・Outlook メール 2 通」）。</summary>
         public string SummaryPart()
         {
             var choices = _choices;

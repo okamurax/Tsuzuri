@@ -30,7 +30,7 @@ namespace Tsuzuri.Views
     /// </summary>
     public sealed partial class CalendarView : Grid
     {
-        private const double TopBarHeight = 32;     // 下の線を含む。左のアウトライン・右の AI の欄の上の段（32）とそろえる（2026-11-21）
+        private const double TopBarHeight = 32;     // 下の線を含む。左のアウトラインの上の段（32）とそろえる（2026-11-21）
         private const double DayHeaderHeight = 24;
         private const double DayNumberHeight = 22;
         private const double LaneHeight = 22;

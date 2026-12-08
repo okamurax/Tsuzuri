@@ -18,8 +18,8 @@ namespace Tsuzuri
     // 1つのアプリの中で、この画面（MainWindow）を丸ごともう1つ作る。中の作りは変えず、画面ごとに今までと同じに動く。
     // 別の exe を起動しないのは、app.json を2つのアプリが別々に書いて、ランチャーの登録などを消し合わないため（設定はメモリの上で1つを共有する）。
     // ・1つの文書は1つの画面だけで開く（リンクで右に開いた .md・WordPress の記事も）。.ファイル名/state.json と変更の記録を、2つの画面から書かないため
-    // ・終了したときに開いていた画面は、次の起動で全部戻す（ページの並び・AI の会話のタブ。WordPress の記事は読み込み直す）。
-    //   最初の画面の分は app.json の Screen・Collapsed・AiTabs、増やした画面の分は Windows に覚える。タブの × で閉じたら、その分は消す（「終了」・ログオフでは残す）
+    // ・終了したときに開いていた画面は、次の起動で全部戻す（ページの並び。WordPress の記事は読み込み直す）。
+    //   最初の画面の分は app.json の Screen・Collapsed、増やした画面の分は Windows に覚える。タブの × で閉じたら、その分は消す（「終了」・ログオフでは残す）
     // ・タブの × は、その画面だけを閉じる。ツールバーの「終了」は、アプリごと（全部の画面を）閉じる（2026-10-31）
     //   最初の画面を × で閉じたら、次の画面が最初の画面を引き継ぐ（前回のファイル・app.json の上のほうの項目）
     // ・画面は全部同じ位置・大きさに重ね、ツールバーの一段下のタブで前に出す
@@ -56,7 +56,7 @@ namespace Tsuzuri
             get { return _session == null; }
         }
 
-        /// <summary>画面を見分ける名前。AI の欄のパイプ・設定のファイル、WordPress の一時フォルダに使う（同じアプリの中の画面どうしで重ねない）。</summary>
+        /// <summary>画面を見分ける名前。WordPress の一時フォルダなどに使う（同じアプリの中の画面どうしで重ねない）。</summary>
         private string WindowKey
         {
             get { return Process.GetCurrentProcess().Id + "-" + _windowNumber; }
@@ -140,7 +140,6 @@ namespace Tsuzuri
         {
             _settings.Screen = _session.Screen;
             _settings.Collapsed = _session.Collapsed;
-            _settings.AiTabs = _session.AiTabs;
             _settings.Windows.Remove(_session);
             _session = null;
 
@@ -189,17 +188,6 @@ namespace Tsuzuri
             {
                 if (_session != null) _session.Collapsed = value;
                 else _settings.Collapsed = value;
-            }
-        }
-
-        /// <summary>次の起動で戻す、AI の会話のタブ。</summary>
-        private List<AiTabState> SavedAiTabs
-        {
-            get { return _session != null ? _session.AiTabs : _settings.AiTabs; }
-            set
-            {
-                if (_session != null) _session.AiTabs = value;
-                else _settings.AiTabs = value;
             }
         }
 
@@ -731,7 +719,6 @@ namespace Tsuzuri
         /// <summary>
         /// ツールバーの一段下の、画面のタブ。画面ごとのタブ（この画面は色を付ける）と、右に「＋」（新しい画面）。1つだけのときも出す（ブラウザのタブと同じ）。
         /// タブを押すとその画面を前に出し、タブの × でその画面だけを閉じる。画面が1つのときは × を出さない（アプリを閉じるのは「終了」）。
-        /// 見た目は AI の欄の会話のタブにそろえる。
         /// </summary>
         private void BuildWindowList()
         {
@@ -927,13 +914,10 @@ namespace Tsuzuri
             var session = _session;
             var screen = session.Screen;
             var collapsed = session.Collapsed;
-            var aiTabs = session.AiTabs;
             session.Screen = _settings.Screen;
             session.Collapsed = _settings.Collapsed;
-            session.AiTabs = _settings.AiTabs;
             _settings.Screen = screen;
             _settings.Collapsed = collapsed;
-            _settings.AiTabs = aiTabs;
 
             old._session = session;
             _session = null;

@@ -170,7 +170,7 @@ namespace Tsuzuri
             Directory.Delete(path, true);
         }
 
-        /// <summary>この起動の一時フォルダを消す（エディタを閉じるとき）。消せなければ（AI の欄の claude が掴んでいる等）、次の起動で消す。</summary>
+        /// <summary>この起動の一時フォルダを消す（エディタを閉じるとき）。消せなければ（claude が掴んでいる等）、次の起動で消す。</summary>
         private void DeleteWordPressSession()
         {
             if (_wordPressSession == null) return;

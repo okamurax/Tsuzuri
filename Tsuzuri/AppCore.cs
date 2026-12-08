@@ -33,7 +33,6 @@ namespace Tsuzuri
 
         /// <summary>
         /// 利用者が最後に触った（前に出した）ウィンドウ（2026-12-04）。"editor"（エディタの画面）・"launcher"・"calendar"・"mail"・"com"・"drawing"。
-        /// AI の欄で話しかけるとエディタの窓に移るので、AI の欄の端末に移る前の分を覚えておく（エディタの窓に戻ったのが AI の欄に入るためなら、エディタにしない）。
         /// </summary>
         internal static string LastTouchedApp = "editor";
 

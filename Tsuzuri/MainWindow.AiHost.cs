@@ -193,7 +193,7 @@ namespace Tsuzuri
             }
 
             /// <summary>
-            /// 受け持ちを閉じるとき（エディタの画面を閉じる・アプリを終える）。claude も終わらせる（残すと窓の無いまま動き続ける）。
+            /// 受け持ちを閉じるとき（アプリを終える）。claude も終わらせる（残すと窓の無いまま動き続ける）。
             /// WebView2 も片付け、この受け持ちの設定・状態のファイル（settings-番号.json・context-番号.md）も消す（2026-10-27。前は溜まっていった）。
             /// </summary>
             internal void Stop()
@@ -216,7 +216,7 @@ namespace Tsuzuri
 
                 foreach (var tab in Tabs)
                 {
-                    if (tab.InSwitcher && _sessions != null) _sessions.Remove(tab.View);   // セッションの切り替えのウィンドウから外す
+                    if (_sessions != null) _sessions.Remove(tab.View);   // セッションの切り替えのウィンドウから外す
                     tab.View.Dispose();
                 }
 
@@ -250,7 +250,7 @@ namespace Tsuzuri
             {
                 if (_listener != null) return;
 
-                // 画面を閉じたら（StopAi）、待っている口を閉じてループを抜ける（2026-11-02）。前は止めず、閉じた画面ごとスレッドが残っていた。
+                // 受け持ちを閉じたら（Stop）、待っている口を閉じてループを抜ける（2026-11-02）。前は止めず、スレッドが残っていた。
                 _listener = new Thread(delegate ()
                 {
                     while (!Stopping)
@@ -346,7 +346,7 @@ namespace Tsuzuri
             internal string PreparePrompt(string tabId, string session, string prompt = null)
             {
                 // 共通ターミナルの画面を先に読む（2026-11-08）。読むのはページの中の式で、画面のスレッドが空いていないと返らないので、ここで待つ。
-                // エディタの画面の会話はその AI の欄の下のもの、セッションの切り替えの会話はそのウィンドウの右に並ぶもの全部（2026-12-08。組み替えの 2）
+                // 読むのはセッションの切り替えのウィンドウの右に並ぶもの全部（2026-12-08。組み替えの 2）
                 CaptureSessionShellScreens();
 
                 // 未保存の編集があれば、保存してから渡す（2026-10-25。話しかけたら保存してよいと決めた）。
@@ -392,7 +392,7 @@ namespace Tsuzuri
 
                         if (request == "prompt" || (request != null && request.StartsWith("prompt\t", StringComparison.Ordinal)))
                         {
-                            // 「prompt→タブの番号」（2026-11-22。タブごとのフォルダ・固定したカーソルを渡すため）。前の形（番号なし）も受ける
+                            // 「prompt→タブの番号」（2026-11-22。会話ごとのプロジェクトフォルダを渡すため）。前の形（番号なし）も受ける
                             // 書けたときだけ「ok」。書けなければ「stale」で、フックは前の状態に断りを付けて出す（2026-11-22）
                             string written = null;
                             try
@@ -413,7 +413,7 @@ namespace Tsuzuri
                         {
                             // 共通ターミナル（2026-11-08。terminal.ps1）。全部を書き出す・文字を置く・出す（2026-11-21）。
                             // 頼みの形（2026-12-08）: shell-open→会話の番号→名前→new、shell-dump→会話の番号→名前、shell-type→Base64→会話の番号→名前→enter（後ろは無くてもよい）。
-                            // エディタの画面の会話はその AI の欄の下の1つ（名前は見ない）、セッションの切り替えの会話はそのウィンドウの右に並ぶもの（名前で選ぶ。MainWindow.SessionShells.cs）
+                            // どれかはセッションの切り替えのウィンドウの右に並ぶものから名前で選ぶ（MainWindow.SessionShells.cs）
                             var fields = request.Split('\t');
                             var kind = fields[0];
                             var typed = kind == "shell-type";
@@ -643,7 +643,7 @@ namespace Tsuzuri
             /// claude をまだ起動していなければ何もしない。書けなくても編集の邪魔はしない。
             /// </summary>
             /// <param name="note">状態に書き添えること（保存しなかった理由など）。無ければ null。</param>
-            /// <param name="tab">話しかけてきた会話のタブ（そのタブのフォルダ・固定したカーソルを足す）。分からなければ null。</param>
+            /// <param name="tab">話しかけてきた会話（その会話のプロジェクトフォルダを足す）。分からなければ null。</param>
             /// <returns>書いた今の状態。書けなければ null。</returns>
             internal string WriteContext(string note, AiTab tab = null)
             {
@@ -708,7 +708,7 @@ namespace Tsuzuri
                 if (Stopping) return;
 
                 var tabs = Tabs.Where(tab => tab.SessionId != null)
-                               .Select(tab => new AiTabState { Session = tab.SessionId, Folder = tab.Folder, Name = tab.Name, Project = tab.Project, Topic = tab.Topic, Switcher = true })
+                               .Select(tab => new AiTabState { Session = tab.SessionId, Folder = tab.Folder, Name = tab.Name, Project = tab.Project, Topic = tab.Topic })
                                .ToList();
                 AppCore.Settings.SessionTabs = tabs.Count > 0 ? tabs : null;
                 AppCore.Settings.Save();

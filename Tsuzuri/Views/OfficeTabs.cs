@@ -32,7 +32,7 @@ namespace Tsuzuri.Views
             _refresh = more ? new FrameworkElement[] { excel.DetachHead(), outlook.DetachHead(), extraHead } : new FrameworkElement[] { excel.DetachHead(), outlook.DetachHead() };
             _tabs = more ? new[] { Tab("Excel", 0), Tab("Outlook", 1), Tab(extraLabel ?? "?", 2) } : new[] { Tab("Excel", 0), Tab("Outlook", 1) };
 
-            // 下の線と合わせて 32（左のアウトライン・右の AI の欄・カレンダーの上の段とそろえる。2026-12-03 の利用者の指摘。前は 30 で、線と合わせて 31 だった）
+            // 下の線と合わせて 32（左のアウトライン・カレンダーの上の段とそろえる。2026-12-03 の利用者の指摘。前は 30 で、線と合わせて 31 だった）
             var strip = new DockPanel { Margin = new Thickness(6, 0, 6, 0), Height = 31 };
             foreach (var button in _refresh)
             {

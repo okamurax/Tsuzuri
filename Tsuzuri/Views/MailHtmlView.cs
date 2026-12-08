@@ -15,7 +15,7 @@ namespace Tsuzuri.Views
     /// <summary>
     /// HTML のメールを見せる欄（2026-11-29。利用者の希望。SPEC 23章）。WebView2 で、下ごしらえ（Mail/MailHtml.cs）した HTML を見せる。
     /// 外から届いた HTML なので: 台本は動かさない・外へは読みに行かない（利用者が「表示する」を押したメールの画像・部品だけ）・リンクは中で開かず、行き先を見せて確かめてからいつものブラウザで開く・
-    /// ダウンロードと許可の頼み（カメラ・通知など）は断る・新しい窓は開かない。WebView2 の作業フォルダは AI の欄（TerminalView）とは別（%LOCALAPPDATA%\Tsuzuri\WebView2-mail）。
+    /// ダウンロードと許可の頼み（カメラ・通知など）は断る・新しい窓は開かない。WebView2 の作業フォルダは端末（TerminalView）とは別（%LOCALAPPDATA%\Tsuzuri\WebView2-mail）。
     /// 一度作った WebView2 は使い回す（メールを替えるたびに作り直さない）。
     /// </summary>
     public sealed class MailHtmlView : Border

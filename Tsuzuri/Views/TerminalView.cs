@@ -14,14 +14,14 @@ using Microsoft.Web.WebView2.Wpf;
 namespace Tsuzuri.Views
 {
     /// <summary>
-    /// 右の AI の欄の端末（SPEC 19章。2026-10-24）。中では PowerShell が動き、`claude` で Claude Code の画面がそのまま動く。
+    /// AI の会話・共通ターミナルの端末（SPEC 19章。2026-10-24。セッションの切り替えのウィンドウに置く）。中では PowerShell が動き、`claude` で Claude Code の画面がそのまま動く。
     ///
     /// 描くのは WebView2 の中の xterm.js（Terminal/terminal.html。VS Code の端末と同じもの）、
     /// claude.exe とは ConPTY（Views/PseudoConsole）でつなぐ。どれも正式に公開・保守されている部品で、
     /// 前に試した「コンソールの窓を入れ子にする」形のような小細工は要らない。
     ///
     /// ページの用意ができたら（ready）、その桁数と行数で、渡されたコマンド（PowerShell。最初は中で claude も起動する）を動かす。
-    /// 終わったら、Enter で新しく起動し直す（そのときのコマンドは、また尋ねる。AI の欄では PowerShell だけになる）。
+    /// 終わったら、Enter で新しく起動し直す（そのときのコマンドは、また尋ねる。AI の会話では PowerShell だけになる）。
     /// タブを閉じるとき・エディタを閉じるときは Dispose で、中のプログラムも WebView2 も片付ける（2026-10-27）。
     /// </summary>
     public sealed class TerminalView : Border, IDisposable
@@ -62,8 +62,8 @@ namespace Tsuzuri.Views
         private PseudoConsole _outputConsole;
         private bool _flushQueued;
 
-        /// <param name="commandLine">起動するコマンド（exe のパスと引数。AI の欄では powershell.exe）。起動するたびに尋ねる。null を返せば起動しない。</param>
-        /// <param name="folder">起動するフォルダ（AI の欄では、戻した会話を始めたフォルダ・開いているファイルのフォルダ・利用者のフォルダなど）。起動するたびに尋ねる。</param>
+        /// <param name="commandLine">起動するコマンド（exe のパスと引数。AI の会話では powershell.exe）。起動するたびに尋ねる。null を返せば起動しない。</param>
+        /// <param name="folder">起動するフォルダ（AI の会話では、戻した会話を始めたフォルダか作業フォルダ）。起動するたびに尋ねる。</param>
         public TerminalView(Func<string> commandLine, Func<string> folder)
         {
             _commandLine = commandLine;
@@ -82,20 +82,20 @@ namespace Tsuzuri.Views
             Loaded += delegate { Initialize(); };
         }
 
-        /// <summary>端末のタイトルが変わった（中のプログラムが付けたもの。PowerShell・Claude Code など）。AI の欄のタブのツールチップに出す。</summary>
+        /// <summary>端末のタイトルが変わった（中のプログラムが付けたもの。PowerShell・Claude Code など）。</summary>
         public event Action<string> TitleChanged;
 
         /// <summary>端末を押したのにキーボードが来ていない（2026-11-08）。エディタが端末にキーボードを渡し直す。</summary>
         public event Action FocusRequested;
 
-        /// <summary>利用者が打った（貼り付けた）文字を中のプログラムに送った（2026-11-08。AI の欄の共通ターミナルで、Enter を見る）。</summary>
+        /// <summary>利用者が打った（貼り付けた）文字を中のプログラムに送った（2026-11-08。共通ターミナルで、Enter を見る）。</summary>
         public event Action<string> UserInput;
 
         /// <summary>中のプログラムの出力を画面に書いた（2026-11-08。共通ターミナルで、出力が落ち着いたかを見る）。</summary>
         public event Action OutputWritten;
 
         /// <summary>
-        /// 打ったのと同じに、中のプログラムへ文字を送る（2026-11-08。AI の欄の共通ターミナルに Claude の文字を置く）。
+        /// 打ったのと同じに、中のプログラムへ文字を送る（2026-11-08。共通ターミナルに Claude の文字を置く）。
         /// UserInput は起こさない。動いていなければ false。
         /// </summary>
         public bool WriteInput(string text)
@@ -178,7 +178,7 @@ namespace Tsuzuri.Views
                 // WebView2 の作業フォルダ。既定は exe の隣で、書けない場所のことがあるので、利用者のフォルダにする。
                 var data = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Tsuzuri", "WebView2");
                 // 窓がほかの窓に覆われていても描くようにする（2026-11-05）。画面のタブの切り替えで、次の画面を今の画面の後ろで先に描かせるため。
-                // 既定では覆われた窓を描かないので、前に出たあとで AI の欄が遅れて描かれた。
+                // 既定では覆われた窓を描かないので、前に出たあとで端末が遅れて描かれた。
                 // 作業フォルダが同じなら、どこで作っても同じ設定にしないと作れない（作るのはここだけ）。
                 var options = new CoreWebView2EnvironmentOptions("--disable-features=CalculateNativeWinOcclusion");
                 var environment = await CoreWebView2Environment.CreateAsync(null, data, options);

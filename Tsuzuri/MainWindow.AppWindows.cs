@@ -55,7 +55,10 @@ namespace Tsuzuri
         /// </summary>
         internal static MainWindow Editor()
         {
-            return FrontWindow() ?? OpenWindows.FirstOrDefault();
+            var front = FrontWindow();
+            if (front != null) return front;
+            // 隠れていれば、隠す前に前に出ていた画面（今の状態の「隠れていれば前の画面」と合わせる）
+            return _frontWindow != null && OpenWindows.Contains(_frontWindow) ? _frontWindow : OpenWindows.FirstOrDefault();
         }
 
         /// <summary>エディタの画面のステータスバーに知らせる（エディタの画面が無ければ何もしない）。</summary>
@@ -379,13 +382,11 @@ namespace Tsuzuri
         }
 
         /// <summary>
-        /// エディタの画面を押した・そこで打った（AI の欄の中は数えない。AI の欄で話しかけるのは、ほかのウィンドウを見ながらのことがあるため）。
-        /// エディタを最後に触ったものにする（コンストラクタで PreviewMouseDown・PreviewKeyDown につなぐ）。
+        /// エディタの画面を押した・そこで打った。エディタを最後に触ったものにする（コンストラクタで PreviewMouseDown・PreviewKeyDown につなぐ）。
         /// </summary>
         private void NoteEditorTouched(object source)
         {
-            var visual = source as System.Windows.Media.Visual;
-            if (visual == null || ReferenceEquals(visual, AiPane) || AiPane.IsAncestorOf(visual)) return;
+            if (!(source is System.Windows.Media.Visual)) return;
             AppCore.LastTouchedApp = "editor";
             _caretInCompose = false;   // 図エディタの「カーソル位置に挿入」は、エディタの文書へ（2026-12-07）
         }

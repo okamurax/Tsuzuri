@@ -315,12 +315,6 @@ namespace Tsuzuri
         }
 
 
-        /// <summary>ツールバーの「AI」（2026-10-31。前はページの上端の段）。AI の欄を出し入れする（SPEC 19章）。</summary>
-        private void Ai_Click(object sender, RoutedEventArgs e)
-        {
-            ToggleAi();
-        }
-
         /// <summary>
         /// タイトルバーの代わり（2026-10-17。SPEC 2章）。ツールバーの空いているところをドラッグするとウィンドウを動かし、
         /// ダブルクリックすると最大化と元の大きさを切り替える。ボタンの上では、ボタンが先に受け取るのでここには来ない。

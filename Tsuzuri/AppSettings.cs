@@ -399,9 +399,6 @@ namespace Tsuzuri
         [DataMember(Name = "project", EmitDefaultValue = false)]
         public string Project { get; set; }
 
-        /// <summary>この会話で固定したカーソルの位置（AI の欄の下端の「カーソル」。2026-11-22）。無ければ null。</summary>
-        [DataMember(Name = "pin", EmitDefaultValue = false)]
-        public AiPinState Pin { get; set; }
 
         /// <summary>この会話の題（AI の欄のタブの段の下の欄。2026-11-22）。無ければ null。</summary>
         [DataMember(Name = "topic", EmitDefaultValue = false)]
@@ -412,27 +409,4 @@ namespace Tsuzuri
         public bool Switcher { get; set; }
     }
 
-    /// <summary>AI の会話で固定したカーソルの位置（AiTabState.Pin）。</summary>
-    [DataContract]
-    public sealed class AiPinState
-    {
-        [DataMember(Name = "file")]
-        public string File { get; set; }
-
-        /// <summary>ページの番号。ルートは空。</summary>
-        [DataMember(Name = "page", EmitDefaultValue = false)]
-        public string Page { get; set; }
-
-        /// <summary>固定したときのページの題。</summary>
-        [DataMember(Name = "title", EmitDefaultValue = false)]
-        public string Title { get; set; }
-
-        /// <summary>ページの中の行（1 始まり）。</summary>
-        [DataMember(Name = "line")]
-        public int Line { get; set; }
-
-        /// <summary>固定したときのその行の文字（行がずれたら、これで探し直す）。</summary>
-        [DataMember(Name = "text", EmitDefaultValue = false)]
-        public string Text { get; set; }
-    }
 }

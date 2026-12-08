@@ -40,9 +40,7 @@ namespace Tsuzuri
         private static AiTab ProjectTargetTab()
         {
             var last = _lastTerminalTab;
-            if (last != null && AllAiTabs.Contains(last)) return last;
-            var front = FrontWindow();
-            return front != null ? front._aiTab : null;
+            return last != null && AllAiTabs.Contains(last) ? last : null;
         }
 
         private static AiTab SessionBarTab()
@@ -151,21 +149,19 @@ namespace Tsuzuri
             Grid.SetRow(buttons, 3);
             Grid.SetColumn(buttons, 2);
             grid.Children.Add(buttons);
-            _sessionBarPick = button("選ぶ", "撮る画面を選ぶ（Mac で開いている画面の一覧。Coherence の Windows の画面も出る。AI の欄と共有）", buttons);
+            _sessionBarPick = button("選ぶ", "撮る画面を選ぶ（Mac で開いている画面の一覧。Coherence の Windows の画面も出る。全部の会話で共有）", buttons);
             _sessionBarPick.Click += delegate
             {
                 var tab = SessionBarTab();
-                var front = Editor();   // 画面を撮る処理は、まだエディタの画面の部分クラス
-                if (tab == null || front == null) return;
-                front.PickCaptureWindow(false, _sessionBarPick, tab, SessionStatus, FocusSessionTerminal);
+                if (tab == null) return;
+                PickCaptureWindow(false, _sessionBarPick, tab, SessionStatus, FocusSessionTerminal);
             };
             _sessionBarSend = button("渡す", "選んだ画面を今撮って、この会話に画像として付ける（クリップボードの中身は撮った画像に替わる）", buttons);
             _sessionBarSend.Click += delegate
             {
                 var tab = SessionBarTab();
-                var front = Editor();   // 画面を撮る処理は、まだエディタの画面の部分クラス
-                if (tab == null || front == null) return;
-                front.SendCapture(tab, SessionStatus, FocusSessionTerminal);
+                if (tab == null) return;
+                SendCapture(tab, SessionStatus, FocusSessionTerminal);
             };
 
             _sessionBar = new Border
@@ -215,7 +211,7 @@ namespace Tsuzuri
             var tab = found;
             _sessionBar.IsEnabled = tab != null;
 
-            _sessionBarSummary.Text = tab != null && tab.Summary != null ? tab.Summary : "Claude に話しかけると、渡した状態をここに出します（この会話にはエディタの文書を渡さず、つまみで出すアプリの情報を渡す）";
+            _sessionBarSummary.Text = tab != null && tab.Summary != null ? tab.Summary : "Claude に話しかけると、渡した状態（前に出ているエディタの文書・ページ・カーソルの行）をここに出します";
             _sessionBarRefreshing = true;
             try
             {

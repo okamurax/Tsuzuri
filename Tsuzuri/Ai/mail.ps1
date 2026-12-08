@@ -101,7 +101,7 @@ if ($Search) {
 }
 
 if (-not $env:TSUZURI_AI_PIPE) {
-    Fail 'TSUZURI_AI_PIPE is not set. Run this from the AI pane of Tsuzuri (a conversation started before this feature needs a restart).'
+    Fail 'TSUZURI_AI_PIPE is not set. Run this from a conversation in the session switcher of Tsuzuri (a conversation started before this feature needs a restart).'
 }
 $pipe = $env:TSUZURI_AI_PIPE
 $name = $env:TSUZURI_AI_NAME
@@ -123,7 +123,7 @@ function Restore {
 
 $content = $null
 if ($ComposeSet) {
-    if (-not $name) { Fail 'TSUZURI_AI_NAME is not set: open a new conversation tab in the AI pane (a conversation started before this feature needs a restart)' }
+    if (-not $name) { Fail 'TSUZURI_AI_NAME is not set: in the session switcher of Tsuzuri, close this conversation and make a new one (a conversation started before this feature needs a restart)' }
     $File = Join-Path $work ('mail-compose-' + $name + '.txt')
     if (-not (Test-Path -LiteralPath $File)) { Fail ('file not found: ' + $File + ' (write it first)') }
     try {
@@ -134,7 +134,7 @@ if ($ComposeSet) {
     if (-not $content.Trim()) { Fail ($File + ' is empty. Nothing was changed (the file is kept)') }
 }
 if ($Draft) {
-    if (-not $name) { Fail 'TSUZURI_AI_NAME is not set: open a new conversation tab in the AI pane (a conversation started before this feature needs a restart)' }
+    if (-not $name) { Fail 'TSUZURI_AI_NAME is not set: in the session switcher of Tsuzuri, close this conversation and make a new one (a conversation started before this feature needs a restart)' }
     $File = Join-Path $work ('mail-draft-' + $name + '.txt')
     if (-not (Test-Path -LiteralPath $File)) { Fail ('file not found: ' + $File + ' (write it first)') }
     # take the draft file by moving it to a name of its own: only the call that moved it sends it, and it is never sent twice

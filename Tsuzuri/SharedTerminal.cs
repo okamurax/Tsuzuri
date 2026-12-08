@@ -13,7 +13,7 @@ namespace Tsuzuri
 {
     /// <summary>
     /// 共通ターミナル1つ（SPEC 19章。2026-11-08。2026-12-08 に MainWindow.AiShell.cs から部品に切り出した）。利用者と Claude が一緒に使う PowerShell。
-    /// エディタの画面の AI の欄の下に1つ（MainWindow.AiShell.cs）と、セッションの切り替えのウィンドウの右に名前付きで幾つでも（T1・T2…。MainWindow.SessionShells.cs）。
+    /// セッションの切り替えのウィンドウの右に名前付きで幾つでも（T1・T2…。MainWindow.SessionShells.cs。前はエディタの画面の AI の欄の下にも1つあったが、2026-12-08 に欄ごと無くした）。
     /// ・画面を Claude に渡す: 話しかけるたびに、最後の 20 行と選んでいる文字を今の状態に足す。全部が要るときは Claude が
     ///   terminal.ps1 -Read で頼み、覚えている全部（1 万行まで）をファイルに書き出す。パスワードなどの行は伏せる
     /// ・Claude が文字を置く: terminal.ps1 -Type（-TypeFile）で頼み、Enter を付けずに入力欄に置く。Enter は利用者が押す。

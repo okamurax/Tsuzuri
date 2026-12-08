@@ -1,4 +1,4 @@
-# Tsuzuri: the terminal under the AI pane, shared by the user and Claude (SPEC 19).
+# Tsuzuri: the shared terminals (T1, T2, ...) on the right of the session switcher, used by the user and Claude (SPEC 19).
 #
 #   powershell -NoProfile -ExecutionPolicy Bypass -File terminal.ps1 -Type "show status"
 #       puts the text in the input line of the terminal, without Enter (the user presses Enter)
@@ -14,7 +14,7 @@
 #       The session switcher has terminals T1, T2, ... on its right. Not needed when there is only one.
 #   -Open -New: makes another terminal in the session switcher and prints its name
 #
-# It sends one line to the editor through the pipe of the window (TSUZURI_AI_PIPE, set for the claude of the AI pane)
+# It sends one line to the editor through the pipe of the window (TSUZURI_AI_PIPE, set for the claude of each conversation)
 # and prints the answer. Exit code 1 when the editor refused.
 # The line ends with the id of the conversation (MDEDITOR_AI_TAB), the name of the terminal (-Terminal) and, for -Open,
 # 'new' (-New) or, for -Type, 'enter' (-Enter), separated by tabs (2026-12-08). Empty when not given.
@@ -36,7 +36,7 @@ $ErrorActionPreference = 'Stop'
 function Fail([string]$message) { [Console]::Error.WriteLine($message); exit 1 }
 
 $pipe = $env:TSUZURI_AI_PIPE
-if (-not $pipe) { Fail 'TSUZURI_AI_PIPE is not set. Run this from claude in the AI pane of Tsuzuri (a conversation started before this feature needs a restart).' }
+if (-not $pipe) { Fail 'TSUZURI_AI_PIPE is not set. Run this from claude in a conversation of the session switcher of Tsuzuri (a conversation started before this feature needs a restart).' }
 
 if ($Open) {
     $request = 'shell-open'

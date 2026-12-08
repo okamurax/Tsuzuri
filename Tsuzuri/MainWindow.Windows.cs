@@ -410,10 +410,6 @@ namespace Tsuzuri
                     _taskbar = null;   // Explorer が作り直されたなど。次は作り直す（2026-11-15）
                 }
             }
-
-            // 前は初めて前に出たときに戻していた AI の会話のタブ（RestoreAiTabsWhenShown）を、見せたときに戻す。
-            if (changed && !cloaked && _aiRestorePending)
-                Dispatcher.BeginInvoke(new Action(RestoreAiTabsWhenShown), DispatcherPriority.ApplicationIdle);
         }
 
         /// <summary>

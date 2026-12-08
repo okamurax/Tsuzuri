@@ -1,4 +1,4 @@
-# Tsuzuri: talk to a network device (Yamaha RTX etc.) over ssh from the AI pane (SPEC 19).
+# Tsuzuri: talk to a network device (Yamaha RTX etc.) over ssh from a conversation of Tsuzuri (SPEC 19).
 # Such devices refuse "ssh host command" (exec request failed), drop what is typed before the prompt
 # and close the session when the input ends. Claude's Bash cannot type into a running program,
 # so this script opens a terminal (-tt), waits for the prompt, sends one line at a time,

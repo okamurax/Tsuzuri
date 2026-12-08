@@ -14,7 +14,7 @@ namespace Tsuzuri
     // ・Claude は terminal.ps1 の -Terminal で名前を選ぶ。1つだけなら選ばなくてよい。-Open で、無ければ作って出す。-Open -New でもう1つ作る
     // ・中身（文字を置く・画面を読む・書き出す）は SharedTerminal。アプリの本体のもので、エディタの画面を閉じても切れない。アプリを終えるときに閉じる
     // ・次の起動では戻さない（中の PowerShell や ssh は続けられないため）
-    // エディタの AI の欄の会話は、今までどおりその欄の下の共通ターミナル（MainWindow.AiShell.cs）を使う（組み替えの 3 で欄ごと無くす）。
+    // 2026-12-08 の組み替えの 3 で、エディタの AI の欄（とその下の共通ターミナル）は無くなった。共通ターミナルはここに並ぶものだけ。
     public partial class MainWindow
     {
         /// <summary>セッションの切り替えのウィンドウの共通ターミナル（名前の順とは限らない）。</summary>
@@ -165,6 +165,27 @@ namespace Tsuzuri
             if (text == null) return "error\t置く文字を読めなかった。";
             var screen = target.ReadScreen(1, 2000);
             return AppDispatcher.Invoke(new Func<string>(() => target.Type(text, screen != null && screen.Bracketed, enter)));
+        }
+
+        /// <summary>出した共通ターミナルの PowerShell が動き出すまで 15 秒まで待つ（パイプのスレッドから）。返すのは「ok」か「error」と一言。</summary>
+        private static string WaitShellRunning(SharedTerminal shell, string done)
+        {
+            var until = DateTime.UtcNow.AddSeconds(15);
+            while (DateTime.UtcNow < until)
+            {
+                bool running;
+                try
+                {
+                    running = AppDispatcher.Invoke(new Func<bool>(() => shell != null && shell.IsRunning));
+                }
+                catch (Exception)
+                {
+                    running = false;
+                }
+                if (running) return "ok\t" + done + "（PowerShell が動いている）。";
+                System.Threading.Thread.Sleep(200);
+            }
+            return "error\t" + done + "が、15 秒たっても PowerShell が動き出さない。利用者に伝える。";
         }
 
         /// <summary>話しかけられたときに、全部の共通ターミナルの画面を読んで覚える（パイプのスレッドから。今の状態に書く）。</summary>

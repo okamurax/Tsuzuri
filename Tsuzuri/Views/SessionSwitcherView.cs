@@ -130,7 +130,7 @@ namespace Tsuzuri.Views
         private string _liveId;
         private readonly TextBlock _empty = new TextBlock
         {
-            Text = "このウィンドウの会話はまだありません。下の「＋ 新しい会話」で始めると、ここに並びます。ここの会話は、つまみで出すアプリ（メール・カレンダーなど）を扱うためのもので、エディタの文書は渡しません（文書はエディタの AI の欄の会話で）。",
+            Text = "AI の会話はまだありません。下の「＋ 新しい会話」で始めると、ここに並びます。話しかけると、前に出ているエディタの文書と、つまみで出すアプリ（メール・カレンダーなど）の様子を Claude に渡します。",
             FontSize = 14,
             TextWrapping = TextWrapping.Wrap,
             Margin = new Thickness(32),
@@ -276,7 +276,7 @@ namespace Tsuzuri.Views
             // 確定したカードに重ねる、その会話の本物の端末（2026-12-07。利用者の希望: 確定したら AI の欄の端末と同じに使いたい。選択肢を選ぶ・画像を貼るなど）
             _liveTitle.Foreground = Brush("TextPrimary");
             var back = new Button { Content = "カードに戻す", Padding = new Thickness(12, 2, 12, 2), Focusable = false, ToolTip = "端末をしまって、またカードを回せるようにする（会話は動いたまま。何もない所を押しても同じ）" };
-            var openHere = new Button { Content = "この会話を閉じる", Padding = new Thickness(12, 2, 12, 2), Margin = new Thickness(4, 0, 0, 0), Focusable = false, ToolTip = "この会話を閉じる（中の PowerShell と Claude Code も終わる。AI の欄のタブの × と同じ）" };
+            var openHere = new Button { Content = "この会話を閉じる", Padding = new Thickness(12, 2, 12, 2), Margin = new Thickness(4, 0, 0, 0), Focusable = false, ToolTip = "この会話を閉じる（中の PowerShell と Claude Code も終わる）" };
             var style = Application.Current != null ? Application.Current.TryFindResource("ToolButton") as Style : null;
             if (style != null)
             {
@@ -314,7 +314,7 @@ namespace Tsuzuri.Views
             names.Children.Add(_heading);
             names.Children.Add(_sub);
             // 右に「＋ 新しい会話」（2026-12-07 から、エディタの画面を選ぶ欄は無い。会話はエディタに結びつけない）
-            var add = new Button { Content = "＋ 新しい会話", Padding = new Thickness(12, 4, 12, 4), Margin = new Thickness(8, 0, 0, 0), Focusable = false, VerticalAlignment = VerticalAlignment.Center, ToolTip = "このウィンドウに新しい会話を作る（つまみで出すアプリを扱うための会話。エディタの文書は渡さない。文書を扱うのはエディタの AI の欄の会話）" };
+            var add = new Button { Content = "＋ 新しい会話", Padding = new Thickness(12, 4, 12, 4), Margin = new Thickness(8, 0, 0, 0), Focusable = false, VerticalAlignment = VerticalAlignment.Center, ToolTip = "新しい会話を作る（claude を起動する。話しかけると、前に出ているエディタの文書とアプリの様子を渡す）" };
             if (style != null) add.Style = style;
             add.Foreground = Brush("AccentText");
             add.Click += delegate { CreateNow(); };
@@ -326,7 +326,7 @@ namespace Tsuzuri.Views
             bottom.Children.Add(top);
             bottom.Children.Add(new TextBlock
             {
-                Text = "ホイール・←→ で回す　カードを押すと、その会話の端末をここでそのまま使える（AI の欄の端末と同じ。選択肢・画像の貼り付けも）　「カードに戻す」・何もない所で戻る",
+                Text = "ホイール・←→ で回す　カードを押すと、その会話の端末をここでそのまま使える（選択肢・画像の貼り付けも）　「カードに戻す」・何もない所で戻る",
                 FontSize = 11,
                 Foreground = Brush("TextMuted"),
                 Margin = new Thickness(0, 6, 0, 0),

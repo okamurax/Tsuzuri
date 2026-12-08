@@ -19,25 +19,21 @@ namespace Tsuzuri
         /// <summary>
         /// 会話の受け持ち（2026-12-08。組み替えの 1c。利用者の判断: エディタを特別扱いせず、AI の会話はいずれセッションの切り替え（3D）に一本化する）。
         /// claude を起動する設定、フックの受け口（パイプ・HTTP）、今の状態の書き出し、会話の一覧と覚えを持つ。
-        /// エディタの画面ごとに1つ（AI の欄の会話。Editor がその画面）と、アプリの本体に1つ（セッションの切り替えの会話。Editor は null）。
-        /// アプリの本体の会話は、どのエディタの画面にも属さないので、エディタの画面を閉じても止まらない。
+        /// アプリに1つ（AppAi。2026-12-08 の組み替えの 3 で、エディタの画面ごとの受け持ち（AI の欄の会話）はやめた。会話はセッションの切り替えのウィンドウに一本化）。
+        /// どのエディタの画面にも属さないので、エディタの画面を閉じても止まらない。
         /// 中の会話から MainWindow の部品（文書・図エディタ・メーラーなど）を使うので、MainWindow の中の型にしている。
         /// </summary>
         private sealed partial class AiHost
         {
-            /// <summary>受け持ちを見分ける名前（パイプ・設定・今の状態のファイルの名前に使う）。エディタの画面なら WindowKey、アプリの本体なら「プロセスの番号-app」。</summary>
+            /// <summary>受け持ちを見分ける名前（パイプ・設定・今の状態のファイルの名前に使う。「プロセスの番号-app」）。</summary>
             internal readonly string Key;
 
-            /// <summary>この受け持ちのエディタの画面。アプリの本体の会話（セッションの切り替え）なら null。</summary>
-            internal readonly MainWindow Editor;
-
-            internal AiHost(string key, MainWindow editor)
+            internal AiHost(string key)
             {
                 Key = key;
-                Editor = editor;
             }
 
-            /// <summary>この受け持ちだけのパイプの名前。受け持ちが2つあっても、それぞれのフックがそれぞれへ知らせる（2026-10-31。前はアプリに1つ）。</summary>
+            /// <summary>この受け持ちのパイプの名前。</summary>
             internal string PipeName
             {
                 get { return "Tsuzuri-" + Key; }
@@ -63,34 +59,26 @@ namespace Tsuzuri
             /// <summary>閉じている最中か。閉じるときに claude が終わっても、開いていた会話の覚えを消さないようにする。</summary>
             internal volatile bool Stopping;
 
-            /// <summary>この受け持ちの会話。作った順（エディタの画面なら AI の欄のタブの並び）。隠しても claude は動いたまま。</summary>
+            /// <summary>この受け持ちの会話。作った順。隠しても claude は動いたまま。</summary>
             internal readonly List<AiTab> Tabs = new List<AiTab>();
 
-            /// <summary>知らせ（エディタの画面ならそのステータスバー、アプリの本体ならセッションの切り替えのウィンドウの下の行。無ければ前に出ているエディタの画面）。</summary>
+            /// <summary>知らせ（セッションの切り替えのウィンドウの下の行。出していなければ前に出ているエディタの画面）。</summary>
             internal void Status(string message)
             {
-                if (Editor != null) Editor.Status(message);
-                else if (_sessionsWindow != null && _sessionsWindow.IsVisible) _sessionsWindow.Status(message);
+                if (_sessionsWindow != null && _sessionsWindow.IsVisible) _sessionsWindow.Status(message);
                 else EditorStatus(message);
             }
 
-            /// <summary>今の状態・図の描き直しで見る、開いているページ（エディタの画面ならその画面の、アプリの本体なら全部の画面の）。</summary>
+            /// <summary>図の描き直しで見る、開いているページ（全部のエディタの画面の）。</summary>
             private List<MarkdownView> Views()
             {
-                return Editor != null ? Editor._stack.ToList() : OpenWindows.SelectMany(window => window._stack).ToList();
+                return OpenWindows.SelectMany(window => window._stack).ToList();
             }
 
-            /// <summary>外で書き換わった文書を読み直す（エディタの画面ならその画面、アプリの本体なら全部の画面）。</summary>
+            /// <summary>外で書き換わった文書を読み直す（全部のエディタの画面）。</summary>
             private void ReloadDocuments()
             {
-                if (Editor != null) Editor.ReloadChangedDocuments();
-                else foreach (var window in OpenWindows.ToList()) window.ReloadChangedDocuments();
-            }
-
-            /// <summary>どれかの受け持ちが、話しかけられた頼みに応えている最中か。</summary>
-            private static bool AnyPromptHandling
-            {
-                get { return OpenWindows.Any(window => window._ai != null && window._ai._promptHandling) || _appAi != null && _appAi._promptHandling; }
+                foreach (var window in OpenWindows.ToList()) window.ReloadChangedDocuments();
             }
 
             /// <summary>この受け持ちの会話を番号か会話の番号で探す（番号を先に。無ければ null）。</summary>
@@ -106,16 +94,11 @@ namespace Tsuzuri
                 return null;
             }
 
-            /// <summary>渡した状態を出す（エディタの画面なら AI の欄の下端、アプリの本体ならセッションの切り替えのウィンドウの下の段）。</summary>
+            /// <summary>渡した状態を出す（セッションの切り替えのウィンドウの、その会話の端末の下の段）。</summary>
             private void ShowSummary(AiTab tab)
             {
-                if (Editor != null)
-                {
-                    Editor.ShowAiContextSummary(tab);
-                    return;
-                }
                 if (tab == null) return;
-                tab.Summary = tab.Name + " に渡した状態  アプリの情報（" + ShownAppsLabel() + "）" + ExcelSummaryPart() + "  " + DateTime.Now.ToString("HH:mm:ss");
+                tab.Summary = tab.Name + " に渡した状態  " + ContextSummaryPart() + ExcelSummaryPart() + "  " + DateTime.Now.ToString("HH:mm:ss");
                 RefreshSessionBar();
             }
 
@@ -185,7 +168,7 @@ namespace Tsuzuri
                     WriteIfChanged(instructions, FillAiInstructions(AiInstructions, askpass));
                     File.WriteAllText(settings, AiSettings(ContextPath, PipeName, StartHttp()), new UTF8Encoding(false));
                     WriteContext(null);
-                    AppDispatcher.BeginInvoke(new Action(() => { if (Editor != null) Editor.RefreshAiFileLinks(); else RefreshSessionBar(); }));   // 今の状態・フックの設定を書いたので、下端のボタンに出す（2026-11-08）
+                    AppDispatcher.BeginInvoke(new Action(RefreshSessionBar));   // 今の状態・フックの設定を書いたので、下端のボタンに出す（2026-11-08）
                 }
                 catch (Exception ex)
                 {
@@ -364,8 +347,7 @@ namespace Tsuzuri
             {
                 // 共通ターミナルの画面を先に読む（2026-11-08）。読むのはページの中の式で、画面のスレッドが空いていないと返らないので、ここで待つ。
                 // エディタの画面の会話はその AI の欄の下のもの、セッションの切り替えの会話はそのウィンドウの右に並ぶもの全部（2026-12-08。組み替えの 2）
-                if (Editor != null) Editor.CaptureAiShellScreen();
-                else CaptureSessionShellScreens();
+                CaptureSessionShellScreens();
 
                 // 未保存の編集があれば、保存してから渡す（2026-10-25。話しかけたら保存してよいと決めた）。
                 // 外で書き換わっていて上書きするか尋ねている間はフックが待つ。止まったままにはしないよう、
@@ -447,27 +429,7 @@ namespace Tsuzuri
                                 {
                                 }
                             }
-                            string answer;
-                            var shell = Editor;
-                            if (shell == null)
-                            {
-                                answer = ServeSessionShell(kind, field(typed ? 3 : 2), text, kind == "shell-open" && field(3) == "new", typed && field(4) == "enter");
-                            }
-                            else if (kind == "shell-open")
-                            {
-                                answer = shell.OpenAiShellForClaude();
-                            }
-                            else if (kind == "shell-dump")
-                            {
-                                answer = shell.DumpAiShell();
-                            }
-                            else
-                            {
-                                var screen = shell.ReadAiShellScreen(1, 2000);
-                                answer = text == null
-                                    ? "error\t置く文字を読めなかった。"
-                                    : AppDispatcher.Invoke(new Func<string>(() => shell.TypeIntoAiShell(text, screen != null && screen.Bracketed, field(4) == "enter")));
-                            }
+                            var answer = ServeSessionShell(kind, field(typed ? 3 : 2), text, kind == "shell-open" && field(3) == "new", typed && field(4) == "enter");
 
                             var writer = new StreamWriter(server, new UTF8Encoding(false), 256, true);
                             writer.WriteLine(answer.Replace("\r", " ").Replace("\n", " "));
@@ -559,7 +521,7 @@ namespace Tsuzuri
             {
                 var problems = new List<string>();
                 var rendered = new List<string>();
-                var dpiScale = Editor != null ? VisualTreeHelper.GetDpi(Editor).DpiScaleX : AppDpiScale();
+                var dpiScale = AppDpiScale();
 
                 if (written != null && string.Equals(Path.GetExtension(written), ".json", StringComparison.OrdinalIgnoreCase) && File.Exists(written))
                 {
@@ -639,23 +601,24 @@ namespace Tsuzuri
                 RequestAiTopic(this, tab, prompt);   // 題がまだ無ければ、話しかけた文から作る（2026-11-22。MainWindow.AiTopic.cs）
 
                 string skipped = null;
-                if (_promptHandling || Editor == null && AnyPromptHandling) skipped = "前の頼みに応えている最中だった";   // アプリの本体の会話は、どこかの画面が保存している最中なら（全部の画面の文書を読み直すため。2026-12-08 のレビュー）
-                else if (Editor != null ? Editor.IsShowingDialog() : OpenWindows.Any(window => window.IsShowingDialog())) skipped = "ダイアログを出していた";
+                if (_promptHandling) skipped = "前の頼みに応えている最中だった";
+                else if (OpenWindows.Any(window => window.IsShowingDialog())) skipped = "ダイアログを出していた";
 
-                if (Editor == null) { }   // セッションの切り替えの会話は文書を渡さないので、話しかけても保存しない（2026-12-07 のレビュー）
-                else if (skipped == null)
+                // 今の状態に渡すエディタの文書（前に出ているエディタの画面のもの）を保存してから渡す（2026-10-25。話しかけたら保存してよいと決めた。2026-12-08 から 3D の会話でも）
+                var editor = MainWindow.Editor();
+                if (editor != null && skipped == null)
                 {
                     _promptHandling = true;
                     try
                     {
-                        Editor.SaveForAi();
+                        editor.SaveForAi();
                     }
                     finally
                     {
                         _promptHandling = false;
                     }
                 }
-                else if (Editor._stack.Any(view => view.IsDirty) && skipped != null)
+                else if (editor != null && editor._stack.Any(view => view.IsDirty))
                 {
                     Status("AI に渡す前の保存をしませんでした（" + skipped + "ため）。");
                 }
@@ -668,9 +631,7 @@ namespace Tsuzuri
                 if (skipped == null) drawingNote = FlushDrawingForAi();
                 else foreach (var drawing in _drawings) drawing.FileIsCurrent = false;
 
-                var note = skipped == null ? null
-                    : tab != null && tab.InSwitcher ? "エディタは" + skipped + "ため、今回は図エディタの図と、外で書き換わった文書を読み直していない。"
-                    : "エディタは" + skipped + "ため、今回は保存していない。";
+                var note = skipped == null ? null : "エディタは" + skipped + "ため、今回は保存していない（図エディタの図と、外で書き換わった文書も読み直していない）。";
                 if (drawingNote != null) note = note == null ? drawingNote : note + "\n" + drawingNote;
                 var context = WriteContext(note, tab);
                 ShowSummary(tab);
@@ -690,7 +651,7 @@ namespace Tsuzuri
 
                 try
                 {
-                    var context = Editor != null ? Editor.AiContext(note, tab) : AppSessionContext(note, tab);
+                    var context = BuildAiContext(note, tab);
                     File.WriteAllText(ContextPath, context, new UTF8Encoding(false));
                     if (tab != null) File.WriteAllText(TabContextPath(tab), context, new UTF8Encoding(false));   // パイプのフックはタブの分を読む
                     return context;
@@ -740,20 +701,15 @@ namespace Tsuzuri
             /// <summary>
             /// claude の会話のある会話を、並びのまま app.json に書く（次の起動で戻す）。PowerShell だけのタブは書かない。
             /// 落ちても残るように、変わるたびに書く。閉じている最中（claude を終わらせている）は書かない。
-            /// エディタの画面の会話はその画面の覚え（画面ごと。2026-10-31）、アプリの本体の会話（セッションの切り替え）は app.json の sessionTabs（2026-12-08）。
+            /// 覚えは app.json の sessionTabs（2026-12-08）。
             /// </summary>
             internal void Store()
             {
                 if (Stopping) return;
 
                 var tabs = Tabs.Where(tab => tab.SessionId != null)
-                               .Select(tab => new AiTabState { Session = tab.SessionId, Folder = tab.Folder, Name = tab.Name, Project = tab.Project, Pin = tab.Pin, Topic = tab.Topic, Switcher = tab.InSwitcher })
+                               .Select(tab => new AiTabState { Session = tab.SessionId, Folder = tab.Folder, Name = tab.Name, Project = tab.Project, Topic = tab.Topic, Switcher = true })
                                .ToList();
-                if (Editor != null)
-                {
-                    Editor.StorePaneTabs(tabs);
-                    return;
-                }
                 AppCore.Settings.SessionTabs = tabs.Count > 0 ? tabs : null;
                 AppCore.Settings.Save();
             }

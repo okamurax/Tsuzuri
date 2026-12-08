@@ -213,7 +213,7 @@ namespace Tsuzuri.Views
                 if (_disposed) return;
 
                 // WebView2 の実行環境が無い等。Windows 11 には入っている。
-                ShowProblem("AI の欄を出せませんでした（WebView2 を使えません）。" + Environment.NewLine + ex.Message);
+                ShowProblem("端末を出せませんでした（WebView2 を使えません）。" + Environment.NewLine + ex.Message);
             }
         }
 

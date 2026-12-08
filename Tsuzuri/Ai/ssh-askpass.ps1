@@ -1,4 +1,4 @@
-# Tsuzuri: SSH_ASKPASS for the AI pane (SPEC 19).
+# Tsuzuri: SSH_ASKPASS for the conversations of Tsuzuri (SPEC 19).
 # Prints the password of the config.txt entry named by TSUZURI_SSH_HOST, so that Claude never sees or types the password.
 # config.txt is the copy the editor makes (..\ssh\config.txt next to this folder). One entry per line:
 #   name | host:port | auth=password | user=xxxx | passwd=xxxx

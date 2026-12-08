@@ -145,7 +145,7 @@ namespace Tsuzuri
             _compose = session;
             view.IsOpen = true;
             AddMailPane(session);
-            MailStatus("メールを書く画面（エディタの AI の欄はそのまま使えます。送るか「閉じる」で閉じます）");
+            MailStatus("メールを書く画面（送るか「閉じる」で閉じます）");
             if (leftovers > 0)
                 view.Note("前に閉じずに終わった書きかけが " + leftovers + " 件、" + ComposeStore + " に残っています（各フォルダの mail.md と headers.txt。要らなければフォルダごと消してください）");
 

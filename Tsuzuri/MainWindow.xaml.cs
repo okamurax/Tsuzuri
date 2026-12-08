@@ -172,32 +172,19 @@ namespace Tsuzuri
             Closing += OnClosing;
 
             // Ctrl+S で保存（2026-10-25）。ショートカットは既定では付けない方針（SPEC 11章）だが、自動保存をやめたので、これだけは付ける。
-            // AI の欄の端末（WebView2）にキーボードがあるときは保存せず、端末のキーとして向こうに渡す（2026-10-27）。
-            // WebView2 は Ctrl+文字のキーをいったんこの窓に回してくる（ここで処理済みにすると端末に届かない）ので、
-            // 前は端末で打った Ctrl+S でもエディタが保存していた。回ってきたキーの出どころ（WebView2）が欄の中かで見分ける。
+            // Ctrl+S で保存（AI の欄の端末のキーを見分けていたのは、2026-12-08 に AI の欄をやめたので要らない）
             PreviewKeyDown += (sender, e) =>
             {
                 if (e.Key != Key.S || Keyboard.Modifiers != ModifierKeys.Control) return;
-
-                var source = e.OriginalSource as Visual;
-                if (AiPane.IsKeyboardFocusWithin || (source != null && AiPane.IsAncestorOf(source))) return;
 
                 e.Handled = true;
                 Save_Click(this, null);
             };
 
-            // Ctrl+F で、見ているページの検索欄へ（2026-11-10）。AI の欄の端末にキーボードがあるときは、端末のキーとして向こうに渡す（Ctrl+S と同じ見分け方）。
+            // Ctrl+F で、見ているページの検索欄へ（2026-11-10）
             PreviewKeyDown += (sender, e) =>
             {
                 if (e.Key != Key.F || Keyboard.Modifiers != ModifierKeys.Control) return;
-
-                var source = e.OriginalSource as Visual;
-                if (AiPane.IsKeyboardFocusWithin || (source != null && AiPane.IsAncestorOf(source))) return;
-                if (EditorCovered)
-                {
-                    e.Handled = true;   // カレンダー・ランチャー・COM のエクスプローラ・メーラー・書く画面で覆っている間も移さない（字が見えない検索欄に入った。2026-11-29 のレビュー）
-                    return;
-                }
 
                 var view = Active;
                 if (view == null) return;
@@ -205,18 +192,16 @@ namespace Tsuzuri
                 view.FocusSearchBox();
             };
 
-            // エディタの画面を押した・打ったら、エディタを最後に触ったものにする（AI の欄の中は数えない。2026-12-04。MainWindow.AppWindows.cs）
+            // エディタの画面を押した・打ったら、エディタを最後に触ったものにする（2026-12-04。MainWindow.AppWindows.cs）
             PreviewMouseDown += (sender, e) => NoteEditorTouched(e.OriginalSource);
             PreviewKeyDown += (sender, e) => NoteEditorTouched(e.OriginalSource);
 
             // Alt+C でカレンダーを、Alt+L でランチャーを出し入れする（SPEC 22章・4章。つまみのものなので、アクセスキーの代わりにここで受ける。
-            // Alt+L は 2026-11-24 から）。AI の欄の端末にキーボードがあるときは、端末のキーとして向こうに渡す。
+            // Alt+L は 2026-11-24 から）。
             PreviewKeyDown += (sender, e) =>
             {
                 if (e.Key != Key.System || (e.SystemKey != Key.C && e.SystemKey != Key.L && e.SystemKey != Key.X && e.SystemKey != Key.M) || Keyboard.Modifiers != ModifierKeys.Alt) return;
 
-                var source = e.OriginalSource as Visual;
-                if (AiPane.IsKeyboardFocusWithin || (source != null && AiPane.IsAncestorOf(source))) return;
                 if (e.IsRepeat)
                 {
                     e.Handled = true;   // 押し続けても、開け閉めをくり返さない
@@ -286,16 +271,12 @@ namespace Tsuzuri
             PerfLog.BootStep("画面" + _windowNumber + ":組み立て計", building);
 
             // 開けないときのダイアログをこのウィンドウに付けたいので、出てから開く。
-            // AI の会話のタブは、窓が出て落ち着いてから戻す（2026-10-28）。窓が出る前に作った端末（WebView2）は、
-            // ほかのアプリに切り替えて戻るまで、日本語の変換が窓の左上に出た（＋で後から作ったタブは正しい所に出る）。
-            // 戻すまでは、画面を戻すときに欄を出しても新しい会話のタブを足さない（_aiRestorePending）。隠れている画面は、前に出たときに戻す。
-            // 終了したときの画面・AI の会話のタブを戻す。最初の画面は、そのあとでほかの画面を作り直す（2026-10-31）。
+            // 終了したときの画面を戻す。最初の画面は、そのあとでほかの画面を作り直す（2026-10-31）。
             // 「＋」で新しく増やした画面は、覚えが空なので何も開かない（ランチャー・WordPress・新規作成から開く）。
             Loaded += delegate
             {
                 RefreshWindowLists();   // ほかの画面の一覧にも、この画面を足す
                 RestoreSessionTabs();   // セッションの切り替えの会話を戻す（アプリで1回。アプリの本体の受け持ち。端末はそのウィンドウに置くので、画面が前に出るのを待たない。MainWindow.Sessions.cs）
-                _aiRestorePending = SavedAiTabs != null && SavedAiTabs.Any(state => !state.Switcher);
 
                 if (!IsPrimary)
                 {
@@ -323,40 +304,7 @@ namespace Tsuzuri
             ContentRendered += delegate
             {
                 PerfLog.BootMark("画面" + _windowNumber + ":初めの描画");
-                if (!_aiRestorePending) return;
-
-                Dispatcher.BeginInvoke(new Action(RestoreAiTabsWhenShown), DispatcherPriority.ApplicationIdle);
             };
-        }
-
-        /// <summary>
-        /// 前の会話のタブを戻す。画面が隠れていれば、初めて前に出たときに戻す（2026-11-02）。
-        /// 起動のときに戻したほかの画面は隠れるので、隠れた窓の中で端末（WebView2）を作ると、日本語の変換が窓の左上に出るおそれがある。
-        /// </summary>
-        private void RestoreAiTabsWhenShown()
-        {
-            if (!_aiRestorePending || !OpenWindows.Contains(this)) return;
-
-            // 見えなくしている画面（2026-11-11）は、見せたときに SetCloaked から呼び直す。
-            if (_cloaked) return;
-
-            if (!IsVisible)
-            {
-                DependencyPropertyChangedEventHandler shown = null;
-                shown = delegate
-                {
-                    if (!IsVisible) return;
-                    IsVisibleChanged -= shown;
-                    Dispatcher.BeginInvoke(new Action(RestoreAiTabsWhenShown), DispatcherPriority.ApplicationIdle);
-                };
-                IsVisibleChanged += shown;
-                return;
-            }
-
-            _aiRestorePending = false;
-            var started = PerfLog.Start();
-            if (RestoreAiTabs() && AiPane.Visibility != Visibility.Visible) ShowAiPane();
-            PerfLog.BootStep("画面" + _windowNumber + ":AIの会話のタブ", started);
         }
 
         /// <summary>
@@ -557,7 +505,6 @@ namespace Tsuzuri
             RememberLastScreen();   // StoreLayout が app.json に書く。増やした画面をタブの × で閉じたときは、閉じたあとで覚えごと消す（「終了」・ログオフでは残す。MainWindow.Windows.cs）
             StoreLayout();
             var ending = EndingApp && OpenWindows.Count <= 1;
-            StopAi();
             // 最後の画面でアプリを終えるなら、アプリのウィンドウ・セッションの切り替えの会話・共通ターミナルも終わらせる（MainWindow.AppWindows.cs の EndApp）。
             // この画面だけを閉じるなら、それらはそのまま続く（2026-12-08）
             if (ending) EndApp(_closingAll ? _editorShownAtExit : true);

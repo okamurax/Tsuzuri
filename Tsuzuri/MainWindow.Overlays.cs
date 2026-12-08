@@ -187,7 +187,7 @@ namespace Tsuzuri
             Action<string> status = message => { if (_launcherWindow != null) _launcherWindow.Status(message); };
             if (tab == null)
             {
-                status("AI の会話がありません（AI の欄を出して会話を始めてから）");
+                status("AI の会話がありません（セッションの切り替えのウィンドウで会話を始めてから）");
                 return;
             }
             if (string.IsNullOrEmpty(folder) || !Directory.Exists(folder))
@@ -196,7 +196,6 @@ namespace Tsuzuri
                 return;
             }
             tab.Project = folder;
-            if (tab.Host.Editor != null) tab.Host.Editor.RefreshAiPinRows();
             tab.Host.Store();
             RefreshSessionBar();
             status("AI の会話" + (string.IsNullOrEmpty(tab.Name) ? string.Empty : " " + tab.Name) + " のプロジェクトフォルダにしました: " + folder);
@@ -209,9 +208,9 @@ namespace Tsuzuri
             var tab = ProjectTargetTab();
             _filerUseFolder.IsEnabled = tab != null;
             _filerUseFolder.ToolTip = tab == null
-                ? "AI の会話が無いので渡せない（AI の欄を出して会話を始めてから）"
+                ? "AI の会話が無いので渡せない（セッションの切り替えのウィンドウで会話を始めてから）"
                 : "ファイラーで今見ているフォルダを、最後に使った会話" + (string.IsNullOrEmpty(tab.Name) ? string.Empty : "（" + tab.Name + "。"
-                    + (tab.InSwitcher ? "セッションの切り替えのウィンドウの会話" : "AI の欄の会話") + "）")
+                    + "セッションの切り替えのウィンドウの会話）")
                   + "のプロジェクトフォルダにする。話しかけるたびに Claude に伝える";
         }
 

@@ -583,7 +583,7 @@ namespace Tsuzuri
         {
             if (view == null || !Attachments.IsBare(view.FilePath)) return true;
 
-            Status((Attachments.IsPlainText(view.FilePath) ? "テキストファイル（.txt）" : "AI の欄から開いた文書") + "には添付フォルダが無いので、" + what + "。");
+            Status((Attachments.IsPlainText(view.FilePath) ? "テキストファイル（.txt）" : "添付フォルダを作らずに開いた文書") + "には添付フォルダが無いので、" + what + "。");
             return false;
         }
 
@@ -824,7 +824,7 @@ namespace Tsuzuri
 
             // 添付フォルダ無しで開いた文書（AI の欄から。2026-11-08）には取り込めない。InsertFiles が知らせて止める。
             if (Attachments.IsBare(documentPath))
-                throw new InvalidOperationException((Attachments.IsPlainText(documentPath) ? "テキストファイル（.txt）" : "AI の欄から開いた文書") + "には添付フォルダが無いので、ファイルを取り込めません");
+                throw new InvalidOperationException((Attachments.IsPlainText(documentPath) ? "テキストファイル（.txt）" : "添付フォルダを作らずに開いた文書") + "には添付フォルダが無いので、ファイルを取り込めません");
 
             var folder = Attachments.FolderOf(documentPath);
 

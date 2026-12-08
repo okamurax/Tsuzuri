@@ -210,7 +210,7 @@ namespace Tsuzuri
                 .Append("」、台本は「").Append(Path.Combine(AiFolder, "excel-script-" + suffix + ".ps1")).Append("」\n");
         }
 
-        /// <summary>AI の欄の下端の行に足す、Excel の分（「  ・Excel 見積.xlsx › 明細」。2つ以上なら枚数）。</summary>
+        /// <summary>セッションの切り替えの下の段の「渡した状態」の一言に足す、Excel の分（「  ・Excel 見積.xlsx › 明細」。2つ以上なら枚数）。</summary>
         private static string ExcelSummaryPart()
         {
             return ExcelOnlySummaryPart() + (_outlook != null ? _outlook.SummaryPart() : string.Empty);   // Outlook の分も（2026-11-26）

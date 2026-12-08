@@ -48,7 +48,6 @@ namespace Tsuzuri
                 Focus = Math.Max(0, _stack.IndexOf(Active)),
                 Launcher = false,   // ランチャーは 2026-12-04 から独立したウィンドウで、出していたかは app.json の appWindows に覚える
                 SideTab = OpenSideTab(),
-                Ai = AiPane.Visibility == Visibility.Visible,
             };
 
             foreach (var view in _stack)
@@ -195,8 +194,6 @@ namespace Tsuzuri
 
             if (screen.Launcher && !LauncherShown) ShowLauncherWindow(false);   // 前の形（画面ごとに覚えていた）の覚えから。次からは appWindows
 
-            var aiShown = AiPane.Visibility == Visibility.Visible;
-            if (screen.Ai != aiShown) ToggleAi();
         }
 
         /// <summary>

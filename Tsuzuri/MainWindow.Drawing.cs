@@ -428,7 +428,7 @@ namespace Tsuzuri
             session.KnownHash = HashOf(session.OriginalJson);
 
             AddDrawing(session, view);
-            _drawingWindow.Status("図エディタ: " + stem + "（エディタの AI の欄はそのまま使えます。保存か閉じるで、このタブを閉じます）");
+            _drawingWindow.Status("図エディタ: " + stem + "（保存か閉じるで、このタブを閉じます）");
         }
 
         /// <summary>
@@ -501,7 +501,7 @@ namespace Tsuzuri
             else if (target.IsReadOnly)
                 refusal = "入れる先のページはファイルから消えているため、図を入れられません。";
             else if (Attachments.IsBare(target.FilePath))
-                refusal = (Attachments.IsPlainText(target.FilePath) ? "テキストファイル（.txt）" : "AI の欄から開いた文書") + "には添付フォルダが無いので、図を入れられません。";
+                refusal = (Attachments.IsPlainText(target.FilePath) ? "テキストファイル（.txt）" : "添付フォルダを作らずに開いた文書") + "には添付フォルダが無いので、図を入れられません。";
             if (refusal != null)
             {
                 Tsuzuri.Views.Dialog.Show(DrawingDialogOwner, refusal, "図エディタ", MessageBoxButton.OK, MessageBoxImage.Information);
@@ -684,7 +684,7 @@ namespace Tsuzuri
         }
 
         /// <summary>
-        /// 開いている図のファイルがほかで（AI の欄の Claude など）書き換わっていたら、図エディタに読み込む（元に戻すの1段になる）。どれかを読み込んだら true。
+        /// 開いている図のファイルがほかで（AI の会話の Claude など）書き換わっていたら、図エディタに読み込む（元に戻すの1段になる）。どれかを読み込んだら true。
         /// 外で変わった文書を読み直すとき（窓が前に出た・Claude が書いた）に呼ぶ。
         /// </summary>
         private static bool ReloadDrawingIfChanged()
@@ -879,8 +879,8 @@ namespace Tsuzuri
         /// AI に渡す今の状態の「図エディタ」の段（2026-11-23。2026-12-07 からタブ）。図を開いていなければ何も書かない。
         /// 中身を詳しく書くのは見えている図（選んでいるタブ）。ほかのタブは名前とファイルだけ。AI に渡さない場所の図なら、場所も中身も書かない。
         /// </summary>
-        /// <param name="appSession">セッションの切り替えの会話に書く（エディタの文書の場所を書かない。2026-12-07）。</param>
-        private static void AppendDrawingContext(StringBuilder text, bool pinned, bool unknownTab, bool appSession = false)
+        /// <param name="unknownTab">どの会話からの頼みか分からない。</param>
+        private static void AppendDrawingContext(StringBuilder text, bool unknownTab)
         {
             var session = _drawing;
             if (session == null) return;
@@ -888,14 +888,11 @@ namespace Tsuzuri
             text.Append("図エディタ: 開いている（独立したウィンドウ。エディタの本文は覆っていない。図をタブで ").Append(_drawings.Count).Append(" 個開いていて、見えているのは「")
                 .Append(session.Name).Append("」。以下で「図エディタの図」「図のファイル」と言うのは、この見えている図のこと");
             text.Append(session.ForCompose ? "。この図はメールを書く画面のメールの本文の図で、文書の図ではない）" : "）");
-            if (pinned)
-                text.Append("。この会話の話題ではなくエディタの画面の側のもの。利用者が「図エディタ」「図エディタの図」「図エディタで選んだ図形」とはっきり言ったときだけ、これを指す（「図」だけで分からなければ尋ねる。「図エディタで描いて」が形の指定か、開いている図のことか分からなければ尋ねる）。")
-                    .Append("ただし「選んだ図形」は図エディタで選んでいる図形。「選んだところ」「選んだもの」「これ」「ここ」は、指示の表のとおり「最後に触ったウィンドウ」の行で解く（図エディタなら、選んだところ・選んだものは図エディタで選んでいる図形）\n");
-            else if (unknownTab)
+            if (unknownTab)
                 text.Append("。どの会話からの頼みか分からないので、図の頼みがこの図を指すかを利用者に確かめてから扱う\n");
             else
                 text.Append('\n');
-            AppendDrawingFacts(text, session, appSession);
+            AppendDrawingFacts(text, session);
             var others = _drawings.Where(other => other != session).ToList();
             if (others.Count == 0) return;
             text.Append("  ほかのタブの図（見えていない。利用者が名前などではっきり指したときだけ扱う。直すときは、そのファイルを読んでから書き換える）:\n");
@@ -914,17 +911,17 @@ namespace Tsuzuri
         private static string DrawingInsertTargetName()
         {
             var target = DrawingInsertTarget();
-            if (target == null || string.IsNullOrEmpty(target.FilePath)) return "なし（文書を開いていない。押すと、入れる本文が無いと知らせる）";
+            if (target == null || string.IsNullOrEmpty(target.FilePath)) return "なし（エディタを出していないか、文書を開いていない。押すと、入れる本文が無いと知らせる）";
             if (target == ComposeEditor && _compose.View.IsBusy) return "メールを書く画面の本文（ただし今は送っている途中で、押しても入らない）";
             if (target == ComposeEditor) return "メールを書く画面の本文のカーソルの位置";
             if (target.IsReadOnly) return "なし（前の文書のページはファイルから消えていて、押しても入らない）";
-            if (Attachments.IsBare(target.FilePath)) return "なし（前の文書は" + (Attachments.IsPlainText(target.FilePath) ? "テキストファイル（.txt）" : "AI の欄から開いた文書") + "で添付フォルダが無く、押しても入らない）";
+            if (Attachments.IsBare(target.FilePath)) return "なし（前の文書は" + (Attachments.IsPlainText(target.FilePath) ? "テキストファイル（.txt）" : "添付フォルダを作らずに開いた文書") + "で添付フォルダが無く、押しても入らない）";
             if (AiGuard.IsGuarded(target.FilePath)) return "エディタで開いている文書（AI に渡さない場所の文書）のカーソルの位置";
-            return "エディタの文書「" + target.FilePath + "」のカーソルの位置（AI の欄で固定したカーソルではなく、エディタの本文のカーソル）";
+            return "エディタの文書「" + target.FilePath + "」のカーソルの位置（前に出ているエディタの画面の本文のカーソル）";
         }
 
         /// <summary>見えている図のファイル・書けたか・選んでいる図形。</summary>
-        private static void AppendDrawingFacts(StringBuilder text, DrawingSession session, bool appSession = false)
+        private static void AppendDrawingFacts(StringBuilder text, DrawingSession session)
         {
             if (AiGuard.IsGuarded(session.JsonPath))
             {
@@ -947,10 +944,7 @@ namespace Tsuzuri
             if (session.IsNew)
             {
                 text.Append("  これは新しく描いている図で、まだどの文書にも入れていない（ファイルは新しい図の置き場にある。AI に渡す場所）。利用者が図エディタの「カーソル位置に挿入」を押すと、Tsuzuri が入れる先の添付フォルダに写してリンクを入れるので、リンクは書かず、ファイルをほかへ写さない\n");
-                if (appSession)
-                    text.Append("  「カーソル位置に挿入」の入れる先は、利用者が最後にカーソルを置いた本文（エディタの文書か、メールを書く画面の本文。この会話には場所を渡していない。入れるのは利用者が押したとき）\n");
-                else
-                    text.Append("  今「カーソル位置に挿入」を押したときの入れる先: ").Append(DrawingInsertTargetName()).Append('\n');
+                text.Append("  今「カーソル位置に挿入」を押したときの入れる先: ").Append(DrawingInsertTargetName()).Append('\n');
             }
 
             var ids = session.View.SelectedIds;

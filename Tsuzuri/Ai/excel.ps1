@@ -84,10 +84,10 @@ if ($env:AILINK_PIPE) {
     $pipe = $env:TSUZURI_AI_PIPE
     $app = 'the editor'
     $name = $env:TSUZURI_AI_NAME
-    $noName = 'TSUZURI_AI_NAME is not set: open a new conversation tab in the AI pane (a conversation started before this feature needs a restart)'
+    $noName = 'TSUZURI_AI_NAME is not set: in the session switcher of Tsuzuri, close this conversation and make a new one (a conversation started before this feature needs a restart)'
     $work = $PSScriptRoot
 } else {
-    Fail 'TSUZURI_AI_PIPE is not set and AILINK_PIPE is not set. Run this from the AI pane of Tsuzuri or AiLink (a conversation started before this feature needs a restart).'
+    Fail 'TSUZURI_AI_PIPE is not set and AILINK_PIPE is not set. Run this from a conversation in the session switcher of Tsuzuri, or from the AI pane of AiLink (a conversation started before this feature needs a restart).'
 }
 # one file per conversation (e.g. tab1): two conversations writing at once never swap their cells or scripts
 $suffix = if ($name) { '-' + $name } else { $null }

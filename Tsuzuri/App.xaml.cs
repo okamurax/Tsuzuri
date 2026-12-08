@@ -98,6 +98,7 @@ namespace Tsuzuri
             // 終えるのは、最後のウィンドウを閉じたとき・「終了」のとき（2026-12-08。組み替えの 1d。エディタの画面が無くても、アプリのウィンドウを出していれば続く）
             ShutdownMode = ShutdownMode.OnExplicitShutdown;
             AppCore.Start(settings);
+            Tsuzuri.MainWindow.BeginBoot();   // 起動が落ち着く（下ごしらえが済む）まで、操作を受け付けない（2026-12-08。利用者の考え）
             Tsuzuri.MainWindow.GuardWordPressRecovery();   // WordPress の記事の逃げ道は、次の起動で消す一時フォルダに書かせない
             // 終えたときにエディタをしまっていた（アプリのウィンドウだけを出していた）なら、エディタは出さずにそれらを戻す
             if (!Tsuzuri.MainWindow.StartWithoutEditor())

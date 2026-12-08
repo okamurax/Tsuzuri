@@ -94,6 +94,9 @@ namespace Tsuzuri.Views
         /// </summary>
         public bool ShiftEnterNewline;
 
+        /// <summary>true の間、どの端末でも打ったキーを捨てる（Tsuzuri の起動が落ち着くまで。MainWindow.Boot.cs。端末のキーは WPF の入力を通らないので、ここで見る）。</summary>
+        public static bool InputBlocked;
+
         /// <summary>端末のタイトルが変わった（中のプログラムが付けたもの。PowerShell・Claude Code など）。</summary>
         public event Action<string> TitleChanged;
 
@@ -526,7 +529,7 @@ namespace Tsuzuri.Views
                     object data;
                     message.TryGetValue("data", out data);
                     var text = data as string;
-                    if (text != null)
+                    if (text != null && !InputBlocked)
                     {
                         SendKeys(text);
                         var input = UserInput;

@@ -524,6 +524,7 @@ namespace Tsuzuri
                 if (steps.Count == 0 || ExitingApp || Application.Current == null)
                 {
                     PrewarmLeft = 0;
+                    EndBoot();   // 起動が落ち着いた。ここから操作を受け付ける（MainWindow.Boot.cs）
                     return;
                 }
                 var step = steps.Dequeue();

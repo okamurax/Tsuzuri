@@ -141,6 +141,9 @@
     <Compile Include="MainWindow.Windows.cs">
       <DependentUpon>MainWindow.xaml</DependentUpon>
     </Compile>
+    <Compile Include="MainWindow.Boot.cs">
+      <DependentUpon>MainWindow.xaml</DependentUpon>
+    </Compile>
     <Compile Include="MainWindow.Confirm.cs">
       <DependentUpon>MainWindow.xaml</DependentUpon>
     </Compile>

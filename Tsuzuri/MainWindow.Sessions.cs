@@ -28,13 +28,6 @@ namespace Tsuzuri
             get { return _sessionsWindow != null && _sessionsWindow.IsShown && _sessionsWindow.WindowState != WindowState.Minimized; }
         }
 
-        /// <summary>つまみ: セッションの切り替えを出す（出していれば閉じる）。</summary>
-        private void ToggleSessions()
-        {
-            if (AppCore.HideIfShown(_sessionsWindow)) return;
-            ShowSessions(true);
-        }
-
         private static void ShowSessions(bool activate)
         {
             EnsureSessions();

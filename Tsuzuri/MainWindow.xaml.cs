@@ -196,25 +196,6 @@ namespace Tsuzuri
             PreviewMouseDown += (sender, e) => NoteEditorTouched(e.OriginalSource);
             PreviewKeyDown += (sender, e) => NoteEditorTouched(e.OriginalSource);
 
-            // Alt+C でカレンダーを、Alt+L でランチャーを出し入れする（SPEC 22章・4章。つまみのものなので、アクセスキーの代わりにここで受ける。
-            // Alt+L は 2026-11-24 から）。
-            PreviewKeyDown += (sender, e) =>
-            {
-                if (e.Key != Key.System || (e.SystemKey != Key.C && e.SystemKey != Key.L && e.SystemKey != Key.X && e.SystemKey != Key.M) || Keyboard.Modifiers != ModifierKeys.Alt) return;
-
-                if (e.IsRepeat)
-                {
-                    e.Handled = true;   // 押し続けても、開け閉めをくり返さない
-                    return;
-                }
-
-                e.Handled = true;
-                if (e.SystemKey == Key.C) ToggleCalendar();
-                else if (e.SystemKey == Key.X) ToggleComExplorer();   // COM のエクスプローラ（2026-11-27）
-                else if (e.SystemKey == Key.M) ToggleMail();   // 自前のメーラー（2026-11-29）
-                else ToggleLauncher();
-            };
-
             // Ctrl+PageUp で前の画面、Ctrl+PageDown で次の画面（タブの並び。端で反対の端へ回る。2026-11-01）。
             PreviewKeyDown += (sender, e) =>
             {
@@ -440,7 +421,7 @@ namespace Tsuzuri
 
             StatusText.Text = HasDocument
                 ? Active.FilePath
-                : "ウィンドウの左端の帯の下の、上から4つ目のつまみ（ランチャー。Alt+L）からファイルを選ぶか、「新規作成」で作ってください。";
+                : "ウィンドウの左端の帯の下の、上から4つ目のつまみ（ランチャー）からファイルを選ぶか、「新規作成」で作ってください。";
         }
 
         private void OnClosing(object sender, CancelEventArgs e)

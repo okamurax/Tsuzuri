@@ -31,7 +31,7 @@ namespace Tsuzuri
         //
         // 起動の起点。ランチャーはファイル・フォルダ・ショートカット・バッチを固定のマス目に登録する。ファイラーと2つで1つの画面にする（2026-10-14）。
         // 2026-12-04 から、独立したウィンドウ（Views/AppWindow。アプリに1つ）で出す（利用者の判断: つまみで出すものは、押すと最初から独立したウィンドウで開く。
-        // エディタの画面とは結びつけない）。どの画面のつまみ・Alt+L から出しても同じウィンドウで、出していれば前に出す。× で隠す（捨てずに残し、次はそのまま見せる）。
+        // エディタの画面とは結びつけない）。どの画面のつまみから出しても同じウィンドウで、出していれば前に出す。× で隠す（捨てずに残し、次はそのまま見せる）。
         // ランチャー・ファイラーで開いた文書は、前に出ている画面で開き、その画面を前に出す（ランチャーのウィンドウは閉じない）。
         // カレンダー・メーラー・COM のエクスプローラ・図エディタとは関わらない（前は本文の場所に重ね、どれか1つだけだった）。
         // 経緯: 本文の右側に滑らせて重ねていた → 独立した最前面のウィンドウ（2026-10-28）→ 上半分（2026-10-31）→ 本文の場所いっぱい（2026-11-20）→ 今の形。
@@ -60,16 +60,6 @@ namespace Tsuzuri
             get { return _launcherWindow != null && _launcherWindow.IsShown; }
         }
 
-        /// <summary>
-        /// 左端の帯の下のつまみの「ランチャー」・Alt+L。ランチャーとファイラーのウィンドウを出す（出していれば前に出す。閉じるのはウィンドウの × か光っているつまみ）。
-        /// エディタは閉じない・動かさない。
-        /// </summary>
-        private void ToggleLauncher()
-        {
-            if (AppCore.HideIfShown(_launcherWindow)) return;
-            ShowLauncherWindow(true);
-        }
-
         /// <summary>ランチャーのウィンドウを出す。activate が false なら前に出さない（起動したときに戻す）。</summary>
         private static void ShowLauncherWindow(bool activate)
         {
@@ -93,7 +83,7 @@ namespace Tsuzuri
                 {
                     // スクリプトはエディタを出さずに動かす（2026-12-08。エディタをしまっていても出てこないように）
                     if (FilerView.IsScript(path)) RunScript(path, status);
-                    else WithEditor(front => front.OpenInApp(path));
+                    else WithEditor(front => front.OpenInApp(path), _launcherWindow);
                 },
                 path =>
                 {
@@ -106,7 +96,7 @@ namespace Tsuzuri
                         if (made.CreateFromFiler(path)) made.BringEditorForward();
                         else status("作れませんでした（エディタの下の段の知らせを見てください）: " + Path.GetFileName(path));
                         if (_filer != null) _filer.ReloadIfChanged();
-                    });
+                    }, _launcherWindow);
                     return true;
                 },
                 IsInUse,
@@ -134,7 +124,7 @@ namespace Tsuzuri
                         _filer.Navigate(path);
                         status("ファイラーで開きました: " + path);
                     }
-                    else if (IsEditorFile(path)) WithEditor(front => front.OpenFromLauncher(path));
+                    else if (IsEditorFile(path)) WithEditor(front => front.OpenFromLauncher(path), _launcherWindow);
                     else if (FilerView.IsScript(path)) RunScript(path, status);
                     else Launch(path, status);
                 },

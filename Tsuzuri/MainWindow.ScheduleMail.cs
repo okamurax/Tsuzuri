@@ -193,14 +193,15 @@ namespace Tsuzuri
             }
             // 同じ写しをもう出していれば、それを前に（2つ並べない）
             var same = SavedMails.FirstOrDefault(each => each.Server == null && SamePath(each.View.FilePath, path));
-            ShowMail(true);   // 写しはメーラーのウィンドウの中に出す
+            var fromCalendar = _calendar != null;
+            // 写しはメーラーのウィンドウの中に出す。メーラーを出していなければ、カレンダーのウィンドウの場所に出す（カレンダーは隠れる。別のウィンドウを増やさない。2026-12-08。利用者の指摘）
+            AppCore.SummonApp("mail", _calendarWindow);
             if (same != null)
             {
                 _mailTouched = same;
                 Keyboard.Focus(same.View);
                 return;
             }
-            var fromCalendar = _calendar != null;
 
             var view = new MailSavedView(message, path);
             var session = new SavedMailSession { View = view, FromCalendar = fromCalendar, Account = item.MailAccount, Item = item };
@@ -209,7 +210,7 @@ namespace Tsuzuri
             {
                 // カレンダーに戻ってから消す（消したことと Ctrl+Z で戻せることが、カレンダーの知らせに出る）
                 EndSavedMail(session, false);
-                ShowCalendarWindow(true);
+                AppCore.SummonApp("calendar", _mailWindow);   // カレンダーを出していなければ、メーラーのウィンドウの場所に戻す
                 if (_calendar != null) _calendar.DeleteMail(session.Item);
             };
             // 返信・転送は、この画面を残したまま隣に書く画面を出す（2026-12-07。利用者の判断: 左右に並べる）
@@ -275,13 +276,14 @@ namespace Tsuzuri
             }), DispatcherPriority.Loaded);
         }
 
-        /// <summary>写しを見る画面・大きく見る画面を閉じる。backToCalendar なら、出す前にカレンダーを出していればカレンダーに戻る。</summary>
+        /// <summary>写しを見る画面・大きく見る画面を閉じる。backToCalendar なら、出す前にカレンダーを出していればカレンダーに戻る（書く画面を出している間は戻らない）。</summary>
         private static void EndSavedMail(SavedMailSession session, bool backToCalendar)
         {
             if (!_mailPanes.Contains(session)) return;
             session.View.Release();
             RemoveMailPane(session);
-            if (backToCalendar && session.FromCalendar) ShowCalendarWindow(true);
+            // カレンダーを出していなければ、メーラーのウィンドウの場所に戻す（別のウィンドウを増やさない）。書く画面を出している間は戻らない（返信を書いている最中に、メーラーごと隠れる。2026-12-08 の見直し）
+            if (backToCalendar && session.FromCalendar && !ComposeOpen) AppCore.SummonApp("calendar", _mailWindow);
         }
     }
 }

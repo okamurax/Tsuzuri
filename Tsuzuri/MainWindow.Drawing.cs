@@ -135,13 +135,6 @@ namespace Tsuzuri
             get { return _drawingWindow != null && _drawingWindow.IsShown; }
         }
 
-        /// <summary>図エディタのウィンドウを出す・閉じる（閉じるのは、開いている図をすべて閉じること）。2026-12-07 から、つまみは閉じない（ShowDrawingWindow）。</summary>
-        private static void ToggleDrawingWindow()
-        {
-            if (AppCore.HideIfShown(_drawingWindow)) return;
-            ShowDrawingWindow();
-        }
-
         /// <summary>図エディタのウィンドウを出して前に出す（図を1つも開いていなければ、新しい図を1つ開く。2026-12-07）。</summary>
         private static void ShowDrawingWindow()
         {

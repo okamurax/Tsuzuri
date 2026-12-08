@@ -128,7 +128,7 @@ namespace Tsuzuri.Views
             save.Click += delegate { CommitEdit(); };
 
             // 見出しと結んだ予定は、名前の代わりにリンク先を出し、「見出しへ飛ぶ」も置く（2026-11-21）
-            var jump = ToolButton("見出しへ飛ぶ", "文書のその見出しへ（カレンダーは閉じる）");
+            var jump = ToolButton("見出しへ飛ぶ", "文書のその見出しへ（エディタを出していなければ、このウィンドウに出す）");
             jump.Margin = new Thickness(0, 0, 6, 0);
             jump.Click += delegate
             {

@@ -133,6 +133,31 @@ namespace Tsuzuri
         /// key のアプリをほかの場所に出していたら、そこはつまみだけの空のウィンドウにする。自分のつまみは何もしない。
         /// アプリはどれもアプリに1つのウィンドウで、場所を移って出る（中身を枠から枠へ入れ替える作りにはしない）。エディタも同じ扱い（画面のタブは、エディタの中のもの）。
         /// </summary>
+        /// <summary>
+        /// from のウィンドウにエディタを出す（つまみの「エディタ」を押したのと同じ。from のアプリは隠れる）。アプリのウィンドウから文書を開くとき、エディタが隠れていれば使う
+        /// （2026-12-08。利用者の指摘: ランチャーから文書を押すと、エディタが別のウィンドウで出た）。
+        /// </summary>
+        internal static void SummonEditor(Window from)
+        {
+            Summon("editor", from);
+        }
+
+        /// <summary>
+        /// アプリのウィンドウから、ほかのアプリへ移る（カレンダーの予定からメールの写しへ・写しを閉じてカレンダーへ）。key のアプリをどこにも出していなければ、
+        /// from のウィンドウの場所に出す（つまみを押したのと同じ。from のアプリは隠れる。別のウィンドウを増やさない。2026-12-08。利用者の指摘）。
+        /// もう出していれば、そこを前に出す（from はそのまま）。from が無い・出していないなら、そのアプリの覚えている場所に出す。
+        /// </summary>
+        internal static void SummonApp(string key, Window from)
+        {
+            if (ShownWindowOf(key) == null && from != null && from.IsVisible && from.WindowState != WindowState.Minimized
+                && !(from is AppWindow && !((AppWindow)from).IsShown) && KeyOf(from) != key)
+            {
+                Summon(key, from);
+                if (ShownWindowOf(key) != null) return;
+            }
+            MainWindow.ShowApp(key);
+        }
+
         private static void Summon(string key, Window from)
         {
             if (key == "exit")
@@ -436,22 +461,6 @@ namespace Tsuzuri
                 if (!waiting) _switching = false;
             }
             PaintTabs();
-        }
-
-        /// <summary>
-        /// つまみ・Alt+キー: 出していれば（しまって（最小化して）いなければ）しまう（ウィンドウの × と同じ。2026-12-04。利用者の希望: もう一度押したらしまう）。
-        /// 出していない・しまっているなら show で出す（前に出す）。しまったら true。
-        /// </summary>
-        internal static bool HideIfShown(AppWindow window)
-        {
-            if (window == null || window.IsClosed || !window.IsShown || window.WindowState == WindowState.Minimized) return false;
-            if (window.IsClosing)   // もう × の確かめを尋ねている（もう一度 Close すると例外。2026-12-07 の安定性のレビュー）
-            {
-                window.Activate();
-                return true;
-            }
-            window.Close();   // AppWindow は × で隠すだけ（CanHide が断れば隠さない）
-            return true;
         }
 
         /// <summary>アプリのウィンドウを出す。activate が false なら前に出さない（起動したときに戻す）。</summary>

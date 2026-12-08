@@ -792,7 +792,7 @@ namespace Tsuzuri
         private UIElement CreatePlaceholder()
         {
             var text = new TextBlock();
-            text.Text = "ウィンドウの左端の帯の下の、上から4つ目のつまみ（ランチャー。Alt+L）からファイルを選ぶか、「新規作成」で作ってください";
+            text.Text = "ウィンドウの左端の帯の下の、上から4つ目のつまみ（ランチャー）からファイルを選ぶか、「新規作成」で作ってください";
             text.FontSize = 15;
             text.HorizontalAlignment = HorizontalAlignment.Center;
             text.VerticalAlignment = VerticalAlignment.Center;

@@ -8,7 +8,7 @@ using Tsuzuri.Views;
 namespace Tsuzuri
 {
     // MainWindow の一部: 自前のメーラーの出し入れ（2026-11-29。利用者の判断。前は COM のエクスプローラの3つ目のタブ「メール」）。
-    // 2026-12-04 から独立したウィンドウ（Views/AppWindow。アプリに1つ。MainWindow.AppWindows.cs。利用者の判断）。左下のつまみの上から2つ目・Alt+M で出す（つまみは出す・前に出す。閉じるのはウィンドウの ×・光っているつまみ・Alt+M）。
+    // 2026-12-04 から独立したウィンドウ（Views/AppWindow。アプリに1つ。MainWindow.AppWindows.cs。利用者の判断）。左下のつまみの上から2つ目で出す（つまみは出す・前に出す。閉じるのはウィンドウの ×・光っているつまみ。キー Alt+M は 2026-12-08 にやめた。利用者の判断: 使っていない）。
     // メールを書く画面・写しを見る画面・大きく見る画面は、メーラーのウィンドウの中に出す（2026-12-07 から左右に並べる。利用者の判断: 1つ目はウィンドウの右半分（左半分は一覧のまま）、
     // 2つ目は左半分（一覧は隠れる）。右のを閉じると左のが右へ移る。出せるのは2つまで。前は一覧の上に1つだけ重ねていた）。中身は Mail/MailLink.cs と Views/MailListView.cs。
     public partial class MainWindow
@@ -35,13 +35,6 @@ namespace Tsuzuri
         private static bool MailOpen
         {
             get { return _mailWindow != null && _mailWindow.IsShown; }
-        }
-
-        /// <summary>Alt+M: メーラーのウィンドウを出す（出していて最小化していなければ閉じる）。</summary>
-        private void ToggleMail()
-        {
-            if (AppCore.HideIfShown(_mailWindow)) return;   // 書く画面を出していれば、書く画面の「閉じる」と同じ
-            ShowMail(true);
         }
 
         private static void ShowMail(bool activate)

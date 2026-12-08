@@ -12,7 +12,7 @@ namespace Tsuzuri
     // MainWindow の一部: つまみで出すアプリの独立したウィンドウ（2026-12-04。一覧とつまみは 2026-12-08 から AppCore で、ここはエディタの画面の側の分。SPEC 4章。利用者の判断: つまみで出すものは、押すと最初から独立したウィンドウで開く。
     // エディタの画面とは結びつけず、AI にはエディタの情報と別に「開いているアプリ」の情報として渡す）。
     // ランチャー（launcher）・カレンダー（calendar）・メーラー（mail）・COM のエクスプローラ（com）・図エディタ（drawing）・セッションの切り替え（sessions。2026-12-05）。どれもアプリに1つで、どの画面のつまみから出しても同じウィンドウ。
-    // 中身の状態（一覧・選んだもの・開いている図など）もアプリに1つ（static）。つまみ・Alt+キーは「出す（出していれば前に出す）」で、閉じるのはウィンドウの × か、光っているつまみをもう一度押す（隠すだけ。2026-12-08）。
+    // 中身の状態（一覧・選んだもの・開いている図など）もアプリに1つ（static）。つまみは「出す（出していれば前に出す）」で、閉じるのはウィンドウの × か、光っているつまみをもう一度押す（隠すだけ。2026-12-08）。
     // 位置・大きさ・出していたかは app.json の appWindows に覚え、次の起動で戻す。どのウィンドウを最後に触ったかを覚え、AI に渡す（「これ」などを解くため）。
     public partial class MainWindow
     {
@@ -123,19 +123,35 @@ namespace Tsuzuri
         /// エディタの画面に頼む（文書を開くなど。2026-12-08。組み替えの 1d）。エディタの画面が無ければ最初の画面を作り、前回のファイルを開き終えてから頼む。
         /// しまっているだけなら、その画面に頼む（開いたあとの BringEditorForward が出す）。
         /// </summary>
-        private static void WithEditor(Action<MainWindow> act)
+        /// <param name="from">頼んだアプリのウィンドウ（ランチャー・カレンダーなど）。エディタが隠れている・無いときは、つまみの「エディタ」を押したのと同じに、このウィンドウの場所にエディタを出す
+        /// （このウィンドウのアプリは隠れる。2026-12-08。利用者の指摘: ランチャーから文書を押すと、エディタが別のウィンドウで出た。どのウィンドウも「アプリ1つ」の決まりに合わせる）。
+        /// null・出していないなら、エディタを隠す前の場所に出す。エディタをほかのウィンドウに出しているときは、そこで開く（from はそのまま）。</param>
+        private static void WithEditor(Action<MainWindow> act, AppWindow from = null)
         {
             var editor = Editor();
+            var slot = from != null && !from.IsClosed && from.IsShown && from.WindowState != WindowState.Minimized ? from : null;
             if (editor != null)
             {
-                // 隠れていれば、先に隠す前の場所に出す（尋ねるダイアログの持ち主が隠れた窓にならないように。2026-12-08 のレビュー）
+                // 隠れていれば、先に出す（尋ねるダイアログの持ち主が隠れた窓にならないように。2026-12-08 のレビュー）
                 if (FrontWindow() == null)
                 {
                     editor = _frontWindow != null && OpenWindows.Contains(_frontWindow) ? _frontWindow : editor;
-                    ShowEditorAt(AppCore.BoundsOf(editor), editor.WindowState == WindowState.Maximized);
+                    if (slot != null) AppCore.SummonEditor(slot);
+                    if (FrontWindow() == null) ShowEditorAt(AppCore.BoundsOf(editor), editor.WindowState == WindowState.Maximized);   // 頼んだウィンドウに出せなかった・無いときは、隠す前の場所に
                 }
                 act(editor);
                 return;
+            }
+            if (slot != null)
+            {
+                // エディタの画面が無い: 頼んだウィンドウの場所に作って出し、前回のファイルを開き終えてから頼む
+                AppCore.SummonEditor(slot);
+                var summoned = Editor();
+                if (summoned != null)
+                {
+                    summoned.Dispatcher.BeginInvoke(new Action(() => { if (OpenWindows.Contains(summoned)) act(summoned); }), DispatcherPriority.ApplicationIdle);
+                    return;
+                }
             }
             var made = new MainWindow(AppCore.Settings);
             if (Application.Current != null && Application.Current.MainWindow == null) Application.Current.MainWindow = made;

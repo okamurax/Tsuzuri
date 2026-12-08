@@ -103,7 +103,7 @@ namespace Tsuzuri
             _confirmUnhit.Clear();
         }
 
-        /// <summary>帯を出している間、この画面へのキーは、帯の中の Ctrl・Alt の付かないものだけを通す（画面全体のキー Ctrl+S・Alt+M などを動かさない）。</summary>
+        /// <summary>帯を出している間、この画面へのキーは、帯の中の Ctrl・Alt の付かないものだけを通す（画面全体のキー Ctrl+S・Ctrl+PageUp などを動かさない）。</summary>
         private void ConfirmKeys(object sender, PreProcessInputEventArgs e)
         {
             if (_confirmBar == null) return;

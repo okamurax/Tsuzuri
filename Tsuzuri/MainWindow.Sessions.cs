@@ -54,6 +54,13 @@ namespace Tsuzuri
                     CloseSession = CloseSession,
                     NewSession = NewSessionIn,
                 };
+                _sessions.NewShell = AddSessionShellByUser;   // 右の共通ターミナル（2026-12-08。MainWindow.SessionShells.cs）
+                _sessions.ShellWidth = AppCore.Settings.SessionShellWidth;
+                _sessions.ShellWidthChanged += width =>
+                {
+                    AppCore.Settings.SessionShellWidth = width;
+                    AppCore.Settings.Save();
+                };
                 _sessions.Footer = BuildSessionBar();   // 端末の下の段（渡した状態・ファイル・プロジェクトフォルダ・画面。MainWindow.SessionBar.cs）
                 _sessions.LiveChanged += OnSessionLiveChanged;
                 _sessionsWindow = AppCore.CreateAppWindow("セッション — Tsuzuri", _sessions, "sessions", false);

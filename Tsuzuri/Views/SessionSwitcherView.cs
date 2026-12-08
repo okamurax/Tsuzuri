@@ -139,6 +139,46 @@ namespace Tsuzuri.Views
             Visibility = Visibility.Collapsed,
         };
         private readonly DispatcherTimer _timer;
+
+        /// <summary>
+        /// 右の共通ターミナルのタイル（2026-12-08。組み替えの 2。利用者の判断: 回すのは会話のカードだけで、共通ターミナルは右にタイル状に並べる。
+        /// 1つなら右の全部、2つなら上下に2等分、3つなら3等分）。中身は MainWindow.SessionShells.cs が渡す。
+        /// </summary>
+        private sealed class ShellTile
+        {
+            public string Name;
+            public TerminalView View;
+            public Border Frame;
+            public TextBlock Status;
+        }
+
+        private readonly List<ShellTile> _shells = new List<ShellTile>();
+        private readonly Grid _shellPanel = new Grid { Visibility = Visibility.Collapsed };
+        private readonly GridSplitter _shellSplitter = new GridSplitter { Width = 4, HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Stretch, Visibility = Visibility.Collapsed };
+        private readonly ColumnDefinition _shellColumn = new ColumnDefinition { Width = new GridLength(0) };
+        private readonly ColumnDefinition _shellSplitterColumn = new ColumnDefinition { Width = new GridLength(0) };
+        private double _shellWidth = 560;
+
+        /// <summary>共通ターミナルにキーボードを渡す前に、いったん移す見えない欄（会話の端末と同じ）。</summary>
+        private readonly TextBox _shellSink = new TextBox { Width = 1, Height = 1, Opacity = 0, IsTabStop = false, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top };
+
+        /// <summary>「＋ 共通ターミナル」を押した（作るのは MainWindow.SessionShells.cs）。</summary>
+        public Action NewShell;
+
+        /// <summary>共通ターミナルの列の幅を変えた（覚えるのは呼ぶ側）。</summary>
+        public event Action<double> ShellWidthChanged;
+
+        /// <summary>共通ターミナルの列の幅（覚えていたもの）。</summary>
+        public double ShellWidth
+        {
+            get { return _shellWidth; }
+            set
+            {
+                if (value >= 200) _shellWidth = value;
+                ApplyShellColumn();
+            }
+        }
+
         private int _selected;
         private string _selectedId;
 
@@ -203,6 +243,9 @@ namespace Tsuzuri.Views
             Background = Brush("PageBackground");
             RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
             RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star), MinWidth = 360 });
+            ColumnDefinitions.Add(_shellSplitterColumn);
+            ColumnDefinitions.Add(_shellColumn);
 
             _viewport.Camera = _camera;
             _viewport.SizeChanged += delegate
@@ -292,6 +335,30 @@ namespace Tsuzuri.Views
             SetRow(bottom, 1);
             Children.Add(bottom);
 
+            // 右の共通ターミナルのタイル（2026-12-08）。「＋ 共通ターミナル」は下の段の右に
+            var addShell = new Button { Content = "＋ 共通ターミナル", Padding = new Thickness(12, 4, 12, 4), Margin = new Thickness(8, 0, 0, 0), Focusable = false, VerticalAlignment = VerticalAlignment.Center, ToolTip = "右に共通ターミナル（利用者と Claude が一緒に使う PowerShell）を足す。T1・T2… と名前が付き、このウィンドウのどの会話からも使える（Claude は名前で選ぶ）" };
+            if (style != null) addShell.Style = style;
+            addShell.Foreground = Brush("AccentText");
+            addShell.Click += delegate { if (NewShell != null) NewShell(); };
+            DockPanel.SetDock(addShell, Dock.Right);
+            top.Children.Insert(0, addShell);
+            _shellSplitter.Background = Brush("BorderBrushSoft");
+            _shellSplitter.DragCompleted += delegate
+            {
+                if (_shellColumn.ActualWidth < 200) return;
+                _shellWidth = Math.Floor(_shellColumn.ActualWidth);
+                var changed = ShellWidthChanged;
+                if (changed != null) changed(_shellWidth);
+            };
+            SetColumn(_shellSplitter, 1);
+            SetRowSpan(_shellSplitter, 2);
+            Children.Add(_shellSplitter);
+            _shellPanel.Margin = new Thickness(4, 8, 8, 8);
+            SetColumn(_shellPanel, 2);
+            SetRowSpan(_shellPanel, 2);
+            Children.Add(_shellPanel);
+            Children.Add(_shellSink);
+
             PreviewKeyDown += OnKey;
             _timer = new DispatcherTimer(DispatcherPriority.Background, Dispatcher) { Interval = TimeSpan.FromSeconds(1) };
             _timer.Tick += delegate { Tick(); };
@@ -337,6 +404,7 @@ namespace Tsuzuri.Views
             const int WM_MOUSEWHEEL = 0x020A, WM_MOUSEHWHEEL = 0x020E;
             if (msg != WM_MOUSEWHEEL && msg != WM_MOUSEHWHEEL) return IntPtr.Zero;
             if (_liveView != null) return IntPtr.Zero;   // 端末を出している間のホイールは端末のもの
+            if (_shellPanel.IsVisible && Mouse.GetPosition(_shellSplitter).X >= 0) return IntPtr.Zero;   // 共通ターミナルの列（仕切りから右）の上のホイールは、共通ターミナルのもの
             var delta = (short)((wParam.ToInt64() >> 16) & 0xFFFF);
             handled = true;
             OnWheel(msg == WM_MOUSEHWHEEL ? -delta : delta);   // 横は右へ動かすと次（縦の下へと同じ）
@@ -769,6 +837,7 @@ namespace Tsuzuri.Views
         {
             // 端末にキーボードがある間のキー（Esc・←→・Enter も）は端末のもの（Claude Code の取り消し・選択肢を選ぶなど）
             if (_liveView != null && (_liveView.IsKeyboardFocusWithin || ReferenceEquals(Keyboard.FocusedElement, _liveSink))) return;
+            if (ReferenceEquals(Keyboard.FocusedElement, _shellSink) || _shells.Any(tile => tile.View.IsKeyboardFocusWithin)) return;   // 共通ターミナルのキーも
             switch (e.Key)
             {
                 case Key.Escape:
@@ -782,6 +851,104 @@ namespace Tsuzuri.Views
                     Move(e.Key == Key.Left ? -1 : 1);
                     break;
             }
+        }
+
+        /// <summary>共通ターミナルを右に足す（作った・出したとき）。名前の順に並べる。</summary>
+        public void AddShell(string name, TerminalView view, Action close)
+        {
+            if (view == null || _shells.Any(each => ReferenceEquals(each.View, view))) return;
+            var title = new TextBlock { Text = "共通ターミナル " + name, FontSize = 13, FontWeight = FontWeights.SemiBold, Foreground = Brush("TextPrimary"), VerticalAlignment = VerticalAlignment.Center };
+            var status = new TextBlock { FontSize = 11, Foreground = Brush("TextMuted"), Margin = new Thickness(10, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
+            var shut = new Button { Content = "閉じる", Padding = new Thickness(10, 1, 10, 1), Focusable = false, ToolTip = "この共通ターミナルを閉じる（中の PowerShell も終わる。つないでいる ssh も切れる）" };
+            var style = Application.Current != null ? Application.Current.TryFindResource("ToolButton") as Style : null;
+            if (style != null) shut.Style = style;
+            shut.Foreground = Brush("SidebarText");
+            shut.Click += delegate { if (close != null) close(); };
+            var head = new DockPanel { Margin = new Thickness(4, 0, 0, 4) };
+            DockPanel.SetDock(shut, Dock.Right);
+            head.Children.Add(shut);
+            head.Children.Add(title);
+            head.Children.Add(status);
+            DockPanel.SetDock(head, Dock.Top);
+            var body = new DockPanel();
+            body.Children.Add(head);
+            view.Visibility = Visibility.Visible;
+            body.Children.Add(view);
+            var frame = new Border
+            {
+                Child = body,
+                CornerRadius = new CornerRadius(8),
+                BorderThickness = new Thickness(1),
+                BorderBrush = Brush("BorderBrushSoft"),
+                Background = new SolidColorBrush(Color.FromRgb(0x10, 0x18, 0x27)),
+                Padding = new Thickness(8, 6, 8, 8),
+                Margin = new Thickness(0, 0, 0, 6),
+            };
+            var tile = new ShellTile { Name = name, View = view, Frame = frame, Status = status };
+            view.FocusRequested += () => FocusShell(view);
+            _shells.Add(tile);
+            _shells.Sort((left, right) => ShellOrder(left.Name).CompareTo(ShellOrder(right.Name)));
+            LayoutShells();
+        }
+
+        /// <summary>名前（T1・T2…）の番号（並べる順）。</summary>
+        private static int ShellOrder(string name)
+        {
+            int number;
+            return name != null && name.Length > 1 && int.TryParse(name.Substring(1), out number) ? number : int.MaxValue;
+        }
+
+        /// <summary>共通ターミナルを外す（閉じたとき。片付けは呼ぶ側）。</summary>
+        public void RemoveShell(TerminalView view)
+        {
+            var tile = _shells.FirstOrDefault(each => ReferenceEquals(each.View, view));
+            if (tile == null) return;
+            _shells.Remove(tile);
+            var body = tile.Frame.Child as DockPanel;
+            if (body != null) body.Children.Remove(view);
+            LayoutShells();
+        }
+
+        /// <summary>共通ターミナルの見出しの一言（1行ずつ置いている残り・Claude が置いたこと）。</summary>
+        public void SetShellStatus(TerminalView view, string text)
+        {
+            var tile = _shells.FirstOrDefault(each => ReferenceEquals(each.View, view));
+            if (tile != null) tile.Status.Text = text ?? string.Empty;
+        }
+
+        /// <summary>共通ターミナルにキーボードを渡す（いったん見えない欄を経る。会話の端末と同じ）。</summary>
+        public void FocusShell(TerminalView view)
+        {
+            if (view == null || !_shells.Any(each => ReferenceEquals(each.View, view))) return;
+            Keyboard.Focus(_shellSink);
+            Dispatcher.BeginInvoke(new Action(delegate
+            {
+                if (_shells.Any(each => ReferenceEquals(each.View, view))) view.FocusTerminal();
+            }), DispatcherPriority.Background);
+        }
+
+        /// <summary>タイルを並べ直す（同じ高さで上から。1つなら全部）。無ければ列ごと畳む。</summary>
+        private void LayoutShells()
+        {
+            _shellPanel.Children.Clear();
+            _shellPanel.RowDefinitions.Clear();
+            for (var i = 0; i < _shells.Count; i++)
+            {
+                _shellPanel.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+                SetRow(_shells[i].Frame, i);
+                _shellPanel.Children.Add(_shells[i].Frame);
+            }
+            ApplyShellColumn();
+        }
+
+        private void ApplyShellColumn()
+        {
+            var shown = _shells.Count > 0;
+            _shellPanel.Visibility = shown ? Visibility.Visible : Visibility.Collapsed;
+            _shellSplitter.Visibility = shown ? Visibility.Visible : Visibility.Collapsed;
+            _shellSplitterColumn.Width = new GridLength(shown ? 4 : 0);
+            _shellColumn.Width = new GridLength(shown ? _shellWidth : 0);
+            _shellColumn.MinWidth = shown ? 200 : 0;
         }
 
         private void CreateNow()

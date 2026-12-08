@@ -570,6 +570,7 @@ namespace Tsuzuri
             StopAi();
             // 最後の画面なら、セッションの切り替えの会話（アプリの本体の受け持ち）も終わらせる。この画面だけを閉じるなら、そのまま続く（2026-12-08。前はほかの画面で続きから開き直していた）
             if (OpenWindows.Count <= 1 && _appAi != null) _appAi.Stop();
+            if (OpenWindows.Count <= 1) CloseSessionShells();   // セッションの切り替えのウィンドウの共通ターミナルも（MainWindow.SessionShells.cs）
             DeleteWordPressSession();   // 読み込んだ WordPress の記事の一時ファイルは、閉じたら消す（SPEC 20章）
         }
 

@@ -146,6 +146,7 @@ namespace Tsuzuri.Views
                     Foreground = DarkUi.Res("TextPrimary"),
                     FontSize = 13.5,
                     Padding = new Thickness(24, 16, 24, 24),
+                    VerticalContentAlignment = VerticalAlignment.Top,   // 入力欄の見た目（DarkUi）は真ん中に寄せるので、短い本文が下にずれていた（2026-12-08 の利用者の指摘）
                     VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
                 });
                 _body.Content = root;

@@ -427,6 +427,7 @@ namespace Tsuzuri.Views
                 Foreground = DarkUi.Res("TextMuted"),
                 Padding = new Thickness(16, 4, 16, 8),
                 Height = 220,
+                VerticalContentAlignment = VerticalAlignment.Top,   // 短い引用が真ん中に寄らないように（入力欄の見た目は真ん中に寄せる）
                 Visibility = Visibility.Collapsed,
             };
             var firstLine = (quote.Heading ?? string.Empty).Split('\n')[0];

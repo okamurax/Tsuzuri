@@ -74,32 +74,6 @@ namespace Tsuzuri
                 else EditorStatus(message);
             }
 
-            /// <summary>
-            /// 共通ターミナルを持つエディタの画面（共通ターミナルは、まだエディタの画面ごと。組み替えの 2 でセッションの切り替えのカードにする）。
-            /// エディタの画面の会話ならその画面。アプリの本体の会話なら、その会話に利用者が最後に話しかけたときに前に出ていたエディタの画面（AiTab.ShellWindow。
-            /// 今の状態の段と、そのあとの -Type などの届く先をそろえる。2026-12-08 のレビュー）。その画面を閉じていれば・会話が分からなければ、前に出ているエディタの画面。無ければ null。画面のスレッドで呼ぶ。
-            /// </summary>
-            internal MainWindow ShellWindow(AiTab tab)
-            {
-                if (Editor != null) return Editor;
-                var kept = tab != null ? tab.ShellWindow : null;
-                return kept != null && OpenWindows.Contains(kept) ? kept : MainWindow.Editor();
-            }
-
-            /// <summary>裏のスレッドから、会話（番号。分からなければ null）の共通ターミナルを持つエディタの画面を選ぶ（会話と画面の一覧は画面のスレッドで見る）。選べなければ null。</summary>
-            private MainWindow ShellWindowFromWorker(string tabId)
-            {
-                if (Editor != null) return Editor;   // エディタの画面の会話は、いつもその画面（画面のスレッドを待たない）
-                try
-                {
-                    return AppDispatcher.Invoke(new Func<MainWindow>(() => ShellWindow(FindTab(tabId, null))), TimeSpan.FromSeconds(5)) as MainWindow;
-                }
-                catch (Exception)
-                {
-                    return null;
-                }
-            }
-
             /// <summary>今の状態・図の描き直しで見る、開いているページ（エディタの画面ならその画面の、アプリの本体なら全部の画面の）。</summary>
             private List<MarkdownView> Views()
             {
@@ -389,25 +363,9 @@ namespace Tsuzuri
             internal string PreparePrompt(string tabId, string session, string prompt = null)
             {
                 // 共通ターミナルの画面を先に読む（2026-11-08）。読むのはページの中の式で、画面のスレッドが空いていないと返らないので、ここで待つ。
-                // アプリの本体の会話は、話しかけたときに前に出ていたエディタの画面の共通ターミナルを、その会話に覚えて使う（今の状態の段と、そのあとの -Type などの届く先をそろえる）
-                MainWindow shell = Editor;
-                if (Editor == null)
-                {
-                    try
-                    {
-                        shell = AppDispatcher.Invoke(new Func<MainWindow>(() =>
-                        {
-                            var asked = FindTab(tabId, session);
-                            if (asked != null) asked.ShellWindow = MainWindow.Editor();
-                            return ShellWindow(asked);
-                        }), TimeSpan.FromSeconds(5)) as MainWindow;
-                    }
-                    catch (Exception)
-                    {
-                        shell = null;
-                    }
-                }
-                if (shell != null) shell._aiShellScreen = shell.ReadAiShellScreen(AiShellTailLines, 2000);
+                // エディタの画面の会話はその AI の欄の下のもの、セッションの切り替えの会話はそのウィンドウの右に並ぶもの全部（2026-12-08。組み替えの 2）
+                if (Editor != null) Editor.CaptureAiShellScreen();
+                else CaptureSessionShellScreens();
 
                 // 未保存の編集があれば、保存してから渡す（2026-10-25。話しかけたら保存してよいと決めた）。
                 // 外で書き換わっていて上書きするか尋ねている間はフックが待つ。止まったままにはしないよう、
@@ -472,15 +430,28 @@ namespace Tsuzuri
                                                      || request.StartsWith("shell-open\t", StringComparison.Ordinal) || request.StartsWith("shell-type\t", StringComparison.Ordinal)))
                         {
                             // 共通ターミナル（2026-11-08。terminal.ps1）。全部を書き出す・文字を置く・出す（2026-11-21）。
-                            // 終わりに会話の番号が付いていれば（2026-12-08）、その会話の共通ターミナル（アプリの本体の会話は、話しかけたときに前に出ていた画面のもの）へ
+                            // 頼みの形（2026-12-08）: shell-open→会話の番号→名前→new、shell-dump→会話の番号→名前、shell-type→Base64→会話の番号→名前→enter（後ろは無くてもよい）。
+                            // エディタの画面の会話はその AI の欄の下の1つ（名前は見ない）、セッションの切り替えの会話はそのウィンドウの右に並ぶもの（名前で選ぶ。MainWindow.SessionShells.cs）
                             var fields = request.Split('\t');
                             var kind = fields[0];
-                            var tabId = kind == "shell-type" ? (fields.Length > 2 ? fields[2] : null) : (fields.Length > 1 ? fields[1] : null);
+                            var typed = kind == "shell-type";
+                            Func<int, string> field = index => fields.Length > index ? fields[index] : string.Empty;
+                            string text = null;
+                            if (typed)
+                            {
+                                try
+                                {
+                                    text = Encoding.UTF8.GetString(Convert.FromBase64String(field(1)));
+                                }
+                                catch (FormatException)
+                                {
+                                }
+                            }
                             string answer;
-                            var shell = ShellWindowFromWorker(tabId);   // 共通ターミナルは、まだエディタの画面ごと（組み替えの 2 で、セッションの切り替えのカードにする）
+                            var shell = Editor;
                             if (shell == null)
                             {
-                                answer = "error\t共通ターミナルを出すエディタの画面が無い。";
+                                answer = ServeSessionShell(kind, field(typed ? 3 : 2), text, kind == "shell-open" && field(3) == "new", typed && field(4) == "enter");
                             }
                             else if (kind == "shell-open")
                             {
@@ -492,19 +463,10 @@ namespace Tsuzuri
                             }
                             else
                             {
-                                string text = null;
-                                try
-                                {
-                                    text = Encoding.UTF8.GetString(Convert.FromBase64String(fields.Length > 1 ? fields[1] : string.Empty));
-                                }
-                                catch (FormatException)
-                                {
-                                }
-
                                 var screen = shell.ReadAiShellScreen(1, 2000);
                                 answer = text == null
                                     ? "error\t置く文字を読めなかった。"
-                                    : AppDispatcher.Invoke(new Func<string>(() => shell.TypeIntoAiShell(text, screen != null && screen.Bracketed)));
+                                    : AppDispatcher.Invoke(new Func<string>(() => shell.TypeIntoAiShell(text, screen != null && screen.Bracketed, field(4) == "enter")));
                             }
 
                             var writer = new StreamWriter(server, new UTF8Encoding(false), 256, true);

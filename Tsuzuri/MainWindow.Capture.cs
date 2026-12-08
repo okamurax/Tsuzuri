@@ -148,8 +148,7 @@ namespace Tsuzuri
                     item.IsChecked = current != null && current.Id == window.Id;
                     item.Click += delegate
                     {
-                        _settings.CaptureWindow = chosen;
-                        _settings.Save();
+                        _settings.CaptureWindow = chosen;   // app.json には覚えない（起動し直すと空）
                         ShowCaptureTarget();
                         RefreshSessionBar();   // セッションの切り替えの段にも出す
                         if (sendAfter) SendCapture(tab, status, focus);
@@ -193,11 +192,17 @@ namespace Tsuzuri
                     if (ok && shot != null && ReferenceEquals(_settings.CaptureWindow, target) && (shot.Id != target.Id || shot.Title != target.Title))
                     {
                         _settings.CaptureWindow = shot;
-                        _settings.Save();
                     }
                     SetCaptureBusy(false, null);
                     if (!ok)
                     {
+                        // 撮る画面を閉じていた（Mac の受け口の「見つからない」）: 選びを空に戻す（2026-12-08。利用者の希望: 閉じた画面が欄に残らないように）
+                        if (problem != null && problem.Contains("画面が見つからない") && ReferenceEquals(_settings.CaptureWindow, target))
+                        {
+                            _settings.CaptureWindow = null;
+                            foreach (var window in OpenWindows) window.ShowCaptureTarget();
+                            RefreshSessionBar();
+                        }
                         status(problem);
                         return;
                     }

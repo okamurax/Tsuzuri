@@ -165,6 +165,9 @@
     <Compile Include="MainWindow.Sessions.cs">
       <DependentUpon>MainWindow.xaml</DependentUpon>
     </Compile>
+    <Compile Include="MainWindow.SessionShells.cs">
+      <DependentUpon>MainWindow.xaml</DependentUpon>
+    </Compile>
     <Compile Include="MainWindow.SessionBar.cs">
       <DependentUpon>MainWindow.xaml</DependentUpon>
     </Compile>
@@ -235,6 +238,7 @@
   <ItemGroup>
     <Compile Include="AppCore.cs" />
     <Compile Include="AppSettings.cs" />
+    <Compile Include="SharedTerminal.cs" />
     <Compile Include="WordPress\HtmlToMarkdown.cs" />
     <Compile Include="WordPress\CrayonCodeRenderer.cs" />
     <Compile Include="WordPress\WordPressHtml.cs" />

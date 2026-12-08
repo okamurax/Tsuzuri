@@ -42,6 +42,10 @@ namespace Tsuzuri
         [DataMember(Name = "aiShellSplit", EmitDefaultValue = false)]
         public double AiShellSplit { get; set; }
 
+        /// <summary>セッションの切り替えのウィンドウの右の、共通ターミナルの列の幅（2026-12-08）。</summary>
+        [DataMember(Name = "sessionShellWidth")]
+        public double SessionShellWidth { get; set; }
+
         /// <summary>自前のメーラーのフォルダの列の幅（2026-11-29。SPEC 23章）。0 なら未保存で標準（230）。</summary>
         [DataMember(Name = "mailFolderWidth", EmitDefaultValue = false)]
         public double MailFolderWidth { get; set; }
@@ -71,8 +75,11 @@ namespace Tsuzuri
             return state;
         }
 
-        /// <summary>「画面を渡す」で撮る画面（2026-12-03。SPEC 19章）。選んでいなければ null。全部の画面・会話で共有。</summary>
-        [DataMember(Name = "captureWindow", EmitDefaultValue = false)]
+        /// <summary>
+        /// 「画面を渡す」で撮る画面（2026-12-03。SPEC 19章）。選んでいなければ null。全部の画面・会話で共有。
+        /// app.json には覚えない（2026-12-08。利用者の希望: 欄にいつまでも残らないように。起動し直すと空。撮る画面を閉じていたら空に戻す）。
+        /// </summary>
+        [IgnoreDataMember]
         public Tsuzuri.Capture.CaptureWindow CaptureWindow { get; set; }
 
         /// <summary>「画面を渡す」の Mac の受け口のフォルダ（Windows から見た場所）。空なら \\Mac\Home\Library\Application Support\TsuzuriCapture。</summary>
@@ -212,6 +219,7 @@ namespace Tsuzuri
             if (!(MailListWidth >= 240 && MailListWidth <= 4000)) MailListWidth = 0;
             if (!(MailPinnedHeight >= 90 && MailPinnedHeight <= 4000)) MailPinnedHeight = 0;
             if (!(AiShellSplit >= 0.15 && AiShellSplit <= 0.85)) AiShellSplit = 0.6;   // NaN もここで直す
+            if (!(SessionShellWidth >= 200 && SessionShellWidth <= 4000)) SessionShellWidth = 560;
 
             // 壊れた値や小さすぎる大きさは「未保存」に戻す。最小サイズ（640×400）を下回るものは使わない。
             var sane = WindowWidth >= 640 && WindowHeight >= 400 && WindowWidth <= 20000 && WindowHeight <= 20000

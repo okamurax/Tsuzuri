@@ -30,6 +30,46 @@ namespace Tsuzuri
         // リンクのクリック（SPEC 5章）
         // ---------------------------------------------------------------
 
+        /// <summary>
+        /// メールを書く画面の本文のリンクを押した（2026-11-29）。エディタの画面に頼らない（2026-12-08 のレビュー。前はエディタの画面に頼んでいて、
+        /// URL を開くだけでも、しまったエディタが出てきた。知らせもエディタの下の段に出て、メーラーには出なかった）。
+        /// 引用には相手が書いたリンクが入るので、文書より絞る（2026-11-29 のレビュー）:
+        /// ・ページ・見出し・文書へは移らない
+        /// ・http(s)・mailto は、行き先を見せて確かめてから開く（読む欄の HTML と同じ）
+        /// ・手元のファイルは、作業用の添付フォルダの中の画像・図だけ（図は図エディタで描き直す）。外（UNC の //相手のサーバー/… を含む）は、場所を確かめにも行かない
+        /// </summary>
+        private static void OnComposeLinkActivated(LinkActivatedEventArgs e)
+        {
+            var target = e.Target;
+            if (_compose != null && _compose.View.IsBusy)
+            {
+                MailStatus("送っている途中です。終わるまで待ってください");
+                return;
+            }
+            var bare = target.Split('#')[0];
+            if (target.StartsWith("#", StringComparison.Ordinal) || IsMarkdown(bare))
+            {
+                MailStatus("メールの本文からは、ページや文書へは移れません");
+                return;
+            }
+            if (target.StartsWith("http://", StringComparison.OrdinalIgnoreCase) || target.StartsWith("https://", StringComparison.OrdinalIgnoreCase)
+                || target.StartsWith("mailto:", StringComparison.OrdinalIgnoreCase))
+            {
+                var answer = Tsuzuri.Views.Dialog.Show(DialogOwnerFor(_mailWindow), "このリンクを開きますか？\n\n" + target, "メール", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No);
+                if (answer == MessageBoxResult.Yes) Launch(target, MailStatus);
+                return;
+            }
+            var inside = _compose != null ? Tsuzuri.Mail.MailMarkdown.Inside(_compose.View.BodyFolder, bare) : null;
+            if (inside == null || !e.IsImage)
+            {
+                MailStatus("メールの本文からは、添付フォルダの中の画像・図のほかは開きません: " + target);
+                return;
+            }
+            var local = Path.Combine(_compose.View.BodyFolder, inside.Replace('/', Path.DirectorySeparatorChar));
+            if (TryEditDrawing(local)) return;
+            Launch(local, MailStatus);
+        }
+
         private void OnLinkActivated(object sender, LinkActivatedEventArgs e)
         {
             var view = sender as MarkdownView;
@@ -37,39 +77,10 @@ namespace Tsuzuri
 
             var target = e.Target;
 
-            // メールを書く画面の本文（2026-11-29）。引用には相手が書いたリンクが入るので、文書より絞る（2026-11-29 のレビュー）:
-            // ・ページ・見出し・文書へは移らない（作業用の文書が、下の画面の並びに入るため）
-            // ・http(s)・mailto は、行き先を見せて確かめてから開く（読む欄の HTML と同じ）
-            // ・手元のファイルは、作業用の添付フォルダの中の画像・図だけ（図は図エディタで描き直す）。外（UNC の //相手のサーバー/… を含む）は、場所を確かめにも行かない
+            // メールを書く画面の本文は、エディタの画面に頼らない受け手（OnComposeLinkActivated）が受ける
             if (view == ComposeEditor)
             {
-                if (_compose != null && _compose.View.IsBusy)
-                {
-                    Status("送っている途中です。終わるまで待ってください");
-                    return;
-                }
-                var bare = target.Split('#')[0];
-                if (target.StartsWith("#", StringComparison.Ordinal) || IsMarkdown(bare))
-                {
-                    Status("メールの本文からは、ページや文書へは移れません");
-                    return;
-                }
-                if (target.StartsWith("http://", StringComparison.OrdinalIgnoreCase) || target.StartsWith("https://", StringComparison.OrdinalIgnoreCase)
-                    || target.StartsWith("mailto:", StringComparison.OrdinalIgnoreCase))
-                {
-                    var answer = Tsuzuri.Views.Dialog.Show(this, "このリンクを開きますか？\n\n" + target, "メール", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No);
-                    if (answer == MessageBoxResult.Yes) Launch(target);
-                    return;
-                }
-                var inside = _compose != null ? Tsuzuri.Mail.MailMarkdown.Inside(_compose.View.BodyFolder, bare) : null;
-                if (inside == null || !e.IsImage)
-                {
-                    Status("メールの本文からは、添付フォルダの中の画像・図のほかは開きません: " + target);
-                    return;
-                }
-                var local = Path.Combine(_compose.View.BodyFolder, inside.Replace('/', Path.DirectorySeparatorChar));
-                if (TryEditDrawing(local)) return;
-                Launch(local);
+                OnComposeLinkActivated(e);
                 return;
             }
 
@@ -349,12 +360,13 @@ namespace Tsuzuri
         /// .bat・.cmd はダブルクリックと同じ（コマンドプロンプトの窓）。.ps1 は Windows に任せるとメモ帳が開くので、PowerShell の窓で動かす。
         /// 実行ポリシーで断られないよう、その実行だけ Bypass にする（利用者が自分で登録して押したものなので）。
         /// 本文のリンクからは使わない（リンクの .ps1 を押しただけで動かさない。リンクは Launch）。
+        /// エディタの画面に頼らない（2026-12-08。エディタをしまっていても、ランチャーから動かすのにエディタを出さない）。status は知らせる先。
         /// </summary>
-        private void RunScript(string script)
+        private static void RunScript(string script, Action<string> status)
         {
             if (!string.Equals(Path.GetExtension(script), ".ps1", StringComparison.OrdinalIgnoreCase))
             {
-                Launch(script);
+                Launch(script, status);
                 return;
             }
 
@@ -371,7 +383,7 @@ namespace Tsuzuri
             }
             catch (Exception ex)
             {
-                Status("動かせませんでした: " + ex.Message);
+                status("動かせませんでした: " + ex.Message);
             }
         }
 
@@ -462,6 +474,12 @@ namespace Tsuzuri
 
         private void Launch(string target)
         {
+            Launch(target, Status);
+        }
+
+        /// <summary>Windows に任せて開く・起動する（エディタの画面に頼らない。status は知らせる先）。</summary>
+        private static void Launch(string target, Action<string> status)
+        {
             try
             {
                 // 作業フォルダはそのファイルの場所にする。バッチが自分の隣のファイルを相対パスで探せるように。
@@ -475,7 +493,7 @@ namespace Tsuzuri
             }
             catch (Exception ex)
             {
-                Status("開けませんでした: " + ex.Message);
+                status("開けませんでした: " + ex.Message);
             }
         }
 
@@ -515,6 +533,88 @@ namespace Tsuzuri
 
             area.AddHandler(DragDrop.PreviewDropEvent, drop, true);
             area.AddHandler(DragDrop.DropEvent, drop, true);
+        }
+
+        /// <summary>
+        /// メールを書く画面の本文に、落とす・貼るの受け手を付ける（2026-12-08 のレビュー）。書く画面はメーラーのウィンドウにあって、どのエディタの画面のものでもないので、
+        /// エディタの画面に頼らない（前はそのときのエディタの画面に頼んでいて、エディタの画面が無いと黙って効かず、知らせもエディタの下の段に出ていた）。
+        /// </summary>
+        private static void AddComposeHandlers(TextArea area)
+        {
+            var over = new DragEventHandler(Compose_DragOver);
+            var drop = new DragEventHandler(Compose_Drop);
+            area.AddHandler(DragDrop.PreviewDragEnterEvent, over, true);
+            area.AddHandler(DragDrop.PreviewDragOverEvent, over, true);
+            area.AddHandler(DragDrop.DragEnterEvent, over, true);
+            area.AddHandler(DragDrop.DragOverEvent, over, true);
+            area.AddHandler(DragDrop.PreviewDropEvent, drop, true);
+            area.AddHandler(DragDrop.DropEvent, drop, true);
+            CommandManager.AddPreviewCanExecuteHandler(area, Compose_CanPaste);
+            CommandManager.AddPreviewExecutedHandler(area, Compose_Paste);
+        }
+
+        private static object _composeHandledDrop;
+
+        private static void Compose_DragOver(object sender, DragEventArgs e)
+        {
+            if (!e.Data.GetDataPresent(DataFormats.FileDrop)) return;   // 文字のドラッグは AvalonEdit に任せる
+            e.Handled = true;
+            try
+            {
+                e.Effects = ComposeEditor != null && GetDroppedFiles(e).Length > 0 ? DragDropEffects.Copy : DragDropEffects.None;
+            }
+            catch (Exception)
+            {
+                e.Effects = DragDropEffects.None;
+            }
+        }
+
+        private static void Compose_Drop(object sender, DragEventArgs e)
+        {
+            if (!e.Data.GetDataPresent(DataFormats.FileDrop)) return;
+            e.Handled = true;
+            if (ReferenceEquals(_composeHandledDrop, e.Data)) return;   // 素の経路と処理済みの経路の両方で呼ばれるので、二重に入れない
+            _composeHandledDrop = e.Data;
+            try
+            {
+                InsertFiles(GetDroppedFiles(e), ComposeEditor, MailStatus);
+            }
+            catch (Exception ex)
+            {
+                MailStatus("ドロップで例外: " + ex.GetType().Name + " — " + ex.Message);
+            }
+        }
+
+        private static void Compose_CanPaste(object sender, CanExecuteRoutedEventArgs e)
+        {
+            if (e.Command != ApplicationCommands.Paste) return;
+            if (!HasAttachmentOnClipboard()) return;
+            e.CanExecute = true;
+            e.Handled = true;
+        }
+
+        private static void Compose_Paste(object sender, ExecutedRoutedEventArgs e)
+        {
+            if (e.Command != ApplicationCommands.Paste) return;
+            try
+            {
+                if (Clipboard.ContainsFileDropList())
+                {
+                    e.Handled = true;
+                    InsertFiles(Clipboard.GetFileDropList().Cast<string>().Where(File.Exists).ToArray(), ComposeEditor, MailStatus);
+                    return;
+                }
+                if (Clipboard.ContainsText()) return;   // 文字もあるなら文字を優先する（文書と同じ）
+                var png = ReadClipboardPng();
+                if (png == null) return;
+                e.Handled = true;
+                InsertPastedImage(png, ComposeEditor, MailStatus);
+            }
+            catch (Exception ex)
+            {
+                e.Handled = true;
+                MailStatus("貼り付けで例外: " + ex.GetType().Name + " — " + ex.Message);
+            }
         }
 
         private MarkdownView OwnerOf(object sender)
@@ -579,32 +679,43 @@ namespace Tsuzuri
         /// <summary>
         /// 添付フォルダのある文書か（2026-11-08）。Claude が読むファイルのボタンから添付フォルダ無しで開いた文書なら、what（「画像を貼れません」など）を知らせて false。
         /// </summary>
-        private bool HasAttachmentFolder(MarkdownView view, string what)
+        private static bool HasAttachmentFolder(MarkdownView view, string what, Action<string> status)
         {
             if (view == null || !Attachments.IsBare(view.FilePath)) return true;
 
-            Status((Attachments.IsPlainText(view.FilePath) ? "テキストファイル（.txt）" : "添付フォルダを作らずに開いた文書") + "には添付フォルダが無いので、" + what + "。");
+            status((Attachments.IsPlainText(view.FilePath) ? "テキストファイル（.txt）" : "添付フォルダを作らずに開いた文書") + "には添付フォルダが無いので、" + what + "。");
             return false;
         }
 
         private bool CanInsertInto(MarkdownView view)
         {
+            return CanInsertInto(view, Status);
+        }
+
+        private static bool CanInsertInto(MarkdownView view, Action<string> status)
+        {
             if (view != null && view.IsReadOnly)
             {
-                Status("このページはファイルから消えているため、入れられません。");
+                status("このページはファイルから消えているため、入れられません。");
                 return false;
             }
 
             if (view != null && !string.IsNullOrEmpty(view.FilePath)) return true;
 
-            Status("リンクを入れる本文がありません。先にファイルを開いてください。");
+            status("リンクを入れる本文がありません。先にファイルを開いてください。");
             return false;
         }
 
         private void InsertFiles(string[] paths, MarkdownView view)
         {
+            InsertFiles(paths, view, Status);
+        }
+
+        /// <summary>ファイルを取り込んでリンクを入れる（status は知らせる先。メールを書く画面の本文ならメーラーの下の段）。</summary>
+        private static void InsertFiles(string[] paths, MarkdownView view, Action<string> status)
+        {
             if (paths.Length == 0) return;
-            if (!CanInsertInto(view)) return;
+            if (!CanInsertInto(view, status)) return;
 
             var newLine = view.NewLine;
             var text = new StringBuilder();
@@ -613,7 +724,7 @@ namespace Tsuzuri
             if (view.IsPlain)
             {
                 view.InsertAtCaret(string.Join(newLine, paths));
-                Status(paths.Length == 1 ? "ファイルの場所を入れました。" : paths.Length + " 個のファイルの場所を入れました。");
+                status(paths.Length == 1 ? "ファイルの場所を入れました。" : paths.Length + " 個のファイルの場所を入れました。");
                 return;
             }
 
@@ -628,13 +739,13 @@ namespace Tsuzuri
             }
             catch (Exception ex)
             {
-                Status("取り込めなかったため、リンクを入れませんでした: " + ex.Message);
+                status("取り込めなかったため、リンクを入れませんでした: " + ex.Message);
                 return;
             }
 
             view.InsertAtCaret(text.ToString());
 
-            Status(paths.Length == 1
+            status(paths.Length == 1
                 ? "リンクを挿入しました: " + paths[0]
                 : paths.Length + " 件のリンクを挿入しました。");
         }
@@ -768,7 +879,12 @@ namespace Tsuzuri
         /// <summary>貼り付けた画像を添付フォルダに保存し、カーソル位置にリンクを入れる。</summary>
         private void InsertPastedImage(byte[] png, MarkdownView view)
         {
-            if (!CanInsertInto(view) || !HasAttachmentFolder(view, "画像を貼れません")) return;
+            InsertPastedImage(png, view, Status);
+        }
+
+        private static void InsertPastedImage(byte[] png, MarkdownView view, Action<string> status)
+        {
+            if (!CanInsertInto(view, status) || !HasAttachmentFolder(view, "画像を貼れません", status)) return;
 
             string folder, name;
 
@@ -788,17 +904,17 @@ namespace Tsuzuri
             }
             catch (Exception ex)
             {
-                Status("画像を保存できませんでした: " + ex.Message);
+                status("画像を保存できませんでした: " + ex.Message);
                 return;
             }
 
             var label = Path.GetFileNameWithoutExtension(name);
             view.InsertAtCaret("![" + EscapeLabel(label) + "](" + ToLinkTarget(name) + ")");
 
-            Status("画像を取り込みました: " + Path.GetFileName(folder) + "/" + name);
+            status("画像を取り込みました: " + Path.GetFileName(folder) + "/" + name);
         }
 
-        private string BuildFileLink(string documentPath, string source)
+        private static string BuildFileLink(string documentPath, string source)
         {
             var label = Path.GetFileNameWithoutExtension(source);
             var target = Localize(documentPath, source);
@@ -815,7 +931,7 @@ namespace Tsuzuri
         /// 実行ファイルの隣に集めると、文書が外にあるときに長い相対パスになり、
         /// 文書か実行ファイルのどちらかを動かした時点で切れてしまう。
         /// </summary>
-        private string Localize(string documentPath, string source)
+        private static string Localize(string documentPath, string source)
         {
             var baseDirectory = Path.GetDirectoryName(documentPath);
 

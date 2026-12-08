@@ -343,7 +343,7 @@ namespace Tsuzuri
                 return;
             }
 
-            if (!HasAttachmentFolder(view, "未参照の添付はありません")) return;
+            if (!HasAttachmentFolder(view, "未参照の添付はありません", Status)) return;
 
             var document = view.Owner;
             var folder = Attachments.FolderOf(document.FilePath);
@@ -739,6 +739,15 @@ namespace Tsuzuri
             }
             catch (ExternalChangeException)
             {
+                // AI に話しかけたときの保存なら尋ねない（2026-12-08 のレビュー。会話は別のウィンドウなので、エディタをしまっている・後ろにあると、
+                // 尋ねる画面に気づけないまま全部のウィンドウが止まり、Claude も答えを待ち続けた）。知らせるだけにして未保存のまま渡す（Claude には AppendUnsaved が伝える）。
+                // 上書きするかは、利用者が自分で保存（Ctrl+S）したときに尋ねる
+                if (_savingForAi)
+                {
+                    Status("AI に渡す前に保存しませんでした: 「" + Path.GetFileName(document.FilePath) + "」は開いたあとに外部で変更されています（Ctrl+S で保存すると、上書きするか尋ねます）");
+                    return false;
+                }
+
                 // どれだけのものを上書きするのか分かるよう、ディスクと画面の文字数を出す（2026-10-27）。
                 // 中身を空にしてから書き直すアプリの途中を読んだとき等、ディスクが極端に小さいことがある。
                 var disk = document.DiskTextLength();
@@ -772,6 +781,12 @@ namespace Tsuzuri
             }
             catch (Exception ex)
             {
+                if (_savingForAi)
+                {
+                    // AI に話しかけたときの保存では尋ねない（上と同じ）
+                    Status("AI に渡す前に保存できませんでした: 「" + Path.GetFileName(document.FilePath) + "」 " + ex.Message);
+                    return false;
+                }
                 Status("保存できませんでした: " + ex.Message);
                 OfferRecoveryCopy(document, "「" + Path.GetFileName(document.FilePath) + "」を保存できませんでした。" + Environment.NewLine + ex.Message);
                 return false;

@@ -204,7 +204,8 @@ namespace Tsuzuri
             }
 
             // 中身を戻すのに見えないまま出してから（Loaded）、最初の画面を前に出す。
-            Dispatcher.BeginInvoke(new Action(delegate { BringForward(null); }), System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+            // エディタをしまったまま裏で作ったとき（PrewarmApps。2026-12-08）は出さない（つまみで出すまで見えないまま）
+            Dispatcher.BeginInvoke(new Action(delegate { if (!_editorStowed) BringForward(null); }), System.Windows.Threading.DispatcherPriority.ApplicationIdle);
         }
 
         /// <summary>増やした画面を、元の画面と同じ位置・大きさで出す（前回の位置は使わない）。</summary>
@@ -427,6 +428,10 @@ namespace Tsuzuri
                 ++_switchToken;   // 待っている切り替えはやめる
                 SetCloaked(false);
                 _frontWindow = this;
+                // エディタをしまっていたなら、出したことにする（2026-12-08 のレビュー。印が立ったままだと、この画面を閉じたときに隣の画面を出さず、見えるウィンドウが無くなりうる）
+                _editorStowed = false;
+                RememberEditorShown(true);
+                AppCore.PaintTabs();
                 foreach (var other in OpenWindows.Where(each => !ReferenceEquals(each, this) && each.IsVisible && !each.IsShowingDialog()).ToList())
                     other.SetCloaked(true);
             };

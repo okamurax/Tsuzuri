@@ -89,16 +89,28 @@ namespace Tsuzuri
             Action<string> status = message => { if (_launcherWindow != null) _launcherWindow.Status(message); };
 
             _filer = new FilerView(status,
-                path => WithEditor(front => front.OpenInApp(path)),
                 path =>
                 {
-                    var front = Editor();
+                    // スクリプトはエディタを出さずに動かす（2026-12-08。エディタをしまっていても出てこないように）
+                    if (FilerView.IsScript(path)) RunScript(path, status);
+                    else WithEditor(front => front.OpenInApp(path));
+                },
+                path =>
+                {
+                    // エディタを出していれば、その画面で作って開く。しまっている・無いときは、出して（作って）から作り、開いた文書を見せる
+                    // （2026-12-08 のレビュー。前は、しまったエディタの中で見えないまま開き、未保存の文書を尋ねる画面も見えない窓から出た）
+                    var front = FrontWindow();
                     if (front != null) return front.CreateFromFiler(path);
-                    WithEditor(made => made.CreateFromFiler(path));   // エディタの画面が無ければ作ってから（2026-12-08）
+                    WithEditor(made =>
+                    {
+                        if (made.CreateFromFiler(path)) made.BringEditorForward();
+                        else status("作れませんでした（エディタの下の段の知らせを見てください）: " + Path.GetFileName(path));
+                        if (_filer != null) _filer.ReloadIfChanged();
+                    });
                     return true;
                 },
-                path => { var front = Editor(); return front != null && front.IsInUse(path); },
-                (from, to, isFolder) => { var front = Editor(); return front != null ? front.OnFilerRenamed(from, to, isFolder) : null; });
+                IsInUse,
+                OnFilerRenamed);
             // 前回最後に見ていたフォルダから。無ければ見ているページのフォルダ、それも無ければドキュメント。
             var folder = settings.FilerFolder;
             if (string.IsNullOrEmpty(folder) || !Directory.Exists(folder)) folder = Editor() != null ? Editor().CurrentFolder() : null;
@@ -113,7 +125,19 @@ namespace Tsuzuri
             };
 
             _launcherKept = new LauncherView(settings,
-                path => WithEditor(front => front.OpenFromLauncher(path)),
+                path =>
+                {
+                    // 文書（.md・.txt）だけエディタで開く。フォルダ・スクリプト・exe などはエディタを出さずに扱う
+                    // （2026-12-08。利用者の指摘: エディタをしまっていると、フォルダを押しただけでエディタが別のウィンドウに出てきた）
+                    if (Directory.Exists(path))
+                    {
+                        _filer.Navigate(path);
+                        status("ファイラーで開きました: " + path);
+                    }
+                    else if (IsEditorFile(path)) WithEditor(front => front.OpenFromLauncher(path));
+                    else if (FilerView.IsScript(path)) RunScript(path, status);
+                    else Launch(path, status);
+                },
                 status,
                 moved =>
                 {
@@ -214,46 +238,31 @@ namespace Tsuzuri
                   + "のプロジェクトフォルダにする。話しかけるたびに Claude に伝える";
         }
 
-        /// <summary>
-        /// ランチャーのマスを押した。.md はこのエディタで開き、フォルダは隣のファイラーで開く。
-        /// スクリプトは別の窓で動かす（RunScript）。それ以外（.exe・.lnk など）は Windows に任せて起動する。
-        /// </summary>
-        private void OpenFromLauncher(string path)
+        /// <summary>エディタで開くファイルか（.md と、.txt。2026-11-21）。</summary>
+        private static bool IsEditorFile(string path)
         {
-            if (Directory.Exists(path))
-            {
-                _filer.Navigate(path);
-                if (_launcherWindow != null) _launcherWindow.Status("ファイラーで開きました: " + path);
-                return;
-            }
-
-            if (string.Equals(Path.GetExtension(path), ".md", StringComparison.OrdinalIgnoreCase) || Attachments.IsPlainText(path))   // .txt もこのエディタで（2026-11-21）
-            {
-                // 新しい画面（タブ）で開く（2026-11-03。前はこの画面の連鎖を捨てて開き直していた）。開いたものを見せるため、エディタの窓を前に出す（2026-12-04 から。ランチャーのウィンドウは閉じない）。
-                // この画面が何も開いていなければ、この画面で開く（空のタブを残さない。「新規作成」と同じ）。
-                // この画面・ほかの画面ですでに開いていれば、その画面のルートページを出す（リンクで別の文書を開くときと同じ。OpenLinkedFile）。
-                if (!HasDocument) OpenRoot(path);
-                else OpenLinkedFile(path, null);
-                BringEditorForward();
-                return;
-            }
-
-            if (FilerView.IsScript(path)) RunScript(path);
-            else Launch(path);
+            return string.Equals(Path.GetExtension(path), ".md", StringComparison.OrdinalIgnoreCase) || Attachments.IsPlainText(path);
         }
 
         /// <summary>
-        /// ファイラーでファイルを開いた（.md・.txt かスクリプトだけが来る）。.md はこのエディタで開き、スクリプトは別の窓で動かす（RunScript）。
-        /// スクリプトをファイラーが自分で開かずにここへ回すのは、Windows に任せると .ps1 はメモ帳が開くため。
+        /// ランチャーのマスの文書（.md・.txt）を、このエディタで開く。フォルダ・スクリプト・exe などは、ランチャーのウィンドウがエディタを通さずに扱う（EnsureLauncherWindow）。
+        /// </summary>
+        private void OpenFromLauncher(string path)
+        {
+            // 新しい画面（タブ）で開く（2026-11-03。前はこの画面の連鎖を捨てて開き直していた）。開いたものを見せるため、エディタの窓を前に出す（2026-12-04 から。ランチャーのウィンドウは閉じない）。
+            // この画面が何も開いていなければ、この画面で開く（空のタブを残さない。「新規作成」と同じ）。
+            // この画面・ほかの画面ですでに開いていれば、その画面のルートページを出す（リンクで別の文書を開くときと同じ。OpenLinkedFile）。
+            if (!HasDocument) OpenRoot(path);
+            else OpenLinkedFile(path, null);
+            BringEditorForward();
+        }
+
+        /// <summary>
+        /// ファイラーで文書（.md・.txt）を開いた。このエディタで開く。スクリプトは、ランチャーのウィンドウがエディタを通さずに動かす（EnsureLauncherWindow の RunScript。
+        /// ファイラーが自分で開かずに回すのは、Windows に任せると .ps1 はメモ帳が開くため）。
         /// </summary>
         private void OpenInApp(string path)
         {
-            if (FilerView.IsScript(path))
-            {
-                RunScript(path);
-                return;
-            }
-
             // ランチャーと同じく、新しい画面（タブ）で開く（2026-11-03。ランチャーとファイラーは1つの画面に並んでいて、片方だけ今のタブで開くと戸惑うため）。
             if (!HasDocument) OpenRoot(path);
             else OpenLinkedFile(path, null);

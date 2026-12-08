@@ -22,7 +22,17 @@ namespace Tsuzuri
             Settings = settings;
             AppWindow.ClosingLast = ClosingLast;
             // ログオフ・シャットダウンでは、空のウィンドウの覚えを消さない（Closing を経ずに閉じられるため。2026-12-08 のレビュー）
-            if (Application.Current != null) Application.Current.SessionEnding += delegate { _ending = true; };
+            // エディタの画面が1つも無くても、書きかけのメールを手元に書く（2026-12-08 のレビュー。前はエディタの画面ごとの受け手だけが書いていて、
+            // エディタを閉じたあとのログオフ・落ちるときに残らなかった）
+            if (Application.Current != null)
+            {
+                Application.Current.SessionEnding += delegate
+                {
+                    _ending = true;
+                    MainWindow.KeepAppWorkQuietly();
+                };
+                Application.Current.DispatcherUnhandledException += delegate { MainWindow.KeepAppWorkQuietly(); };
+            }
         }
 
         /// <summary>作ったアプリのウィンドウ（キーごと）。</summary>
@@ -127,7 +137,7 @@ namespace Tsuzuri
         {
             if (key == "exit")
             {
-                MainWindow.ExitApp(true);   // つまみの「終了」は、押し間違えで終えないよう一度尋ねる（2026-12-08。利用者の希望）
+                MainWindow.ExitApp(true, from);   // つまみの「終了」は、押し間違えで終えないよう一度尋ねる（2026-12-08。利用者の希望）。尋ねるのは押したウィンドウで
                 return;
             }
             if (key == "newframe")
@@ -139,6 +149,8 @@ namespace Tsuzuri
                 PaintTabs();
                 return;
             }
+            // 前の切り替えが済むまで（出したウィンドウが描き終わって、元のウィンドウをしまうまで。長くて 1 秒）は、次の切り替えを受けない
+            if (_switching) return;
             var fromKey = KeyOf(from);
             if (key == fromKey)
             {
@@ -161,17 +173,40 @@ namespace Tsuzuri
             }
 
             _switching = true;
+            var waiting = false;
             try
             {
                 // 先に出してから、from をしまう（出ているウィンドウが一瞬も無くならないように）
                 if (key == "editor") MainWindow.ShowEditorAt(bounds, maximized);
                 else ShowAppAt(key, bounds, maximized);
-                Stow(from);
-                if (vacated.HasValue && !vacated.Value.IsEmpty) OpenFrame(vacated.Value, vacatedMaximized, false);
+                // 出せなかった（図の作業用のフォルダを作れない等）なら、押したウィンドウをしまわない（出ているウィンドウが無くならないように。2026-12-08 のレビュー）
+                var shown = ShownWindowOf(key);
+                if (shown == null) return;
+                // from をしまうのは、出したウィンドウの中身が描き終わって見えてから（2026-12-08。利用者の指摘: 切り替えるたびに白く光る。AppWindow.ShowPainted）
+                Action finish = delegate
+                {
+                    try
+                    {
+                        if (!_ending)
+                        {
+                            Stow(from);
+                            if (vacated.HasValue && !vacated.Value.IsEmpty) OpenFrame(vacated.Value, vacatedMaximized, false);
+                        }
+                    }
+                    finally
+                    {
+                        _switching = false;
+                    }
+                    PaintTabs();
+                };
+                var app = shown as AppWindow;
+                waiting = true;
+                if (app != null) app.WhenPainted(finish);
+                else finish();
             }
             finally
             {
-                _switching = false;
+                if (!waiting) _switching = false;
             }
             PaintTabs();
         }
@@ -284,13 +319,7 @@ namespace Tsuzuri
                 }
                 PaintTabs();
             };
-            if (activate) window.Show();
-            else
-            {
-                window.ShowActivated = false;
-                window.Show();
-                window.ShowActivated = true;
-            }
+            window.ShowPainted(activate);   // 見えないまま出して、描き終えてから見せる（白く光らないように）
             return window;
         }
 
@@ -325,8 +354,19 @@ namespace Tsuzuri
         private static bool ClosingLast(AppWindow window)
         {
             if (_switching || _ending || AnyShown(window)) return false;
-            MainWindow.ExitApp();
+            MainWindow.ExitApp(false, window);
             return true;
+        }
+
+        /// <summary>
+        /// アプリのウィンドウを自分で隠したあと（図エディタの最後の図を閉じたとき。× を通らないので ClosingLast が見ない）。
+        /// 出ているウィンドウが1つも無ければ、隠したウィンドウのあった場所（bounds）に空のウィンドウを出す（見えるウィンドウが無いまま動き続けないように。2026-12-08 のレビュー）。
+        /// </summary>
+        internal static void KeepSomethingShown(Rect bounds, bool maximized)
+        {
+            if (_switching || _ending || AnyShown()) return;
+            if (bounds.IsEmpty || double.IsNaN(bounds.Left)) bounds = new Rect(100, 100, 1100, 720);
+            OpenFrame(bounds, maximized, true);
         }
 
         /// <summary>アプリを終える（MainWindow.ExitApp の最後。尋ねるのは済んでいる）。空のウィンドウの覚えを残したまま閉じる。</summary>
@@ -362,15 +402,28 @@ namespace Tsuzuri
             var maximized = window.WindowState == WindowState.Maximized;
             if (bounds.IsEmpty || double.IsNaN(bounds.Left)) return;
             _switching = true;
+            var waiting = false;
             try
             {
-                // 先に空のウィンドウを同じ場所に出してから、アプリをしまう（出ているウィンドウが一瞬も無くならないように）
-                OpenFrame(bounds, maximized, true);
-                Stow(window);
+                // 先に空のウィンドウを同じ場所に出してから、アプリをしまう（出ているウィンドウが一瞬も無くならないように）。しまうのは、空のウィンドウが描き終わって見えてから
+                var frame = OpenFrame(bounds, maximized, true);
+                waiting = true;
+                frame.WhenPainted(delegate
+                {
+                    try
+                    {
+                        if (!_ending) Stow(window);
+                    }
+                    finally
+                    {
+                        _switching = false;
+                    }
+                    PaintTabs();
+                });
             }
             finally
             {
-                _switching = false;
+                if (!waiting) _switching = false;
             }
             PaintTabs();
         }
@@ -400,10 +453,7 @@ namespace Tsuzuri
                 window.Bring();
                 return;
             }
-            if (window.IsVisible) return;
-            window.ShowActivated = false;
-            window.Show();
-            window.ShowActivated = true;
+            window.ShowPainted(false);
         }
 
         /// <summary>アプリを終えるとき（最後の画面を閉じるとき）。アプリのウィンドウを本当に閉じる（隠したウィンドウが残ると、アプリが終わらないため）。</summary>

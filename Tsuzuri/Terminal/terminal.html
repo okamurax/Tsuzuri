@@ -9,7 +9,7 @@
   ・エディタから: claude の出力（文字列）を postMessage で受け取り、そのまま xterm に書く
   ・エディタへ: 打った文字 {type:"input"}、大きさ {type:"resize"}、用意ができた {type:"ready"}、
     タイトル {type:"title"}、押したリンク {type:"link"}（2026-10-27）を送る
-  ・エディタが読む: tsuzuriScreen(count)（2026-11-08。AI の欄の共通ターミナルの画面を Claude に渡す）
+  ・エディタが読む: tsuzuriScreen(count)（2026-11-08。共通ターミナルの画面を Claude に渡す）
   色はエディタ（Markdown/Theme.cs・App.xaml）に合わせる。
 -->
 <link rel="stylesheet" href="xterm.css">
@@ -274,10 +274,18 @@
     }, 100);
   });
 
-  // 画面の中身（2026-11-08。SPEC 19章）。エディタが ExecuteScriptAsync で呼び、AI の欄の共通ターミナルを Claude に渡す。
+  // 画面の中身（2026-11-08。SPEC 19章）。エディタが ExecuteScriptAsync で呼び、共通ターミナルを Claude に渡す。
   // count 行（折り返した行はつないで1行に数える）をカーソルの行まで返す。count が 0 以下なら、覚えている全部。
   // あわせて、選んでいる文字と、中のプログラムが貼り付けの印（bracketed paste）を受け付けると言っているか。
-  window.tsuzuriScreen = (count) => {
+  // mark が true なら、読んだあと、カーソルの行に印を付ける（これから行を送る所。2026-12-08）。次に読んだとき、カーソルが印より何行下にあるかを moved で返す
+  // （送る前の古いプロンプトを、送ったあとのプロンプトと取り違えないため。印は xterm の marker なので、行が上へ流れても付いていく。印が無い・消えたら -1）。
+  let sentMark = null;
+  window.tsuzuriMark = () => {
+    if (sentMark) sentMark.dispose();
+    sentMark = term.registerMarker(0) || null;
+    return true;
+  };
+  window.tsuzuriScreen = (count, mark) => {
     const buffer = term.buffer.active;
     const last = count > 0 ? buffer.baseY + buffer.cursorY : buffer.length - 1;
     const lines = [];
@@ -289,9 +297,42 @@
       else lines.push(text);
     }
     while (lines.length > 0 && !lines[lines.length - 1].trim()) lines.pop();
+    // 選んでいる文字のある行の全部（折り返しはつなぐ）。値だけを選んでいても、その行が伏せる行かをエディタが見られるように（2026-12-08）
+    const selectionLines = [];
+    const range = term.hasSelection() && term.getSelectionPosition ? term.getSelectionPosition() : null;
+    if (range) {
+      let from = range.start.y, to = range.end.y;
+      while (from > 0 && buffer.getLine(from) && buffer.getLine(from).isWrapped) from--;
+      while (buffer.getLine(to + 1) && buffer.getLine(to + 1).isWrapped) to++;
+      for (let y = from; y <= to && selectionLines.length < 400; y++) {
+        const line = buffer.getLine(y);
+        if (!line) continue;
+        const text = line.translateToString(true);
+        if (line.isWrapped && selectionLines.length > 0) selectionLines[selectionLines.length - 1] += text;
+        else selectionLines.push(text);
+      }
+    }
+    // カーソルのある行そのもの（折り返しはつなぐ。空なら空のまま）。エディタが、プロンプトだけの行かを見る（2026-12-08。
+    // 上の lines は終わりの空行を落とすので、カーソルの行が空だと、その上の行を「最後の行」と取り違える）
+    let cursorRow = buffer.baseY + buffer.cursorY;
+    let cursor = '';
+    {
+      let from = cursorRow;
+      while (from > 0 && buffer.getLine(from) && buffer.getLine(from).isWrapped) from--;
+      for (let y = from; y <= cursorRow; y++) {
+        const line = buffer.getLine(y);
+        if (line) cursor += line.translateToString(true);
+      }
+    }
+    const moved = sentMark && !sentMark.isDisposed && sentMark.line >= 0 ? cursorRow - sentMark.line : -1;
+    if (mark) window.tsuzuriMark();
     return {
+      cursor: cursor,
+      moved: moved,
+      alternate: buffer.type === 'alternate',
       lines: count > 0 ? lines.slice(-count) : lines,
       selection: term.hasSelection() ? term.getSelection() : '',
+      selectionLines: selectionLines,
       bracketed: !!(term.modes && term.modes.bracketedPasteMode)
     };
   };

@@ -109,6 +109,7 @@ namespace Tsuzuri
                 Tsuzuri.MainWindow.RememberEditorShown(true);
             }
             AppCore.RestoreFrames();   // つまみだけの空のウィンドウ
+            Tsuzuri.MainWindow.PrewarmApps();   // 手すきの間に、つまみのアプリを裏で作っておく（2026-12-08。利用者の希望）
 
             // カレンダーの予定の通知を Windows の通知で出す（2026-11-22。カレンダーを開いていなくても、動いている間は出す）
             ScheduleNotifier.Start(() => Tsuzuri.MainWindow.SchedulePathOf(settings), Tsuzuri.MainWindow.ShowCalendarFromNotice);

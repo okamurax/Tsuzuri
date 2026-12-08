@@ -139,12 +139,45 @@ namespace Tsuzuri
             AppAi.Store();   // 戻せなかった会話を覚えから外す
         }
 
-        /// <summary>会話を閉じる（中の PowerShell と claude も終わる）。</summary>
-        private static void CloseSession(string id)
+        /// <summary>
+        /// 会話を閉じる（中の PowerShell と claude も終わる。次の起動でも戻さない）。考え中・許可待ちなら、先に尋ねる
+        /// （2026-12-08 のレビュー。前は「カードに戻す」の隣のボタン1回で、作業中の claude も止めていた。アプリを終えるときは尋ねるのに、1つ閉じるときは尋ねなかった）。
+        /// </summary>
+        private static async void CloseSession(string id)
         {
             var found = FindAiTab(id);
-            if (found == null) return;
-            DisposeAiTab(found);
+            if (found == null || found.Closing) return;
+            found.Closing = true;
+            try
+            {
+                string[] lines = null;
+                if (found.View != null && found.View.IsRunning)
+                {
+                    try
+                    {
+                        var task = ReadSessionScreen(id, 14);
+                        if (await Task.WhenAny(task, Task.Delay(1500)) == task) lines = task.Result;
+                    }
+                    catch (Exception)
+                    {
+                    }
+                }
+                var state = SessionSwitcherView.StateOf(lines);
+                if (state == "考え中" || state == "許可待ち")
+                {
+                    var answer = Tsuzuri.Views.Dialog.Show(DialogOwnerFor(_sessionsWindow),
+                        "会話 " + (found.Name ?? string.Empty) + " は作業中です（" + state + "）。閉じると止まり、次の起動でも戻しません。" + Environment.NewLine + "この会話を閉じますか？",
+                        "この会話を閉じる", MessageBoxButton.OKCancel, MessageBoxImage.Question, MessageBoxResult.Cancel);
+                    if (answer != MessageBoxResult.OK) return;
+                }
+                if (FindAiTab(id) != found) return;   // 尋ねている間に閉じた・終えた
+                DisposeAiTab(found);
+                if (_sessions != null) _sessions.Reload();
+            }
+            finally
+            {
+                found.Closing = false;
+            }
         }
     }
 }

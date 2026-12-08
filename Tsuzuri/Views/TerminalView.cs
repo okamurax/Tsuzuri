@@ -94,6 +94,9 @@ namespace Tsuzuri.Views
         /// <summary>中のプログラムの出力を画面に書いた（2026-11-08。共通ターミナルで、出力が落ち着いたかを見る）。</summary>
         public event Action OutputWritten;
 
+        /// <summary>中のプログラムが終わった（exit など。自分で終わらせたときは来ない）。共通ターミナルが、送りかけの行を止める（2026-12-08）。</summary>
+        public event Action Ended;
+
         /// <summary>
         /// 打ったのと同じに、中のプログラムへ文字を送る（2026-11-08。共通ターミナルに Claude の文字を置く）。
         /// UserInput は起こさない。動いていなければ false。
@@ -515,6 +518,8 @@ namespace Tsuzuri.Views
 
             console.Dispose();
             _console = null;
+            var ended = Ended;
+            if (ended != null) ended();
 
             // すぐ終わったときの手がかりに、終了コードと、このアプリが何ビットで動いているかを出す。
             Post("\r\n\x1b[90m[終了しました（終了コード " + (console.ExitCode.HasValue ? console.ExitCode.Value.ToString() : "?")

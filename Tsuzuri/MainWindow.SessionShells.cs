@@ -4,14 +4,15 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Windows;
 using System.Windows.Threading;
 
 namespace Tsuzuri
 {
     // MainWindow の一部: セッションの切り替えのウィンドウの共通ターミナル（2026-12-08。組み替えの 2。利用者の判断）。
     // ・ウィンドウの右にタイルで並べる（1つなら右の全部、2つなら上下に2等分…）。回すのは会話のカードだけ
-    // ・幾つでも持て、T1・T2… と名前を付ける（使っていないいちばん小さい番号）。このウィンドウのどの会話からも同じものを使う（会話に結びつけない）
-    // ・Claude は terminal.ps1 の -Terminal で名前を選ぶ。1つだけなら選ばなくてよい。-Open で、無ければ作って出す。-Open -New でもう1つ作る
+    // ・幾つでも持て、T1・T2… と名前を付ける（番号は作った順。閉じた番号は使い回さない）。このウィンドウのどの会話からも同じものを使う（会話に結びつけない）
+    // ・Claude は terminal.ps1 の -Terminal で名前を選ぶ。1つだけなら選ばなくてよい（-Enter で実行するときは、いつも名前が要る）。-Open で、無ければ作って出す。-Open -New でもう1つ作る
     // ・中身（文字を置く・画面を読む・書き出す）は SharedTerminal。アプリの本体のもので、エディタの画面を閉じても切れない。アプリを終えるときに閉じる
     // ・次の起動では戻さない（中の PowerShell や ssh は続けられないため）
     // 2026-12-08 の組み替えの 3 で、エディタの AI の欄（とその下の共通ターミナル）は無くなった。共通ターミナルはここに並ぶものだけ。
@@ -30,8 +31,8 @@ namespace Tsuzuri
             var made = new SharedTerminal("T" + number, () => Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
             SessionShells.Add(made);
             var view = EnsureSessions();
-            made.StatusChanged += text => { if (_sessions != null) _sessions.SetShellStatus(made.View, text); };
-            view.AddShell(made.Name, made.View, () => CloseSessionShell(made));
+            made.StatusChanged += text => { if (_sessions != null) _sessions.SetShellStatus(made.View, text, made.QueueCount > 0); };
+            view.AddShell(made.Name, made.View, () => CloseSessionShellByUser(made), made.StopByUser);
             return made;
         }
 
@@ -42,6 +43,23 @@ namespace Tsuzuri
             ShowSessions(true);
             _sessions.FocusShell(made.View);
             SessionStatus("共通ターミナル " + made.Name + " を足しました（このウィンドウのどの会話からも使えます。Claude には名前で頼めます）");
+        }
+
+        /// <summary>
+        /// タイルの「閉じる」。中の PowerShell が動いていれば一度尋ねる（2026-12-08 のレビュー。前は一押しで、つないでいる ssh ごと切れ、
+        /// Claude が設定を送っている途中でも止まって、機器に途中までの設定が残った）。
+        /// </summary>
+        private static void CloseSessionShellByUser(SharedTerminal shell)
+        {
+            if (shell.IsRunning)
+            {
+                var message = shell.Label + " を閉じますか？" + Environment.NewLine + "中の PowerShell が終わり、つないでいる ssh なども切れます。";
+                if (shell.QueueCount > 0)
+                    message += Environment.NewLine + "Claude が頼んだ行の残り " + shell.QueueCount + " 行も送らずに止まります（もう送った行は取り消せません）。";
+                var answer = Tsuzuri.Views.Dialog.Show(DialogOwnerFor(_sessionsWindow), message, "共通ターミナルを閉じる", MessageBoxButton.OKCancel, MessageBoxImage.Question, MessageBoxResult.Cancel);
+                if (answer != MessageBoxResult.OK) return;
+            }
+            CloseSessionShell(shell);
         }
 
         /// <summary>共通ターミナルを閉じる（中の PowerShell も終わる）。</summary>
@@ -90,7 +108,7 @@ namespace Tsuzuri
                 if (!wanted.StartsWith("T", StringComparison.OrdinalIgnoreCase)) wanted = "T" + wanted;
                 var found = SessionShells.FirstOrDefault(shell => string.Equals(shell.Name, wanted, StringComparison.OrdinalIgnoreCase));
                 if (found == null)
-                    problem = "共通ターミナル " + name.Trim() + " は無い。" + (SessionShells.Count == 0 ? "共通ターミナルは1つも無い（-Open で出す）。" : "今あるのは " + SessionShellNames() + "。");
+                    problem = "共通ターミナル " + name.Trim() + " は無い。" + (SessionShells.Count == 0 ? "共通ターミナルは1つも無い（-Terminal を付けずに -Open で出す。名前は答えに出る）。" : "今あるのは " + SessionShellNames() + "。");
                 else if (found.Ended)
                 {
                     problem = EndedProblem(found);
@@ -113,16 +131,22 @@ namespace Tsuzuri
         /// <summary>中の PowerShell が終わっている共通ターミナルを頼まれたときの断り。</summary>
         private static string EndedProblem(SharedTerminal shell)
         {
-            return shell.Label + " は中の PowerShell が終わっている（タイルは残っている）。閉じるのは利用者（タイルの「閉じる」）。別のものが要れば、利用者に頼まれたうえで -Open -New で作る。";
+            return shell.StoppedNote() + shell.Label + " は中の PowerShell が終わっている（タイルは残っている）。利用者がそのタイルで Enter を押すと PowerShell を起動し直せる（前の接続は戻らない）。閉じるのも利用者（タイルの「閉じる」）。別のものが要れば、利用者に頼まれたうえで -Open -New で作る。";
         }
 
         /// <summary>
         /// セッションの切り替えの会話からの共通ターミナルの頼み（パイプのスレッドから。AiHost.Serve の shell-*）。
-        /// kind は shell-open・shell-dump・shell-type、name は -Terminal の名前（無ければ空）、text は置く文字（shell-type だけ）、fresh は -Open -New、enter は -Enter（置いて Enter まで押す）。
+        /// kind は shell-open・shell-dump・shell-type、name は -Terminal の名前（無ければ空）、text は置く文字（shell-type だけ）、fresh は -Open -New、enter は -Enter（置いて Enter まで押す）、
+        /// oneByOne は -Lines（複数行を、貼り付けの印を使わずに1行ずつ）。
         /// 返すのは「ok」か「error」と、Claude に見せる一言（タブ区切り）。
         /// </summary>
-        private static string ServeSessionShell(string kind, string name, string text, bool fresh, bool enter)
+        private static string ServeSessionShell(string kind, string name, string text, bool fresh, bool enter, bool oneByOne, string requester)
         {
+            // Enter まで押すときは、名前を付けさせる（2026-12-08 のレビュー。名前なしは「そのとき1つだけあるもの」に行くので、
+            // 見ていたものを利用者が閉じて別のものを作ったあとだと、見ていないターミナルで実行してしまう。番号は使い回さないので、名前を付ければ取り違えない）
+            if (kind == "shell-type" && enter && string.IsNullOrWhiteSpace(name))
+                return "error\t-Enter で実行するときは、-Terminal で名前（今の状態に出ている T1 など）を付けて頼み直す（見ていたのとは別の共通ターミナルで実行しないように）。";
+
             if (kind == "shell-open")
             {
                 SharedTerminal shell = null;
@@ -163,8 +187,22 @@ namespace Tsuzuri
             if (kind == "shell-dump") return target.Dump(SessionShellDumpPath(target));
 
             if (text == null) return "error\t置く文字を読めなかった。";
-            var screen = target.ReadScreen(1, 2000);
-            return AppDispatcher.Invoke(new Func<string>(() => target.Type(text, screen != null && screen.Bracketed, enter)));
+            var screen = target.ReadScreen(1, 2000, true);   // 読んだあと、カーソルの行に印を付ける（これから置く所）
+            var cursorLine = screen != null ? screen.CursorLine : null;   // 伏せる前の、カーソルのある行そのもの（プロンプトだけかを見る）
+            // 待つのを諦めたあとで、遅れて置かれないようにする（諦めた印を、置く直前に見る。2026-12-08 のレビュー）
+            var gaveUp = new[] { false };
+            string answer = null;
+            try
+            {
+                answer = AppDispatcher.Invoke(new Func<string>(() =>
+                    gaveUp[0] ? null : target.Type(text, screen != null && screen.Bracketed, enter, cursorLine, oneByOne, screen != null ? screen.Activity : -1, requester)), TimeSpan.FromSeconds(10)) as string;
+            }
+            catch (Exception)
+            {
+            }
+            if (answer != null) return answer;
+            gaveUp[0] = true;
+            return "error\t画面が応えなかった。置けたかどうか分からないので、-Read で画面を確かめてから頼み直す。";
         }
 
         /// <summary>出した共通ターミナルの PowerShell が動き出すまで 15 秒まで待つ（パイプのスレッドから）。返すのは「ok」か「error」と一言。</summary>
@@ -176,7 +214,7 @@ namespace Tsuzuri
                 bool running;
                 try
                 {
-                    running = AppDispatcher.Invoke(new Func<bool>(() => shell != null && shell.IsRunning));
+                    running = (bool)AppDispatcher.Invoke(new Func<bool>(() => shell != null && shell.IsRunning), TimeSpan.FromSeconds(5));
                 }
                 catch (Exception)
                 {
@@ -198,9 +236,14 @@ namespace Tsuzuri
             }
             catch (Exception)
             {
+                shells = null;
+            }
+            if (shells == null)
+            {
+                // 画面が応えなかった: 前に話しかけたときの画面を、今のものとして渡さない（2026-12-08 のレビュー）
+                foreach (var stale in SessionShells.ToArray()) stale.Screen = null;
                 return;
             }
-            if (shells == null) return;
             foreach (var shell in shells) shell.Screen = shell.ReadScreen(SharedTerminal.TailLines, 2000);
         }
 
@@ -213,7 +256,7 @@ namespace Tsuzuri
                 text.Append("共通ターミナルは ").Append(shells.Count).Append(" つ（").Append(string.Join("・", shells.Select(shell => shell.Name))).Append("。中の PowerShell が終わっているものも数える）。terminal.ps1 では -Terminal で名前を付けて選ぶ。\n");
             foreach (var shell in shells)
             {
-                if (shell.Ended) text.Append(shell.Label).Append(": 中の PowerShell が終わっている（タイルは残っている。画面は渡していない。使えないので、閉じるのは利用者がタイルの「閉じる」で）。\n");
+                if (shell.Ended) text.Append(shell.Label).Append(": 中の PowerShell が終わっている（タイルは残っている。画面は渡していない。使えないので、閉じるのは利用者がタイルの「閉じる」で）。").Append(shell.StoppedNote()).Append("\n");
                 else if (!shell.IsRunning) text.Append(shell.Label).Append(": まだ PowerShell が動き出していない（セッションの切り替えのウィンドウを出すと動き出す。-Open で出せる）。\n");
                 else shell.AppendContext(text, SessionsShown ? null : "今はセッションの切り替えのウィンドウを出していない", Fenced);
             }

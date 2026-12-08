@@ -445,12 +445,22 @@ namespace Tsuzuri
 
         private void OnClosing(object sender, CancelEventArgs e)
         {
+            // 確かめの帯に答えるまでは閉じない。片付け（アプリのウィンドウ・AI の会話を閉じる EndApp など）を始める前に断る
+            // （2026-12-08 のレビュー。帯の受け手 RefuseCloseWhileConfirming はこの受け手の後に呼ばれるので、前は片付けを全部済ませてから取り消していた）
+            if (_confirmBar != null)
+            {
+                e.Cancel = true;
+                if (_closingAll) CancelClosingAll();
+                Status("確かめの帯に答えてから閉じてください");
+                return;
+            }
+
             // 最後に出ているウィンドウ（エディタの画面がこの1つで、アプリのウィンドウ・空のウィンドウも出していない）を × で閉じたら、アプリを終える流れにする
             // （2026-12-08。組み替えの 1d。考え中の AI の会話があれば先に尋ね、「終了」と同じに全部を閉じる）
             if (!_closingAll && OpenWindows.Count <= 1 && !AppCore.AnyShown(this))
             {
                 e.Cancel = true;
-                ExitApp();
+                ExitApp(false, this);
                 return;
             }
 

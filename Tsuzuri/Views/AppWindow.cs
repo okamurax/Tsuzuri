@@ -1,6 +1,10 @@
 using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Interop;
+using System.Windows.Media;
 using System.Windows.Threading;
 
 namespace Tsuzuri.Views
@@ -135,6 +139,7 @@ namespace Tsuzuri.Views
         public void Stow()
         {
             if (IsClosed || IsClosing || !IsVisible) return;
+            FinishPainting(false);   // 描き終わるのを待っている最中なら、待つのをやめてから隠す
             Remember(true);
             _state.Open = false;
             _save();
@@ -150,12 +155,139 @@ namespace Tsuzuri.Views
                 Activate();
                 return;
             }
-            if (!IsVisible) Show();
-            if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
-            Activate();
+            if (!IsVisible) ShowPainted(true);
+            else
+            {
+                if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
+                if (!_painting) Activate();   // 描き終わるのを待っている最中なら、見せるときに前に出す
+                else _activateWhenPainted = true;
+            }
             _state.Open = true;
             _save();
         }
+
+        // ---------------------------------------------------------------
+        // 見えないまま出して、中身を描き終えてから見せる（2026-12-08。利用者の指摘: つまみで切り替えるたびに、画面が白く光る）。
+        // 隠していた・作ったばかりのウィンドウは、出した瞬間、中身が描かれる前の白い下地が見える。DWM の cloak で見えなくしたまま出し、
+        // 描画を2回待って DWM が絵を受け取ってから見せる（エディタの画面の切り替え MainWindow.BringForward と同じやり方）。
+        // 待つ間、つまみを押した元のウィンドウはそのまま出しておく（WhenPainted で、見せたあとにしまう）。
+        // ---------------------------------------------------------------
+
+        private bool _painting;
+        private bool _activateWhenPainted;
+        private readonly List<Action> _afterPaint = new List<Action>();
+
+        /// <summary>出す（隠していれば、見えないまま出して、中身を描き終えてから見せる）。activate なら見せたときに前に出す。もう出ていれば、前に出すだけ。</summary>
+        public void ShowPainted(bool activate)
+        {
+            if (IsClosed || IsClosing) return;
+            if (IsVisible)
+            {
+                if (_painting) _activateWhenPainted |= activate;
+                else if (activate) Activate();
+                return;
+            }
+
+            _painting = true;
+            _activateWhenPainted = activate;
+            Cloak(true);
+            var activated = ShowActivated;
+            ShowActivated = false;
+            try
+            {
+                Show();
+            }
+            finally
+            {
+                ShowActivated = activated;
+            }
+            Cloak(true);
+            if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
+
+            // 描画の合図が来ない（画面のロックなど）と見せられないので、1 秒で諦めて見せる
+            var fallback = new DispatcherTimer(DispatcherPriority.Background, Dispatcher) { Interval = TimeSpan.FromSeconds(1) };
+            fallback.Tick += delegate
+            {
+                fallback.Stop();
+                FinishPainting(true);
+            };
+            fallback.Start();
+
+            Dispatcher.BeginInvoke(new Action(delegate
+            {
+                var frames = 0;
+                EventHandler rendering = null;
+                rendering = delegate
+                {
+                    if (!_painting)
+                    {
+                        CompositionTarget.Rendering -= rendering;
+                        fallback.Stop();
+                        return;
+                    }
+                    if (++frames < 2) return;
+                    CompositionTarget.Rendering -= rendering;
+                    Dispatcher.BeginInvoke(new Action(delegate
+                    {
+                        fallback.Stop();
+                        try { DwmFlush(); } catch (Exception) { }
+                        FinishPainting(true);
+                    }), DispatcherPriority.Background);
+                };
+                if (_painting) CompositionTarget.Rendering += rendering;
+                else fallback.Stop();
+            }), DispatcherPriority.Loaded);
+        }
+
+        /// <summary>このウィンドウが見えるようになってから act を呼ぶ（描き終わるのを待っていなければ、すぐ）。つまみを押した元のウィンドウをしまうのに使う。</summary>
+        public void WhenPainted(Action act)
+        {
+            if (act == null) return;
+            if (_painting) _afterPaint.Add(act);
+            else act();
+        }
+
+        /// <summary>描き終わるのを待つのを終えて、見せる（待っていなければ何もしない）。reveal が false なら、前に出さない（これから隠す）。</summary>
+        private void FinishPainting(bool reveal)
+        {
+            if (!_painting) return;
+            _painting = false;
+            if (!IsClosed) Cloak(false);
+            if (reveal && _activateWhenPainted && !IsClosed && IsVisible) Activate();
+            _activateWhenPainted = false;
+            var waiting = _afterPaint.ToArray();
+            _afterPaint.Clear();
+            foreach (var act in waiting)
+            {
+                try
+                {
+                    act();
+                }
+                catch (Exception)
+                {
+                }
+            }
+        }
+
+        /// <summary>DWM にこのウィンドウを見えなくさせる・見せる（Hide と違い、ウィンドウは出たままで中身も描かれる）。</summary>
+        private void Cloak(bool cloaked)
+        {
+            try
+            {
+                var handle = new WindowInteropHelper(this).EnsureHandle();
+                var value = cloaked ? 1 : 0;
+                DwmSetWindowAttribute(handle, 13 /* DWMWA_CLOAK */, ref value, sizeof(int));
+            }
+            catch (Exception)
+            {
+            }
+        }
+
+        [DllImport("dwmapi.dll")]
+        private static extern int DwmSetWindowAttribute(IntPtr window, int attribute, ref int value, int size);
+
+        [DllImport("dwmapi.dll")]
+        private static extern int DwmFlush();
 
         /// <summary>
         /// × の確かめ（CanHide。保存するかなどを尋ねている）の最中か（2026-12-07 の安定性のレビュー）。
@@ -169,6 +301,7 @@ namespace Tsuzuri.Views
         protected override void OnClosed(EventArgs e)
         {
             IsClosed = true;
+            FinishPainting(false);   // 待っていた続き（元のウィンドウをしまうなど）を止めたままにしない
             base.OnClosed(e);
         }
 

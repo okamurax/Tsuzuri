@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- 共通ターミナルの、文字だけで決まる判断（TerminalText）の確かめ（tools/terminal-text.sh から動かす）。本体のコードをそのままコンパイルする -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../Tsuzuri/TerminalText.cs" />
+  </ItemGroup>
+</Project>

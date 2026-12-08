@@ -150,6 +150,7 @@ namespace Tsuzuri.Views
             public TerminalView View;
             public Border Frame;
             public TextBlock Status;
+            public Button Stop;
         }
 
         private readonly List<ShellTile> _shells = new List<ShellTile>();
@@ -854,7 +855,8 @@ namespace Tsuzuri.Views
         }
 
         /// <summary>共通ターミナルを右に足す（作った・出したとき）。名前の順に並べる。</summary>
-        public void AddShell(string name, TerminalView view, Action close)
+        /// <param name="stop">見出しの「止める」（Claude が続けて送っている・1行ずつ置いている残りを止める）。</param>
+        public void AddShell(string name, TerminalView view, Action close, Action stop)
         {
             if (view == null || _shells.Any(each => ReferenceEquals(each.View, view))) return;
             var title = new TextBlock { Text = "共通ターミナル " + name, FontSize = 13, FontWeight = FontWeights.SemiBold, Foreground = Brush("TextPrimary"), VerticalAlignment = VerticalAlignment.Center };
@@ -864,9 +866,16 @@ namespace Tsuzuri.Views
             if (style != null) shut.Style = style;
             shut.Foreground = Brush("SidebarText");
             shut.Click += delegate { if (close != null) close(); };
+            // 残りの行があるときだけ出す「止める」（2026-12-08 のレビュー。キーボードはふつう会話の端末にあり、そこで Esc を押しても、ここへ送るのは止まらないため）
+            var halt = new Button { Content = "止める", Padding = new Thickness(10, 1, 10, 1), Margin = new Thickness(0, 0, 6, 0), Focusable = false, Visibility = Visibility.Collapsed, ToolTip = "Claude が続けて送っている・1行ずつ置いている残りの行を止める（もう送った行は取り消せない）" };
+            if (style != null) halt.Style = style;
+            halt.Foreground = Brush("AccentText");
+            halt.Click += delegate { if (stop != null) stop(); };
             var head = new DockPanel { Margin = new Thickness(4, 0, 0, 4) };
             DockPanel.SetDock(shut, Dock.Right);
             head.Children.Add(shut);
+            DockPanel.SetDock(halt, Dock.Right);
+            head.Children.Add(halt);
             head.Children.Add(title);
             head.Children.Add(status);
             DockPanel.SetDock(head, Dock.Top);
@@ -884,7 +893,7 @@ namespace Tsuzuri.Views
                 Padding = new Thickness(8, 6, 8, 8),
                 Margin = new Thickness(0, 0, 0, 6),
             };
-            var tile = new ShellTile { Name = name, View = view, Frame = frame, Status = status };
+            var tile = new ShellTile { Name = name, View = view, Frame = frame, Status = status, Stop = halt };
             view.FocusRequested += () => FocusShell(view);
             _shells.Add(tile);
             _shells.Sort((left, right) => ShellOrder(left.Name).CompareTo(ShellOrder(right.Name)));
@@ -910,10 +919,13 @@ namespace Tsuzuri.Views
         }
 
         /// <summary>共通ターミナルの見出しの一言（1行ずつ置いている残り・Claude が置いたこと）。</summary>
-        public void SetShellStatus(TerminalView view, string text)
+        /// <param name="stoppable">残りの行がある（「止める」を出す）。</param>
+        public void SetShellStatus(TerminalView view, string text, bool stoppable)
         {
             var tile = _shells.FirstOrDefault(each => ReferenceEquals(each.View, view));
-            if (tile != null) tile.Status.Text = text ?? string.Empty;
+            if (tile == null) return;
+            tile.Status.Text = text ?? string.Empty;
+            tile.Stop.Visibility = stoppable ? Visibility.Visible : Visibility.Collapsed;
         }
 
         /// <summary>共通ターミナルにキーボードを渡す（いったん見えない欄を経る。会話の端末と同じ）。</summary>

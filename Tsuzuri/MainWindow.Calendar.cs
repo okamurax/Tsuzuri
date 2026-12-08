@@ -74,6 +74,15 @@ namespace Tsuzuri
         /// </summary>
         private static void ShowCalendarWindow(bool activate)
         {
+            EnsureCalendar();
+            _calendar = _calendarKept;
+            _calendar.SetSendingToGoogle(_googleSending);
+            AppCore.ShowAppWindow(_calendarWindow, activate);
+        }
+
+        /// <summary>カレンダーとそのウィンドウを作る（出さない。初めて出すとき・起動のあとの下ごしらえ PrewarmApps から）。保存先が替わっていたら作り直す。</summary>
+        private static void EnsureCalendar()
+        {
             if (_calendarKept != null && !string.Equals(_calendarKept.FilePath, ScheduleFilePath, StringComparison.OrdinalIgnoreCase))
             {
                 _calendarKept = null;   // 保存先が替わった。外すと Unloaded で見張りも止まる
@@ -95,13 +104,12 @@ namespace Tsuzuri
                 {
                     _calendarWindow = AppCore.CreateAppWindow("カレンダー — Tsuzuri", _calendarKept, "calendar");
                     _calendarWindow.CanHide = CloseCalendar;
-                    _calendarWindow.ShownChanged += delegate { if (_calendarWindow.IsVisible) _calendar = _calendarKept; };
+                    // 出ている間だけ _calendar に置く。隠れたら外す（× の確かめでは外さない。2026-12-08 のレビュー: 前は × で隠す前に外していて、
+                    // 最後のウィンドウで終了を取りやめると、見えているのに外れたままになり、打ちかけの予定を確かめずに終えた）
+                    _calendarWindow.ShownChanged += delegate { _calendar = _calendarWindow.IsVisible ? _calendarKept : null; };
                 }
                 else _calendarWindow.SetContent(_calendarKept);
             }
-            _calendar = _calendarKept;
-            _calendar.SetSendingToGoogle(_googleSending);
-            AppCore.ShowAppWindow(_calendarWindow, activate);
             AppCore.PaintTabs();
         }
 
@@ -427,8 +435,7 @@ namespace Tsuzuri
                 CalendarStatus("予定の欄に直すところがあります。直して保存するか、「キャンセル」を押してください");
                 return false;
             }
-            _calendar = null;   // 作ったものは _calendarKept に残す（次に出すときに速く）
-            return true;
+            return true;   // _calendar は、本当に隠れたときに ShownChanged が外す（作ったものは _calendarKept に残す。次に出すときに速く）
         }
 
         // ---------------------------------------------------------------

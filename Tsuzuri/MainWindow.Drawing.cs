@@ -395,7 +395,9 @@ namespace Tsuzuri
             if (forCompose && _compose.View.IsBusy)
             {
                 // 送っている途中に出すと、送り終わって作業用のフォルダを消したあとに、直した図が行き場を失う（2026-11-29 のレビュー）
-                EditorStatus("メールを送っている途中は、図エディタを出せません。終わるまで待ってください");
+                const string busy = "メールを送っている途中は、図エディタを出せません。終わるまで待ってください";
+                EditorStatus(busy);
+                MailStatus(busy);   // 押したのはメールを書く画面の本文（2026-12-08 のレビュー。エディタをしまっていると、知らせが見えなかった）
                 return;
             }
 
@@ -443,7 +445,7 @@ namespace Tsuzuri
             if (!WriteDrawing(session.Folder, session.Stem, result, false)) return false;
 
             RefreshDrawingImages();   // 同じ図を見せているページすべてで、画像を読み直す
-            EditorStatus("図を保存しました: " + session.Stem + ".png");
+            DrawingNotice("図を保存しました: " + session.Stem + ".png");
             return true;
         }
 
@@ -475,11 +477,13 @@ namespace Tsuzuri
 
         /// <summary>
         /// 「カーソル位置に挿入」の入れ先（2026-12-07）: 最後にカーソルを置いたのがメールを書く画面の本文ならそれ、そうでなければ前にあるエディタの画面の文書。
+        /// エディタをしまっていれば、しまう前に前に出ていた画面の文書（2026-12-08。利用者の指摘: エディタのつまみから図エディタを出すと、その場所のエディタがしまわれるので、
+        /// 前に出ている画面だけを見ていると入れられなかった。入れて最後の図が閉じると、エディタがその場所に戻る）。
         /// </summary>
         private static MarkdownView DrawingInsertTarget()
         {
             if (_caretInCompose && ComposeEditor != null) return ComposeEditor;
-            var front = FrontWindow();
+            var front = Editor();
             return front != null ? front.Active : null;
         }
 
@@ -532,6 +536,10 @@ namespace Tsuzuri
             }
 
             target.InsertAtCaret("![" + EscapeLabel(stem) + "](" + ToLinkTarget(stem + ".png") + ")");
+            // 隠れているエディタに入れた（InsertAtCaret は本文にキーボードを移す）: ほかの図がまだ開いていて図エディタが残るなら、図エディタを前に出し直す
+            // （隠れたエディタがキーボードを受けると、見えているウィンドウへ渡し直す仕組みが、図エディタでないウィンドウを選ぶことがあるため。2026-12-08 のレビュー）
+            if (target != ComposeEditor && FrontWindow() == null && _drawings.Count > 1)
+                AppDispatcher.BeginInvoke(new Action(delegate { if (_drawingWindow != null && _drawingWindow.IsVisible && _drawings.Count > 0) _drawingWindow.Activate(); }), DispatcherPriority.ApplicationIdle);
             session.InsertedInto = target;
             RefreshDrawingImages();
             var message = "図を入れました（" + (target == ComposeEditor ? "メールを書く画面の本文" : Path.GetFileName(target.FilePath)) + "）: " + Path.GetFileName(folder) + "/" + stem + ".png";
@@ -583,8 +591,28 @@ namespace Tsuzuri
             if (_drawings.Count > 0) return;   // ほかの図がまだ開いている
 
             _drawingWindow.Title = "図エディタ — Tsuzuri";
-            _drawingWindow.Hide();   // 最後の図を閉じたら隠す（次につまみで出すと、新しい図を開く）
+            // 最後の図を閉じたら隠す（次につまみで出すと、新しい図を開く）。
+            // ウィンドウの × で閉じている最中なら、隠すのは AppWindow に任せる（最後のウィンドウならアプリを終える流れになる）。
+            // 自分で隠すときは、ほかに出ているウィンドウが無ければ同じ場所に空のウィンドウを出す（2026-12-08 のレビュー。前は、エディタをしまって図エディタだけを出していると、
+            // 最後の図を閉じたとたんに見えるウィンドウが無いまま動き続け、しまったエディタの保存していない文書を失った）。アプリを終えている最中は出さない
+            var hiding = !_drawingWindow.IsClosing;
+            var place = AppCore.BoundsOf(_drawingWindow);
+            var maximized = _drawingWindow.WindowState == WindowState.Maximized;
+            if (hiding) _drawingWindow.Hide();
             AppCore.PaintTabs();
+            try
+            {
+                ReturnFromDrawing(session);
+            }
+            finally
+            {
+                if (hiding && !ExitingApp) AppCore.KeepSomethingShown(place, maximized);
+            }
+        }
+
+        /// <summary>最後の図を閉じたあと、図を入れた本文・図を開いた所へ戻す。</summary>
+        private static void ReturnFromDrawing(DrawingSession session)
+        {
             if (session.Quiet) return;   // メールを書く画面を閉じたついでに閉じた（メーラーの前にエディタを出さない）
 
             // 図を入れた本文・図を開いた所へ戻す
@@ -666,13 +694,13 @@ namespace Tsuzuri
                 {
                     // 画像は、保存しなかった手直しの図かもしれないので開く前に戻す（本文に捨てた図が出ないように）
                     RestoreDrawingPng(session);
-                    EditorStatus("保存しなかったので画像を開く前に戻しました。図のファイル（.json）は、ほかで書き換わったまま残しました: " + session.Stem);
+                    DrawingNotice("保存しなかったので画像を開く前に戻しました。図のファイル（.json）は、ほかで書き換わったまま残しました: " + session.Stem);
                     return true;
                 }
 
                 WriteDrawingFile(session.JsonPath, session.OriginalJson, false);
                 RestoreDrawingPng(session);
-                EditorStatus("保存しなかったので、図を開く前に戻しました（AI が書き換えた分も）: " + session.Stem);
+                DrawingNotice("保存しなかったので、図を開く前に戻しました（AI が書き換えた分も）: " + session.Stem);
                 return true;
             }
             catch (Exception ex)
@@ -885,7 +913,7 @@ namespace Tsuzuri
             var session = _drawing;
             if (session == null) return;
 
-            text.Append("図エディタ: 開いている（独立したウィンドウ。エディタの本文は覆っていない。図をタブで ").Append(_drawings.Count).Append(" 個開いていて、見えているのは「")
+            text.Append("図エディタ: 開いている（独立したウィンドウ。エディタが見えているかは「開いているウィンドウ」の段。図をタブで ").Append(_drawings.Count).Append(" 個開いていて、見えているのは「")
                 .Append(session.Name).Append("」。以下で「図エディタの図」「図のファイル」と言うのは、この見えている図のこと");
             text.Append(session.ForCompose ? "。この図はメールを書く画面のメールの本文の図で、文書の図ではない）" : "）");
             if (unknownTab)
@@ -911,13 +939,17 @@ namespace Tsuzuri
         private static string DrawingInsertTargetName()
         {
             var target = DrawingInsertTarget();
-            if (target == null || string.IsNullOrEmpty(target.FilePath)) return "なし（エディタを出していないか、文書を開いていない。押すと、入れる本文が無いと知らせる）";
+            if (target == null || string.IsNullOrEmpty(target.FilePath)) return "なし（エディタの窓が無いか、エディタで文書を開いていない。押すと、入れる本文が無いと知らせる。入れるには、利用者にエディタで文書を開いてもらう）";
+            // エディタが隠れている（つまみでほかのアプリを出して見えなくした）ときの但し書き。呼び名は「開いているウィンドウ」の段と同じ「隠れている」（「しまっている」は最小化のこと）
+            var hidden = FrontWindow() != null
+                ? "前に出ているエディタの画面の本文のカーソル"
+                : "エディタは今隠れているが、隠れる前に前に出ていた画面の本文のカーソル。エディタを出さなくても、押せば入る。入れた図が最後に開いている図なら、図エディタが隠れてエディタが出る。ほかの図を開いていれば、エディタは隠れたまま入る";
             if (target == ComposeEditor && _compose.View.IsBusy) return "メールを書く画面の本文（ただし今は送っている途中で、押しても入らない）";
             if (target == ComposeEditor) return "メールを書く画面の本文のカーソルの位置";
-            if (target.IsReadOnly) return "なし（前の文書のページはファイルから消えていて、押しても入らない）";
-            if (Attachments.IsBare(target.FilePath)) return "なし（前の文書は" + (Attachments.IsPlainText(target.FilePath) ? "テキストファイル（.txt）" : "添付フォルダを作らずに開いた文書") + "で添付フォルダが無く、押しても入らない）";
-            if (AiGuard.IsGuarded(target.FilePath)) return "エディタで開いている文書（AI に渡さない場所の文書）のカーソルの位置";
-            return "エディタの文書「" + target.FilePath + "」のカーソルの位置（前に出ているエディタの画面の本文のカーソル）";
+            if (target.IsReadOnly) return "なし（エディタで見ている文書（「ファイル」の行の文書）のページはファイルから消えていて、押しても入らない）";
+            if (Attachments.IsBare(target.FilePath)) return "なし（エディタで見ている文書（「ファイル」の行の文書）は" + (Attachments.IsPlainText(target.FilePath) ? "テキストファイル（.txt）" : "添付フォルダを作らずに開いた文書") + "で添付フォルダが無く、押しても入らない）";
+            if (AiGuard.IsGuarded(target.FilePath)) return "エディタで開いている文書（AI に渡さない場所の文書）のカーソルの位置（" + hidden + "）";
+            return "エディタの文書「" + target.FilePath + "」のカーソルの位置（" + hidden + "）";
         }
 
         /// <summary>見えている図のファイル・書けたか・選んでいる図形。</summary>

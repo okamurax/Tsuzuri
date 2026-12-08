@@ -115,10 +115,10 @@ namespace Tsuzuri
             var editor = new MarkdownView();
             editor.AllowDrop = true;
             editor.TextArea.AllowDrop = true;
-            // 落とす・貼る・リンクを押したときは、そのときのエディタの画面に頼む（書く画面はメーラーのウィンドウにあり、どのエディタの画面のものでもない。2026-12-08）
-            AddDropHandlers(editor.TextArea, Editor);
-            AddPasteHandlers(editor.TextArea, Editor);
-            editor.LinkActivated += (sender, e) => WithEditor(host => host.OnLinkActivated(sender, e));
+            // 落とす・貼る・リンクを押したときは、エディタの画面に頼らない受け手で（書く画面はメーラーのウィンドウにあり、どのエディタの画面のものでもない。
+            // 2026-12-08 のレビュー。エディタの画面が無くても効き、知らせはメーラーの下の段に出る）
+            AddComposeHandlers(editor.TextArea);
+            editor.LinkActivated += (sender, e) => OnComposeLinkActivated(e);
             editor.SetLinkTextOnly(AppCore.Settings.ImageLinkTextOnly);
             editor.SetResultAreaHeight(AppCore.Settings.SearchResultHeight);
             editor.StatusRequested += (sender, message) => MailStatus(message);

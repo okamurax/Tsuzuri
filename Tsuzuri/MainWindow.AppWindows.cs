@@ -92,7 +92,31 @@ namespace Tsuzuri
         /// <summary>見えているウィンドウ（前に出ているエディタの画面、無ければ出しているアプリのウィンドウ）。無ければ null。</summary>
         private static Window VisibleOwner()
         {
-            return (Window)FrontWindow() ?? AppCore.AppWindows.Values.FirstOrDefault(window => window != null && !window.IsClosed && window.IsVisible) ?? AppCore.FirstShownFrame();
+            // 最小化していないものを先に（最小化したエディタの中の帯で尋ねると、気づけない。2026-12-08 のレビュー）
+            var front = FrontWindow();
+            if (front != null && front.WindowState != WindowState.Minimized) return front;
+            var apps = AppCore.AppWindows.Values.Where(window => window != null && !window.IsClosed && window.IsVisible).ToList();
+            return apps.FirstOrDefault(window => window.WindowState != WindowState.Minimized) ?? AppCore.FirstShownFrame() ?? (Window)front ?? apps.FirstOrDefault();
+        }
+
+        /// <summary>アプリを終える流れの最中か（尋ねている・全部を閉じている）。</summary>
+        private static bool ExitingApp
+        {
+            get { return _exiting || _closingAll; }
+        }
+
+        /// <summary>
+        /// 落ちる直前とログオフ・シャットダウンのとき、アプリに1つのもの（書きかけのメール）を手元に書く（AppCore.Start がつなぐ。エディタの画面が無くても）。
+        /// </summary>
+        internal static void KeepAppWorkQuietly()
+        {
+            try
+            {
+                SaveComposeWork();
+            }
+            catch (Exception)
+            {
+            }
         }
 
         /// <summary>
@@ -115,6 +139,7 @@ namespace Tsuzuri
             }
             var made = new MainWindow(AppCore.Settings);
             if (Application.Current != null && Application.Current.MainWindow == null) Application.Current.MainWindow = made;
+            _editorStowed = false;
             made.Show();
             made.Activate();
             RememberEditorShown(true);
@@ -127,23 +152,55 @@ namespace Tsuzuri
         /// エディタの画面が無ければ、図・書きかけのメール・打ちかけの予定を尋ねてから、アプリのウィンドウを閉じて終える。
         /// </summary>
         /// <param name="ask">AI の会話が作業中でなくても「終了しますか」と尋ねる（つまみの「終了」。押し間違えで終えないように。2026-12-08）。</param>
-        internal static void ExitApp(bool ask = false)
+        /// <param name="from">押したウィンドウ（そこで尋ねる。分からなければ見えているウィンドウ）。</param>
+        internal static void ExitApp(bool ask = false, Window from = null)
         {
             if (_exiting || _closingAll) return;   // 尋ねている最中・全部を閉じている最中にもう一度押しても重ねない
-            _exiting = true;
-            ConfirmBusyThen(ask, ok =>
+
+            // 確かめの帯を出している画面があれば、先にそれに答えてもらう（2026-12-08 のレビュー。帯の最中は画面を閉じられないので、
+            // 終える流れを進めると、アプリのウィンドウと AI の会話だけが閉じてエディタが残った）
+            var asking = OpenWindows.FirstOrDefault(window => window._confirmBar != null);
+            if (asking != null)
             {
-                _exiting = false;
-                if (!ok) return;
-                var window = FrontWindow() ?? OpenWindows.FirstOrDefault();
-                if (window != null)
+                if (asking.WindowState == WindowState.Minimized) asking.WindowState = WindowState.Normal;
+                asking.Activate();
+                const string wait = "エディタの確かめの帯に答えてから終了してください";
+                asking.Status(wait);
+                var app = from as AppWindow;
+                if (app != null) app.Status(wait);
+                return;
+            }
+
+            _exiting = true;
+            ConfirmBusyThen(ask, from, ok =>
+            {
+                // 片付けが済むまで、終える流れの印は立てたままにする（2026-12-08 のレビュー。先に下ろすと、エディタの画面が無いときの片付けの途中で、
+                // 図エディタが「終える流れではない」と見て空のウィンドウを出し、次の起動に残った）
+                try
                 {
-                    _editorShownAtExit = FrontWindow() != null;   // 次の起動でエディタを出すか（しまっていたら出さない）
-                    window.CloseAllWindows();
-                    return;
+                    if (!ok) return;
+                    // 尋ねている間に確かめの帯が出ていたら、やめる（片付けたあとで、その画面が閉じるのを断ることになる）
+                    var asked = OpenWindows.FirstOrDefault(each => each._confirmBar != null);
+                    if (asked != null)
+                    {
+                        asked.Activate();
+                        asked.Status("エディタの確かめの帯に答えてから終了してください");
+                        return;
+                    }
+                    var window = FrontWindow() ?? OpenWindows.FirstOrDefault();
+                    if (window != null)
+                    {
+                        _editorShownAtExit = FrontWindow() != null;   // 次の起動でエディタを出すか（しまっていたら出さない）
+                        window.CloseAllWindows();
+                        return;
+                    }
+                    if (!CloseAppsForExit()) return;
+                    EndApp(false);
                 }
-                if (!CloseAppsForExit()) return;
-                EndApp(false);
+                finally
+                {
+                    _exiting = false;
+                }
             });
         }
 
@@ -154,10 +211,43 @@ namespace Tsuzuri
         private static bool _exiting;
 
         /// <summary>終えたかどうかで、尋ねたあとにアプリのウィンドウの × などの続きをするため、AI の会話を読み終えたら then(終えてよいか) を呼ぶ。</summary>
-        private static async void ConfirmBusyThen(bool ask, Action<bool> then)
+        private static async void ConfirmBusyThen(bool ask, Window from, Action<bool> then)
         {
             // いつも、呼んだ処理（ウィンドウの OnClosing など）が済んでから続ける（閉じている最中のウィンドウに Close を呼ばないように。2026-12-08 のレビュー）
             await Task.Yield();
+            bool? answered = null;
+            try
+            {
+                answered = await AskExit(ask, from);
+            }
+            catch (Exception)
+            {
+            }
+            if (answered == null)
+            {
+                _exiting = false;   // 尋ねる途中で失敗した: 終える流れをやめる（印が立ったままだと、以後「終了」が効かなくなる。2026-12-08 のレビュー）
+                return;
+            }
+            try
+            {
+                then(answered.Value);
+            }
+            catch (Exception)
+            {
+                _exiting = false;
+                if (_closingAll)
+                {
+                    var left = OpenWindows.FirstOrDefault();
+                    if (left != null) left.CancelClosingAll();
+                    else _closingAll = false;
+                }
+                throw;
+            }
+        }
+
+        /// <summary>終えてよいか尋ねる（考え中・許可待ちの AI の会話があればそれを伝えて。無ければ ask のときだけ）。尋ねるのは押したウィンドウで。</summary>
+        private static async Task<bool> AskExit(bool ask, Window from)
+        {
             var busy = new List<string>();
             foreach (var tab in AllAiTabs.Where(tab => tab.View != null && tab.View.IsRunning).ToList())
             {
@@ -173,22 +263,21 @@ namespace Tsuzuri
                 var state = SessionSwitcherView.StateOf(lines);
                 if (state == "考え中" || state == "許可待ち") busy.Add((tab.Name ?? "会話") + "（" + state + "）");
             }
-            if (busy.Count == 0)
+            if (busy.Count == 0 && !ask) return true;
+
+            // 尋ねるのは押したウィンドウで（見えていて最小化していなければ）。ほかは見えているウィンドウ。前に出してから尋ねる
+            // （2026-12-08 のレビュー。前は、最小化した・後ろにあるエディタの中の帯で尋ねて、押したウィンドウには何も出なかった）
+            var owner = from != null && from.IsVisible && from.WindowState != WindowState.Minimized && !(from is MainWindow && !((MainWindow)from).IsOnScreen)
+                ? from : VisibleOwner();
+            if (owner != null)
             {
-                if (!ask)
-                {
-                    then(true);
-                    return;
-                }
-                var plain = Tsuzuri.Views.Dialog.Show(VisibleOwner(), "Tsuzuri を終了しますか？", "終了", MessageBoxButton.OKCancel, MessageBoxImage.Question, MessageBoxResult.Cancel);
-                then(plain == MessageBoxResult.OK);
-                return;
+                if (owner.WindowState == WindowState.Minimized) owner.WindowState = WindowState.Normal;
+                owner.Activate();
             }
-            var owner = VisibleOwner();
-            var answer = Tsuzuri.Views.Dialog.Show(owner,
-                "AI の会話 " + string.Join("・", busy) + " が作業中です。終了すると止まります。" + Environment.NewLine + "Tsuzuri を終了しますか？",
-                "終了", MessageBoxButton.OKCancel, MessageBoxImage.Question, MessageBoxResult.Cancel);
-            then(answer == MessageBoxResult.OK);
+            var message = busy.Count == 0
+                ? "Tsuzuri を終了しますか？"
+                : "AI の会話 " + string.Join("・", busy) + " が作業中です。終了すると止まります。" + Environment.NewLine + "Tsuzuri を終了しますか？";
+            return Tsuzuri.Views.Dialog.Show(owner, message, "終了", MessageBoxButton.OKCancel, MessageBoxImage.Question, MessageBoxResult.Cancel) == MessageBoxResult.OK;
         }
 
         /// <summary>
@@ -209,8 +298,9 @@ namespace Tsuzuri
                 ShowMail(true);
                 if (!CloseComposeForClosing()) return false;
             }
-            // カレンダーの欄で打ちかけの予定は、閉じる前に保存する（保存できない日付なら、閉じない。SPEC 22章）
-            if (_calendar != null && !_calendar.CommitEdit())
+            // カレンダーの欄で打ちかけの予定は、閉じる前に保存する（保存できない日付なら、閉じない。SPEC 22章）。
+            // しまっている・隠しているカレンダーにも打ちかけが残りうるので、作ってあるもの（_calendarKept）を見る（2026-12-08 のレビュー）
+            if (_calendarKept != null && !_calendarKept.CommitEdit())
             {
                 ShowCalendarWindow(true);
                 CalendarStatus("予定の欄に直すところがあります。直して保存するか、「キャンセル」を押してから閉じてください");
@@ -230,7 +320,11 @@ namespace Tsuzuri
             AppCore.BeginEnding();
             CloseLauncherWindow();
             AppCore.CloseAppWindows();
-            if (_appAi != null) _appAi.Stop();
+            if (_appAi != null)
+            {
+                _appAi.Store();   // 打ったままのプロジェクトフォルダなども、終える前に覚える（2026-12-08 のレビュー。止めたあとは書かない）
+                _appAi.Stop();
+            }
             CloseSessionShells();
             if (OpenWindows.Count == 0 && Application.Current != null) Application.Current.Shutdown();
         }
@@ -357,11 +451,63 @@ namespace Tsuzuri
             RestoreAppWindows();
             AppDispatcher.BeginInvoke(new Action(RestoreSessionTabs), DispatcherPriority.ApplicationIdle);
             // 戻すはずのものが1つも出なかったら（覚えだけが残っていた等）、エディタを出す（見えないまま動き続けないように。2026-12-08 のレビュー）
+            // 戻す処理（ApplicationIdle）より後に走るよう、それより低い SystemIdle で積む（2026-12-08 のレビュー。前は ContextIdle で、戻す前に走っていつもエディタを出していた）
             AppDispatcher.BeginInvoke(new Action(delegate
             {
-                if (!AppCore.AnyShown() && OpenWindows.Count == 0) ShowEditorAt(Rect.Empty, false);
-            }), DispatcherPriority.ContextIdle);
+                if (!AppCore.AnyShown()) ShowEditorAt(Rect.Empty, false);
+            }), DispatcherPriority.SystemIdle);
             return true;
+        }
+
+        /// <summary>
+        /// 起動のあと、手すきの間に、つまみのアプリを全部裏で作っておく（2026-12-08。利用者の希望: 初めてつまみで出すときに待たされる。とくにエディタ）。
+        /// ・エディタをしまって終えていて、エディタの画面が無ければ、見えなくしたまま作って前回の文書を開いておく（つまみで出すと、すぐ出る）
+        /// ・ランチャー・カレンダー・メーラー・COM のエクスプローラ・セッションの切り替え・図エディタは、中身とウィンドウを作るだけで出さない
+        /// 1つずつ、手すきのたびに作る（まとめて作って画面を止めない）。出しているか・次の起動で戻すかの覚えは変えない。
+        /// </summary>
+        internal static void PrewarmApps()
+        {
+            var steps = new Queue<Action>();
+            steps.Enqueue(delegate
+            {
+                if (OpenWindows.Count > 0) return;
+                // 見えなくしたまま作る（しまったエディタと同じ扱い。前回の文書は Loaded で開く。尋ねることがあれば、その画面が出てきて尋ねる。WatchDialogs）
+                var made = new MainWindow(AppCore.Settings);
+                if (Application.Current != null && Application.Current.MainWindow == null) Application.Current.MainWindow = made;
+                _editorStowed = true;
+                made.ShowCloaked();
+                AppCore.PaintTabs();
+            });
+            steps.Enqueue(delegate { EnsureLauncherWindow(); Warm(_launcherWindow); });
+            steps.Enqueue(delegate { EnsureCalendar(); Warm(_calendarWindow); });
+            steps.Enqueue(delegate { EnsureMail(); Warm(_mailWindow); });
+            steps.Enqueue(delegate { EnsureOfficeTabs(); Warm(_comWindow); });
+            steps.Enqueue(delegate { EnsureSessions(); Warm(_sessionsWindow); });
+            steps.Enqueue(delegate { EnsureDrawingWindow(); Warm(_drawingWindow); });
+
+            Action next = null;
+            next = delegate
+            {
+                if (steps.Count == 0 || ExitingApp || Application.Current == null) return;
+                var step = steps.Dequeue();
+                try
+                {
+                    step();
+                }
+                catch (Exception ex)
+                {
+                    NoteUi("下ごしらえで例外（続ける）: " + ex.GetType().Name + " " + ex.Message);   // 作れなくても、つまみで出すときにもう一度作る
+                }
+                AppDispatcher.BeginInvoke(next, DispatcherPriority.SystemIdle);
+            };
+            AppDispatcher.BeginInvoke(next, DispatcherPriority.SystemIdle);
+        }
+
+        /// <summary>作ったウィンドウの下ごしらえ（出さずに、Windows の窓を作っておく）。</summary>
+        private static void Warm(AppWindow window)
+        {
+            if (window == null || window.IsClosed) return;
+            new System.Windows.Interop.WindowInteropHelper(window).EnsureHandle();
         }
 
         /// <summary>

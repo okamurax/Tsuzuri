@@ -62,10 +62,11 @@ namespace Tsuzuri
         }
 
         /// <summary>
-        /// そのファイル（フォルダならその中のどれか）をエディタで開いているか。
+        /// そのファイル（フォルダならその中のどれか）をエディタで開いているか。図エディタで、その文書（かその中）の図を開いているときも。
         /// ファイラーで名前を変える・消す前に確かめる。開いているものを外で変えると、エディタが保存先を失うため。
+        /// エディタの画面に頼らない（2026-12-08 のレビュー。エディタの画面が無くても、図エディタの図は見る）。
         /// </summary>
-        private bool IsInUse(string path)
+        private static bool IsInUse(string path)
         {
             // ファイラーから来たパスを本当のパスに揃える。開いているファイルのパスは開く入口で揃えてある。
             var target = ShellActions.CanonicalPath(path);
@@ -80,6 +81,25 @@ namespace Tsuzuri
                 if (open.StartsWith(target + "\\", StringComparison.OrdinalIgnoreCase)) return true;
             }
 
+            // 図エディタで開いている文書の図（2026-12-08 のレビュー。文書の画面を閉じても図は開いたままにできる。その間に文書の名前を変える・消すと、
+            // 図の保存が古い名前の添付フォルダを作り直して、そこに書いていた）。図の置き場は文書の添付フォルダ（.ファイル名/）
+            string attachments = null;
+            try
+            {
+                attachments = Attachments.FolderOf(target);
+            }
+            catch (Exception)
+            {
+            }
+            foreach (var session in _drawings)
+            {
+                if (session.IsNew || string.IsNullOrEmpty(session.Folder)) continue;
+                var folder = session.Folder.TrimEnd('\\');
+                if (string.Equals(folder, target, StringComparison.OrdinalIgnoreCase)) return true;
+                if (folder.StartsWith(target + "\\", StringComparison.OrdinalIgnoreCase)) return true;
+                if (attachments != null && string.Equals(folder, attachments.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase)) return true;
+            }
+
             return false;
         }
 
@@ -89,9 +109,11 @@ namespace Tsuzuri
         /// ・開いている画面の、見出しのブックマークとたたんだ見出し
         /// ・文書なら、その文書の state.json（ブックマークが覚えている画面）と、変更の記録（名前の変更として記録する）
         /// フォルダの名前を変えたときは、その中のもの全部を直す。ほかの文書からのリンクは直さず、同じフォルダの文書にあれば知らせる（返す文）。
+        /// エディタの画面に頼らない（2026-12-08 のレビュー。前はエディタの画面が無いと何も付け替えず、前回のファイル・ランチャーの登録が古い名前のまま残った）。
         /// </summary>
-        private string OnFilerRenamed(string oldPath, string newPath, bool isFolder)
+        private static string OnFilerRenamed(string oldPath, string newPath, bool isFolder)
         {
+            var _settings = AppCore.Settings;
             // 変える前のパスはもう無いので、本当のパスは親のフォルダで尋ねて、名前を足す（覚えているパスは本当のパスで揃えてある）。
             var oldParent = Path.GetDirectoryName(oldPath.TrimEnd('\\', '/'));
             var from = string.IsNullOrEmpty(oldParent) ? oldPath
@@ -246,7 +268,7 @@ namespace Tsuzuri
         /// <summary>「終了」。アプリごと（全部の画面を）閉じる（2026-10-31。画面1つだけを閉じるのはタブの ×）。</summary>
         private void Exit_Click(object sender, RoutedEventArgs e)
         {
-            ExitApp();   // 考え中の AI の会話があれば先に尋ねる（2026-12-08。つまみの「終了」と同じ）
+            ExitApp(false, this);   // 考え中の AI の会話があれば先に尋ねる（2026-12-08。つまみの「終了」と同じ）
         }
 
         /// <summary>
@@ -343,7 +365,7 @@ namespace Tsuzuri
         /// 本文の画像を押したとき、それが図（同じ名前の .json が図エディタの図）なら、図エディタで描き直す（MainWindow.Drawing.cs）。
         /// 図でなければ false（いつもどおり Windows の既定のアプリで開く）。
         /// </summary>
-        private bool TryEditDrawing(string imagePath)
+        private static bool TryEditDrawing(string imagePath)
         {
             if (!string.Equals(Path.GetExtension(imagePath), ".png", StringComparison.OrdinalIgnoreCase)) return false;
 

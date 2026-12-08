@@ -33,11 +33,16 @@ namespace Tsuzuri
                 Key = key;
             }
 
-            /// <summary>この受け持ちのパイプの名前。</summary>
+            /// <summary>
+            /// この受け持ちのパイプの名前。終わりに、起動ごとの当てられない字を付ける（2026-12-08 のレビュー。前はプロセスの番号だけで決まり、
+            /// 同じ PC のほかの利用者が先に同じ名前の口を作っておけた）。名前は環境変数（TSUZURI_AI_PIPE）とフックの設定で会話に渡す。
+            /// </summary>
             internal string PipeName
             {
-                get { return "Tsuzuri-" + Key; }
+                get { return "Tsuzuri-" + Key + "-" + _pipeToken; }
             }
+
+            private readonly string _pipeToken = Guid.NewGuid().ToString("N");
 
             /// <summary>今の状態を書き出すファイル。claude を一度でも起動するまでは null（書き出さない）。</summary>
             internal string ContextPath;
@@ -166,7 +171,9 @@ namespace Tsuzuri
                         WriteIfChanged(Path.Combine(AiFolder, rule.Key), FillAiInstructions(rule.Value, askpass) + notes);
                     }
                     WriteIfChanged(instructions, FillAiInstructions(AiInstructions, askpass));
-                    File.WriteAllText(settings, AiSettings(ContextPath, PipeName, StartHttp()), new UTF8Encoding(false));
+                    // 中身は起動の間ずっと同じなので、変わっていなければ書かない（2026-12-08 のレビュー。前は会話を起動するたびに空にしてから書き直していて、
+                    // 動いているほかの会話の claude が読み直す瞬間と重なると、フック（AI に渡さない場所の確かめも）が外れるおそれがあった）
+                    WriteIfChanged(settings, AiSettings(ContextPath, PipeName, StartHttp()));
                     WriteContext(null);
                     AppDispatcher.BeginInvoke(new Action(RefreshSessionBar));   // 今の状態・フックの設定を書いたので、下端のボタンに出す（2026-11-08）
                 }
@@ -412,7 +419,7 @@ namespace Tsuzuri
                                                      || request.StartsWith("shell-open\t", StringComparison.Ordinal) || request.StartsWith("shell-type\t", StringComparison.Ordinal)))
                         {
                             // 共通ターミナル（2026-11-08。terminal.ps1）。全部を書き出す・文字を置く・出す（2026-11-21）。
-                            // 頼みの形（2026-12-08）: shell-open→会話の番号→名前→new、shell-dump→会話の番号→名前、shell-type→Base64→会話の番号→名前→enter（後ろは無くてもよい）。
+                            // 頼みの形（2026-12-08）: shell-open→会話の番号→名前→new、shell-dump→会話の番号→名前、shell-type→Base64→会話の番号→名前→enter→lines（後ろは無くてもよい）。
                             // どれかはセッションの切り替えのウィンドウの右に並ぶものから名前で選ぶ（MainWindow.SessionShells.cs）
                             var fields = request.Split('\t');
                             var kind = fields[0];
@@ -429,7 +436,7 @@ namespace Tsuzuri
                                 {
                                 }
                             }
-                            var answer = ServeSessionShell(kind, field(typed ? 3 : 2), text, kind == "shell-open" && field(3) == "new", typed && field(4) == "enter");
+                            var answer = ServeSessionShell(kind, field(typed ? 3 : 2), text, kind == "shell-open" && field(3) == "new", typed && field(4) == "enter", typed && field(5) == "lines", field(typed ? 2 : 1));
 
                             var writer = new StreamWriter(server, new UTF8Encoding(false), 256, true);
                             writer.WriteLine(answer.Replace("\r", " ").Replace("\n", " "));
@@ -535,7 +542,7 @@ namespace Tsuzuri
                         problems.Add(Path.GetFileName(written) + ": 読めませんでした: " + ex.Message);
                     }
 
-                    if (json != null && LooksLikeDrawing(written, json))
+                    if (json != null && LooksLikeDrawing(written, json, Views()))
                     {
                         _drawingFailures.Remove(written);
                         bool broken;
@@ -602,7 +609,7 @@ namespace Tsuzuri
 
                 string skipped = null;
                 if (_promptHandling) skipped = "前の頼みに応えている最中だった";
-                else if (OpenWindows.Any(window => window.IsShowingDialog())) skipped = "ダイアログを出していた";
+                else if (AnyWindowAsking()) skipped = "ダイアログ・確かめの帯を出していた";
 
                 // 今の状態に渡すエディタの文書（前に出ているエディタの画面のもの）を保存してから渡す（2026-10-25。話しかけたら保存してよいと決めた。2026-12-08 から 3D の会話でも）
                 var editor = MainWindow.Editor();
@@ -631,7 +638,7 @@ namespace Tsuzuri
                 if (skipped == null) drawingNote = FlushDrawingForAi();
                 else foreach (var drawing in _drawings) drawing.FileIsCurrent = false;
 
-                var note = skipped == null ? null : "エディタは" + skipped + "ため、今回は保存していない（図エディタの図と、外で書き換わった文書も読み直していない）。";
+                var note = skipped == null ? null : "Tsuzuri は" + skipped + "ため、今回は保存していない（図エディタの図と、外で書き換わった文書も読み直していない）。";
                 if (drawingNote != null) note = note == null ? drawingNote : note + "\n" + drawingNote;
                 var context = WriteContext(note, tab);
                 ShowSummary(tab);

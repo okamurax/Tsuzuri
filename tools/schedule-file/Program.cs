@@ -148,6 +148,41 @@ internal static class Program
         Check(Same(back, sorted), "読み書きで変わる\n" + text);
         Check(ScheduleFile.Serialize(back) == text, "2回目の書き出しが違う");
         Check(text.StartsWith(ScheduleFile.Marker + "\n# 予定\n", StringComparison.Ordinal), "頭の印・題が無い");
+
+        // ---- 最初の予定より上の行は、読んで書き直しても残す（2026-12-08 のレビュー。前は読み飛ばして決まった頭に置き換え、
+        // 保存先に普通のメモを指定して予定を1つ足すとメモが全部消えた。正しい予定のファイルでも、上に人や AI が書いた文章が消えた）
+        {
+            var memo = "# 買い物のメモ\n\n- 牛乳\n- 卵\n\n来週までに。\n";
+            var book = new ScheduleBook();
+            book.Replace(memo);
+            book.Items.Add(new ScheduleItem { Start = D(2026, 12, 9), End = D(2026, 12, 9), Title = "歯医者" });
+            var saved = book.Serialize();
+            Check(saved.StartsWith(memo.TrimEnd('\n') + "\n", StringComparison.Ordinal), "普通のメモを保存先にして予定を足すと、元のメモが消える\n" + saved);
+            Check(ScheduleFile.Parse(saved).Count == 1 && ScheduleFile.Parse(saved)[0].Title == "歯医者", "メモの後ろに足した予定を読めない\n" + saved);
+            var again = new ScheduleBook();
+            again.Replace(saved);
+            Check(again.Serialize() == saved, "上の行を残した書き出しが、2回目で変わる\n" + again.Serialize());
+
+            var noted = ScheduleFile.Marker + "\n# 予定\n\nこのファイルの注意書き（人が足した）。\n\n## 2026-12-10 会議\n\nメモ\n";
+            var kept = new ScheduleBook();
+            kept.Replace(noted);
+            Check(kept.Serialize() == noted, "予定のファイルの、最初の予定より上に足した文章が消える\n" + kept.Serialize());
+
+            var crlf = new ScheduleBook();
+            crlf.Replace("前書き\r\n\r\n## 2026-12-10 x\r\n");
+            Check(crlf.Serialize() == "前書き\n\n## 2026-12-10 x\n", "CRLF の前書き\n" + crlf.Serialize());
+
+            // 今までの形（決まった頭だけ）は、1文字も変わらない。空・無いファイルからは決まった頭
+            var plain = new ScheduleBook();
+            plain.Replace(text);
+            Check(plain.Serialize() == text, "決まった頭のファイルが、読んで書くと変わる");
+            var fresh = new ScheduleBook();
+            fresh.Replace(string.Empty);
+            Check(fresh.Serialize() == ScheduleFile.Marker + "\n# 予定\n", "空から書くと決まった頭にならない");
+            var blank = new ScheduleBook();
+            blank.Replace("\n \n\n");
+            Check(blank.Serialize() == ScheduleFile.Marker + "\n# 予定\n", "空白だけの頭は決まった頭にする");
+        }
         Check(text.Contains("## 2026-11-21〜2026-11-25 出張（大阪）\n"), "何日かにまたがる予定の見出し");
         Check(text.Contains("\n\\## 議題\n"), "メモの中の ## に \\ が付かない");
         Check(back[0].Title == "出張（大阪）" && back[1].Title == "10:00 A社打合せ", "同じ日の並びが変わった");

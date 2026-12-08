@@ -81,6 +81,33 @@ namespace Tsuzuri
             }
         }
 
+        /// <summary>
+        /// 記事の逃げ道（保存できない・落ちたときの別名の書き出し）は、一時フォルダ（次の起動で消す）の隣に書かせない（2026-12-08 のレビュー。前は隣に書き、次の起動で逃げ道ごと消えた）。
+        /// アプリの起動のときに1回呼ぶ（App.OnStartup。どの画面が先に記事を開いても効くように）。
+        /// </summary>
+        internal static void GuardWordPressRecovery()
+        {
+            PageDocument.GoneNextStart = IsUnderWordPressTemp;
+        }
+
+        /// <summary>WordPress の記事の一時フォルダの下か（次の起動で消す場所）。</summary>
+        private static bool IsUnderWordPressTemp(string path)
+        {
+            try
+            {
+                // 記事のパスは Windows に尋ねた本当の形（長い名前）で持つ。一時フォルダは短い名前（8.3）で返ることがあるので、両方とも本当の形にして比べる
+                var root = ShellActions.CanonicalPath(WordPressTempRoot).TrimEnd('\\', '/') + Path.DirectorySeparatorChar;
+                if (ShellActions.CanonicalPath(path).StartsWith(root, StringComparison.OrdinalIgnoreCase)) return true;
+                // 本当の形を尋ねられなかったとき（フォルダが消えていた等）のために、書かれたままの形でも比べる
+                var raw = Path.GetFullPath(WordPressTempRoot).TrimEnd('\\', '/') + Path.DirectorySeparatorChar;
+                return Path.GetFullPath(path).StartsWith(raw, StringComparison.OrdinalIgnoreCase);
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
+
         /// <summary>前の起動の一時フォルダを消す（最初の画面が起動したとき。増やした画面は、ほかの画面の記事を消してしまうので呼ばない）。手元の中身は残さず、開いていた記事は WordPress から読み込み直す（ReopenWordPressPost）。</summary>
         private static void CleanWordPressTemp()
         {

@@ -1728,12 +1728,32 @@ namespace Tsuzuri
             return name + "「" + view.Title + "」" + (view.IsReadOnly ? "（ファイルから消えたページ）" : string.Empty);
         }
 
+        private System.Windows.Threading.DispatcherTimer _reloadLater;
+
+        /// <summary>書かれたばかりの文書が落ち着くころに、もう一度 ReloadChangedDocuments を呼ぶ（続けて頼まれたら、いちばん後の時刻に1回）。</summary>
+        private void ReloadChangedDocumentsLater(TimeSpan wait)
+        {
+            if (_reloadLater == null)
+            {
+                _reloadLater = new System.Windows.Threading.DispatcherTimer(System.Windows.Threading.DispatcherPriority.Background, Dispatcher);
+                _reloadLater.Tick += delegate
+                {
+                    _reloadLater.Stop();
+                    if (OpenWindows.Contains(this)) ReloadChangedDocuments();   // 閉じた画面では何もしない
+                };
+            }
+            _reloadLater.Stop();
+            _reloadLater.Interval = wait + TimeSpan.FromMilliseconds(50);
+            _reloadLater.Start();
+        }
+
         /// <summary>
         /// 外で書き換わった文書を読み直す。フックの知らせと、エディタに戻ったとき（Activated）。
         /// 未保存の編集がある文書は読み直さない（読み直すとその編集が消える）。そのときは、保存の確かめ（外部変更で止まる）に任せて知らせる。
         /// 読み直して無くなったページを開いていれば、そのページから右を閉じる。
         /// </summary>
-        private void ReloadChangedDocuments()
+        /// <param name="wait">書かれたばかりの文書も、落ち着くのをここで待って読み直す（AI に渡す直前。渡す行番号を今の中身に合わせるため。画面は 1 秒ほど止まる）。</param>
+        private void ReloadChangedDocuments(bool wait = false)
         {
             // ダイアログを出している間は読み直さない（2026-10-24）。ダイアログの最中にも知らせ（フック・Activated）は届くが、
             // そこで画面の並びや中身を変えると、ダイアログを出した操作が古い前提のまま進む
@@ -1767,6 +1787,16 @@ namespace Tsuzuri
                 if (document.IsDirty)
                 {
                     Status("外で書き換えられましたが、未保存の編集があるため読み直していません: " + Path.GetFileName(document.FilePath));
+                    continue;
+                }
+
+                // 書かれたばかりなら、落ち着くのをここで待たず（待つ間、画面が止まる）、落ち着くころにもう一度確かめる（2026-12-08 のレビュー。
+                // 前は Reload の中で 1 秒ほど待ち、AI が文書を書くたびに入力と描画が止まった）。そのときに未保存の編集・ダイアログがあれば、上の決まりで読み直さない
+                // AI に渡す直前（wait）は後回しにしない（2026-12-08 のレビュー。後回しにすると、古い行番号のまま渡る）
+                var settling = wait ? TimeSpan.Zero : document.SettlingFor();
+                if (settling > TimeSpan.Zero)
+                {
+                    ReloadChangedDocumentsLater(settling);
                     continue;
                 }
 

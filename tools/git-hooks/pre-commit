@@ -6,6 +6,7 @@
 # 自前のメーラー（Tsuzuri/Mail/・tools/mail-check/）を変えたコミットなら、偽のサーバーでの確かめ（tools/mail-check.sh）を回し、NG なら止める（2026-11-29）。
 # ページの読み書き（PageDocument・TableModel・MainWindow.Pages.cs・tools/page-fuzz/）を変えたコミットなら、崩れた文書の試験（tools/page-fuzz.sh）を回し、NG なら止める（2026-11-29）。
 # 共通ターミナルの文字だけの判断（Tsuzuri/TerminalText.cs・SharedTerminal.cs・tools/terminal-text/）を変えたコミットなら、その試験（tools/terminal-text.sh）を回し、NG なら止める（2026-12-08）。
+# 保存の共通部分（Tsuzuri/SafeFile.cs・PageDocument.cs・tools/safe-file/）を変えたコミットなら、その試験（tools/safe-file.sh）を回し、NG なら止める（2026-12-08）。
 set -uo pipefail
 
 root="$(git rev-parse --show-toplevel)"
@@ -15,6 +16,15 @@ if git diff --cached --name-only | grep -qE '^(Tsuzuri/Mail/|Tsuzuri/SafeFile.cs
     if ! bash "$root/tools/mail-check.sh"; then
         echo
         echo "メーラーの確かめが通らなかったので、コミットを止めました。" >&2
+        exit 1
+    fi
+fi
+
+if git diff --cached --name-only | grep -qE '^(Tsuzuri/SafeFile.cs|Tsuzuri/Markdown/PageDocument.cs|tools/safe-file)'; then
+    echo "保存の共通部分が変わったので、確かめます（tools/safe-file.sh）…"
+    if ! bash "$root/tools/safe-file.sh" > /dev/null; then
+        echo
+        echo "保存の確かめが通らなかったので、コミットを止めました（bash tools/safe-file.sh で中身を見る）。" >&2
         exit 1
     fi
 fi

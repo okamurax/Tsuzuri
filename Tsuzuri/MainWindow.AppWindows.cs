@@ -303,7 +303,7 @@ namespace Tsuzuri
             if (_calendarKept != null && !_calendarKept.CommitEdit())
             {
                 ShowCalendarWindow(true);
-                CalendarStatus("予定の欄に直すところがあります。直して保存するか、「キャンセル」を押してから閉じてください");
+                CalendarStatus(_calendarKept.CommitNote ?? "予定の欄に直すところがあります。直して保存するか、「キャンセル」を押してから閉じてください");
                 return false;
             }
             return true;
@@ -468,7 +468,7 @@ namespace Tsuzuri
         internal static void PrewarmApps()
         {
             var steps = new Queue<Action>();
-            var names = new Queue<string>(new[] { "エディタ", "ランチャー", "カレンダー", "メーラー", "COM", "セッションの切り替え", "図エディタ" });
+            var names = new Queue<string>(new[] { "エディタ", "ランチャー", "カレンダー", "メーラー", "COM", "セッションの切り替え", "図エディタ", "メーラーの一覧" });
             steps.Enqueue(delegate
             {
                 if (OpenWindows.Count > 0) return;
@@ -481,10 +481,17 @@ namespace Tsuzuri
             });
             steps.Enqueue(delegate { EnsureLauncherWindow(); Warm(_launcherWindow); });
             steps.Enqueue(delegate { EnsureCalendar(); Warm(_calendarWindow); });
-            steps.Enqueue(delegate { EnsureMail(); Warm(_mailWindow); });
+            steps.Enqueue(delegate
+            {
+                EnsureMail();
+                // 初めの読み込み（手元の一覧を出す・サーバーに合わせ始める）も済ませておく（尋ねることがあるときはしない。そのときは今までどおり、出したときに読む）
+                if (!_mailRefreshed && Mail.RefreshQuietly()) _mailRefreshed = true;
+                Warm(_mailWindow);
+            });
             steps.Enqueue(delegate { EnsureOfficeTabs(); Warm(_comWindow); });
             steps.Enqueue(delegate { EnsureSessions(); Warm(_sessionsWindow); });
             steps.Enqueue(delegate { EnsureDrawingWindow(); Warm(_drawingWindow); });
+            steps.Enqueue(delegate { Warm(_mailWindow); });   // 読み込んだ一覧の行も、配置と描画を済ませておく
 
             PrewarmLeft = steps.Count;
             Action next = null;
@@ -516,11 +523,32 @@ namespace Tsuzuri
         /// <summary>下ごしらえでまだ作っていないものの数（perf.log のつまみの行に書く。0 なら済んだ）。</summary>
         internal static int PrewarmLeft;
 
-        /// <summary>作ったウィンドウの下ごしらえ（出さずに、Windows の窓を作っておく）。</summary>
+        /// <summary>作ったウィンドウの下ごしらえ（出さずに、Windows の窓を作り、中身の配置と初めの描画を済ませておく）。</summary>
         private static void Warm(AppWindow window)
         {
             if (window == null || window.IsClosed) return;
             new System.Windows.Interop.WindowInteropHelper(window).EnsureHandle();
+
+            // 窓を作るだけでは、初めて出すときに中身の配置と描画がまるごと残る（2026-12-08。perf.log: 初めて出すメーラーは見えるまで 0.9 秒、2回目からは 0.1 秒）。
+            // 出さないまま、中身をウィンドウの大きさで配置して、画面の外の絵に一度描かせておく（部品の組み立て・字の形の用意が済む）。
+            // ウィンドウは出さない（IsVisible は変えない）ので、「出ているウィンドウ」の判定・つまみの色・次の起動で戻す覚えには響かない
+            if (window.IsVisible) return;
+            try
+            {
+                var root = window.Content as FrameworkElement;
+                var width = window.Width;
+                var height = window.Height;
+                if (root == null || double.IsNaN(width) || double.IsNaN(height) || width < 100 || height < 100 || width > 8000 || height > 8000) return;
+                root.Measure(new Size(width, height));
+                root.Arrange(new Rect(0, 0, width, height));
+                root.UpdateLayout();
+                var picture = new System.Windows.Media.Imaging.RenderTargetBitmap((int)width, (int)height, 96, 96, PixelFormats.Pbgra32);
+                picture.Render(root);
+            }
+            catch (Exception ex)
+            {
+                NoteUi("下ごしらえの配置で例外（続ける）: " + ex.GetType().Name + " " + ex.Message);
+            }
         }
 
         /// <summary>

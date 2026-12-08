@@ -130,7 +130,7 @@ namespace Tsuzuri
                     if (attempt >= 4) throw new IOException("予定のファイルが書き換わり続けているので、書きませんでした");
                     continue;
                 }
-                SafeFile.WriteAllText(schedule, ScheduleFile.Serialize(items), new UTF8Encoding(false));
+                SafeFile.WriteAllText(schedule, ScheduleFile.Serialize(items, ScheduleFile.Head(text)), new UTF8Encoding(false));
                 break;
                 }
             }

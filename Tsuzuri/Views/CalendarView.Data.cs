@@ -119,6 +119,76 @@ namespace Tsuzuri.Views
         }
 
         /// <summary>
+        /// 前の保存が失敗したままの分を、閉じる前にもう一度保存する（CommitEdit から）。保存できたら true。
+        /// 失敗のあとに予定のファイルが外（AI など）で書き換わっていたら、手元の古い一覧で上書きしない（2026-12-08 のレビュー。前は確かめずに書き戻し、外で足した予定が消えた）。
+        /// そのときは、保存できていなかった分を手元の別のファイルに残して読み直し（ReloadFrom）、場所を知らせて false（その知らせを見せるため、今回は閉じない。次は閉じられる）。
+        /// </summary>
+        private bool SaveAgain()
+        {
+            // ファイルが見えない（消えた・共有が切れた）ときは、読み直さずに保存を試す（空として読み直すと、手元の予定が空になる。書ければ手元の予定で作り直す）
+            bool exists;
+            try
+            {
+                exists = File.Exists(_path);
+            }
+            catch (Exception)
+            {
+                exists = false;
+            }
+            string text = null;
+            if (!exists || (TryReadQuietly(out text) && text == _loadedText))
+            {
+                if (Save()) return true;
+                CommitNote = "予定を保存できていません（直した分はカレンダーに残っています）。保存できるようになってから閉じてください";
+                return false;
+            }
+            if (text == null)
+            {
+                CommitNote = "予定のファイルを読めないので、保存できていない分を保存し直せません。少ししてからもう一度閉じてください";
+                return false;
+            }
+            var kept = KeepUnsaved();
+            if (kept == null)
+            {
+                CommitNote = "予定のファイルが外で書き換わっていて、保存できていない分を別の場所にも残せません。このまま閉じると、その分は消えます（もう一度閉じると閉じます）";
+                if (!_warnedLosing)
+                {
+                    _warnedLosing = true;
+                    return false;
+                }
+                // 一度知らせた。閉じられないままにしない（外の書き換えを上書きはしない）
+                _warnedLosing = false;
+                _saveFailed = false;
+                ReloadFrom(text);
+                return true;
+            }
+            _saveFailed = false;   // 残したので、ReloadFrom にもう一度残させない
+            ReloadFrom(text);
+            CommitNote = "予定のファイルが外で書き換わっていたので、上書きせずに読み直しました。保存できていなかった分は、ここに残しました: " + kept;
+            return false;
+        }
+
+        /// <summary>CommitEdit が false を返したわけ（欄の直す所ではなく、保存し直せなかったとき）。呼んだ側が、決まった知らせの代わりに出す。無ければ null。</summary>
+        public string CommitNote { get; private set; }
+
+        /// <summary>外で書き換わり、保存できていない分を残せもしないことを、一度知らせた（次に閉じるときは、その分を諦めて閉じる。閉じられないままにしない）。</summary>
+        private bool _warnedLosing;
+
+        private bool TryReadQuietly(out string text)
+        {
+            try
+            {
+                text = File.ReadAllText(_path, Encoding.UTF8);
+                return true;
+            }
+            catch (Exception)
+            {
+                text = null;
+                return false;
+            }
+        }
+
+        /// <summary>
         /// 保存できなかった今の予定を、同期の外（%LOCALAPPDATA%\Tsuzuri\calendar-unsaved）に書く。書いた場所を返す（書けなければ null）。
         /// 予定のファイルの場所には書かない（そこへの保存が失敗しているため）。
         /// </summary>

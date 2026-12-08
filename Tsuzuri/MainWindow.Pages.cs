@@ -641,9 +641,9 @@ namespace Tsuzuri
                 // 新規は LF（SPEC 10章）。Environment.NewLine だと CRLF が混ざる。
                 var data = new UTF8Encoding(false).GetBytes("# " + title + "\n\n");
 
-                // 一時ファイルから置く（SafeFile）。置く前にできていたら、置かずに投げる（下で true）
-                if (File.Exists(path)) return true;
-                SafeFile.WriteAllBytes(path, data);
+                // 一時ファイルから、上書きしない名前替えで置く（SafeFile.CreateNew。2026-12-08 のレビュー: 前は置き換えもできる WriteAllBytes で、
+                // 確かめてから置くまでの間に同期や AI が作った同じ名前のファイルを、見出しだけの中身で置き換えた）。もうあれば・先にできていれば、触れない
+                SafeFile.CreateNew(path, data);
 
                 return true;
             }

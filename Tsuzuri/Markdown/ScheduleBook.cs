@@ -36,10 +36,13 @@ namespace Tsuzuri.Markdown
             get { return _undo.Count; }
         }
 
+        /// <summary>読んだファイルの、最初の予定より上の行（書くときにそのまま戻す。ScheduleFile.Head。無ければ null で、決まった頭を書く）。</summary>
+        private string _head;
+
         /// <summary>保存先に書く中身。</summary>
         public string Serialize()
         {
-            return ScheduleFile.Serialize(Items);
+            return ScheduleFile.Serialize(Items, _head);
         }
 
         // ---------------------------------------------------------------
@@ -54,6 +57,7 @@ namespace Tsuzuri.Markdown
         {
             var before = Items;
             Items = ScheduleFile.Parse(text);
+            _head = ScheduleFile.Head(text);
             _undo.Clear();
             return before;
         }

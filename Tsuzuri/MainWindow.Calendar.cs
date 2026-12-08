@@ -251,7 +251,7 @@ namespace Tsuzuri
             }
             if (_calendar != null && !_calendar.CommitEdit())
             {
-                CalendarStatus("予定の欄に直すところがあります。直して保存するか、「キャンセル」を押してから送ってください");
+                CalendarStatus(_calendar.CommitNote ?? "予定の欄に直すところがあります。直して保存するか、「キャンセル」を押してから送ってください");
                 return;
             }
 
@@ -432,7 +432,7 @@ namespace Tsuzuri
             if (_calendar == null) return true;
             if (!_calendar.CommitEdit())
             {
-                CalendarStatus("予定の欄に直すところがあります。直して保存するか、「キャンセル」を押してください");
+                CalendarStatus(_calendar.CommitNote ?? "予定の欄に直すところがあります。直して保存するか、「キャンセル」を押してください");
                 return false;
             }
             return true;   // _calendar は、本当に隠れたときに ShownChanged が外す（作ったものは _calendarKept に残す。次に出すときに速く）

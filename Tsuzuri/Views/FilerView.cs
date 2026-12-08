@@ -395,15 +395,19 @@ namespace Tsuzuri.Views
             try
             {
                 var info = new DirectoryInfo(folder);
-                var names = info.EnumerateDirectories().Where(IsListed).Select(entry => "d:" + entry.Name)
-                    .Concat(info.EnumerateFiles().Where(IsListed).Select(entry => "f:" + entry.Name))
-                    .OrderBy(name => name, StringComparer.OrdinalIgnoreCase);
-                return string.Join("\n", names);
+                return ListingOf(info.EnumerateDirectories().Where(IsListed).Select(entry => entry.Name), info.EnumerateFiles().Where(IsListed).Select(entry => entry.Name));
             }
             catch (Exception)
             {
                 return null;
             }
+        }
+
+        /// <summary>フォルダの名前とファイルの名前から、比べるための形を作る。</summary>
+        private static string ListingOf(IEnumerable<string> folders, IEnumerable<string> files)
+        {
+            var names = folders.Select(name => "d:" + name).Concat(files.Select(name => "f:" + name)).OrderBy(name => name, StringComparer.OrdinalIgnoreCase);
+            return string.Join("\n", names);
         }
 
         /// <summary>
@@ -524,7 +528,9 @@ namespace Tsuzuri.Views
             _gitRows.Clear();
             foreach (var folder in folders) _list.Children.Add(CreateRow(folder.FullName, true, folder.Name, null, true));
             foreach (var file in files) _list.Children.Add(CreateRow(file.FullName, false, file.Name, null, true));
-            _shownListing = ListingOf(_folder);
+            // 比べるための形は、行を作ったのと同じ読みから作る（2026-12-08 のレビュー。前はここでフォルダをもう一度読んでいて、共有フォルダでは余分に時間がかかり、
+            // その読みで初めて現れたファイルは、一覧には出ないのに「出した」ことになって、その後も気づけなかった）
+            _shownListing = ListingOf(folders.Select(folder => folder.Name), files.Select(file => file.Name));
             RefreshGit();
 
             if (folders.Count == 0 && files.Count == 0) AddNote("（空のフォルダ）");
@@ -1029,9 +1035,8 @@ namespace Tsuzuri.Views
                 }
                 else
                 {
-                    // 空のファイル。同じ名前が先にできていたら作らない（SafeFile は一時ファイルから置く）
-                    if (File.Exists(path)) throw new IOException(Path.GetFileName(path) + " がもうあります。");
-                    SafeFile.WriteAllBytes(path, new byte[0]);
+                    // 空のファイル。同じ名前が先にできていたら作らない（上書きしない名前替えで置く。2026-12-08 のレビュー: 前は、確かめたあとに届いたファイルを空にできた）
+                    if (!SafeFile.CreateNew(path, new byte[0])) throw new IOException(Path.GetFileName(path) + " がもうあります。");
                 }
             }
             catch (Exception ex)

@@ -477,6 +477,28 @@ namespace Tsuzuri.Markdown
             }
         }
 
+        /// <summary>
+        /// 書かれたばかり（最後に書かれてから 1 秒たっていない）なら、落ち着くまでの残りの時間。落ち着いていれば・分からなければ 0（2026-12-08 のレビュー）。
+        /// Reload は落ち着くまで呼んだスレッドで待つ（WaitUntilQuiet）。画面のスレッドから呼ぶ側は、先にこれを見て、残りがあれば待たずに後で呼び直す
+        /// （前は AI が文書を書くたびに、画面が 1 秒ほど止まった）。共有の時計が進んでいる（書いた時刻が先）ときは 0 を返し、今までどおり Reload の中で見届ける。
+        /// </summary>
+        public TimeSpan SettlingFor()
+        {
+            try
+            {
+                DateTime stamp;
+                long length;
+                Probe(_filePath, out stamp, out length);
+                var age = DateTime.UtcNow - stamp;
+                var quiet = TimeSpan.FromSeconds(1);
+                return age >= TimeSpan.Zero && age < quiet ? quiet - age : TimeSpan.Zero;
+            }
+            catch (Exception)
+            {
+                return TimeSpan.Zero;
+            }
+        }
+
         /// <summary>ファイルの時刻と大きさ。無ければ 1601 年と -1（開いたときの値と必ず違う）。</summary>
         private static void Probe(string path, out DateTime stamp, out long length)
         {
@@ -1248,6 +1270,7 @@ namespace Tsuzuri.Markdown
 
         /// <summary>
         /// 保存できないときの逃げ道。同じフォルダに、だめならドキュメントの下に別名で書き出し、そのパスを返す。
+        /// 次の起動で消す場所の文書（WordPress の記事。GoneNextStart）は、初めからドキュメントの下に、添付フォルダと一緒に書き出す。
         /// 外部の変更で保存を止めたときも、こちらの編集はここに残る。書けなければ null。
         /// </summary>
         public string SaveRecoveryCopy()
@@ -1264,15 +1287,44 @@ namespace Tsuzuri.Markdown
             return WriteRecovery(filePath, ".lost-", Encode(text ?? string.Empty, false));
         }
 
+        /// <summary>次の起動で消す場所の文書か（アプリが決める。WordPress の記事の一時フォルダ）。そこの文書の逃げ道は、隣に書かない。</summary>
+        public static Func<string, bool> GoneNextStart;
+
+        /// <summary>隣に書けない・書かないときの逃げ道の置き場（null ならドキュメントの下の「Tsuzuri Recovered」。試験が替える）。</summary>
+        public static string RecoveryFolder;
+
         private static string WriteRecovery(string filePath, string tag, byte[] data)
         {
             var name = string.IsNullOrEmpty(filePath) ? "無題" : Path.GetFileNameWithoutExtension(filePath);
             var stamp = DateTime.Now.ToString("yyyyMMdd-HHmmss");
+            var elsewhere = RecoveryFolder ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "Tsuzuri Recovered");
+
+            // 次の起動で消す場所の文書（WordPress の記事）は、隣に書くと逃げ道ごと消える（2026-12-08 のレビュー）。
+            // 消えない置き場に、その文書だけのフォルダ（名前-日時）を作って書き、添付フォルダ（.名前.md）も同じ名前で一緒に写す（本文の相対のリンクがそのまま開ける）
+            var gone = false;
+            try
+            {
+                gone = !string.IsNullOrEmpty(filePath) && GoneNextStart != null && GoneNextStart(filePath);
+            }
+            catch (Exception)
+            {
+            }
 
             var folders = new List<string>();
-            if (!string.IsNullOrEmpty(filePath)) folders.Add(Path.GetDirectoryName(filePath));
-            folders.Add(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
-                "Tsuzuri Recovered"));
+            if (gone)
+            {
+                var own = Path.Combine(elsewhere, name + "-" + stamp);
+                for (var n = 2; Directory.Exists(own); n++) own = Path.Combine(elsewhere, name + "-" + stamp + "-" + n);
+                folders.Add(own);
+                // ドキュメントに書けない（共有に移してあって今は見えないなど）ときは、手元の同期の外へ。それもだめなら、次の起動までは残る隣へ（2026-12-08 のレビュー）
+                folders.Add(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Tsuzuri", "recovered", name + "-" + stamp));
+                folders.Add(Path.GetDirectoryName(filePath));
+            }
+            else
+            {
+                if (!string.IsNullOrEmpty(filePath)) folders.Add(Path.GetDirectoryName(filePath));
+                folders.Add(elsewhere);
+            }
 
             foreach (var folder in folders)
             {
@@ -1287,6 +1339,7 @@ namespace Tsuzuri.Markdown
                         path = Path.Combine(folder, name + tag + stamp + "-" + n + extension);
 
                     WriteAtomically(path, data);
+                    if (gone && !string.Equals(folder, Path.GetDirectoryName(filePath), StringComparison.OrdinalIgnoreCase)) CopyAttachments(filePath, folder);
                     return path;
                 }
                 catch (Exception)
@@ -1296,6 +1349,34 @@ namespace Tsuzuri.Markdown
             }
 
             return null;
+        }
+
+        /// <summary>文書の添付フォルダ（隣の「.ファイル名」。Attachments.FolderOf と同じ決まり）を、同じ名前で folder の下に写す。写せないファイルは飛ばす（本文は書けているので、逃げ道は成り立つ）。</summary>
+        private static void CopyAttachments(string filePath, string folder)
+        {
+            try
+            {
+                var from = Path.Combine(Path.GetDirectoryName(filePath), "." + Path.GetFileName(filePath));
+                if (!Directory.Exists(from)) return;
+                var to = Path.Combine(folder, Path.GetFileName(from));
+                foreach (var file in Directory.EnumerateFiles(from, "*", SearchOption.AllDirectories))
+                {
+                    try
+                    {
+                        // 中の .git（履歴など）は写さない（多くて時間がかかる。本文と画像が残ればよい）
+                        if (file.IndexOf(Path.DirectorySeparatorChar + ".git" + Path.DirectorySeparatorChar, from.Length - 1, StringComparison.OrdinalIgnoreCase) >= 0) continue;
+                        var target = Path.Combine(to, file.Substring(from.Length).TrimStart(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
+                        Directory.CreateDirectory(Path.GetDirectoryName(target));
+                        File.Copy(file, target, false);
+                    }
+                    catch (Exception)
+                    {
+                    }
+                }
+            }
+            catch (Exception)
+            {
+            }
         }
 
         /// <summary>

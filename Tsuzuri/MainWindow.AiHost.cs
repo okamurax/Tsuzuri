@@ -81,9 +81,10 @@ namespace Tsuzuri
             }
 
             /// <summary>外で書き換わった文書を読み直す（全部のエディタの画面）。</summary>
-            private void ReloadDocuments()
+            /// <param name="wait">書かれたばかりの文書も、待って読み直す（AI に渡す直前）。</param>
+            private void ReloadDocuments(bool wait = false)
             {
-                foreach (var window in OpenWindows.ToList()) window.ReloadChangedDocuments();
+                foreach (var window in OpenWindows.ToList()) window.ReloadChangedDocuments(wait);
             }
 
             /// <summary>この受け持ちの会話を番号か会話の番号で探す（番号を先に。無ければ null）。</summary>
@@ -640,7 +641,7 @@ namespace Tsuzuri
                 }
 
                 // 外で書き換わった文書を、渡す前に読み直す（2026-11-22。Claude が書いた直後は、書き換えの知らせの読み直しより先にここへ来ることがあり、古い行番号を渡していた）
-                if (skipped == null) ReloadDocuments();
+                if (skipped == null) ReloadDocuments(true);   // 書かれたばかりでも、ここでは待って読み直す（後回しにしない）
 
                 // 図エディタを出していれば、今の図をファイルに書いてから渡す（2026-11-23。Claude はファイルを読むので。MainWindow.Drawing.cs）
                 string drawingNote = null;

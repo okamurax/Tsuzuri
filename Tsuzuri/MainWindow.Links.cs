@@ -899,8 +899,7 @@ namespace Tsuzuri
                 // 万一同じ名前が先にできていても上書きしない。一時ファイルから置く（SafeFile）
                 var path = Path.Combine(folder, name);
                 if (!Directory.Exists(folder)) throw new DirectoryNotFoundException("添付フォルダがありません: " + folder);
-                if (File.Exists(path)) throw new IOException(name + " がもうあります。");
-                SafeFile.WriteAllBytes(path, png);
+                if (!SafeFile.CreateNew(path, png)) throw new IOException(name + " がもうあります。");   // 上書きしない名前替えで置く（2026-12-08）
             }
             catch (Exception ex)
             {

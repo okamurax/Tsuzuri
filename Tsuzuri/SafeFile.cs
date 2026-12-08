@@ -16,7 +16,9 @@ namespace Tsuzuri
     ///   ドライブが違えば、同じフォルダの一時ファイル（.~番号.tmp）を使う
     /// - 入れ替え・消す・移すは、同期のアプリが握っていて失敗したら（共有違反・ロック違反だけ）、少し待って何度かやり直す（合わせて 5 秒ほど）。ほかの失敗は待たない
     /// - 入れ替え（File.Replace）が使えない所（\\Mac\ 共有など。SPEC 10章）では、元を「名前.old-番号」へ名前替えしてから一時ファイルを本来の名前にし、元を消す
-    ///   （前の PageDocument.ReplaceWith と同じ。2026-11-20）。それもできなければ上書きのコピーで書き、それも失敗したら、書こうとした中身を一時ファイルに残してそのことを知らせる
+    ///   （前の PageDocument.ReplaceWith と同じ。2026-11-20）。それもできなければ、元の写しを隣（名前.old-番号）に取ってから上書きのコピーで書き、うまくいけば写しを消す。
+    ///   失敗したら、書こうとした中身を一時ファイルに・前の中身を写しに残して、その場所を知らせる（写しを取れなければ上書きしない。2026-12-08）
+    /// - 新しく作る（CreateNew）は、上書きしない名前替えで置く（確かめてから置くまでの間に同じ名前のファイルが届いても、それを残す。2026-12-08）
     /// </summary>
     public static class SafeFile
     {
@@ -64,6 +66,54 @@ namespace Tsuzuri
             return Write(path, stream => stream.Write(bytes, 0, bytes.Length));
         }
 
+        /// <summary>試験用（tools/safe-file）。一時ファイルを書き終えて、置く直前に呼ぶ（その間に同じ名前のファイルが届いた場面を作る）。</summary>
+        internal static Action<string> TestBeforePut;
+
+        /// <summary>試験用（tools/safe-file）。置く段（"replace"・"rename"・"copy"）を失敗させるなら true（"copy" は、半分だけ書いてから失敗する）。</summary>
+        internal static Func<string, bool> TestFail;
+
+        private static bool Fails(string step)
+        {
+            var fail = TestFail;
+            return fail != null && fail(step);
+        }
+
+        /// <summary>
+        /// 新しいファイルを作る（2026-12-08 のレビュー）。同じ名前のファイルがもうあれば、それに触れずに false（確かめてから置くまでの間に、同期や AI が同じ名前のファイルを作っても上書きしない）。
+        /// 一時ファイルに書き終えてから、上書きしない名前替え（File.Move）で置く。Write は今あるファイルを置き換えるので、新しく作るときには使わない。
+        /// </summary>
+        public static bool CreateNew(string path, byte[] bytes)
+        {
+            path = Path.GetFullPath(path);
+            if (File.Exists(path)) return false;
+            var folder = Path.GetDirectoryName(path);
+            if (!string.IsNullOrEmpty(folder)) Directory.CreateDirectory(folder);
+            var temp = TempPath(path);
+            try
+            {
+                using (var stream = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None))
+                {
+                    stream.Write(bytes, 0, bytes.Length);
+                    stream.Flush(true);
+                }
+                var before = TestBeforePut;
+                if (before != null) before(path);
+                try
+                {
+                    Retry(() => File.Move(temp, path));   // 行き先があれば投げる（上書きしない）
+                    return true;
+                }
+                catch (IOException) when (File.Exists(path) && File.Exists(temp))
+                {
+                    return false;   // 先にできていた。その中身を残す
+                }
+            }
+            finally
+            {
+                TryDelete(temp);
+            }
+        }
+
         /// <summary>
         /// write で一時ファイルに書き、終わったら path と入れ替える（write は path を直に開かない）。中身が今のファイルと同じなら入れ替えず false。
         /// 置けなかったときは、一時ファイルを消さずに、その場所を書いた IOException を投げる。
@@ -82,6 +132,8 @@ namespace Tsuzuri
                     write(stream);
                     stream.Flush(true);
                 }
+                var before = TestBeforePut;
+                if (before != null) before(path);
                 if (Same(temp, path)) return false;
                 try
                 {
@@ -146,7 +198,7 @@ namespace Tsuzuri
             }
         }
 
-        /// <summary>一時ファイルを path に置く（入れ替え → 名前替えでの入れ替え → 上書きのコピーの順）。</summary>
+        /// <summary>一時ファイルを path に置く（入れ替え → 名前替えでの入れ替え → 元の写しを取ってから上書きのコピーの順）。</summary>
         private static void Put(string temp, string path)
         {
             if (!File.Exists(path))
@@ -156,6 +208,7 @@ namespace Tsuzuri
             }
             try
             {
+                if (Fails("replace")) throw new IOException("試験: 入れ替えられない");
                 Retry(() => File.Replace(temp, path, null, true));
                 return;
             }
@@ -168,10 +221,11 @@ namespace Tsuzuri
             var moved = false;
             try
             {
+                if (Fails("rename")) throw new IOException("試験: 名前を替えられない");
                 Retry(() => File.Move(path, old));
                 moved = true;
                 Retry(() => File.Move(temp, path));
-                TryDelete(old);
+                TryDelete(old);   // ここは \\Mac\ 共有のふだんの保存の道。握られていても待たない（待つと保存のたびに画面が止まりうる）
                 return;
             }
             catch (Exception)
@@ -191,15 +245,40 @@ namespace Tsuzuri
                 }
             }
 
+            // 最後の手段: 本来の名前に上書きで書く（名前は替えられないが書ける所。ほかのアプリが握っているときなど）。
+            // 上書きは途中で切れる（容量・共有が切れた）と元の中身が半分になるので、先に元の写しを隣に取る（2026-12-08 のレビュー。前は写しを取らずに上書きし、
+            // 途中で切れると元の中身を戻せなかった）。写しを取れなければ上書きしない（書こうとした中身は一時ファイルに残す）
+            string copied = null;
+            if (!(moved && File.Exists(old)) && File.Exists(path))
+            {
+                copied = old;
+                try
+                {
+                    Retry(() => File.Copy(path, copied, false));
+                }
+                catch (Exception ex)
+                {
+                    TryDelete(copied);
+                    throw new Kept("保存できませんでした（元の中身の写しを取れないので、上書きしていません。元のファイルはそのままです）。書こうとした中身の全部は " + temp + " に残っています。" + ex.Message, ex);
+                }
+            }
+
             try
             {
+                if (Fails("copy"))
+                {
+                    var half = File.ReadAllBytes(temp);
+                    File.WriteAllBytes(path, half.Take(half.Length / 2).ToArray());
+                    throw new IOException("試験: 写している途中で切れた");
+                }
                 Retry(() => File.Copy(temp, path, true));
             }
             catch (Exception ex)
             {
                 throw new Kept("書き込みの途中で失敗しました。書こうとした中身の全部は " + temp + " に残っています"
-                               + (moved && File.Exists(old) ? "（前の中身は " + old + "）" : string.Empty) + "。" + ex.Message, ex);
+                               + (moved || copied != null ? "（前の中身は " + old + "）" : string.Empty) + "。" + ex.Message, ex);   // 共有が切れて今は見えなくても、場所は知らせる
             }
+            if (copied != null) DeleteQuietly(copied);
             if (moved) TryDelete(old);   // 自分で退かしたものだけ
         }
 
@@ -227,6 +306,18 @@ namespace Tsuzuri
                 using (var source = new FileStream(from, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
                     source.CopyTo(stream);
             });
+        }
+
+        /// <summary>消す（握られていれば待ってやり直す。それでも消せなければ諦める）。元の写し（.old-番号）を、同期のアプリが開いた直後でも残さないように。</summary>
+        private static void DeleteQuietly(string path)
+        {
+            try
+            {
+                Delete(path);
+            }
+            catch (Exception)
+            {
+            }
         }
 
         private static void TryDelete(string path)

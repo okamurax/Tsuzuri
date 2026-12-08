@@ -139,6 +139,29 @@ namespace Tsuzuri.Mail
         // ---------------------------------------------------------------
 
         /// <summary>
+        /// 起動のあとの下ごしらえ（2026-12-08。メーラーを出す前に、初めの読み込みを済ませておく。初めて出すときの 1 秒ほどの待ちを無くす）。
+        /// 尋ねることがあるとき（設定が無い・読めない、パスワードを覚えていないアカウントがある）は何もせず false（隠れたウィンドウから問いを出さない。出したときに読む）。
+        /// </summary>
+        public bool RefreshQuietly()
+        {
+            if (_busy || _loaded) return _loaded;
+            try
+            {
+                string store;
+                bool missing;
+                string problem;
+                var accounts = MailSettings.Load(out store, out missing, out problem);
+                if (accounts == null || accounts.Count == 0 || accounts.Any(account => MailSettings.Password(account) == null)) return false;
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+            Refresh(false);
+            return _loaded;
+        }
+
+        /// <summary>
         /// 設定を読み、フォルダの一覧と未読の数をサーバーから読み直し、開いているフォルダの手元の一覧をサーバーに合わせる。
         /// force でなければ、まだ一度も読んでいないときだけ（タブを出したとき）。パスワードの無いアカウントは、ここで尋ねる。
         /// </summary>

@@ -273,7 +273,7 @@ Parallels Desktop の Windows の VM に Visual Studio を入れてあれば、M
 `wordpress.json` は exe の隣のものを使います（引数で渡すこともできます）。
 
 `git config core.hooksPath tools/git-hooks` をしておくと、`Tsuzuri/WordPress/` を変えたコミットの前に、これを自動で回し、通らなければコミットを止めます。
-同じフックは、自前のメーラー（`Tsuzuri/Mail/`・`SafeFile.cs`）を変えたコミットでは `tools/mail-check.sh` を、ページの読み書き（`PageDocument.cs`・`TableModel.cs`・`MainWindow.Pages.cs`）を変えたコミットでは `tools/page-fuzz.sh` を、共通ターミナル（`SharedTerminal.cs`・`TerminalText.cs`）を変えたコミットでは `tools/terminal-text.sh` を回します。
+同じフックは、自前のメーラー（`Tsuzuri/Mail/`・`SafeFile.cs`）を変えたコミットでは `tools/mail-check.sh` を、ページの読み書き（`PageDocument.cs`・`TableModel.cs`・`MainWindow.Pages.cs`）を変えたコミットでは `tools/page-fuzz.sh` を、共通ターミナル（`SharedTerminal.cs`・`TerminalText.cs`）を変えたコミットでは `tools/terminal-text.sh` を、保存の共通部分（`SafeFile.cs`・`PageDocument.cs`）を変えたコミットでは `tools/safe-file.sh` を回します。
 
 ### メーラーを変えるとき
 
@@ -307,6 +307,8 @@ Parallels Desktop の Windows の VM に Visual Studio を入れてあれば、M
 Windows で `powershell -NoProfile -ExecutionPolicy Bypass -File tools\excel-client-test.ps1` を回すと、Excel の読み書きの `excel.ps1`（Tsuzuri と AiLink で同じファイル）を、両方のアプリとして、偽のパイプを相手に確かめます（呼び方を間違えたら何も送らずファイルを残すか、既定のファイルを一度だけ送って消すか、壊れた答えを失敗にするか）。`excel.ps1` を変えたら回してください。
 
 Windows で `powershell -NoProfile -ExecutionPolicy Bypass -File tools\excel-guard-test.ps1` を回すと、AI の Excel の台本の書き方の確かめ（`Tsuzuri/Ai/excel-guard.ps1`。Tsuzuri と AiLink で同じ）が、ふつうの台本を通し、ファイル・ほかのプログラム・ネット・保存や閉じる・マクロに触る台本を断るかを確かめます。`excel-guard.ps1` を変えたら回してください。
+
+`bash tools/safe-file.sh` で、保存の共通部分（`SafeFile.cs`）と保存できないときの別名の書き出しを確かめます。新しく作るときに届いた同じ名前のファイルを上書きしないか、入れ替えも名前替えもできないときの上書きが途中で切れても元の中身が残るか、次の起動で消す場所（WordPress の記事）の別名が、消えない場所に添付ごと残るかを見ます。`SafeFile.cs` や `PageDocument.cs` の別名の書き出しを変えたら回してください。
 
 `bash tools/text-file.sh [でたらめの数] [種]` で、テキストファイル（.txt）を UTF-8・BOM 付き・Shift_JIS で読んで直さずに保存したときにバイト列が変わらないか、ページの印の形の行も本文のままか、Shift_JIS で書けない文字や読めない文字コードを断るかを確かめます。
 
@@ -350,7 +352,7 @@ Tsuzuri/
 └ ConPty/                端末で使う ConPTY（conpty.dll・OpenConsole.exe）
 TableEditor/             表エディタ（WPF。本体から DLL として読み込む）
 DrawingEditor/           図エディタ（WPF。本体から DLL として読み込む）
-tools/                   Mac でのコンパイル確認、WordPress の変換の確かめ（wp-check）、部分解析の確かめ（parse-fuzz）、アウトラインの操作の確かめ（struct-fuzz）、崩れた文書での読み書きの確かめ（page-fuzz）、AI に渡さない場所の確かめ（ai-guard）、共通ターミナルの判定の確かめ（terminal-text）、カレンダーの予定の保存先と Google へ送る形の確かめ（schedule-file・schedule-fuzz）、テキストファイルの読み書きの確かめ（text-file）、自前のメーラーの確かめ（mail-check。偽の IMAP・SMTP のサーバー）、検索の置換の確かめ（replace-fuzz）、AI の欄の「画面」の Mac の受け口（mac-capture。Swift）とその確かめ（capture-check）、Excel の読み書きの excel.ps1 の確かめ（excel-client-test）と台本の書き方の確かめ（excel-guard-test）、コミット前のフック、アイコンの生成
+tools/                   Mac でのコンパイル確認、WordPress の変換の確かめ（wp-check）、部分解析の確かめ（parse-fuzz）、アウトラインの操作の確かめ（struct-fuzz）、崩れた文書での読み書きの確かめ（page-fuzz）、AI に渡さない場所の確かめ（ai-guard）、共通ターミナルの判定の確かめ（terminal-text）、保存の共通部分の確かめ（safe-file）、カレンダーの予定の保存先と Google へ送る形の確かめ（schedule-file・schedule-fuzz）、テキストファイルの読み書きの確かめ（text-file）、自前のメーラーの確かめ（mail-check。偽の IMAP・SMTP のサーバー）、検索の置換の確かめ（replace-fuzz）、AI の欄の「画面」の Mac の受け口（mac-capture。Swift）とその確かめ（capture-check）、Excel の読み書きの excel.ps1 の確かめ（excel-client-test）と台本の書き方の確かめ（excel-guard-test）、コミット前のフック、アイコンの生成
 sample/                  動作確認用の文書
 ```
 

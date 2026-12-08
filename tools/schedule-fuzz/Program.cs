@@ -261,6 +261,15 @@ internal static class Program
             if (once != twice) Ng(round, "崩れた .md: 2回目から同じにならない", text + "\n--- 1回目\n" + once + "\n--- 2回目\n" + twice);
             foreach (var item in ScheduleFile.Parse(text))
                 if (item.End < item.Start) Ng(round, "崩れた .md: 終わりが始まりより前", text);
+
+            // 最初の予定より上の行を残す書き方（2026-12-08。ScheduleFile.Head）: 上の行はそのまま残り、予定は変わらず、2回目から同じ
+            var head = ScheduleFile.Head(text);
+            var kept = ScheduleFile.Serialize(ScheduleFile.Parse(text), head);
+            if (head != null && !kept.StartsWith(head + "\n", StringComparison.Ordinal)) Ng(round, "崩れた .md: 上の行が残らない", text + "\n--- 書いたもの\n" + kept);
+            if (ScheduleFile.Head(kept) != (head ?? ScheduleFile.Marker + "\n# 予定")) Ng(round, "崩れた .md: 上の行が、読み直すと変わる", text + "\n--- 書いたもの\n" + kept);
+            if (ScheduleFile.Serialize(ScheduleFile.Parse(kept)) != once) Ng(round, "崩れた .md: 上の行を残すと予定が変わる", text + "\n--- 書いたもの\n" + kept);
+            if (ScheduleFile.Serialize(ScheduleFile.Parse(kept), ScheduleFile.Head(kept)) != kept)
+                Ng(round, "崩れた .md: 上の行を残した書き出しが、2回目で変わる", text + "\n--- 書いたもの\n" + kept);
         }
         catch (Exception ex)
         {

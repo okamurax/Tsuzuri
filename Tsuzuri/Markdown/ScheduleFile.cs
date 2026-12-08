@@ -116,7 +116,7 @@ namespace Tsuzuri.Markdown
     ///
     /// 見出しのすぐ下の link・mail・notify・repeat・skip・move の行（どの順でもよい。書くときはこの順）は予定の中身で、メモではない。
     ///
-    /// 予定1つが見出し1つ。見出しは「日付（〜終わりの日）」と名前。最初の予定より前の行は読み飛ばし、書くときは決まった頭を付ける。
+    /// 予定1つが見出し1つ。見出しは「日付（〜終わりの日）」と名前。最初の予定より前の行は予定としては読まず、書くときにそのまま頭に戻す（Head。2026-12-08。ファイルが無い・空なら決まった頭を付ける）。
     /// メモの中の「## 」で始まる行は、書くときに頭に \ を付け、読むときに外す（予定の見出しと見分けるため。\ が付いた行も1つ足して1つ外す）。
     /// 書くときは、始まりの日の順に並べる（同じ日なら前の並びのまま）。
     /// </summary>
@@ -150,6 +150,27 @@ namespace Tsuzuri.Markdown
         // メモの中の「## 」「\## 」「\\## 」…。書くときに \ を1つ足し、読むときに1つ外す（\ の付いた行を書いても、読み戻すと同じになる）
         private static readonly Regex EscapedRe = new Regex(@"^\\*## ", RegexOptions.Compiled);
 
+        /// <summary>
+        /// 最初の予定より上の行（2026-12-08 のレビュー）。書くときにそのまま頭に戻す（Serialize の head）。前は読み飛ばして決まった頭に置き換えていて、
+        /// 保存先に普通のメモを指定して予定を1つ足すとメモが全部消え、正しい予定のファイルでも、上に人や AI が足した文章が消えた。
+        /// 改行は LF に揃え、後ろの空白だけの行は外す。字が1つも無ければ null（決まった頭を書く）。
+        /// </summary>
+        public static string Head(string text)
+        {
+            if (string.IsNullOrEmpty(text)) return null;
+            var lines = new List<string>();
+            foreach (var raw in text.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n'))
+            {
+                var match = HeaderRe.Match(raw);
+                DateTime start;
+                if (match.Success && TryDate(match.Groups[1].Value, out start)) break;
+                lines.Add(raw);
+            }
+            while (lines.Count > 0 && lines[lines.Count - 1].Trim().Length == 0) lines.RemoveAt(lines.Count - 1);
+            if (lines.All(line => line.Trim().Length == 0)) return null;
+            return string.Join("\n", lines);
+        }
+
         public static List<ScheduleItem> Parse(string text)
         {
             var items = new List<ScheduleItem>();
@@ -177,7 +198,7 @@ namespace Tsuzuri.Markdown
                     continue;
                 }
 
-                if (current == null) continue;   // 最初の予定より前（印・題）は読み飛ばす
+                if (current == null) continue;   // 最初の予定より前（印・題・人が足した文章）は予定ではない（Head が持ち、書くときに戻す）
 
                 // 予定の見出しのすぐ下の行（メモより前）が link・repeat・skip・move なら、予定の中身。それぞれ1回だけ
                 if (memo.Count == 0 && ReadMeta(current, raw)) continue;
@@ -262,11 +283,16 @@ namespace Tsuzuri.Markdown
             items.Add(item);
         }
 
-        public static string Serialize(IEnumerable<ScheduleItem> items)
+        /// <param name="head">最初の予定より上に書く行（読んだファイルの Head）。null なら決まった頭（印と題）。</param>
+        public static string Serialize(IEnumerable<ScheduleItem> items, string head = null)
         {
             var text = new StringBuilder();
-            text.Append(Marker).Append('\n');
-            text.Append("# 予定\n");
+            if (head != null) text.Append(head).Append('\n');
+            else
+            {
+                text.Append(Marker).Append('\n');
+                text.Append("# 予定\n");
+            }
 
             // 始まりの日の順。同じ日は前の並びのまま（OrderBy は安定）
             foreach (var item in items.OrderBy(item => item.Start))

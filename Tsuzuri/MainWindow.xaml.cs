@@ -498,37 +498,21 @@ namespace Tsuzuri
 
         private void OnClosing(object sender, CancelEventArgs e)
         {
-            // 図エディタで図を開いていれば、最後の画面を閉じるときに先に閉じる（変えていればそれぞれ保存するかを尋ねる。キャンセル・保存できなければ、画面も閉じない。2026-11-23）
-            // 図エディタはアプリに1つで、どの画面の文書の図でも開けるので、ほかの画面が残るなら閉じない（2026-12-07）。「終了」（すべて閉じる）なら初めの画面で閉じる（レビュー）
-            if (_drawings.Count > 0 && (OpenWindows.Count <= 1 || _closingAll))
-            {
-                AppCore.ShowAppWindow(_drawingWindow, true);
-                if (!CloseAllDrawings())
-                {
-                    if (_closingAll) CancelClosingAll();
-                    e.Cancel = true;
-                    return;
-                }
-            }
-
-            // メールを書く画面を出していれば、先に閉じる（書いた中身があれば捨てるか尋ねる。送っている途中なら閉じない。2026-11-29）
-            if (_compose != null && OpenWindows.Count <= 1)   // 書く画面はアプリに1つ（2026-12-04）なので、最後の画面を閉じるときだけ
-            {
-                ShowMail(true);
-                if (!CloseComposeForClosing())
-                {
-                    if (_closingAll) CancelClosingAll();
-                    e.Cancel = true;
-                    return;
-                }
-            }
-
-            // カレンダーの欄で打ちかけの予定は、閉じる前に保存する（保存できない日付なら、閉じない。SPEC 22章）
-            if (OpenWindows.Count <= 1 && _calendar != null && !_calendar.CommitEdit())   // カレンダーはアプリに1つ（2026-12-04）なので、最後の画面を閉じるときだけ
+            // 最後に出ているウィンドウ（エディタの画面がこの1つで、アプリのウィンドウ・空のウィンドウも出していない）を × で閉じたら、アプリを終える流れにする
+            // （2026-12-08。組み替えの 1d。考え中の AI の会話があれば先に尋ね、「終了」と同じに全部を閉じる）
+            if (!_closingAll && OpenWindows.Count <= 1 && !AppCore.AnyShown(this))
             {
                 e.Cancel = true;
-                if (!IsOnScreen) BringForward(FrontWindow(), true);
-                Status("予定の欄に直すところがあります。直して保存するか、「キャンセル」を押してから閉じてください");
+                ExitApp();
+                return;
+            }
+
+            // 最後の画面を閉じてアプリを終えるときは、アプリに1つのもの（図エディタの図・書きかけのメール・打ちかけの予定）を先に片付ける（取りやめたら閉じない）。
+            // ほかのウィンドウが残るなら、この画面だけを閉じる（2026-12-08 から、アプリのウィンドウを出していればエディタの最後の画面を閉じても終えない）
+            if (EndingApp && !CloseAppsForExit())
+            {
+                if (_closingAll) CancelClosingAll();
+                e.Cancel = true;
                 return;
             }
 
@@ -541,6 +525,12 @@ namespace Tsuzuri
             {
                 _closing = false;
             }
+        }
+
+        /// <summary>この画面を閉じるとアプリを終えるか（「終了」で全部を閉じている・最後の画面で、ほかのウィンドウを出していない）。</summary>
+        private bool EndingApp
+        {
+            get { return _closingAll || (OpenWindows.Count <= 1 && !AppCore.AnyShown(this)); }
         }
 
         private void OnClosingCore(CancelEventArgs e)
@@ -566,11 +556,11 @@ namespace Tsuzuri
             RememberFileStates();
             RememberLastScreen();   // StoreLayout が app.json に書く。増やした画面をタブの × で閉じたときは、閉じたあとで覚えごと消す（「終了」・ログオフでは残す。MainWindow.Windows.cs）
             StoreLayout();
-            if (OpenWindows.Count <= 1) { CloseLauncherWindow(); AppCore.CloseAppWindows(); }   // 最後の画面なら、つまみで出すアプリのウィンドウも閉じる（隠したウィンドウが残るとアプリが終わらない。MainWindow.AppWindows.cs）
+            var ending = EndingApp && OpenWindows.Count <= 1;
             StopAi();
-            // 最後の画面なら、セッションの切り替えの会話（アプリの本体の受け持ち）も終わらせる。この画面だけを閉じるなら、そのまま続く（2026-12-08。前はほかの画面で続きから開き直していた）
-            if (OpenWindows.Count <= 1 && _appAi != null) _appAi.Stop();
-            if (OpenWindows.Count <= 1) CloseSessionShells();   // セッションの切り替えのウィンドウの共通ターミナルも（MainWindow.SessionShells.cs）
+            // 最後の画面でアプリを終えるなら、アプリのウィンドウ・セッションの切り替えの会話・共通ターミナルも終わらせる（MainWindow.AppWindows.cs の EndApp）。
+            // この画面だけを閉じるなら、それらはそのまま続く（2026-12-08）
+            if (ending) EndApp(_closingAll ? _editorShownAtExit : true);
             DeleteWordPressSession();   // 読み込んだ WordPress の記事の一時ファイルは、閉じたら消す（SPEC 20章）
         }
 

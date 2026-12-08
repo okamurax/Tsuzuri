@@ -246,7 +246,7 @@ namespace Tsuzuri
         /// <summary>「終了」。アプリごと（全部の画面を）閉じる（2026-10-31。画面1つだけを閉じるのはタブの ×）。</summary>
         private void Exit_Click(object sender, RoutedEventArgs e)
         {
-            CloseAllWindows();
+            ExitApp();   // 考え中の AI の会話があれば先に尋ねる（2026-12-08。つまみの「終了」と同じ）
         }
 
         /// <summary>

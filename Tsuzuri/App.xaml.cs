@@ -95,12 +95,20 @@ namespace Tsuzuri
             if (PerfLog.Enabled) CompositionTarget.Rendering += delegate { PerfLog.Rendered(); };
             PerfLog.BeginBoot();
 
-            AppCore.Settings = settings;
-            var window = new Tsuzuri.MainWindow(settings);
-            MainWindow = window;
-            var showing = PerfLog.Start();
-            window.Show();
-            PerfLog.BootStep("出す", showing);
+            // 終えるのは、最後のウィンドウを閉じたとき・「終了」のとき（2026-12-08。組み替えの 1d。エディタの画面が無くても、アプリのウィンドウを出していれば続く）
+            ShutdownMode = ShutdownMode.OnExplicitShutdown;
+            AppCore.Start(settings);
+            // 終えたときにエディタをしまっていた（アプリのウィンドウだけを出していた）なら、エディタは出さずにそれらを戻す
+            if (!Tsuzuri.MainWindow.StartWithoutEditor())
+            {
+                var window = new Tsuzuri.MainWindow(settings);
+                MainWindow = window;
+                var showing = PerfLog.Start();
+                window.Show();
+                PerfLog.BootStep("出す", showing);
+                Tsuzuri.MainWindow.RememberEditorShown(true);
+            }
+            AppCore.RestoreFrames();   // つまみだけの空のウィンドウ
 
             // カレンダーの予定の通知を Windows の通知で出す（2026-11-22。カレンダーを開いていなくても、動いている間は出す）
             ScheduleNotifier.Start(() => Tsuzuri.MainWindow.SchedulePathOf(settings), Tsuzuri.MainWindow.ShowCalendarFromNotice);

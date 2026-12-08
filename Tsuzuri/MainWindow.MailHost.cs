@@ -8,7 +8,7 @@ using Tsuzuri.Views;
 namespace Tsuzuri
 {
     // MainWindow の一部: 自前のメーラーの出し入れ（2026-11-29。利用者の判断。前は COM のエクスプローラの3つ目のタブ「メール」）。
-    // 2026-12-04 から独立したウィンドウ（Views/AppWindow。アプリに1つ。MainWindow.AppWindows.cs。利用者の判断）。左下のつまみの上から2つ目・Alt+M で出す（つまみは出す・前に出す。閉じるのはウィンドウの ×・つまみの右クリック・Alt+M）。
+    // 2026-12-04 から独立したウィンドウ（Views/AppWindow。アプリに1つ。MainWindow.AppWindows.cs。利用者の判断）。左下のつまみの上から2つ目・Alt+M で出す（つまみは出す・前に出す。閉じるのはウィンドウの ×・光っているつまみ・Alt+M）。
     // メールを書く画面・写しを見る画面・大きく見る画面は、メーラーのウィンドウの中に出す（2026-12-07 から左右に並べる。利用者の判断: 1つ目はウィンドウの右半分（左半分は一覧のまま）、
     // 2つ目は左半分（一覧は隠れる）。右のを閉じると左のが右へ移る。出せるのは2つまで。前は一覧の上に1つだけ重ねていた）。中身は Mail/MailLink.cs と Views/MailListView.cs。
     public partial class MainWindow
@@ -103,7 +103,7 @@ namespace Tsuzuri
         private static void EnsureMail()
         {
             if (Mail != null) return;
-            Mail = new Tsuzuri.Mail.MailLink(() => _mailWindow != null && _mailWindow.IsVisible ? (Window)_mailWindow : (Window)Editor());   // ダイアログはメーラーのウィンドウの前に
+            Mail = new Tsuzuri.Mail.MailLink(() => DialogOwnerFor(_mailWindow));   // ダイアログはメーラーのウィンドウの前に
             Mail.ComposeHost = (accounts, draft) => ShowCompose(accounts, draft);   // 書く画面は、メーラーのウィンドウの中に出す（左右に並べる。MainWindow.MailCompose.cs）
             Mail.ComposeBusy = () => _compose != null;   // 書く画面を出せないときは、返信の元のメールも出さない
             Mail.CalendarRequested += (account, message, date) => RegisterMailOnCalendar(account, message, date);   // 読む欄の「カレンダーに登録」（MainWindow.ScheduleMail.cs）

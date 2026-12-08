@@ -16,6 +16,15 @@ namespace Tsuzuri
         /// <summary>設定（app.json）。App.OnStartup で読んで置く。どの画面も同じものを使う。</summary>
         internal static AppSettings Settings { get; set; }
 
+        /// <summary>起動したとき（App.OnStartup）。アプリのウィンドウの × が最後のウィンドウか見られるようにする。</summary>
+        internal static void Start(AppSettings settings)
+        {
+            Settings = settings;
+            AppWindow.ClosingLast = ClosingLast;
+            // ログオフ・シャットダウンでは、空のウィンドウの覚えを消さない（Closing を経ずに閉じられるため。2026-12-08 のレビュー）
+            if (Application.Current != null) Application.Current.SessionEnding += delegate { _ending = true; };
+        }
+
         /// <summary>作ったアプリのウィンドウ（キーごと）。</summary>
         internal static readonly Dictionary<string, AppWindow> AppWindows = new Dictionary<string, AppWindow>();
 
@@ -53,13 +62,12 @@ namespace Tsuzuri
         }
 
         /// <summary>
-        /// 画面の左下のつまみをつなぐ（2026-12-07。どの画面も同じ部品）。押すと、そのアプリのウィンドウをこの画面の場所に呼んでくる（Summon）。
-        /// 右クリックで閉じる（Close）。画面を閉じたら一覧から外す。
+        /// 画面の左下のつまみをつなぐ（2026-12-07。どの画面も同じ部品）。押すと、そのアプリをこの画面に出す（Summon。2026-12-08 からこの画面に出ていたものはしまう）。
+        /// 画面を閉じたら一覧から外す。
         /// </summary>
         internal static void AddTabs(AppSideTabs tabs, Window owner)
         {
             tabs.Clicked += target => Summon(target, owner);
-            tabs.RightClicked += Close;
             tabs.HoverChanged += PaintTabs;
             Tabs.Add(tabs);
             owner.Closed += delegate { Tabs.Remove(tabs); };
@@ -95,46 +103,101 @@ namespace Tsuzuri
             foreach (var tabs in Tabs)
             {
                 var owner = tabs.Owner;
-                tabs.Paint(MainWindow.AppShown, key => TabTip(key, owner));
+                tabs.Paint(key => TabTip(key, owner));
             }
         }
 
         /// <summary>つまみの説明。owner はつまみを置いたウィンドウ。</summary>
         private static string TabTip(string key, string owner)
         {
-            if (key == "exit") return "Tsuzuri を終了する（ツールバーの「終了」と同じ。保存していない文書があれば尋ねる）";
-            var where = key == "editor" ? "エディタの画面" : AppName(key) + "のウィンドウ";
-            var close = key == "editor" ? "右クリックで、前に出ているエディタの画面を閉じる（その画面の × と同じ。最後の画面なら Tsuzuri を終える）" : "右クリックで閉じる（ウィンドウの × と同じ）";
-            if (key == owner) return "このウィンドウ（" + AppName(key) + "）。" + close;
-            var tip = AppName(key) + "をここに出す（" + where + "を、このウィンドウと同じ場所・大きさに移して前に出す。このウィンドウは閉じずに後ろに残る）。" + close;
+            if (key == "exit") return "Tsuzuri を終了する（終了してよいか一度尋ねる。保存していない文書・考え中の AI の会話・書きかけのメールがあれば、それも尋ねる）";
+            if (key == "newframe") return "つまみだけの空のウィンドウを1つ開く（ほかのディスプレイに置いて、そこでつまみを押してアプリを出す）";
+            if (key == owner)
+                return "このウィンドウに出ている" + AppName(key) + "。もう一度押すと、" + AppName(key) + "を隠して、このウィンドウをつまみだけの空のウィンドウにする（" + AppName(key) + "は閉じない。つまみで出し直せば続きから。ウィンドウを閉じるのは ×）";
+            var tip = AppName(key) + "をここに出す（このウィンドウに出ていたものは隠れる。閉じずに、つまみで出し直せる。" + AppName(key) + "をほかのウィンドウに出していれば、そちらはつまみだけの空のウィンドウになる）";
             return key == "mail" ? tip + MainWindow.MailBadgeTip() : tip;
         }
 
         /// <summary>
-        /// つまみを押した（2026-12-07。利用者の判断）: key のアプリのウィンドウを、from と同じ場所・大きさ（最大化も）に移して前に出す。
-        /// ウィンドウはアプリに1つのままで、別の場所にあればそこからいなくなる。from は閉じずに後ろに残す（書きかけのメールなどを捨てるか尋ねないように）。
-        /// 自分のつまみは何もしない。まだ作っていなければ、覚えの位置を from に合わせてから作る。
-        /// エディタ（"editor"。前に出ている画面を呼んでくる）と「終了」（"exit"）もつまみにある。
+        /// つまみを押した（2026-12-08。組み替えの 1d。利用者の判断: アプリ別の重なりをやめ、どのウィンドウも「空」か「アプリ1つ」にする）:
+        /// from のウィンドウに key のアプリを出す。from に出ていたアプリはしまう（閉じない。書きかけなどはそのまま）。from が空のウィンドウなら閉じる（アプリのウィンドウが代わりに入る）。
+        /// key のアプリをほかの場所に出していたら、そこはつまみだけの空のウィンドウにする。自分のつまみは何もしない。
+        /// アプリはどれもアプリに1つのウィンドウで、場所を移って出る（中身を枠から枠へ入れ替える作りにはしない）。エディタも同じ扱い（画面のタブは、エディタの中のもの）。
         /// </summary>
         private static void Summon(string key, Window from)
         {
             if (key == "exit")
             {
-                MainWindow.ExitApp();
+                MainWindow.ExitApp(true);   // つまみの「終了」は、押し間違えで終えないよう一度尋ねる（2026-12-08。利用者の希望）
                 return;
             }
-            if (key == "editor")
+            if (key == "newframe")
             {
-                if (from is MainWindow) return;   // エディタの画面の自分のつまみ
-                MainWindow.SummonEditor(from);
+                // つまみだけの空のウィンドウを開く（押したウィンドウから少しずらして。ほかのディスプレイへ動かして使う）
+                var at = BoundsOf(from);
+                if (at.IsEmpty || double.IsNaN(at.Left)) at = new Rect(100, 100, 1100, 720);
+                OpenFrame(new Rect(at.Left + 40, at.Top + 40, at.Width, at.Height), false, true);
+                PaintTabs();
                 return;
             }
-            AppWindow target;
-            AppWindows.TryGetValue(key, out target);
-            if (target == from) return;
+            var fromKey = KeyOf(from);
+            if (key == fromKey)
+            {
+                // 光っている（このウィンドウに出ている）つまみをもう一度押した: アプリを隠して、このウィンドウを空にする（2026-12-08。利用者の判断。右クリックで閉じるのはやめた）
+                CloseOwn(from);
+                return;
+            }
             var bounds = BoundsOf(from);
             var maximized = from.WindowState == WindowState.Maximized;
             if (bounds.IsEmpty || double.IsNaN(bounds.Left)) return;
+
+            // key のアプリを今どこかに出していれば、そこは空くので、あとで空のウィンドウを置く
+            Rect? vacated = null;
+            var vacatedMaximized = false;
+            var current = ShownWindowOf(key);
+            if (current != null && !ReferenceEquals(current, from))
+            {
+                vacated = BoundsOf(current);
+                vacatedMaximized = current.WindowState == WindowState.Maximized;
+            }
+
+            _switching = true;
+            try
+            {
+                // 先に出してから、from をしまう（出ているウィンドウが一瞬も無くならないように）
+                if (key == "editor") MainWindow.ShowEditorAt(bounds, maximized);
+                else ShowAppAt(key, bounds, maximized);
+                Stow(from);
+                if (vacated.HasValue && !vacated.Value.IsEmpty) OpenFrame(vacated.Value, vacatedMaximized, false);
+            }
+            finally
+            {
+                _switching = false;
+            }
+            PaintTabs();
+        }
+
+        /// <summary>つまみを押した場所のウィンドウ（エディタの画面なら "editor"、空のウィンドウなら "frame"、アプリのウィンドウならそのキー）。</summary>
+        private static string KeyOf(Window window)
+        {
+            if (window is MainWindow) return "editor";
+            var app = window as AppWindow;
+            return app != null ? app.Key : null;
+        }
+
+        /// <summary>そのアプリを今出しているウィンドウ（出していなければ null。エディタは前に出ている画面）。</summary>
+        private static Window ShownWindowOf(string key)
+        {
+            if (key == "editor") return MainWindow.ShownEditor();
+            AppWindow window;
+            return AppWindows.TryGetValue(key, out window) && window != null && !window.IsClosed && window.IsVisible ? window : null;
+        }
+
+        /// <summary>アプリのウィンドウを bounds に移して出す（まだ作っていなければ、覚えの位置を合わせてから作る）。</summary>
+        private static void ShowAppAt(string key, Rect bounds, bool maximized)
+        {
+            AppWindow target;
+            AppWindows.TryGetValue(key, out target);
             if (target != null)
             {
                 if (target.WindowState != WindowState.Normal) target.WindowState = WindowState.Normal;
@@ -142,7 +205,6 @@ namespace Tsuzuri
                 target.Top = bounds.Top;
                 target.Width = bounds.Width;
                 target.Height = bounds.Height;
-                if (maximized && target.IsVisible) target.WindowState = WindowState.Maximized;
             }
             else
             {
@@ -154,8 +216,129 @@ namespace Tsuzuri
                 state.Maximized = maximized;
             }
             MainWindow.ShowApp(key);
+            AppWindows.TryGetValue(key, out target);
             // 隠していたウィンドウは、出してから最大化する（隠したまま最大化すると、出したときに元の画面で最大化することがある）
             if (target != null && maximized && target.IsVisible && target.WindowState != WindowState.Maximized) target.WindowState = WindowState.Maximized;
+        }
+
+        /// <summary>つまみを押したウィンドウの中身をしまう（エディタはしまう、アプリのウィンドウは尋ねずにしまう、空のウィンドウは閉じる）。</summary>
+        private static void Stow(Window window)
+        {
+            if (window is MainWindow)
+            {
+                MainWindow.StowEditor();
+                return;
+            }
+            var app = window as AppWindow;
+            if (app == null) return;
+            if (app.Disposable)
+            {
+                app.Ending = true;
+                if (!app.IsClosed && !app.IsClosing) app.Close();
+                return;
+            }
+            app.Stow();
+        }
+
+        /// <summary>つまみを押して、出す・しまうを入れ替えている最中（この間は「最後のウィンドウ」と見なさない）。</summary>
+        private static bool _switching;
+
+        /// <summary>つまみだけの空のウィンドウ（幾つでも。2026-12-08。組み替えの 1d）。</summary>
+        private static readonly List<AppWindow> Frames = new List<AppWindow>();
+
+        /// <summary>
+        /// つまみだけの空のウィンドウを bounds に出す。覚え（app.json の appWindows の "frame"）も作り、次の起動で戻す。× で閉じたら覚えごと無くなる。
+        /// state があれば、その覚えで出す（起動したときに戻す）。
+        /// </summary>
+        internal static AppWindow OpenFrame(Rect bounds, bool maximized, bool activate, Views.AppWindowState state = null)
+        {
+            if (state == null)
+            {
+                state = new Views.AppWindowState { Key = "frame", Open = true, Left = Math.Floor(bounds.Left), Top = Math.Floor(bounds.Top), Width = Math.Floor(bounds.Width), Height = Math.Floor(bounds.Height), Maximized = maximized };
+                if (Settings.AppWindows == null) Settings.AppWindows = new List<Views.AppWindowState>();
+                Settings.AppWindows.Add(state);
+                Settings.Save();
+            }
+            var hint = new System.Windows.Controls.TextBlock
+            {
+                Text = "左のつまみで、ここに出すアプリを選んでください",
+                FontSize = 14,
+                Foreground = Views.DarkUi.Res("TextMuted"),
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center,
+                TextWrapping = TextWrapping.Wrap,
+                Margin = new Thickness(24),
+            };
+            var window = new AppWindow("Tsuzuri", hint, state, Settings.Save) { Disposable = true };
+            window.ShownChanged += PaintTabs;
+            var tabs = new AppSideTabs("frame");
+            window.SetTabs(tabs);
+            AddTabs(tabs, window);
+            Frames.Add(window);
+            window.Closed += delegate
+            {
+                Frames.Remove(window);
+                if (!_ending && Settings.AppWindows != null)
+                {
+                    Settings.AppWindows.Remove(state);   // × で閉じた空のウィンドウは、次の起動で戻さない（終えるときは残す）
+                    Settings.Save();
+                }
+                PaintTabs();
+            };
+            if (activate) window.Show();
+            else
+            {
+                window.ShowActivated = false;
+                window.Show();
+                window.ShowActivated = true;
+            }
+            return window;
+        }
+
+        /// <summary>起動したとき、終えたときに出していた空のウィンドウを戻す。</summary>
+        internal static void RestoreFrames()
+        {
+            if (Settings.AppWindows == null) return;
+            foreach (var state in Settings.AppWindows.Where(item => item != null && item.Key == "frame").ToList())
+                OpenFrame(Rect.Empty, false, false, state);
+        }
+
+        /// <summary>アプリを終えている最中（空のウィンドウの覚えを消さない）。ログオフ・シャットダウンのときも（Start で SessionEnding につなぐ）。</summary>
+        private static bool _ending;
+
+        /// <summary>出している空のウィンドウ（ダイアログの持ち主の候補）。無ければ null。</summary>
+        internal static Window FirstShownFrame()
+        {
+            return Frames.FirstOrDefault(window => !window.IsClosed && window.IsVisible);
+        }
+
+        /// <summary>出ているウィンドウ（エディタ・アプリ・空。しまっている（最小化）ものも）があるか。except は数えない。</summary>
+        internal static bool AnyShown(Window except = null)
+        {
+            if (MainWindow.EditorShownExcept(except)) return true;
+            if (AppWindows.Values.Any(window => window != null && !ReferenceEquals(window, except) && !window.IsClosed && window.IsVisible)) return true;
+            return Frames.Any(window => !ReferenceEquals(window, except) && !window.IsClosed && window.IsVisible);
+        }
+
+        /// <summary>
+        /// アプリのウィンドウ・空のウィンドウを × で閉じる直前（AppWindow.ClosingLast）。ほかに出ているウィンドウが無ければ、アプリを終える流れを始めて true（そのウィンドウは隠さない）。
+        /// </summary>
+        private static bool ClosingLast(AppWindow window)
+        {
+            if (_switching || _ending || AnyShown(window)) return false;
+            MainWindow.ExitApp();
+            return true;
+        }
+
+        /// <summary>アプリを終える（MainWindow.ExitApp の最後。尋ねるのは済んでいる）。空のウィンドウの覚えを残したまま閉じる。</summary>
+        internal static void BeginEnding()
+        {
+            _ending = true;
+            foreach (var frame in Frames.ToList())
+            {
+                frame.Ending = true;
+                if (!frame.IsClosed && !frame.IsClosing) frame.Close();
+            }
         }
 
         /// <summary>ウィンドウの元の位置・大きさ（最大化・最小化していれば、戻したときのもの）。</summary>
@@ -165,25 +348,32 @@ namespace Tsuzuri
         }
 
         /// <summary>
-        /// つまみを右クリックした（2026-12-07。利用者の希望）: そのアプリのウィンドウを閉じる（ウィンドウの × と同じ。アプリのウィンドウは隠すだけで、書きかけのメールなどは × と同じに尋ねる）。
-        /// エディタは、前に出ているエディタの画面を閉じる（その画面の × と同じ。最後の画面なら Tsuzuri を終える。保存していない文書があれば尋ねる）。出していなければ何もしない。
+        /// 光っているつまみ（このウィンドウに出ているアプリ）をもう一度押した: そのアプリを隠し、このウィンドウはつまみだけの空のウィンドウにする（2026-12-08。利用者の判断）。
+        /// アプリは隠れるだけで（尋ねない）、書きかけのメール・開いている文書などはそのまま。つまみで出し直せば続きから。ウィンドウそのものを閉じるのは ×。
         /// </summary>
-        private static void Close(string key)
+        private static void CloseOwn(Window window)
         {
-            if (key == "exit") return;
-            if (key == "editor")
+            var app = window as AppWindow;
+            if (app != null && app.IsClosing)   // × の確かめで尋ねている最中（隠せないので、前に出すだけ）
             {
-                MainWindow.CloseFrontEditor();
+                app.Activate();
                 return;
             }
-            AppWindow window;
-            if (!AppWindows.TryGetValue(key, out window) || window == null || window.IsClosed || !window.IsVisible) return;
-            if (window.IsClosing)   // もう × の確かめを尋ねている（もう一度 Close すると例外）
+            var bounds = BoundsOf(window);
+            var maximized = window.WindowState == WindowState.Maximized;
+            if (bounds.IsEmpty || double.IsNaN(bounds.Left)) return;
+            _switching = true;
+            try
             {
-                window.Activate();
-                return;
+                // 先に空のウィンドウを同じ場所に出してから、アプリをしまう（出ているウィンドウが一瞬も無くならないように）
+                OpenFrame(bounds, maximized, true);
+                Stow(window);
             }
-            window.Close();   // AppWindow は × で隠すだけ（CanHide が断れば隠さない）
+            finally
+            {
+                _switching = false;
+            }
+            PaintTabs();
         }
 
         /// <summary>

@@ -42,6 +42,17 @@ namespace Tsuzuri
         [DataMember(Name = "aiShellSplit", EmitDefaultValue = false)]
         public double AiShellSplit { get; set; }
 
+        /// <summary>終えたときにエディタを出していたか（2026-12-08。組み替えの 1d。false なら次の起動でエディタを出さず、アプリのウィンドウだけを戻す）。null は出していた。</summary>
+        [DataMember(Name = "editorShown", EmitDefaultValue = false)]
+        public bool? EditorShownValue { get; set; }
+
+        /// <summary>終えたときにエディタを出していたか。</summary>
+        public bool EditorShown
+        {
+            get { return EditorShownValue != false; }
+            set { EditorShownValue = value ? (bool?)null : false; }
+        }
+
         /// <summary>セッションの切り替えのウィンドウの右の、共通ターミナルの列の幅（2026-12-08）。</summary>
         [DataMember(Name = "sessionShellWidth")]
         public double SessionShellWidth { get; set; }

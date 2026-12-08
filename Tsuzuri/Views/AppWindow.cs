@@ -29,6 +29,22 @@ namespace Tsuzuri.Views
         /// <summary>出した・隠した（つまみの色を塗り直す・覚え直す）。</summary>
         public event Action ShownChanged;
 
+        /// <summary>どのアプリのウィンドウか（"mail" など。空のウィンドウは "frame"）。</summary>
+        public string Key
+        {
+            get { return _state.Key; }
+        }
+
+        /// <summary>
+        /// つまみだけの空のウィンドウ（2026-12-08。組み替えの 1d）。× で隠さずに閉じる（閉じたら無くなる）。
+        /// </summary>
+        public bool Disposable;
+
+        /// <summary>
+        /// × で閉じる（隠す）直前に呼ぶ。最後に出ているウィンドウなら、アプリを終える流れ（尋ねてから終える）を始めて true を返す。そのときは隠さない（2026-12-08。組み替えの 1d。AppCore.ClosingLast）。
+        /// </summary>
+        public static Func<AppWindow, bool> ClosingLast;
+
         public AppWindow(string title, UIElement content, AppWindowState state, Action save)
         {
             _state = state;
@@ -113,6 +129,18 @@ namespace Tsuzuri.Views
             _statusReset.Start();
         }
 
+        /// <summary>
+        /// しまう（2026-12-08。組み替えの 1d。ほかのウィンドウにこのアプリの代わりを出したとき）。× と違って尋ねない（書きかけのメールなどはそのまま残り、出し直せば続きから）。
+        /// </summary>
+        public void Stow()
+        {
+            if (IsClosed || IsClosing || !IsVisible) return;
+            Remember(true);
+            _state.Open = false;
+            _save();
+            Hide();
+        }
+
         /// <summary>出す（隠していれば見せ、しまっていれば戻し、前に出す）。</summary>
         public void Bring()
         {
@@ -168,6 +196,15 @@ namespace Tsuzuri.Views
                     return;
                 }
                 if (!canHide) return;
+                var last = ClosingLast;
+                if (last != null && last(this)) return;   // 最後のウィンドウ: アプリを終える流れへ（隠さない。終えるときに覚えを残す）
+                if (Disposable)
+                {
+                    // 空のウィンドウは閉じたら無くなる（閉じている最中なので、落ち着いてから閉じ直す）
+                    Ending = true;
+                    Dispatcher.BeginInvoke(new Action(delegate { if (!IsClosed) Close(); }));
+                    return;
+                }
                 _state.Open = false;
                 _save();
                 Hide();

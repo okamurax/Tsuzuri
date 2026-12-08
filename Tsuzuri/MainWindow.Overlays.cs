@@ -61,7 +61,7 @@ namespace Tsuzuri
         }
 
         /// <summary>
-        /// 左端の帯の下のつまみの「ランチャー」・Alt+L。ランチャーとファイラーのウィンドウを出す（出していれば前に出す。閉じるのはウィンドウの × かつまみの右クリック）。
+        /// 左端の帯の下のつまみの「ランチャー」・Alt+L。ランチャーとファイラーのウィンドウを出す（出していれば前に出す。閉じるのはウィンドウの × か光っているつまみ）。
         /// エディタは閉じない・動かさない。
         /// </summary>
         private void ToggleLauncher()
@@ -89,8 +89,14 @@ namespace Tsuzuri
             Action<string> status = message => { if (_launcherWindow != null) _launcherWindow.Status(message); };
 
             _filer = new FilerView(status,
-                path => { var front = Editor(); if (front != null) front.OpenInApp(path); },
-                path => { var front = Editor(); return front != null && front.CreateFromFiler(path); },
+                path => WithEditor(front => front.OpenInApp(path)),
+                path =>
+                {
+                    var front = Editor();
+                    if (front != null) return front.CreateFromFiler(path);
+                    WithEditor(made => made.CreateFromFiler(path));   // エディタの画面が無ければ作ってから（2026-12-08）
+                    return true;
+                },
                 path => { var front = Editor(); return front != null && front.IsInUse(path); },
                 (from, to, isFolder) => { var front = Editor(); return front != null ? front.OnFilerRenamed(from, to, isFolder) : null; });
             // 前回最後に見ていたフォルダから。無ければ見ているページのフォルダ、それも無ければドキュメント。
@@ -107,7 +113,7 @@ namespace Tsuzuri
             };
 
             _launcherKept = new LauncherView(settings,
-                path => { var front = Editor(); if (front != null) front.OpenFromLauncher(path); },
+                path => WithEditor(front => front.OpenFromLauncher(path)),
                 status,
                 moved =>
                 {
@@ -258,6 +264,13 @@ namespace Tsuzuri
         /// <summary>ランチャーのウィンドウから文書を開いたあと、開いた文書の見えるエディタの窓を前に出す（2026-12-04）。</summary>
         private void BringEditorForward()
         {
+            if (FrontWindow() == null)
+            {
+                // エディタをしまっていた（2026-12-08。組み替えの 1d）: この画面を前の画面にして、しまう前の場所に出す
+                if (OpenWindows.Contains(this)) _frontWindow = this;
+                ShowEditorAt(new Rect(Left, Top, Width, Height), WindowState == WindowState.Maximized);
+                return;
+            }
             var front = IsOnScreen ? this : FrontWindow() ?? this;   // 文書を開いた画面（見えていれば）を前に出す
             if (front.WindowState == WindowState.Minimized) front.WindowState = WindowState.Normal;
             front.Activate();

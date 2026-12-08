@@ -13,8 +13,8 @@ namespace Tsuzuri.Views
     /// 同じ日に、エディタも1つの機能としてつまみに入れ、エディタの画面のつまみもこの部品にして同じ場所・同じ動きにした。利用者の考え: エディタは母艦ではなく、機能の1つ）。
     /// 上からエディタ・メーラー・カレンダー・ランチャー・COM のエクスプローラ・図エディタ・セッションの切り替え、線を挟んで一番下に「終了」（どのウィンドウにも共通の機能）。
     /// 中身の上に重ねず、ウィンドウの左端の細い帯の下に置く（メールの画面・セッションの切り替えの入力欄などにかぶらないように）。
-    /// 押したときの動き（そのアプリのウィンドウを、このウィンドウの場所に呼んでくる。「終了」は Tsuzuri を終える）は AppCore.Summon、
-    /// 右クリックの動き（そのアプリのウィンドウを閉じる。ウィンドウの × と同じ）は AppCore.Close。
+    /// 押したときの動き（そのアプリをこのウィンドウに出し、ここに出ていたものはしまう。「終了」は Tsuzuri を終える）は AppCore.Summon、
+    /// 光っているつまみ（このウィンドウのアプリ）をもう一度押すと、このウィンドウを閉じる（ウィンドウの × と同じ。AppCore.CloseOwn）。
     /// </summary>
     public sealed class AppSideTabs : Border
     {
@@ -37,8 +37,6 @@ namespace Tsuzuri.Views
         /// <summary>つまみを押した（押したアプリのキー。「終了」は "exit"）。</summary>
         public event Action<string> Clicked;
 
-        /// <summary>つまみを右クリックした（そのアプリを閉じる。2026-12-07。利用者の希望。「終了」のつまみでは出さない）。</summary>
-        public event Action<string> RightClicked;
 
         /// <summary>塗り直す（マウスが載った・外れた）。MainWindow がつまみの色を決める。</summary>
         public event Action HoverChanged;
@@ -64,8 +62,9 @@ namespace Tsuzuri.Views
             Add(stack, "com", "");
             Add(stack, "drawing", "");
             Add(stack, "sessions", "");
-            // 線を挟んで「終了」（アプリではなく、どのウィンドウにも共通の機能なので分ける）
+            // 線を挟んで「新しいウィンドウ」（つまみだけの空のウィンドウを開く。2026-12-08）と「終了」（アプリではなく、どのウィンドウにも共通の機能なので分ける）
             stack.Children.Add(new Border { Height = 1, Margin = new Thickness(4, 6, 4, 2), Background = DarkUi.Res("BorderBrushSoft") });
+            Add(stack, "newframe", "");
             Add(stack, "exit", "");
 
             // メーラーのつまみの右上の、受信トレイの未読の数（エディタのつまみと同じ）
@@ -122,13 +121,6 @@ namespace Tsuzuri.Views
                 var clicked = Clicked;
                 if (clicked != null) clicked(key);
             };
-            tab.Grid.MouseRightButtonUp += (sender, e) =>
-            {
-                e.Handled = true;
-                if (key == "exit") return;   // 終了は押したときだけ（右クリックでうっかり終えないように）
-                var right = RightClicked;
-                if (right != null) right(key);
-            };
             MouseEventHandler hover = delegate
             {
                 var changed = HoverChanged;
@@ -141,14 +133,14 @@ namespace Tsuzuri.Views
         }
 
         /// <summary>
-        /// つまみの色と説明（エディタのつまみと同じ: 出しているものは青い地と左の縁の棒、マウスが載れば地を付ける）。
-        /// open は出しているか（「終了」は聞かず、いつも出していない色）、tip は説明（このウィンドウのつまみは「このウィンドウ」と出す）。
+        /// つまみの色と説明。光らせる（青い地と左の縁の棒）のは、このウィンドウに出ているアプリのつまみだけ（2026-12-08。利用者の判断: 自分のウィンドウのアプリだけを光らせる。
+        /// 光っているつまみをもう一度押すと、このウィンドウを閉じる）。マウスが載れば地を付ける。tip は説明。
         /// </summary>
-        public void Paint(Func<string, bool> open, Func<string, string> tip)
+        public void Paint(Func<string, string> tip)
         {
             foreach (var tab in _tabs)
             {
-                var shown = tab.Key != "exit" && open(tab.Key);
+                var shown = tab.Key == Owner;
                 var hover = tab.Grid.IsMouseOver;
                 tab.Back.Background = shown ? DarkUi.Res(hover ? "AccentFillHover" : "AccentFill") : hover ? DarkUi.Res("HoverFill") : Brushes.Transparent;
                 tab.Bar.Visibility = shown ? Visibility.Visible : Visibility.Hidden;

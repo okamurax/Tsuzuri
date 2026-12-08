@@ -118,7 +118,7 @@ namespace Tsuzuri
             // 落とす・貼る・リンクを押したときは、そのときのエディタの画面に頼む（書く画面はメーラーのウィンドウにあり、どのエディタの画面のものでもない。2026-12-08）
             AddDropHandlers(editor.TextArea, Editor);
             AddPasteHandlers(editor.TextArea, Editor);
-            editor.LinkActivated += (sender, e) => { var host = Editor(); if (host != null) host.OnLinkActivated(sender, e); };
+            editor.LinkActivated += (sender, e) => WithEditor(host => host.OnLinkActivated(sender, e));
             editor.SetLinkTextOnly(AppCore.Settings.ImageLinkTextOnly);
             editor.SetResultAreaHeight(AppCore.Settings.SearchResultHeight);
             editor.StatusRequested += (sender, message) => MailStatus(message);

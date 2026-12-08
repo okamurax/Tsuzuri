@@ -83,7 +83,23 @@ namespace Tsuzuri
             }
 
             // 見えなくしている画面は前の画面にしない（前の画面を閉じたとき、Windows が重なりの次の窓として、見えない画面を選ぶことがある）。
-            Activated += delegate { if (!_cloaked) _frontWindow = this; };
+            Activated += delegate
+            {
+                if (!_cloaked)
+                {
+                    _frontWindow = this;
+                    return;
+                }
+                // しまったエディタ（見えなくしている）に Windows がキーボードを渡した（前の窓を閉じた・隠したときに、重なりの次の窓として選ぶことがある）:
+                // 見えているウィンドウへ渡し直す（見えないまま打った文字で文書を書き換えないように。2026-12-08 のレビュー）
+                if (!_editorStowed) return;
+                Dispatcher.BeginInvoke(new Action(delegate
+                {
+                    if (!_cloaked || !_editorStowed) return;
+                    var visible = VisibleOwner();
+                    if (visible != null) visible.Activate();
+                }));
+            };
 
             Closed += delegate
             {
@@ -95,7 +111,8 @@ namespace Tsuzuri
                 if (ReferenceEquals(_frontWindow, this))
                 {
                     _frontWindow = null;
-                    if (!_closingAll && OpenWindows.Count > 0)
+                    // エディタをしまっていたなら出さない（2026-12-08 のレビュー）
+                    if (!_closingAll && OpenWindows.Count > 0 && !_editorStowed)
                         OpenWindows[Math.Min(index, OpenWindows.Count - 1)].BringForward(this);
                 }
 
@@ -108,6 +125,10 @@ namespace Tsuzuri
                 }
 
                 RefreshWindowLists();
+
+                // 最後のウィンドウを閉じたら、アプリを終える（2026-12-08。組み替えの 1d。アプリのウィンドウを出していれば、エディタの画面が無くなっても続く）
+                if (OpenWindows.Count == 0 && !AppCore.AnyShown() && Application.Current != null) Application.Current.Shutdown();
+                else if (OpenWindows.Count == 0 && !_closingAll) RememberEditorShown(false);   // エディタの画面が無くなった（次の起動でエディタを出さない）
             };
         }
 
@@ -326,6 +347,7 @@ namespace Tsuzuri
             SetCloaked(false);
             Activate();
             _frontWindow = this;
+            _editorStowed = false;   // エディタを見せた（しまっていたのを出した）
             try { DwmFlush(); } catch (Exception) { }
 
             // ダイアログを出している画面は見えなくしない（起動のとき、戻している画面が「フォルダを作りますか」などを尋ねている最中に、

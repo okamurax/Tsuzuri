@@ -262,11 +262,9 @@ namespace Tsuzuri
                 {
                     if (generation != _sessionBarGeneration || _sessionBarFiles == null) return;   // 後から頼んだ分がある
                     _sessionBarFiles.Children.Clear();
-                    var opener = Editor();   // .md は前に出ているエディタで開く
-                    if (opener == null) return;
-                    var first = opener.MakeAiFileRow("Claude Code", claude, RefreshSessionBar);
+                    var first = MakeAiFileRow("Claude Code", claude, RefreshSessionBar);   // .md はエディタで開く（しまっていれば出す。OpenAiFile）
                     if (first != null) _sessionBarFiles.Children.Add(first);
-                    var second = opener.MakeAiFileRow("Tsuzuri", exists, RefreshSessionBar);
+                    var second = MakeAiFileRow("Tsuzuri", exists, RefreshSessionBar);
                     if (second != null) _sessionBarFiles.Children.Add(second);
                 }));
             });

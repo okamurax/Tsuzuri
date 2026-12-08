@@ -35,30 +35,6 @@ namespace Tsuzuri
         private static readonly string AiFolder = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Tsuzuri", "ai");
 
-        /// <summary>この画面だけのパイプの名前。画面が2つあっても、それぞれのフックがそれぞれへ知らせる（2026-10-31。前はアプリに1つ）。</summary>
-        private string AiPipeName
-        {
-            get { return "Tsuzuri-" + WindowKey; }
-        }
-
-        /// <summary>今の状態を書き出すファイル。claude を一度でも起動するまでは null（書き出さない）。</summary>
-        private string _aiContextPath;
-
-        /// <summary>Claude Code に渡す設定（フック）のファイル。エディタを閉じるときに消す（2026-10-27）。書くまでは null。</summary>
-        private string _aiSettingsPath;
-
-
-        /// <summary>
-        /// 話しかけられた頼み（保存と状態の書き出し）に応えている最中か（2026-10-27）。保存の確かめのダイアログの最中にも
-        /// 次の頼み（ほかのタブから）が届くので、入れ子で保存しないようにする。画面のスレッドだけで触る。
-        /// </summary>
-        private bool _aiPromptHandling;
-
-        private Thread _aiListener;
-
-        /// <summary>つながりを待っている口（閉じるときに閉じて、待つスレッドを終わらせる）。</summary>
-        private volatile NamedPipeServerStream _aiWaiting;
-
         /// <summary>
         /// AI の欄の会話（端末）のタブ1つ（2026-10-26）。タブごとに別の PowerShell（と Claude Code）が動く。
         /// 裏のタブも動き続ける。今の状態を渡す仕組み（フック・パイプ）は、どのタブの claude にも同じに効く。
@@ -71,7 +47,7 @@ namespace Tsuzuri
             /// セッションの切り替えのウィンドウの会話（2026-12-07。利用者の判断: AI の欄の会話を2か所に出さない。3D のウィンドウは自分の会話だけを持つ。
             /// 同じ日に、エディタに結びつけない「つまみで出すアプリを扱うための会話」にした。文書を扱うのはエディタの AI の欄の会話）。
             /// 端末はセッションの切り替えのウィンドウに置き、AI の欄には出さない。今の状態にはエディタの文書を書かず、アプリの情報だけを書く（AppSessionContext）。作業フォルダは決まった1か所（AppSessionFolder）。
-            /// フック・名前（#1…）・次の起動で戻すのは AI の欄の会話と同じ仕組みを使うので、どれかの画面の _aiTabs に入れる（持ち主の画面は仕組みのためだけで、話題には関わらない）。
+            /// フック・名前（#1…）・次の起動で戻すのは AI の欄の会話と同じ仕組み（AiHost）で、受け持ちはアプリの本体（AppAi。2026-12-08 から。前はどれかの画面の _aiTabs に入れていた）。
             /// </summary>
             public bool InSwitcher;
 
@@ -109,18 +85,50 @@ namespace Tsuzuri
 
             /// <summary>端末のタイトル（Claude Code が付ける。ツールチップに出す）。</summary>
             public string TerminalTitle;
+
+            /// <summary>この会話の受け持ち（エディタの画面のものか、アプリの本体のものか。2026-12-08）。</summary>
+            public AiHost Host;
+
+            /// <summary>セッションの切り替えの会話で、利用者が最後に話しかけたときに前に出ていたエディタの画面（共通ターミナルを使う画面。AiHost.ShellWindow）。</summary>
+            public MainWindow ShellWindow;
         }
 
-        /// <summary>エディタを閉じている最中か。閉じるときに claude が終わっても、開いていたタブの覚えを消さないようにする。</summary>
-        private volatile bool _aiStopping;
+        /// <summary>この画面の会話の受け持ち（AI の欄の会話。初めて使うときに作る）。</summary>
+        private AiHost _ai;
 
-        /// <summary>AI の欄の会話のタブ。左から。隠しても claude は動いたまま。</summary>
-        private readonly List<AiTab> _aiTabs = new List<AiTab>();
+        private AiHost Ai
+        {
+            get { return _ai ?? (_ai = new AiHost(WindowKey, this)); }
+        }
 
-        /// <summary>AI の欄に出す会話のタブ（セッションの切り替えのウィンドウの会話を除く。2026-12-07）。</summary>
+        /// <summary>アプリの本体の会話の受け持ち（セッションの切り替えの会話。アプリに1つ。初めて使うときに作る）。</summary>
+        private static AiHost _appAi;
+
+        private static AiHost AppAi
+        {
+            get { return _appAi ?? (_appAi = new AiHost(Process.GetCurrentProcess().Id + "-app", null)); }
+        }
+
+        /// <summary>アプリの中の全部の会話（全部の画面の AI の欄の会話と、セッションの切り替えの会話）。</summary>
+        private static IEnumerable<AiTab> AllAiTabs
+        {
+            get
+            {
+                var tabs = OpenWindows.Where(window => window._ai != null).SelectMany(window => window._ai.Tabs);
+                return _appAi != null ? tabs.Concat(_appAi.Tabs) : tabs;
+            }
+        }
+
+        /// <summary>この画面の AI の欄の会話のタブ。左から。</summary>
+        private List<AiTab> _aiTabs
+        {
+            get { return Ai.Tabs; }
+        }
+
+        /// <summary>AI の欄に出す会話のタブ（2026-12-08 から、セッションの切り替えの会話はアプリの本体の受け持ちなので、この画面の会話は全部 AI の欄のもの）。</summary>
         private List<AiTab> PaneTabs
         {
-            get { return _aiTabs.Where(tab => !tab.InSwitcher).ToList(); }
+            get { return _aiTabs.ToList(); }
         }
 
         /// <summary>選んでいるタブ。無ければ null。</summary>
@@ -133,7 +141,7 @@ namespace Tsuzuri
         /// Claude Code に最初に渡す指示。ファイルの形式は Claude には分からないので、ここで教える。
         /// </summary>
         private static readonly string AiInstructions =
-@"あなたは Tsuzuri（Windows の Markdown エディタ）の中の AI の会話の端末で動いている。会話の端末は、エディタの窓の右の AI の欄のタブか、セッションの切り替えのウィンドウ（下の「画面の作り」）にある。どちらにあるかは今の状態の「この会話の場所: セッションの切り替えのウィンドウ」の行で分かる（その行があればセッションの切り替えのウィンドウ、無ければ AI の欄。ただし今の状態に「どの会話からの頼みか分からなかった」か「（前に書いた状態を渡す: …）」があれば、どちらにあるかは分からない。案内が要れば両方の場合を言う）。
+@"あなたは Tsuzuri（Windows の Markdown エディタ）の中の AI の会話の端末で動いている。会話の端末は、エディタの窓の右の AI の欄のタブか、セッションの切り替えのウィンドウ（下の「画面の作り」）にある。どちらにあるかは今の状態の「この会話の場所: セッションの切り替えのウィンドウ」の行で分かる（その行があればセッションの切り替えのウィンドウ、無ければ AI の欄。ただし今の状態に「（前に書いた状態を渡す: …）」があれば、どちらにあるかは分からない。案内が要れば両方の場合を言う）。
 セッションの切り替えのウィンドウの会話は、つまみで出すアプリ（Tsuzuri のメーラー・カレンダー・ランチャー・COM のエクスプローラ・図エディタ）を扱うための会話で、エディタの文書に結びついていない。ここで「文書」は、エディタで開いている文書のこと（プロジェクトフォルダのファイルは、ふだんどおり扱ってよい）。
   そのような会話の今の状態には、エディタの文書の行（「ファイル」「種類」「添付フォルダ」「変更の履歴の git」「見ているページ」「カーソル」「まず読む範囲」「選んでいる文字」「開いているページの並び」「ほかに開いている文書」「エディタの画面（参考）」）は無い（アプリの段に文書の場所が出ることはある。「エディタに保存できていない編集がある文書」の行は出る）。
   この指示と下の「決まりのファイル」のうち、エディタの文書（話題の文書）を相手にする決まりは使わない（それらの行を使う所、文書のファイルの形式・リンクの書き方・読む・書く範囲、Tsuzuri のメーラー・Outlook の決まりのファイルの「エディタで書いている文書」の所）。「エディタに保存できていない編集がある文書」の行の決まりは使う（プロジェクトフォルダのファイルにも当てはまる）。
@@ -239,9 +247,9 @@ AI の欄の会話では、利用者はエディタで文書を開いたまま�
     利用者が「ファイラーのフォルダ」「ファイラーで見ているフォルダ」「ファイラーで開いているフォルダ」と、「ファイラーの」とはっきり言ったときだけ、これを指す。
     「このフォルダ」は、上のプロジェクトフォルダの決まりのまま（ファイラーのフォルダには置き換えない）。ただし、話の流れからファイラーのフォルダのことらしいのに「ファイラーの」と言っていなければ、どちらのことかを尋ねる。
     行に場所が無ければ（ランチャーのウィンドウを閉じている・フォルダが分からない・AI に渡さない場所）、推し量らずに、そう伝える。ファイラーのフォルダを、断りなくプロジェクトフォルダや作業の場所にしない。
-- ファイルは書き換えてよい。文書・図の .json は Edit か Write で書く（Bash・PowerShell で書いても読み直しはするが、図の画像を作るのはこの画面に開いている文書の図だけで、描けなかったときもそのわけが届かない。
+- ファイルは書き換えてよい。この項目の「この画面」は、AI の欄の会話ならその欄のあるエディタの画面、セッションの切り替えのウィンドウの会話なら全部のエディタの画面。文書・図の .json は Edit か Write で書く（Bash・PowerShell で書いても読み直しはするが、図の画像を作るのはこの画面に開いている文書の図だけで、描けなかったときもそのわけが届かない。
   カーソルを固定した文書などをこの画面で開いていなければ、Bash・PowerShell で書いた図は画像にならない）。
-  エディタは書き換えを知らされて、この画面に開いている文書をすぐ読み直す（エディタに保存していない編集がある文書は読み直さない。ほかの画面の文書は、その画面に移ったときに読み直す）。
+  エディタは書き換えを知らされて、この画面に開いている文書をすぐ読み直す（エディタに保存していない編集がある文書は読み直さない。AI の欄の会話では、ほかの画面の文書は、その画面に移ったときに読み直す）。
   書き換える前には必ずファイルを読み直すこと。利用者がエディタで編集・保存していることがある。読み直すのは、変える場所の前後だけでよい。
 - 本文を読むときは、先頭から読まない。まず今の状態の「まず読む範囲」（カーソルの前後）だけを Read の offset・limit で読み、足りなければ広げる。
   「まず読む範囲」の行が無いとき（ページやファイルが見つからないと書いてあるときなど）も、先頭から読まない。「見ているページ」の範囲か、`<!--page: ID-->` の行を Grep で探して決めた範囲の一部を読む。
@@ -377,7 +385,7 @@ AI の欄の会話では、利用者はエディタで文書を開いたまま�
 このファイルは、Tsuzuri の基本の指示（システムプロンプトで渡しているもの）の続き。「画面の作り」「今の状態」「プロジェクトフォルダ」などは基本の指示にある。
 
 - AI の欄の下に、利用者と一緒に使う「共通ターミナル」（PowerShell。利用者がそこから ssh で機器やサーバーにつないでいることもある）を出していることがある。
-  セッションの切り替えのウィンドウの会話の共通ターミナルは、その会話を預かった画面（作ったときに前に出ていたエディタの画面。その画面を閉じたあとは、預け直した画面）の AI の欄の下のもの。エディタの画面が2つ以上あれば、どの画面のものかを利用者に確かめる。
+  セッションの切り替えのウィンドウの会話の共通ターミナルは、その会話に利用者が最後に話しかけたときに前に出ていたエディタの画面の AI の欄の下のもの（今の状態の「共通ターミナル」の段に出るもので、読む・出す・文字を置くのもそれ。その画面を閉じていれば、そのとき前に出ているエディタの画面のもの）。
   利用者が「共通ターミナル」と言ったら、これを指す（自分の Bash や、AI の欄の上の段の会話のタブではない）。
   出していれば、話しかけるたびに今の状態に「共通ターミナル」として、画面の最後の 20 行と選んでいる文字が付いてくる。
   - 画面は話しかけたときのもの。足りないとき・そのあとの出力を見たいときは、覚えている全部（1 万行まで）をファイルに書き出させて読む:
@@ -561,10 +569,42 @@ AI の欄の会話では、利用者はエディタで文書を開いたまま�
         // 使ってみてほぼ意味がなかった）。前のとおり別の窓で動かす（MainWindow.Links.cs の Launch）。
 
         /// <param name="restore">null でなければ、前の起動で開いていた会話。そのフォルダで、その会話の続きとして claude を起動する。</param>
-        /// <param name="inSwitcher">セッションの切り替えのウィンドウの会話にする（AI の欄には出さない。2026-12-07）。戻す会話なら覚えのとおり。</param>
-        private AiTab AddAiTab(string start, AiTabState restore, bool inSwitcher = false)
+        private AiTab AddAiTab(string start, AiTabState restore)
         {
-            var tab = new AiTab { InSwitcher = inSwitcher || (restore != null && restore.Switcher) };
+            // ファイルを開いていなければ、利用者のフォルダで起動する。
+            // WordPress の記事なら、記事ごとの一時フォルダではなく、その上の決まったフォルダで起動する（2026-10-31）。
+            // claude は初めてのフォルダで「信頼するか」を尋ねるので、記事を開くたびに尋ねられていた。記事のファイルはその下にあるので書き換えられる。
+            var tab = NewAiTab(Ai, start, restore, () => AiStartFolder(restore));
+            AiTerminals.Children.Add(tab.View);
+            tab.Header = CreateAiTabHeader(tab);
+            tab.View.FocusRequested += delegate
+            {
+                // 押したタブが今のタブで、欄が出ていれば渡し直す（タブを選んだときと同じ手順。日本語の変換の位置がずれないように）。
+                if (ReferenceEquals(_aiTab, tab) && AiPane.Visibility == Visibility.Visible) FocusAiTerminal(tab);
+            };
+            _aiTabs.Add(tab);
+            RebuildAiTabStrip();
+            SelectAiTab(tab);
+            return tab;
+        }
+
+        /// <summary>
+        /// セッションの切り替えのウィンドウの会話を足す（2026-12-07。2026-12-08 からアプリの本体の受け持ちで、どのエディタの画面にも属さない）。
+        /// 端末はセッションの切り替えのウィンドウに置く。作業フォルダは決まった1か所（AppSessionFolder）。戻す会話は、記録のあるフォルダで（作業フォルダを決めた前の会話も続きから開けるように）。
+        /// </summary>
+        private static AiTab AddSwitcherTab(string start, AiTabState restore)
+        {
+            var tab = NewAiTab(AppAi, start, restore,
+                () => restore != null && !string.IsNullOrEmpty(restore.Folder) && Directory.Exists(restore.Folder) && !AiGuard.IsGuarded(restore.Folder) ? restore.Folder : AppSessionFolder());
+            AppAi.Tabs.Add(tab);
+            EnsureSessions().Adopt(tab.Id, tab.View);
+            return tab;
+        }
+
+        /// <summary>会話を1つ作る（端末と、起動するコマンド。どこに置くかは呼ぶ側）。"" なら新しい会話、restore があればその続き。</summary>
+        private static AiTab NewAiTab(AiHost host, string start, AiTabState restore, Func<string> folder)
+        {
+            var tab = new AiTab { Host = host, InSwitcher = host.Editor == null };
             var first = true;
 
             if (restore != null)
@@ -580,40 +620,20 @@ AI の欄の会話では、利用者はエディタで文書を開いたまま�
             }
             if (tab.Name == null) tab.Name = NewAiTabName();
 
-            // ファイルを開いていなければ、利用者のフォルダで起動する。
-            // WordPress の記事なら、記事ごとの一時フォルダではなく、その上の決まったフォルダで起動する（2026-10-31）。
-            // claude は初めてのフォルダで「信頼するか」を尋ねるので、記事を開くたびに尋ねられていた。記事のファイルはその下にあるので書き換えられる。
             tab.View = new TerminalView(
                 () =>
                 {
-                    var command = AiCommandLine(first ? start : null, tab.Id, tab.Name);
+                    var command = host.CommandLine(first ? start : null, tab.Id, tab.Name);
                     first = false;
                     return command;
                 },
-                () => tab.InSwitcher
-                    ? (restore != null && !string.IsNullOrEmpty(restore.Folder) && Directory.Exists(restore.Folder) && !AiGuard.IsGuarded(restore.Folder) ? restore.Folder : AppSessionFolder())   // 戻す会話は、記録のあるフォルダで（作業フォルダを決めた前の会話も続きから開けるように）
-                    : AiStartFolder(restore));
+                folder);
             tab.View.Visibility = Visibility.Collapsed;
-            if (!tab.InSwitcher) AiTerminals.Children.Add(tab.View);   // セッションの切り替えの会話の端末は、そのウィンドウに置く（下）
 
             // 見出しはセッションの名前と題（2026-11-01 にセッションの名前にし、2026-11-22 に題を足した。端末のタイトルはツールチップに出す）。
             // 見出しは「#1 題」（2026-11-22。題が付けば後ろに出す。宛先の名前は #1 のまま。AiTopic.cs の AiTabHeaderText）
             tab.Title = new TextBlock { Text = AiTabHeaderText(tab), VerticalAlignment = VerticalAlignment.Center, FontSize = 12, TextTrimming = TextTrimming.CharacterEllipsis };
-            tab.Header = CreateAiTabHeader(tab);
             tab.View.TitleChanged += title => SetAiTabTitle(tab, title);
-            tab.View.FocusRequested += delegate
-            {
-                // 押したタブが今のタブで、欄が出ていれば渡し直す（タブを選んだときと同じ手順。日本語の変換の位置がずれないように）。
-                if (!tab.InSwitcher && ReferenceEquals(_aiTab, tab) && AiPane.Visibility == Visibility.Visible) FocusAiTerminal(tab);
-            };
-            _aiTabs.Add(tab);
-            if (tab.InSwitcher)
-            {
-                EnsureSessions().Adopt(tab.Id, tab.View);
-                return tab;
-            }
-            RebuildAiTabStrip();
-            SelectAiTab(tab);
             return tab;
         }
 
@@ -711,14 +731,14 @@ AI の欄の会話では、利用者はエディタで文書を開いたまま�
             // 見出しは「#1  題」のまま。端末のタイトル（Claude Code が会話の中身に合わせて付ける）はツールチップに出す（2026-11-01）。
             var text = (title ?? string.Empty).Trim();
             tab.TerminalTitle = text;
-            tab.Header.ToolTip = AiTabToolTip(tab);
+            if (tab.Header != null) tab.Header.ToolTip = AiTabToolTip(tab);   // セッションの切り替えの会話は見出しを持たない
         }
 
         /// <summary>アプリの中の（全部の画面の）AI の欄のタブで、その名前を使っているか。</summary>
         private static bool AiTabNameUsed(string name)
         {
             if (string.IsNullOrEmpty(name)) return true;
-            return OpenWindows.Any(window => window._aiTabs.Any(tab => tab.Name == name));
+            return AllAiTabs.Any(tab => tab.Name == name);
         }
 
         /// <summary>覚えていた会話の名前を今の形にする（前の「1」は「#1」に）。</summary>
@@ -821,23 +841,9 @@ AI の欄の会話では、利用者はエディタで文書を開いたまま�
         private void CloseAiTab(AiTab tab)
         {
             if (!_aiTabs.Contains(tab)) return;
-            var index = PaneTabs.IndexOf(tab);   // AI の欄の中の位置（セッションの切り替えの会話なら -1）
-
-            // 中のプログラムを終わらせ、WebView2 も片付ける（2026-10-27。前は終わらせるだけで、WebView2 が残っていた）。
-            if (tab.InSwitcher && _sessions != null) _sessions.Remove(tab.View);   // セッションの切り替えの会話なら、先にそのウィンドウから外す
-            tab.View.Dispose();
+            var index = PaneTabs.IndexOf(tab);   // AI の欄の中の位置
+            DisposeAiTab(tab);
             AiTerminals.Children.Remove(tab.View);
-            _aiTabs.Remove(tab);
-            try
-            {
-                var tabContext = AiTabContextPath(tab);
-                if (tabContext != null) File.Delete(tabContext);
-            }
-            catch (Exception)
-            {
-            }
-            StoreAiTabs();   // 自分で閉じた会話は、次の起動で戻さない
-            if (tab.InSwitcher) return;   // AI の欄は変わらない
             RebuildAiTabStrip();
 
             var rest = PaneTabs;
@@ -856,51 +862,61 @@ AI の欄の会話では、利用者はエディタで文書を開いたまま�
             }
         }
 
-        /// <summary>
-        /// claude のフックの知らせ（2026-10-27）。会話が始まった（新しく・続きから・/clear で作り直した）ら、その番号をタブに覚える。
-        /// 終わった（/exit など）なら、その会話はもう戻さない。始まりと終わりの知らせは前後しうるので、終わりは同じ番号のときだけ消す。
-        /// </summary>
-        private void OnAiSession(bool started, string tabId, string session, string folder)
+        /// <summary>この画面の AI の欄の会話を覚え直す（受け持ちの Store と同じ）。</summary>
+        private void StoreAiTabs()
         {
-            if (_aiStopping) return;
-
-            var tab = _aiTabs.FirstOrDefault(other => other.Id == tabId);
-            if (tab == null || !Guid.TryParse(session, out _)) return;
-
-            if (started)
-            {
-                tab.SessionId = session;
-                if (!string.IsNullOrEmpty(folder)) tab.Folder = folder;
-            }
-            else if (tab.SessionId == session)
-            {
-                tab.SessionId = null;
-            }
-            else
-            {
-                return;
-            }
-
-            StoreAiTabs();
+            Ai.Store();
         }
 
         /// <summary>
-        /// claude の会話のあるタブを、並びのまま app.json に書く（次の起動で戻す）。PowerShell だけのタブは書かない。
-        /// 落ちても残るように、変わるたびに書く。閉じている最中（claude を終わらせている）は書かない。
+        /// AI の欄の会話の覚えを、この画面の覚えに書く（AiHost.Store から。画面ごと。2026-10-31）。
+        /// まだ戻していない会話（隠れた画面は前に出るまで戻さない）は覚えから消さない（2026-12-07 のレビュー）。
         /// </summary>
-        private void StoreAiTabs()
+        private void StorePaneTabs(List<AiTabState> tabs)
         {
-            if (_aiStopping) return;
-
-            var tabs = _aiTabs.Where(tab => tab.SessionId != null)
-                              .Select(tab => new AiTabState { Session = tab.SessionId, Folder = tab.Folder, Name = tab.Name, Project = tab.Project, Pin = tab.Pin, Topic = tab.Topic, Switcher = tab.InSwitcher })
-                              .ToList();
-            // まだ戻していない AI の欄の会話（隠れた画面は前に出るまで戻さない）は覚えから消さない（2026-12-07 のレビュー。
-            // セッションの切り替えから、戻す前の画面の会話を作った・移したときに、上書きして消していた）
             if (_aiRestorePending && SavedAiTabs != null)
                 tabs.InsertRange(0, SavedAiTabs.Where(state => !state.Switcher && !_aiTabs.Any(tab => tab.SessionId == state.Session)));
-            SavedAiTabs = tabs.Count > 0 ? tabs : null;   // 画面ごとに覚える（2026-10-31）
+            SavedAiTabs = tabs.Count > 0 ? tabs : null;
             _settings.Save();
+        }
+
+        /// <summary>
+        /// エディタの画面を閉じるとき。この画面の AI の欄の会話を終わらせ（受け持ちの Stop）、共通ターミナルも閉じる。
+        /// セッションの切り替えの会話はアプリの本体の受け持ちなので、止めない（2026-12-08）。
+        /// </summary>
+        private void StopAi()
+        {
+            if (_ai != null) _ai.Stop();
+            CloseAiShell();
+            try
+            {
+                File.Delete(AiShellDumpPath);
+            }
+            catch (Exception)
+            {
+                // 消せなくても閉じるのは止めない。次に起動したとき DeleteStaleAiFiles が片付ける。
+            }
+        }
+
+        /// <summary>
+        /// 会話を閉じる（AI の欄のタブの ×・セッションの切り替えの「この会話を閉じる」）。中のプログラムを終わらせ、WebView2 も片付ける
+        /// （2026-10-27。前は終わらせるだけで、WebView2 が残っていた）。受け持ちの一覧から外して覚え直す（自分で閉じた会話は、次の起動で戻さない）。
+        /// </summary>
+        private static void DisposeAiTab(AiTab tab)
+        {
+            var host = tab.Host;
+            if (tab.InSwitcher && _sessions != null) _sessions.Remove(tab.View);   // セッションの切り替えの会話なら、先にそのウィンドウから外す
+            tab.View.Dispose();
+            host.Tabs.Remove(tab);
+            try
+            {
+                var tabContext = host.TabContextPath(tab);
+                if (tabContext != null) File.Delete(tabContext);
+            }
+            catch (Exception)
+            {
+            }
+            host.Store();
         }
 
         /// <summary>
@@ -911,7 +927,7 @@ AI の欄の会話では、利用者はエディタで文書を開いたまま�
         {
             var all = SavedAiTabs;
             if (all == null || all.Count == 0) return false;
-            var saved = all.Where(state => !state.Switcher).ToList();   // セッションの切り替えの会話は、起動したときに先に戻している（RestoreSwitcherTabs）
+            var saved = all.Where(state => !state.Switcher).ToList();   // セッションの切り替えの会話は、2026-12-08 からアプリの本体の覚え（sessionTabs）。画面の覚えに残っていても戻さない
             if (saved.Count == 0) return false;
 
             // 話しかける前に閉じた会話は、claude がディスクに残していないので戻さない（2026-10-31）。
@@ -919,8 +935,7 @@ AI の欄の会話では、利用者はエディタで文書を開いたまま�
             var restorable = saved.Where(state => ClaudeConversationExists(state.Session)).ToList();
             if (restorable.Count < saved.Count)
             {
-                var kept = all.Where(state => state.Switcher).Concat(restorable).ToList();
-                SavedAiTabs = kept.Count > 0 ? kept : null;
+                SavedAiTabs = restorable.Count > 0 ? restorable : null;
                 _settings.Save();
             }
 
@@ -977,98 +992,8 @@ AI の欄の会話では、利用者はエディタで文書を開いたまま�
             }
         }
 
-        /// <summary>
-        /// 欄の端末で起動するコマンド。中は普通の PowerShell（2026-10-24。まず端末として確実に動かし、動いてから下を付け直した）。
-        /// タブを作ると、今の状態を渡すフック（AiSettings）と指示を付けた Claude Code をすぐ起動する（start）。claude が終わったあとも、
-        /// その PowerShell で claude と打てば同じ設定で起動する（PowerShell の関数 claude で、本物の claude.exe を設定付きで呼び直す）。欄の外で起動した claude には付かない。
-        /// 設定を書けなければ、関数は置かず、ただの PowerShell にする（claude も設定なしで動く）。
-        /// </summary>
-        /// <param name="start">PowerShell が起動したら続けて動かす claude の引数（AddAiTab）。null なら何も動かさない。</param>
-        /// <param name="tabId">タブの番号（AiTab.Id）。環境変数 MDEDITOR_AI_TAB で claude のフックに渡す。</param>
-        private string AiCommandLine(string start, string tabId, string name)
-        {
-            // Claude Code の入る場所（%USERPROFILE%\.local\bin）を PATH の先頭に足す。中の PowerShell はこのアプリの PATH を受け継ぐが、
-            // 入れる前から動いていたアプリ（や、それを起動した Visual Studio）の PATH には入っていず、claude が見つからなかった（2026-10-24）。
-            // exe の隣に置いた git（MinGit）も足す。Claude が変更の履歴を読むときは、自分で git を動かすため（2026-10-25）。
-            var local = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".local", "bin");
-            foreach (var folder in new[] { DocumentHistory.BundledGitFolder, local })
-            {
-                var path = Environment.GetEnvironmentVariable("PATH") ?? string.Empty;
-                if (Directory.Exists(folder) && path.IndexOf(folder, StringComparison.OrdinalIgnoreCase) < 0)
-                    Environment.SetEnvironmentVariable("PATH", folder + ";" + path);
-            }
-
-            var powershell = "\"" + Path.Combine(Environment.SystemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe") + "\" -NoLogo";
-
-            var claude = FindClaude();
-            if (claude == null)
-            {
-                if (start == null) return powershell;
-
-                // claude を起動するはずが見つからなければ、黙って PowerShell だけにせず知らせる（2026-10-27）。
-                Status("claude（Claude Code）が見つかりませんでした。PowerShell だけを起動します。");
-                var missing = "Write-Host " + Quote("claude（Claude Code）が見つかりませんでした（" + local + " にも PATH にもありません）。"
-                                                   + "入れてから、＋ で会話を開き直してください。") + " -ForegroundColor Yellow";
-                return powershell + " -NoExit -EncodedCommand " + Convert.ToBase64String(Encoding.Unicode.GetBytes(missing));
-            }
-
-            string settings, instructions;
-            try
-            {
-                Directory.CreateDirectory(AiFolder);
-
-                MaybeDeleteStaleAiFiles();
-
-                var id = WindowKey;   // 画面ごとに分ける（プロセスの番号-画面の番号）
-                _aiContextPath = Path.Combine(AiFolder, "context-" + id + ".md");
-                settings = Path.Combine(AiFolder, "settings-" + id + ".json");
-                instructions = Path.Combine(AiFolder, "instructions.md");
-                _aiSettingsPath = settings;
-
-                var askpass = Path.Combine(AiFolder, "ssh-askpass.cmd");
-                WriteIfChanged(askpass, AiSshAskpass);
-                foreach (var script in AiScripts)
-                {
-                    var source = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Ai", script);
-                    if (File.Exists(source)) WriteIfChanged(Path.Combine(AiFolder, script), File.ReadAllText(source, Encoding.UTF8));
-                }
-                CopySshFolder();
-                // 決まりのファイル（要るときだけ読ませる。2026-12-07）。利用者が書いた「Excel で AI にいつも伝えること」「Outlook で AI にいつも伝えること」（Office/OfficeNotes.cs）は、
-                // それぞれの決まりのファイルの終わりに付ける（メモの中の「上の「下書き」の決まり」などがそのファイルの中を指すように。メモは埋めた後に足す）
-                foreach (var rule in AiRules)
-                {
-                    var notes = rule.Key == "rules-excel.md" ? ExcelNotes.Section(true) : rule.Key == "rules-outlook.md" ? OutlookNotes.Section(true) : string.Empty;
-                    WriteIfChanged(Path.Combine(AiFolder, rule.Key), FillAiInstructions(rule.Value, askpass) + notes);
-                }
-                WriteIfChanged(instructions, FillAiInstructions(AiInstructions, askpass));
-                File.WriteAllText(settings, AiSettings(_aiContextPath, AiPipeName, StartAiHttp()), new UTF8Encoding(false));
-                WriteAiContext(null);
-                Dispatcher.BeginInvoke(new Action(RefreshAiFileLinks));   // 今の状態・フックの設定を書いたので、下端のボタンに出す（2026-11-08）
-            }
-            catch (Exception ex)
-            {
-                Status("AI に渡す設定を書けませんでした: " + ex.Message);
-                return powershell;
-            }
-
-            StartAiListener();
-
-            // 引数は -EncodedCommand にまとめる（引用符や $ を気にしなくて済む）。
-            // 起動したときに出していた claude の使い方の1行は外した（2026-10-30。タブが戻るので「続き」の案内は要らず、履歴は claude --resume）。
-            // TSUZURI_AI_PIPE は、Claude が共通ターミナルに文字を置く・画面を読む台本（terminal.ps1）が使う（2026-11-08）。
-            // TSUZURI_AI_NAME（tab1 など）: excel.ps1 が、この会話の作業ファイル（excel-write-tab1.tsv など）を選ぶのに使う（2026-11-25。MainWindow.Excel.cs の AiExcelFileSuffix）
-            // AiLink の環境変数は消す（AiLink のタブから Tsuzuri を起動すると受け継ぎ、同じ excel.ps1 が AiLink のほうへ頼んでしまう。excel.ps1 は AILINK_PIPE を先に見る。2026-11-26）
-            var command = "Remove-Item Env:AILINK_PIPE,Env:AILINK_NAME,Env:AILINK_WORK,Env:AILINK_TAB -ErrorAction SilentlyContinue;$env:MDEDITOR_AI_TAB=" + Quote(tabId) + ";$env:TSUZURI_AI_PIPE=" + Quote(AiPipeName) + ";"
-                         + (string.IsNullOrEmpty(name) ? string.Empty : "$env:TSUZURI_AI_NAME=" + Quote(AiExcelFileSuffix(name)) + ";")
-                         + "function claude { & " + Quote(claude) + " --settings " + Quote(settings)
-                         + " --append-system-prompt-file " + Quote(instructions)
-                         + (string.IsNullOrEmpty(name) ? string.Empty : " --name " + Quote(name)) + " @args }";
-            if (start != null) command += ";claude " + start;
-            return powershell + " -NoExit -EncodedCommand " + Convert.ToBase64String(Encoding.Unicode.GetBytes(command));
-        }
-
         /// <summary>指示の文の {…} を、この PC の場所で埋める（基本の指示と決まりのファイルで同じ）。</summary>
-        private string FillAiInstructions(string text, string askpass)
+        private static string FillAiInstructions(string text, string askpass)
         {
             var filled = text
                     .Replace("{drawing-format}", AiDrawingFormat)
@@ -1196,55 +1121,6 @@ AI の欄の会話では、利用者はエディタで文書を開いたまま�
             AiColumn.Width = new GridLength(half);
             UpdateLayout();
             StoreAiWidth();
-        }
-
-        /// <summary>
-        /// エディタを閉じるとき。claude も終わらせる（残すと窓の無いまま動き続ける）。
-        /// WebView2 も片付け、このエディタの設定・状態のファイル（settings-番号.json・context-番号.md）も消す（2026-10-27。前は溜まっていった）。
-        /// </summary>
-        private void StopAi()
-        {
-            _aiStopping = true;
-            StopAiHttp();
-
-            // つながりを待っている口を閉じて、待つスレッドを終わらせる。
-            var waiting = _aiWaiting;
-            if (waiting != null)
-            {
-                try
-                {
-                    waiting.Dispose();
-                }
-                catch (Exception)
-                {
-                }
-            }
-
-            foreach (var tab in _aiTabs)
-            {
-                if (tab.InSwitcher && _sessions != null) _sessions.Remove(tab.View);   // セッションの切り替えのウィンドウから外す
-                tab.View.Dispose();
-            }
-            CloseAiShell();
-
-            var tabContexts = _aiTabs.Select(AiTabContextPath).Where(path => path != null).ToList();
-            foreach (var path in new[] { _aiSettingsPath, _aiContextPath, AiShellDumpPath }.Concat(tabContexts))
-            {
-                if (path == null) continue;
-
-                try
-                {
-                    File.Delete(path);
-                }
-                catch (Exception)
-                {
-                    // 消せなくても閉じるのは止めない。次に起動したとき DeleteStaleAiFiles が片付ける。
-                }
-            }
-
-            DeleteExcelSheets();
-            _aiContextPath = null;
-            _aiSettingsPath = null;
         }
 
         /// <summary>古い結果のファイルの片付けを、1時間に1回まで回す（起動して初めの会話のときだけだと、何日も開いたままでたまるため。2026-11-26 のレビュー）。</summary>
@@ -1447,284 +1323,10 @@ AI の欄の会話では、利用者はエディタで文書を開いたまま�
         }
 
         /// <summary>
-        /// フックからの頼みを受ける。待つのは別のスレッドで、頼まれたことは画面のスレッドでやる。
-        /// 「prompt」は、保存と状態の書き出しが済むまで待ってから「ok」を返す（フックはそのあとで状態を読む）。
-        /// つながったら、そのつながりは別のスレッドに任せて、すぐ次の口を開く（2026-10-27）。前は口が1つだけで、
-        /// あるタブの「prompt」に応えている間（保存の確かめのダイアログを出している間など）、ほかのタブの知らせがつながらずに落ちた。
-        /// </summary>
-        private void StartAiListener()
-        {
-            if (_aiListener != null) return;
-
-            // 画面を閉じたら（StopAi）、待っている口を閉じてループを抜ける（2026-11-02）。前は止めず、閉じた画面ごとスレッドが残っていた。
-            _aiListener = new Thread(delegate ()
-            {
-                while (!_aiStopping)
-                {
-                    NamedPipeServerStream server = null;
-                    try
-                    {
-                        server = new NamedPipeServerStream(AiPipeName, PipeDirection.InOut, NamedPipeServerStream.MaxAllowedServerInstances,
-                            PipeTransmissionMode.Byte, PipeOptions.None, 0, 0, AiPipeSecurity());
-                        _aiWaiting = server;
-                        if (_aiStopping) throw new ObjectDisposedException(AiPipeName);
-                        server.WaitForConnection();
-                        _aiWaiting = null;
-                    }
-                    catch (Exception)
-                    {
-                        // つないですぐ切られた等。少し置いて待ち直す。閉じたのなら終わる。
-                        _aiWaiting = null;
-                        if (server != null) server.Dispose();
-                        if (_aiStopping) break;
-                        Thread.Sleep(100);
-                        continue;
-                    }
-
-                    var connection = server;
-                    try
-                    {
-                        var worker = new Thread(delegate () { ServeAiRequest(connection); });
-                        worker.IsBackground = true;   // 終了を止めない
-                        worker.Start();
-                    }
-                    catch (Exception)
-                    {
-                        connection.Dispose();   // スレッドを作れなかった。落ちずに待ち受けを続ける（2026-11-26 のレビュー）
-                    }
-                }
-            });
-            _aiListener.IsBackground = true;   // 終了を止めない
-            _aiListener.Start();
-        }
-
-        /// <summary>
-        /// PreToolUse のフックの「guard→ツール→フォルダ→項目の名前→値…」（どれも Base64）を読んで、AiGuard で確かめる。断るなら理由、よければ null。
-        /// 断ったら、下端の状態の行でも知らせる。読めない頼みは止めない。
-        /// </summary>
-        private string CheckAiGuard(string request)
-        {
-            var parts = request.Split('\t').Skip(1).Select(part =>
-            {
-                try
-                {
-                    return Encoding.UTF8.GetString(Convert.FromBase64String(part));
-                }
-                catch (FormatException)
-                {
-                    return string.Empty;
-                }
-            }).ToList();
-            if (parts.Count < 2) return null;
-
-            var input = new List<KeyValuePair<string, string>>();
-            for (var i = 2; i + 1 < parts.Count; i += 2) input.Add(new KeyValuePair<string, string>(parts[i], parts[i + 1]));
-
-            return CheckAiGuard(parts[0], parts[1], input);
-        }
-
-        /// <summary>AiGuard で確かめる。断ったら、下端の状態の行でも知らせる。断るなら理由、よければ null。HTTP のフックとパイプのフックの両方がここを通る。</summary>
-        private string CheckAiGuard(string tool, string cwd, IList<KeyValuePair<string, string>> input)
-        {
-            string answer;
-            try
-            {
-                answer = AiGuard.Check(tool, cwd, input);
-            }
-            catch (Exception)
-            {
-                // 確かめられなければ断る（通さない。AiLink と同じ。2026-11-26。前は何も返さず、Claude Code が通していた）
-                Dispatcher.BeginInvoke(new Action(() => Status("AI に渡さない場所かを確かめられなかったので、断りました（" + tool + "）。")));
-                return "Tsuzuri が AI に渡さない場所かを確かめられなかったので、この操作は断った。少し待ってからやり直す。続くなら利用者に伝える。";
-            }
-            if (answer != null)
-                Dispatcher.BeginInvoke(new Action(() => Status("Claude が AI に渡さない場所（" + AiGuard.MarkerName + "）を開こうとしたので、断りました（" + tool + "）。")));
-            return answer;
-        }
-
-        /// <summary>
-        /// 話しかけられたとき（UserPromptSubmit）。共通ターミナルの画面を読み、保存して今の状態を書き出す。済むまで待つ（パイプのスレッド・HTTP のスレッドから）。
-        /// </summary>
-        /// <param name="tabId">頼んできたタブの番号（パイプのフック）。分からなければ null。</param>
-        /// <param name="session">頼んできた会話の番号（HTTP のフックの session_id）。分からなければ null。</param>
-        /// <returns>書き出した今の状態。書けなければ・間に合わなければ null。</returns>
-        /// <param name="prompt">話しかけた文（HTTP のフックの prompt。会話の題を作るのに使う）。分からなければ null。</param>
-        private string PrepareAiPrompt(string tabId, string session, string prompt = null)
-        {
-            // 共通ターミナルの画面を先に読む（2026-11-08）。読むのはページの中の式で、画面のスレッドが空いていないと返らないので、ここで待つ。
-            _aiShellScreen = ReadAiShellScreen(AiShellTailLines, 2000);
-
-            // 未保存の編集があれば、保存してから渡す（2026-10-25。話しかけたら保存してよいと決めた）。
-            // 外で書き換わっていて上書きするか尋ねている間はフックが待つ。止まったままにはしないよう、
-            // 4分半で諦めて前の状態を渡させる（フックの持ち時間は5分）。
-            return Dispatcher.Invoke(new Func<string>(() => HandleAiPrompt(FindAiTab(tabId, session), prompt)), TimeSpan.FromSeconds(270)) as string;
-        }
-
-        /// <summary>
-        /// Claude が書き換えたあと（PostToolUse）。図の画像を先に作り（読み直した本文に新しい図が出るように。待つのは 20 秒まで）、外で変わった文書を読み直す。
-        /// 作れなかった図があればその知らせ、無ければ null。
-        /// </summary>
-        /// <param name="file">書いたファイル（tool_input.file_path）。無ければ null。</param>
-        /// <param name="folder">作業のフォルダ（cwd）。</param>
-        private string HandleAiChanged(string file, string folder)
-        {
-            var written = WrittenPath(file, folder);
-            string problem = null;
-            try
-            {
-                problem = Dispatcher.Invoke(new Func<string>(() => RenderAiDrawings(written)), TimeSpan.FromSeconds(20)) as string;
-            }
-            catch (Exception)
-            {
-                // 作れなくても、読み直しは続ける
-            }
-
-            Dispatcher.BeginInvoke(new Action(ReloadChangedDocuments), DispatcherPriority.Background);
-            return problem;
-        }
-
-        /// <summary>つながった1つの頼みに応える（そのつながり用のスレッドで）。</summary>
-        private void ServeAiRequest(NamedPipeServerStream server)
-        {
-            try
-            {
-                using (server)
-                {
-                    var reader = new StreamReader(server, new UTF8Encoding(false), false, 256, true);
-                    var request = reader.ReadLine();
-                    // つないですぐ切れた相手（何も送らなかった）には答えない（下の「書き換えたあと」の扱いに落として、図の描き直しや一覧の読み直しを走らせないように。2026-11-26 のレビュー）
-                    if (request == null) return;
-
-                    if (request == "prompt" || (request != null && request.StartsWith("prompt\t", StringComparison.Ordinal)))
-                    {
-                        // 「prompt→タブの番号」（2026-11-22。タブごとのフォルダ・固定したカーソルを渡すため）。前の形（番号なし）も受ける
-                        // 書けたときだけ「ok」。書けなければ「stale」で、フックは前の状態に断りを付けて出す（2026-11-22）
-                        string written = null;
-                        try
-                        {
-                            written = PrepareAiPrompt(request.Length > 7 ? request.Substring(7) : null, null);
-                        }
-                        catch (Exception)
-                        {
-                        }
-
-                        var writer = new StreamWriter(server, new UTF8Encoding(false), 256, true);
-                        writer.WriteLine(written != null ? "ok" : "stale");
-                        writer.Flush();
-                        server.WaitForPipeDrain();
-                    }
-                    else if (request != null && (request == "shell-dump" || request == "shell-open" || request.StartsWith("shell-type\t", StringComparison.Ordinal)))
-                    {
-                        // 共通ターミナル（2026-11-08。terminal.ps1）。全部を書き出す・文字を置く・出す（2026-11-21）。
-                        string answer;
-                        if (request == "shell-open")
-                        {
-                            answer = OpenAiShellForClaude();
-                        }
-                        else if (request == "shell-dump")
-                        {
-                            answer = DumpAiShell();
-                        }
-                        else
-                        {
-                            string text = null;
-                            try
-                            {
-                                text = Encoding.UTF8.GetString(Convert.FromBase64String(request.Substring("shell-type\t".Length)));
-                            }
-                            catch (FormatException)
-                            {
-                            }
-
-                            var screen = ReadAiShellScreen(1, 2000);
-                            answer = text == null
-                                ? "error\t置く文字を読めなかった。"
-                                : Dispatcher.Invoke(new Func<string>(() => TypeIntoAiShell(text, screen != null && screen.Bracketed)));
-                        }
-
-                        var writer = new StreamWriter(server, new UTF8Encoding(false), 256, true);
-                        writer.WriteLine(answer.Replace("\r", " ").Replace("\n", " "));
-                        writer.Flush();
-                        server.WaitForPipeDrain();
-                    }
-                    else if (request != null && (request.StartsWith("excel-read\t", StringComparison.Ordinal) || request.StartsWith("excel-write\t", StringComparison.Ordinal)
-                                                 || request.StartsWith("excel-script\t", StringComparison.Ordinal) || request.StartsWith("excel-overview\t", StringComparison.Ordinal)))
-                    {
-                        // Excel を範囲を指定して読む・書く・COM の台本を動かす（2026-11-24・25。excel.ps1。MainWindow.Excel.cs）。画面のスレッドは使わない
-                        MaybeDeleteStaleAiFiles();
-                        var answer = request.StartsWith("excel-read\t", StringComparison.Ordinal) ? ServeExcelRead(request)
-                                     : request.StartsWith("excel-write\t", StringComparison.Ordinal) ? ServeExcelWrite(request)
-                                     : request.StartsWith("excel-overview\t", StringComparison.Ordinal) ? ServeExcelOverview(request) : ServeExcelScript(request);
-                        var writer = new StreamWriter(server, new UTF8Encoding(false), 256, true);
-                        writer.WriteLine(answer.Replace("\r", " ").Replace("\n", " "));
-                        writer.Flush();
-                        server.WaitForPipeDrain();
-                    }
-                    else if (Tsuzuri.Mail.MailAi.Handles(request))
-                    {
-                        // 自前のメーラーを探す・読む・下書きに保存する（2026-11-29。mail.ps1。MainWindow.Mail.cs・Mail/MailAi.cs）。画面のスレッドは、書いているメールを読む・直すとき（-Compose・-ComposeSet）だけ使う（20 秒まで待つ）
-                        var answer = ServeMail(request);
-                        var writer = new StreamWriter(server, new UTF8Encoding(false), 256, true);
-                        writer.WriteLine(answer.Replace("\r", " ").Replace("\n", " "));
-                        writer.Flush();
-                        server.WaitForPipeDrain();
-                    }
-                    else if (Tsuzuri.Office.OutlookLink.Handles(request))
-                    {
-                        // Outlook を探す・読む・下書きに保存する（2026-11-26。outlook.ps1。MainWindow.Outlook.cs・Office/OutlookLink.cs）。画面のスレッドは使わない
-                        var answer = ServeOutlook(request);
-                        var writer = new StreamWriter(server, new UTF8Encoding(false), 256, true);
-                        writer.WriteLine(answer.Replace("\r", " ").Replace("\n", " "));
-                        writer.Flush();
-                        server.WaitForPipeDrain();
-                    }
-                    else if (request != null && request.StartsWith("guard\t", StringComparison.Ordinal))
-                    {
-                        // 読み書きの前（2026-11-09。AiGuard）。画面のスレッドは使わない
-                        var answer = CheckAiGuard(request);
-                        var writer = new StreamWriter(server, new UTF8Encoding(false), 256, true);
-                        writer.WriteLine(answer ?? "ok");
-                        writer.Flush();
-                        server.WaitForPipeDrain();
-                    }
-                    else if (request != null && (request.StartsWith("session\t", StringComparison.Ordinal)
-                                                 || request.StartsWith("ended\t", StringComparison.Ordinal)))
-                    {
-                        var parts = request.Split('\t');
-                        if (parts.Length >= 3)
-                            Dispatcher.BeginInvoke(new Action(delegate
-                            {
-                                OnAiSession(parts[0] == "session", parts[1], parts[2], parts.Length > 3 ? parts[3] : null);
-                            }));
-                    }
-                    else
-                    {
-                        // 図の画像を先に作る（読み直した本文に、新しい図が出るように）。待つのは 20 秒まで。
-                        // 「changed→書いたファイル→フォルダ」。
-                        var parts = (request ?? string.Empty).Split('\t');
-                        var problem = HandleAiChanged(parts.Length > 1 ? parts[1] : null, parts.Length > 2 ? parts[2] : null);
-
-                        var writer = new StreamWriter(server, new UTF8Encoding(false), 256, true);
-                        writer.WriteLine(problem == null ? "ok" : problem.Replace("\r", " ").Replace("\n", " "));
-                        writer.Flush();
-                        server.WaitForPipeDrain();
-                    }
-                }
-            }
-            catch (Exception)
-            {
-                // つないですぐ切られた・エディタを閉じている途中等。フックは前の状態を出す。
-            }
-        }
-
-        /// <summary>見て回って作れなかった図の .json と、そのときの更新時刻。同じ中身のままなら、2度は試さない。</summary>
-        private readonly Dictionary<string, DateTime> _aiDrawingFailures = new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
-
-        /// <summary>
         /// exe の隣の ssh フォルダを AiSshLocal へ写し、本人だけが触れる権限にする（2026-11-04。SPEC 19章）。
         /// 元で消したファイルは写した先からも消す（known_hosts は除く）。失敗しても claude の起動は止めない。
         /// </summary>
-        private void CopySshFolder()
+        private static void CopySshFolder(Action<string> status)
         {
             try
             {
@@ -1767,7 +1369,7 @@ AI の欄の会話では、利用者はエディタで文書を開いたまま�
             }
             catch (Exception ex)
             {
-                Status("SSH の鍵を写せませんでした: " + ex.Message);
+                status("SSH の鍵を写せませんでした: " + ex.Message);
             }
         }
 
@@ -1826,87 +1428,6 @@ AI の欄の会話では、利用者はエディタで文書を開いたまま�
             }
         }
 
-        /// <summary>
-        /// Claude が書いた図の画像を作る（2026-11-01。SPEC 19章）。図（.json）を、図エディタを開かずに描いて .png を書く（DrawingEditorHost.RenderPng）。
-        /// ・その呼び出しで書いたファイル（written）が .json なら、それを必ず描く。作れなければ、何がいけないかを返す（書いた会話の Claude に知らせる）。
-        ///   名前が「図 」で始まるか "shapes" があれば、"kind" の無い JSON も図として扱い、そのわけを返す（前は黙って飛ばし、Claude は描けたと思っていた）
-        /// ・そのほか（Bash で書いた）は、この画面で開いている文書の添付フォルダを見て回り、.png が無いか古い図を描く。
-        ///   作れなかった図は知らせない（2026-11-02）。誰が書いたか分からず、ほかの会話の Claude や、同期で来たほかの版の図を「直して」と頼んでしまうため
-        /// 作れなかった図の知らせ（返す相手がいるとき）。無ければ null。
-        /// </summary>
-        private string RenderAiDrawings(string written)
-        {
-            var problems = new List<string>();
-            var rendered = new List<string>();
-            var dpiScale = VisualTreeHelper.GetDpi(this).DpiScaleX;
-
-            if (written != null && string.Equals(Path.GetExtension(written), ".json", StringComparison.OrdinalIgnoreCase) && File.Exists(written))
-            {
-                string json = null;
-                try
-                {
-                    json = File.ReadAllText(written, Encoding.UTF8);
-                }
-                catch (Exception ex)
-                {
-                    problems.Add(Path.GetFileName(written) + ": 読めませんでした: " + ex.Message);
-                }
-
-                if (json != null && LooksLikeDrawing(written, json))
-                {
-                    _aiDrawingFailures.Remove(written);
-                    bool broken;
-                    var problem = RenderAiDrawing(written, json, dpiScale, out broken);
-                    if (problem == null) rendered.Add(Path.GetFileName(Path.ChangeExtension(written, ".png")));
-                    else problems.Add(problem);
-                }
-            }
-
-            foreach (var jsonPath in DrawingsToRender())
-            {
-                if (written != null && string.Equals(jsonPath, written, StringComparison.OrdinalIgnoreCase)) continue;
-
-                DateTime at;
-                string json;
-                try
-                {
-                    at = File.GetLastWriteTimeUtc(jsonPath);
-                    json = File.ReadAllText(jsonPath, Encoding.UTF8);
-                }
-                catch (Exception)
-                {
-                    continue;   // 書いている最中など。次の知らせで見る
-                }
-
-                if (json.IndexOf(DrawingMarker, StringComparison.Ordinal) < 0) continue;   // 図ではない JSON
-
-                DateTime failedAt;
-                if (_aiDrawingFailures.TryGetValue(jsonPath, out failedAt) && failedAt == at) continue;
-
-                bool broken;
-                if (RenderAiDrawing(jsonPath, json, dpiScale, out broken) == null)
-                {
-                    _aiDrawingFailures.Remove(jsonPath);
-                    rendered.Add(Path.GetFileName(Path.ChangeExtension(jsonPath, ".png")));
-                }
-                else if (broken)
-                {
-                    _aiDrawingFailures[jsonPath] = at;   // 図の誤りは、直るまで試さない。書けなかっただけなら、次の知らせでまた試す
-                }
-            }
-
-            if (rendered.Count > 0)
-            {
-                foreach (var view in _stack) view.RefreshImages();
-                Status("AI が書いた図を描きました: " + string.Join("、", rendered));
-            }
-
-            if (problems.Count == 0) return null;
-
-            Status("AI が書いた図を描けませんでした: " + string.Join(" / ", problems));
-            return "Tsuzuri: 図の .png を作れませんでした。 " + string.Join(" / ", problems);
-        }
-
         private const string DrawingMarker = "markdown-editor-drawing";
 
         /// <summary>Claude が書いた .json が、図のつもりのものか（"kind" を書き忘れていても、名前か中身で見分ける）。</summary>
@@ -1918,10 +1439,10 @@ AI の欄の会話では、利用者はエディタで文書を開いたまま�
         }
 
         /// <summary>この画面で開いている文書の添付フォルダの図（.json）のうち、同じ名前の .png が無いか、.json より古いもの。</summary>
-        private List<string> DrawingsToRender()
+        private static List<string> DrawingsToRender(List<MarkdownView> views)
         {
             var found = new List<string>();
-            var folders = _stack.Select(view => view.FilePath).Where(path => !string.IsNullOrEmpty(path))
+            var folders = views.Select(view => view.FilePath).Where(path => !string.IsNullOrEmpty(path))
                 .Distinct(StringComparer.OrdinalIgnoreCase).Select(Attachments.FolderOf)
                 .Where(folder => folder != null && Directory.Exists(folder)).ToList();
 
@@ -1980,55 +1501,6 @@ AI の欄の会話では、利用者はエディタで文書を開いたまま�
         }
 
         /// <summary>
-        /// 話しかけられた頼み（フックの「prompt」）に応える。保存して、今の状態を書き出す。
-        /// ダイアログを出している間（保存するか尋ねている・上書きするか尋ねている等）は保存しない（2026-10-27）。
-        /// その最中にも頼みは届き、ここで保存すると、利用者が「保存しない」「キャンセル」を選ぼうとしている文書まで保存してしまった。
-        /// そのときは状態だけ書き出し、保存しなかったことを状態に書き添える。
-        /// </summary>
-        private string HandleAiPrompt(AiTab tab, string prompt = null)
-        {
-            RequestAiTopic(tab, prompt);   // 題がまだ無ければ、話しかけた文から作る（2026-11-22。MainWindow.AiTopic.cs）
-
-            string skipped = null;
-            if (_aiPromptHandling) skipped = "前の頼みに応えている最中だった";
-            else if (IsShowingDialog()) skipped = "ダイアログを出していた";
-
-            if (tab != null && tab.InSwitcher) { }   // セッションの切り替えの会話は文書を渡さないので、話しかけても保存しない（2026-12-07 のレビュー）
-            else if (skipped == null)
-            {
-                _aiPromptHandling = true;
-                try
-                {
-                    SaveForAi();
-                }
-                finally
-                {
-                    _aiPromptHandling = false;
-                }
-            }
-            else if (_stack.Any(view => view.IsDirty) && skipped != null)
-            {
-                Status("AI に渡す前の保存をしませんでした（" + skipped + "ため）。");
-            }
-
-            // 外で書き換わった文書を、渡す前に読み直す（2026-11-22。Claude が書いた直後は、書き換えの知らせの読み直しより先にここへ来ることがあり、古い行番号を渡していた）
-            if (skipped == null) ReloadChangedDocuments();
-
-            // 図エディタを出していれば、今の図をファイルに書いてから渡す（2026-11-23。Claude はファイルを読むので。MainWindow.Drawing.cs）
-            string drawingNote = null;
-            if (skipped == null) drawingNote = FlushDrawingForAi();
-            else foreach (var drawing in _drawings) drawing.FileIsCurrent = false;
-
-            var note = skipped == null ? null
-                : tab != null && tab.InSwitcher ? "エディタは" + skipped + "ため、今回は図エディタの図と、外で書き換わった文書を読み直していない。"
-                : "エディタは" + skipped + "ため、今回は保存していない。";
-            if (drawingNote != null) note = note == null ? drawingNote : note + "\n" + drawingNote;
-            var context = WriteAiContext(note, tab);
-            ShowAiContextSummary(tab);
-            return context;
-        }
-
-        /// <summary>
         /// ダイアログを出している最中か。このアプリのダイアログはどれもこの窓が親なので、出ている間は Windows がこの窓を操作できなくする。それで見分ける。
         /// </summary>
         private bool IsShowingDialog()
@@ -2060,31 +1532,6 @@ AI の欄の会話では、利用者はエディタで文書を開いたまま�
         private bool _savingForAi;
 
         /// <summary>
-        /// エディタの今の状態を書き出す。話しかけられたときと、claude を起動するとき。
-        /// claude をまだ起動していなければ何もしない。書けなくても編集の邪魔はしない。
-        /// </summary>
-        /// <param name="note">状態に書き添えること（保存しなかった理由など）。無ければ null。</param>
-        /// <param name="tab">話しかけてきた会話のタブ（そのタブのフォルダ・固定したカーソルを足す）。分からなければ null。</param>
-        /// <returns>書いた今の状態。書けなければ null。</returns>
-        private string WriteAiContext(string note, AiTab tab = null)
-        {
-            if (_aiContextPath == null) return null;
-
-            try
-            {
-                var context = AiContext(note, tab);
-                File.WriteAllText(_aiContextPath, context, new UTF8Encoding(false));
-                if (tab != null) File.WriteAllText(AiTabContextPath(tab), context, new UTF8Encoding(false));   // パイプのフックはタブの分を読む
-                return context;
-            }
-            catch (Exception ex)
-            {
-                Status("AI に今の状態を渡せませんでした: " + ex.Message);
-                return null;
-            }
-        }
-
-        /// <summary>
         /// エディタが今回の状態を書けず、前に書いた状態を渡すときに頭に付ける断り（2026-11-22。HTTP とパイプのフックで同じ文）。
         /// 前の状態は、ほかの会話のために書いたものや、前の時点のものかもしれない。指示にもこの文の扱いを書いている。
         /// </summary>
@@ -2092,26 +1539,12 @@ AI の欄の会話では、利用者はエディタで文書を開いたまま�
             "（前に書いた状態を渡す: エディタが今回の状態を書けなかったので、前に書いたものを渡す。ほかの会話のため、または前の時点のものかもしれない。"
             + "中の「開いているウィンドウ」「この会話の場所」「この会話は〜」「プロジェクトフォルダ」「ファイル」「見ているページ」「カーソル」「まず読む範囲」「選んでいる文字」「エディタの画面（参考）」「カレンダー」「図エディタ」「Excel」「Excel の作業ファイル」「Outlook」「Outlook のメール」「Outlook の作業ファイル」「Tsuzuri のメーラー」「Tsuzuri のメーラーで選んだメール」「Tsuzuri のメーラーの作業ファイル」の段をはじめ、中のどの段もこの会話のものとして信じず、読む・書く前に利用者に確かめる）\n";
 
-        /// <summary>タブごとの今の状態のファイル（パイプのフックが読む。2026-11-22）。claude を起動する前は null。</summary>
-        private string AiTabContextPath(AiTab tab)
-        {
-            if (_aiContextPath == null || tab == null) return null;
-            return _aiContextPath.Substring(0, _aiContextPath.Length - 3) + "-" + tab.Id + ".md";
-        }
-
         /// <summary>
         /// AI の欄の下端の細い行に、今渡した状態を1行で出す（2026-10-24。2026-10-26 に上端の段から下端へ移した）。話しかけられて状態を書いたとき。
         /// 例: 渡した状態  TODO.md › p3「Tasks」 12 行目  14:05:31
         /// </summary>
         private void ShowAiContextSummary(AiTab tab)
         {
-            if (tab != null && tab.InSwitcher)
-            {
-                // セッションの切り替えの会話は、そのウィンドウの端末の下の段に出す（AI の欄の下端は AI の欄の会話のもの。MainWindow.SessionBar.cs）
-                tab.Summary = tab.Name + " に渡した状態  アプリの情報（" + ShownAppsLabel() + "）" + ExcelSummaryPart() + "  " + DateTime.Now.ToString("HH:mm:ss");
-                RefreshSessionBar();
-                return;
-            }
             // カーソルを固定している会話には、固定した位置を出す（2026-11-22。エディタの画面の位置を出すと、利用者がそれを渡したと思い込む）
             if (tab != null && tab.Pin != null)
             {
@@ -2162,9 +1595,9 @@ AI の欄の会話では、利用者はエディタで文書を開いたまま�
             var tsuzuri = new List<KeyValuePair<string, string>>
             {
                 new KeyValuePair<string, string>("指示", Path.Combine(AiFolder, "instructions.md")),
-                new KeyValuePair<string, string>("今の状態", _aiContextPath),
+                new KeyValuePair<string, string>("今の状態", Ai.ContextPath),
                 new KeyValuePair<string, string>("図の書き方", AiDrawingFormat),
-                new KeyValuePair<string, string>("設定（フック）", _aiSettingsPath),
+                new KeyValuePair<string, string>("設定（フック）", Ai.SettingsPath),
             };
             var generation = ++_aiFileLinksGeneration;
 
@@ -2339,7 +1772,6 @@ AI の欄の会話では、利用者はエディタで文書を開いたまま�
             var text = new StringBuilder();
             text.Append("[Tsuzuri の今の状態 ").Append(DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss")).Append("]\n");
             if (!string.IsNullOrEmpty(note)) text.Append(note).Append('\n');
-            if (tab != null && tab.InSwitcher) return AppSessionContext(text, tab);   // セッションの切り替えの会話（エディタの文書を書かない。2026-12-07）
 
             AppendScreenContext(text, false);   // 利用者に今何が見えているか（2026-11-27。見えているかの話はこの段だけに書く）
             AppendAiProject(text, tab);   // この会話のプロジェクトフォルダ（MainWindow.AiPin.cs）
@@ -2353,7 +1785,7 @@ AI の欄の会話では、利用者はエディタで文書を開いたまま�
             // Claude が続いていると思い込む）。どの会話か分からなければ、そう書く
             var editorShown = hasView && !viewGuarded;   // 下に「ファイル」「見ているページ」「カーソル」の行を書くか
             if (tab == null)
-                text.Append("（どの会話からの頼みか分からなかったので、この会話のカーソルの固定とプロジェクトフォルダは渡せていない。セッションの切り替えのウィンドウの会話かもしれない（そうなら、下の文書の行は使わない）。")
+                text.Append("（どの会話からの頼みか分からなかったので、この会話のカーソルの固定とプロジェクトフォルダは渡せていない。")
                     .Append("前の頼みで固定やプロジェクトフォルダがあったなら、それが今も続いているかは分からない。読む・書く前に利用者に確かめる。")
                     .Append(editorShown ? "下の「ファイル」「見ているページ」「カーソル」はエディタの画面の今の位置で、この会話が固定していた位置とは違うかもしれない）\n" : "）\n");
             else if (pin == null)
@@ -2405,7 +1837,7 @@ AI の欄の会話では、利用者はエディタで文書を開いたまま�
             AppendOtherDocuments(text, pin != null ? subject : hasView && !viewGuarded ? view.Owner : null);
             AppendCalendarContext(text);  // カレンダーを開いていれば、出している週・選んでいる日（2026-11-21）
             AppendDrawingContext(text, pin != null, tab == null);   // 図エディタを出していれば、図のファイル・選んでいる図形（2026-11-23。MainWindow.Drawing.cs）
-            AppendExcelContext(text);   // COM のエクスプローラの Excel の一覧で選んだブックとシートの名前（2026-11-24。MainWindow.Excel.cs）
+            AppendExcelContext(text, Ai.Key);   // COM のエクスプローラの Excel の一覧で選んだブックとシートの名前（2026-11-24。MainWindow.Excel.cs）
             AppendExcelFiles(text, tab);   // この会話の Excel の作業ファイル（2026-11-25）
             AppendOutlookContext(text);   // COM のエクスプローラの Outlook の一覧で選んだフォルダのパス（2026-11-26。MainWindow.Outlook.cs）
             AppendOutlookFiles(text, tab);   // この会話の Outlook の下書きの作業ファイル
@@ -2456,20 +1888,26 @@ AI の欄の会話では、利用者はエディタで文書を開いたまま�
         /// セッションの切り替えの会話の今の状態（2026-12-07。利用者の判断: 3D のウィンドウの会話はエディタに結びつけず、つまみで出すアプリを扱うためのもの。文書を扱うのはエディタの AI の欄の会話）。
         /// 開いているウィンドウ・カレンダー・図エディタ・Excel・Outlook・Tsuzuri のメーラー・共通ターミナルの段を書き、エディタの文書（ファイル・ページ・カーソル・選んだ文字・ほかに開いている文書）は書かない。
         /// </summary>
-        private string AppSessionContext(StringBuilder text, AiTab tab)
+        private static string AppSessionContext(string note, AiTab tab)
         {
+            var text = new StringBuilder();
+            text.Append("[Tsuzuri の今の状態 ").Append(DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss")).Append("]\n");
+            if (!string.IsNullOrEmpty(note)) text.Append(note).Append('\n');
             AppendScreenContext(text, true);
             text.Append("この会話の場所: セッションの切り替えのウィンドウ（エディタの窓の AI の欄にはない）。つまみで出すアプリ（Tsuzuri のメーラー・カレンダー・ランチャー・COM のエクスプローラ・図エディタ）を扱うための会話で、エディタの文書には結びついていない。")
                 .Append("エディタで開いている文書（ファイル・ページ・カーソル・選んでいる文字・ほかに開いている文書）はこの会話に渡していない。")
                 .Append("文書を読む・書く・直す頼みは、エディタの窓の AI の欄の会話で頼むよう伝える。「最後に触ったウィンドウ」がエディタのときの何を指すかを言わない呼び名（「これ」「ここ」「選んだところ」など）は、話の流れで決まらなければ、同じく AI の欄の会話で頼むよう伝える")
                 .Append("（利用者が宛先の #番号を言って、その会話へ頼みを渡すよう頼んだときは、SendMessage で渡す）。")
-                .Append("作業フォルダは ").Append(AppSessionWorkFolder(tab)).Append(string.Equals(AppSessionWorkFolder(tab), AppSessionFolder(), StringComparison.OrdinalIgnoreCase) ? "（どの文書の場所でもない）。" : "（前に作ったときのフォルダで続きから起動した）。")
+                .Append(tab == null ? "作業フォルダは分からない（どの会話からの頼みか分からなかった）。"
+                    : "作業フォルダは " + AppSessionWorkFolder(tab) + (string.Equals(AppSessionWorkFolder(tab), AppSessionFolder(), StringComparison.OrdinalIgnoreCase) ? "（どの文書の場所でもない）。" : "（前に作ったときのフォルダで続きから起動した）。"))
                 .Append("プロジェクトフォルダと画面の画像（撮って付ける）は、セッションの切り替えのウィンドウの、この会話の端末の下の段で入れる・渡す。\n");
             text.Append("この会話はカーソルを固定していない（文書を扱わないため、固定は無い）。\n");
+            if (tab == null)
+                text.Append("（どの会話からの頼みか分からなかったので、この会話のプロジェクトフォルダは渡せていない。前の頼みでプロジェクトフォルダがあったなら、それが今も続いているかは分からない。読む・書く前に利用者に確かめる）\n");
             AppendAiProject(text, tab, true);
             AppendCalendarContext(text);
             AppendDrawingContext(text, false, false, true);
-            AppendExcelContext(text);
+            AppendExcelContext(text, AppAi.Key);
             AppendExcelFiles(text, tab);
             AppendOutlookContext(text);
             AppendOutlookFiles(text, tab);
@@ -2478,7 +1916,8 @@ AI の欄の会話では、利用者はエディタで文書を開いたまま�
             var unsaved = new StringBuilder();
             foreach (var window in OpenWindows) window.AppendUnsaved(unsaved, null);
             foreach (var line in unsaved.ToString().Split('\n').Where(line => line.Length > 0).Distinct()) text.Append(line).Append('\n');   // 同じ文書を2つの画面で開いていても1行に。全部の画面の、エディタで保存していない文書（プロジェクトフォルダのファイルを書き換えて、利用者の編集とぶつからないように）
-            AppendAiShellContext(text);   // 共通ターミナルは、会話を預かった画面のもの（読むのも -Type が届くのもこの画面）
+            var shell = AppAi.ShellWindow(tab);   // 共通ターミナルは、この会話に話しかけたときに前に出ていたエディタの画面のもの（読むのも -Type が届くのもこの画面。組み替えの 2 で、セッションの切り替えのカードにする）
+            if (shell != null) shell.AppendAiShellContext(text);
             if (_drawing != null && LastTouchedLabel() == "図エディタ" && !AiGuard.IsGuarded(_drawing.JsonPath))
             {
                 text.Append("断りの無い図を描く・足す・直す頼みは、形を尋ねずに、上の「図エディタ」の段の「図のファイル」の .json を書き換える（新しい .json は作らない。書き方は ")
@@ -2608,7 +2047,7 @@ AI の欄の会話では、利用者はエディタで文書を開いたまま�
         /// どのウィンドウもアプリに1つなので、どの画面・どの会話にも同じに書く。
         /// </summary>
         /// <param name="appSession">セッションの切り替えの会話に書く（エディタの文書は渡さない）。</param>
-        private void AppendScreenContext(StringBuilder text, bool appSession)
+        private static void AppendScreenContext(StringBuilder text, bool appSession)
         {
             text.Append(appSession
                 ? "開いているウィンドウ: エディタ（いつも開いている。この会話にはエディタの文書の情報を渡していない）。つまみで出す独立したウィンドウ（出していても、しまっている（最小化）こともある）:\n"
@@ -2643,7 +2082,7 @@ AI の欄の会話では、利用者はエディタで文書を開いたまま�
             text.Append("- 図エディタ: ").Append(!DrawingShown ? "出していない" : _drawing != null ? "出している（図をタブで " + _drawings.Count + " 個開いている。中身は「図エディタ」の段）" : "出している（図は開いていない）").Append("\n");
 
             // ランチャー
-            AppendAppWindows(text);
+            AppendAiAppWindows(text);
 
             text.Append("Excel・Outlook の一覧で選んだものは下の「Excel」「Outlook」の段、「メール」の一覧で選んだもの（Tsuzuri のメーラー）は AI に渡すアカウントのものだけ下の「Tsuzuri のメーラー」「Tsuzuri のメーラーで選んだメール」の段に、ウィンドウを出していなくても選んだまま書く。\n");
             text.Append("最後に触ったウィンドウ: ").Append(LastTouchedLabel())
@@ -2679,7 +2118,7 @@ AI の欄の会話では、利用者はエディタで文書を開いたまま�
         }
 
         /// <summary>「開いているウィンドウ」の段のランチャーの行。出していればファイラーで見ているフォルダ（AI に渡さない場所なら場所は書かない）。</summary>
-        private void AppendAppWindows(StringBuilder text)
+        private static void AppendAiAppWindows(StringBuilder text)
         {
             text.Append("- ランチャー: ");
             if (!LauncherShown)

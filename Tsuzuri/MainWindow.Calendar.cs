@@ -155,7 +155,7 @@ namespace Tsuzuri
         /// AI に渡す今の状態に、カレンダーを足す（2026-11-21。利用者と日付の話をするため）。開いていなければ何も書かない。
         /// 出している週・選んでいる日・選んでいる予定。ウィンドウを出しているかは「開いているウィンドウ」の段に書く（AppendScreenContext）。保存先や結んだ文書が AI に渡さない場所なら、その中身は書かない。
         /// </summary>
-        private void AppendCalendarContext(StringBuilder text)
+        private static void AppendCalendarContext(StringBuilder text)
         {
             var calendar = _calendar;
             if (calendar == null) return;

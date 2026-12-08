@@ -190,12 +190,8 @@ namespace Tsuzuri
                 return;
             }
             tab.Project = folder;
-            var owner = OpenWindows.FirstOrDefault(window => window._aiTabs.Contains(tab));
-            if (owner != null)
-            {
-                owner.RefreshAiPinRows();
-                owner.StoreAiTabs();
-            }
+            if (tab.Host.Editor != null) tab.Host.Editor.RefreshAiPinRows();
+            tab.Host.Store();
             RefreshSessionBar();
             status("AI の会話" + (string.IsNullOrEmpty(tab.Name) ? string.Empty : " " + tab.Name) + " のプロジェクトフォルダにしました: " + folder);
         }

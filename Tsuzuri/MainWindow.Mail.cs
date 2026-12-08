@@ -16,10 +16,10 @@ namespace Tsuzuri
         /// <summary>今の状態に書く、選んだメールの数の上限（超えた分は数だけ）。</summary>
         private const int MailsInContext = 20;
 
-        private MailAi _mailAi;
+        private static MailAi _mailAi;   // アプリに1つ（2026-12-08。会話の受け持ちがエディタの画面とアプリの本体に分かれたので）
 
         /// <summary>mail.ps1 の頼みに答える（パイプのスレッドから。画面のスレッドは、書いているメールを読む・直すときだけ使う。設定は頼みのたびに mail.json から読む）。</summary>
-        private string ServeMail(string request)
+        private static string ServeMail(string request)
         {
             var ai = _mailAi;
             if (ai == null)
@@ -36,13 +36,13 @@ namespace Tsuzuri
                 ai.ComposeRead = () =>
                 {
                     // 書く画面が無ければ null。時間内に始まらなければ NoAnswer（null と見分けるため、無いときは false を返させる）
-                    var result = Dispatcher.Invoke(new Func<object>(() => _compose != null ? (object)_compose.View.Snapshot() : false), TimeSpan.FromSeconds(20));
+                    var result = AppDispatcher.Invoke(new Func<object>(() => _compose != null ? (object)_compose.View.Snapshot() : false), TimeSpan.FromSeconds(20));
                     return result == null ? ComposeSnapshot.NoAnswer : result as ComposeSnapshot;
                 };
                 ai.ComposeApply = edit =>
                 {
                     // 直せたら空の字（時間内に始まらなかった null と見分ける）
-                    var result = Dispatcher.Invoke(new Func<string>(() => ApplyComposeEdit(edit) ?? string.Empty), TimeSpan.FromSeconds(20)) as string;
+                    var result = AppDispatcher.Invoke(new Func<string>(() => ApplyComposeEdit(edit) ?? string.Empty), TimeSpan.FromSeconds(20)) as string;
                     return result == null ? ComposeApplyTimedOut : result.Length == 0 ? null : result;
                 };
                 _mailAi = ai;
@@ -54,7 +54,7 @@ namespace Tsuzuri
         private const string ComposeApplyTimedOut = "画面が応えなかった（20 秒）";
 
         /// <summary>AI が書いているメールを直す（画面のスレッドで。直せたら null、直せなければわけ）。本文は1回の書き換えにするので、Ctrl+Z 1回で戻る。</summary>
-        private string ApplyComposeEdit(ComposeEdit edit)
+        private static string ApplyComposeEdit(ComposeEdit edit)
         {
             var session = _compose;
             if (session == null) return "書く画面を閉じていた";
@@ -96,7 +96,7 @@ namespace Tsuzuri
         /// 今の状態の「Tsuzuri のメーラー」の段（いつも1行）と、AI に渡すアカウントのメールを選んでいれば「Tsuzuri のメーラーで選んだメール」の段。
         /// AI に渡すアカウントは mail.json から読む（Tsuzuri のメーラーを出していなくても書けるように）。
         /// </summary>
-        private void AppendMailContext(StringBuilder text)
+        private static void AppendMailContext(StringBuilder text)
         {
             string store, problem;
             bool missing;
@@ -173,7 +173,7 @@ namespace Tsuzuri
         }
 
         /// <summary>今の状態の「Tsuzuri のメーラーの作業ファイル」の段（この会話が下書きの中身を書くファイル。mail.ps1 は環境変数 TSUZURI_AI_NAME で同じ名前を選ぶ）。AI に渡すアカウントが無ければ書かない。</summary>
-        private void AppendMailFiles(StringBuilder text, AiTab tab)
+        private static void AppendMailFiles(StringBuilder text, AiTab tab)
         {
             string store, problem;
             bool missing;

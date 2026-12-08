@@ -37,7 +37,7 @@ namespace Tsuzuri
         }
 
         /// <summary>今の状態の「Outlook」の段。まだ一覧を出していなければ、選んでいない。</summary>
-        private void AppendOutlookContext(StringBuilder text)
+        private static void AppendOutlookContext(StringBuilder text)
         {
             var outlook = _outlook;
             if (outlook != null) outlook.AppendContext(text);
@@ -45,7 +45,7 @@ namespace Tsuzuri
         }
 
         /// <summary>今の状態の「Outlook の作業ファイル」の段（この会話が下書きの中身を書くファイル。outlook.ps1 は環境変数 TSUZURI_AI_NAME で同じ名前を選ぶ）。</summary>
-        private void AppendOutlookFiles(StringBuilder text, AiTab tab)
+        private static void AppendOutlookFiles(StringBuilder text, AiTab tab)
         {
             if (tab == null || string.IsNullOrEmpty(tab.Name))
             {
@@ -56,9 +56,9 @@ namespace Tsuzuri
         }
 
         /// <summary>outlook.ps1 の頼みに答える（パイプのスレッドから）。つなぎがまだ無ければ、画面のスレッドで作ってから。</summary>
-        private string ServeOutlook(string request)
+        private static string ServeOutlook(string request)
         {
-            var outlook = _outlook ?? Dispatcher.Invoke(new Func<OutlookLink>(() => Outlook), TimeSpan.FromSeconds(10)) as OutlookLink;
+            var outlook = _outlook ?? AppDispatcher.Invoke(new Func<OutlookLink>(() => Outlook), TimeSpan.FromSeconds(10)) as OutlookLink;
             if (outlook == null) return "error\t画面が応えないので、Outlook を扱えなかった。少し待ってからやり直す";
             return outlook.Serve(request);
         }

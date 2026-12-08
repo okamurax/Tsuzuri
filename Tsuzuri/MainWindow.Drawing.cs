@@ -880,7 +880,7 @@ namespace Tsuzuri
         /// 中身を詳しく書くのは見えている図（選んでいるタブ）。ほかのタブは名前とファイルだけ。AI に渡さない場所の図なら、場所も中身も書かない。
         /// </summary>
         /// <param name="appSession">セッションの切り替えの会話に書く（エディタの文書の場所を書かない。2026-12-07）。</param>
-        private void AppendDrawingContext(StringBuilder text, bool pinned, bool unknownTab, bool appSession = false)
+        private static void AppendDrawingContext(StringBuilder text, bool pinned, bool unknownTab, bool appSession = false)
         {
             var session = _drawing;
             if (session == null) return;

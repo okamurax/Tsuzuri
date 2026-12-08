@@ -201,7 +201,7 @@ namespace Tsuzuri
                         status(problem);
                         return;
                     }
-                    if (!OpenWindows.Any(window => window._aiTabs.Contains(tab)) || !tab.View.IsRunning)
+                    if (!AllAiTabs.Contains(tab) || !tab.View.IsRunning)
                     {
                         status("撮っている間に会話が閉じた（画像は " + save + "）");
                         return;

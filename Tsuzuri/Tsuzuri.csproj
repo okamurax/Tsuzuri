@@ -180,6 +180,9 @@
     <Compile Include="MainWindow.Ai.cs">
       <DependentUpon>MainWindow.xaml</DependentUpon>
     </Compile>
+    <Compile Include="MainWindow.AiHost.cs">
+      <DependentUpon>MainWindow.xaml</DependentUpon>
+    </Compile>
     <Compile Include="MainWindow.AiHttp.cs">
       <DependentUpon>MainWindow.xaml</DependentUpon>
     </Compile>

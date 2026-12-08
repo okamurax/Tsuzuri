@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Windows;
+using System.Windows.Media;
 using System.Windows.Threading;
 using Tsuzuri.Views;
 
@@ -61,6 +62,15 @@ namespace Tsuzuri
         {
             var editor = Editor();
             if (editor != null) editor.Status(message);
+        }
+
+        /// <summary>画面の倍率（エディタの画面が無いときの図の描き直しに使う。前に出ているエディタの画面か、主のディスプレイの倍率）。</summary>
+        private static double AppDpiScale()
+        {
+            var editor = Editor();
+            if (editor != null) return VisualTreeHelper.GetDpi(editor).DpiScaleX;
+            using (var source = new System.Windows.Interop.HwndSource(new System.Windows.Interop.HwndSourceParameters()))
+                return source.CompositionTarget != null ? source.CompositionTarget.TransformToDevice.M11 : 1.0;
         }
 
         /// <summary>アプリの画面のスレッド（エディタの画面に頼らずに、裏のスレッドから画面のことを頼む）。</summary>

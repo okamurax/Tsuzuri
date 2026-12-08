@@ -31,19 +31,6 @@ namespace Tsuzuri
         /// <summary>タブを切り替えて欄に入れ直している最中（そのときの TextChanged はタブに書かない）。</summary>
         private bool _aiPinRefreshing;
 
-        /// <summary>頼んできた会話のタブ。番号で探し、無ければ会話の番号で探す。分からなければ null（フォルダ・固定したカーソルは書かない）。</summary>
-        private AiTab FindAiTab(string tabId, string session)
-        {
-            if (!string.IsNullOrEmpty(tabId))
-            {
-                var byId = _aiTabs.FirstOrDefault(tab => tab.Id == tabId);
-                if (byId != null) return byId;
-            }
-            if (!string.IsNullOrEmpty(session))
-                return _aiTabs.FirstOrDefault(tab => string.Equals(tab.SessionId, session, StringComparison.OrdinalIgnoreCase));
-            return null;
-        }
-
         // =====================================================================
         // 下端の2段
         // =====================================================================
@@ -330,7 +317,7 @@ namespace Tsuzuri
 
         /// <summary>この会話のプロジェクトフォルダの行（入っていなくても毎回）。</summary>
         /// <param name="appSession">セッションの切り替えの会話（エディタの文書を渡さない）に書く。2026-12-07。</param>
-        private void AppendAiProject(StringBuilder text, AiTab tab, bool appSession = false)
+        private static void AppendAiProject(StringBuilder text, AiTab tab, bool appSession = false)
         {
             if (tab == null) return;
             if (string.IsNullOrEmpty(tab.Project))

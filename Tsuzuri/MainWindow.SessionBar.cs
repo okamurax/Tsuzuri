@@ -40,7 +40,7 @@ namespace Tsuzuri
         private static AiTab ProjectTargetTab()
         {
             var last = _lastTerminalTab;
-            if (last != null && OpenWindows.Any(window => window._aiTabs.Contains(last))) return last;
+            if (last != null && AllAiTabs.Contains(last)) return last;
             var front = FrontWindow();
             return front != null ? front._aiTab : null;
         }
@@ -49,7 +49,7 @@ namespace Tsuzuri
         {
             if (_sessionBarId == null) return null;
             var found = FindAiTab(_sessionBarId);
-            return found != null ? found.Item2 : null;
+            return found;
         }
 
         private static Brush BarBrush(string key, Brush fallback)
@@ -155,7 +155,7 @@ namespace Tsuzuri
             _sessionBarPick.Click += delegate
             {
                 var tab = SessionBarTab();
-                var front = FrontWindow() ?? OpenWindows.FirstOrDefault(window => window._aiTabs.Contains(tab));
+                var front = Editor();   // 画面を撮る処理は、まだエディタの画面の部分クラス
                 if (tab == null || front == null) return;
                 front.PickCaptureWindow(false, _sessionBarPick, tab, SessionStatus, FocusSessionTerminal);
             };
@@ -163,7 +163,7 @@ namespace Tsuzuri
             _sessionBarSend.Click += delegate
             {
                 var tab = SessionBarTab();
-                var front = FrontWindow() ?? OpenWindows.FirstOrDefault(window => window._aiTabs.Contains(tab));
+                var front = Editor();   // 画面を撮る処理は、まだエディタの画面の部分クラス
                 if (tab == null || front == null) return;
                 front.SendCapture(tab, SessionStatus, FocusSessionTerminal);
             };
@@ -193,7 +193,7 @@ namespace Tsuzuri
         private static void StoreSessionBarTab()
         {
             var found = _sessionBarId != null ? FindAiTab(_sessionBarId) : null;
-            if (found != null) found.Item1.StoreAiTabs();
+            if (found != null) found.Host.Store();
         }
 
         /// <summary>出している端末が替わった（セッションの切り替えのウィンドウから）。段を出し直し、ファイラーのボタンが渡す先にする。</summary>
@@ -201,7 +201,7 @@ namespace Tsuzuri
         {
             _sessionBarId = id;
             var found = id != null ? FindAiTab(id) : null;
-            if (found != null) _lastTerminalTab = found.Item2;
+            if (found != null) _lastTerminalTab = found;
             RefreshSessionBar();
             var front = FrontWindow();
             PaintFilerUseFolder();
@@ -212,7 +212,7 @@ namespace Tsuzuri
         {
             if (_sessionBar == null) return;
             var found = _sessionBarId != null ? FindAiTab(_sessionBarId) : null;
-            var tab = found != null ? found.Item2 : null;
+            var tab = found;
             _sessionBar.IsEnabled = tab != null;
 
             _sessionBarSummary.Text = tab != null && tab.Summary != null ? tab.Summary : "Claude に話しかけると、渡した状態をここに出します（この会話にはエディタの文書を渡さず、つまみで出すアプリの情報を渡す）";
@@ -227,7 +227,7 @@ namespace Tsuzuri
                 _sessionBarRefreshing = false;
             }
 
-            var target = found != null ? found.Item1._settings.CaptureWindow : null;
+            var target = found != null ? AppCore.Settings.CaptureWindow : null;
             _sessionBarCapture.Text = target != null ? target.Label : "未選択（「選ぶ」で撮る画面を選ぶ）";
             _sessionBarCapture.Foreground = BarBrush(target != null ? "TextPrimary" : "TextMuted", Brushes.Gray);
 
@@ -235,7 +235,7 @@ namespace Tsuzuri
         }
 
         /// <summary>Claude が読むファイルのボタン（AI の欄の下端と同じ2段。ファイルがあるかは裏で見る）。</summary>
-        private static void RefreshSessionBarFiles(Tuple<MainWindow, AiTab> found)
+        private static void RefreshSessionBarFiles(AiTab found)
         {
             var generation = ++_sessionBarGeneration;
             if (found == null)
@@ -243,26 +243,27 @@ namespace Tsuzuri
                 _sessionBarFiles.Children.Clear();
                 return;
             }
-            var host = found.Item1;
-            var tab = found.Item2;
+            var tab = found;
+            var host = tab.Host;
             var folder = !string.IsNullOrEmpty(tab.Folder) ? tab.Folder : AppSessionFolder();
             var tsuzuri = new List<KeyValuePair<string, string>>
             {
                 new KeyValuePair<string, string>("指示", Path.Combine(AiFolder, "instructions.md")),
-                new KeyValuePair<string, string>("今の状態", host.AiTabContextPath(tab)),
+                new KeyValuePair<string, string>("今の状態", host.TabContextPath(tab)),
                 new KeyValuePair<string, string>("図の書き方", AiDrawingFormat),
-                new KeyValuePair<string, string>("設定（フック）", host._aiSettingsPath),
+                new KeyValuePair<string, string>("設定（フック）", host.SettingsPath),
             };
             System.Threading.Tasks.Task.Run(() =>
             {
                 var claude = ClaudeCodeFiles(folder);
                 var exists = tsuzuri.Where(file => !string.IsNullOrEmpty(file.Value) && File.Exists(file.Value))
                     .Select(file => new AiFile { Label = file.Key, Path = file.Value, Exists = true }).ToList();
-                host.Dispatcher.BeginInvoke(new Action(delegate
+                AppDispatcher.BeginInvoke(new Action(delegate
                 {
                     if (generation != _sessionBarGeneration || _sessionBarFiles == null) return;   // 後から頼んだ分がある
                     _sessionBarFiles.Children.Clear();
-                    var opener = FrontWindow() ?? host;   // .md は前に出ているエディタで開く
+                    var opener = Editor();   // .md は前に出ているエディタで開く
+                    if (opener == null) return;
                     var first = opener.MakeAiFileRow("Claude Code", claude, RefreshSessionBar);
                     if (first != null) _sessionBarFiles.Children.Add(first);
                     var second = opener.MakeAiFileRow("Tsuzuri", exists, RefreshSessionBar);

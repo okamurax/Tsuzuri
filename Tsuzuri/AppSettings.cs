@@ -158,6 +158,13 @@ namespace Tsuzuri
         public List<AiTabState> AiTabs { get; set; }
 
         /// <summary>
+        /// セッションの切り替えのウィンドウの会話（2026-12-08。アプリの本体の受け持ち。どの画面にも属さない）。次の起動で、それぞれの会話の続きとして開き直す。
+        /// 書くときは AI の欄の会話（aiTabs）と同じ。無ければ null。
+        /// </summary>
+        [DataMember(Name = "sessionTabs", EmitDefaultValue = false)]
+        public List<AiTabState> SessionTabs { get; set; }
+
+        /// <summary>
         /// 増やした画面（2026-10-31）。作った順。最初の画面の分は上の Screen・Collapsed・AiTabs。
         /// 終了したときに開いていた画面を、次の起動で全部戻すため。画面をタブの × で閉じたら、その分は消す（「終了」・ログオフでは残す）。
         /// </summary>
@@ -188,6 +195,7 @@ namespace Tsuzuri
 
             // 会話の番号は Guid の形のものだけ（コマンドに書き込むので、ほかのものは捨てる）。
             if (AiTabs != null) AiTabs.RemoveAll(tab => tab == null || !Guid.TryParse(tab.Session, out _));
+            if (SessionTabs != null) SessionTabs.RemoveAll(tab => tab == null || !Guid.TryParse(tab.Session, out _));
 
             if (Windows == null) Windows = new List<WindowSession>();
             Windows.RemoveAll(window => window == null);

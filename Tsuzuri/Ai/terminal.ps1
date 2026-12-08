@@ -11,6 +11,8 @@
 #
 # It sends one line to the editor through the pipe of the window (TSUZURI_AI_PIPE, set for the claude of the AI pane)
 # and prints the answer. Exit code 1 when the editor refused.
+# The line ends with the id of the conversation (MDEDITOR_AI_TAB) when it is set, so that a conversation of the
+# session switcher reaches the terminal it was shown when the user last talked to it (2026-12-08).
 # Keep this file ASCII only: PowerShell 5.1 reads a script without BOM as the ANSI code page.
 
 param(
@@ -38,6 +40,7 @@ if ($Open) {
     else { Fail 'usage: -Type "text" | -TypeFile <file> | -Read | -Open' }
     $request = 'shell-type' + [char]9 + [Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes($text))
 }
+if ($env:MDEDITOR_AI_TAB) { $request += [char]9 + $env:MDEDITOR_AI_TAB }
 
 $client = New-Object System.IO.Pipes.NamedPipeClientStream('.', $pipe, [System.IO.Pipes.PipeDirection]::InOut)
 try {

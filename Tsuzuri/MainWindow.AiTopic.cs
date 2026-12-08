@@ -39,7 +39,7 @@ namespace Tsuzuri
         /// 話しかけられたとき（画面のスレッド）。その会話に題が無ければ、話しかけた文から題を作るよう裏で頼む（この起動の中で1回だけ）。
         /// スラッシュコマンド（/clear など）や空の文では作らない。
         /// </summary>
-        private void RequestAiTopic(AiTab tab, string prompt)
+        private static void RequestAiTopic(AiHost host, AiTab tab, string prompt)
         {
             if (tab == null || tab.TopicRequested || !string.IsNullOrWhiteSpace(tab.Topic)) return;
             var text = (prompt ?? string.Empty).Trim();
@@ -49,13 +49,13 @@ namespace Tsuzuri
             Task.Run(() => AskAiTopic(text)).ContinueWith(done =>
             {
                 var topic = done.Status == TaskStatus.RanToCompletion ? done.Result : null;
-                Dispatcher.BeginInvoke(new Action(delegate
+                AppDispatcher.BeginInvoke(new Action(delegate
                 {
-                    if (topic == null || !_aiTabs.Contains(tab) || !string.IsNullOrWhiteSpace(tab.Topic)) return;   // 待つ間に閉じた・付いた
+                    if (topic == null || !host.Tabs.Contains(tab) || !string.IsNullOrWhiteSpace(tab.Topic)) return;   // 待つ間に閉じた・付いた
                     tab.Topic = topic;
                     tab.Title.Text = AiTabHeaderText(tab);
-                    tab.Header.ToolTip = AiTabToolTip(tab);
-                    StoreAiTabs();
+                    if (tab.Header != null) tab.Header.ToolTip = AiTabToolTip(tab);
+                    host.Store();
                 }));
             });
         }

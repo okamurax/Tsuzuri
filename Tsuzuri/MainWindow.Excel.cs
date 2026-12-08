@@ -73,13 +73,13 @@ namespace Tsuzuri
         /// シートの名前の一覧を書くファイルの頭（2026-11-25）。画面ごと。中身ごとに別の名前（sheets-画面-中身の印.txt）にし、上書きしない
         /// （前の頼みの今の状態が指すファイルを、あとの頼みで書き換えないため）。閉じるときにまとめて消す。
         /// </summary>
-        private string ExcelSheetsPrefix
+        private static string ExcelSheetsPrefix(string key)
         {
-            get { return "sheets-" + WindowKey + "-"; }
+            return "sheets-" + key + "-";
         }
 
         /// <summary>名前の一覧をファイルに書き、そのパスを返す。中身が同じなら同じファイル。書けなければ null。</summary>
-        private string WriteExcelSheets(string content)
+        private static string WriteExcelSheets(string content, string key)
         {
             try
             {
@@ -88,7 +88,7 @@ namespace Tsuzuri
                 {
                     mark = string.Concat(sha.ComputeHash(Encoding.UTF8.GetBytes(content)).Take(6).Select(b => b.ToString("x2")));
                 }
-                var path = Path.Combine(AiFolder, ExcelSheetsPrefix + mark + ".txt");
+                var path = Path.Combine(AiFolder, ExcelSheetsPrefix(key) + mark + ".txt");
                 if (File.Exists(path)) return path;
                 SafeFile.WriteAllText(path, content);   // 一時ファイルから置き換える（途中のファイルを読ませない）
                 return path;
@@ -99,13 +99,13 @@ namespace Tsuzuri
             }
         }
 
-        /// <summary>この画面が書いた名前の一覧のファイルを消す（閉じるとき）。</summary>
-        private void DeleteExcelSheets()
+        /// <summary>この受け持ち（key）が書いた名前の一覧のファイルを消す（閉じるとき）。</summary>
+        private static void DeleteExcelSheets(string key)
         {
             try
             {
                 if (!Directory.Exists(AiFolder)) return;
-                foreach (var path in Directory.GetFiles(AiFolder, ExcelSheetsPrefix + "*.txt")) File.Delete(path);
+                foreach (var path in Directory.GetFiles(AiFolder, ExcelSheetsPrefix(key) + "*.txt")) File.Delete(path);
             }
             catch (Exception)
             {
@@ -119,7 +119,7 @@ namespace Tsuzuri
         /// 選んだシートが ExcelSheetsInline 枚より多ければ「シート N 枚」と書き、名前は並べずにファイルに書いてそのパスを添える
         /// （2026-11-25。利用者の考え。シートがとても多いブックで、話しかけるたびに名前を全部並べないため）。ファイルを書けなければ名前を並べる。
         /// </summary>
-        private void AppendExcelContext(StringBuilder text)
+        private static void AppendExcelContext(StringBuilder text, string key)
         {
             var choices = _excelChoices;
             if (choices.Length == 0)
@@ -155,7 +155,7 @@ namespace Tsuzuri
                 sheetList.Append("# ブック: ").Append(group.Key).Append(whole ? "（全シート " + chosen.Count + " 枚）" : "（選んだシート " + chosen.Count + " 枚）").Append('\n');
                 foreach (var sheet in whole ? listed.Sheets : chosen.Select(choice => choice.Sheet).ToList()) sheetList.Append(sheet).Append('\n');
             }
-            var file = sheetList.Length > 0 ? WriteExcelSheets(sheetList.ToString()) : null;
+            var file = sheetList.Length > 0 ? WriteExcelSheets(sheetList.ToString(), key) : null;
             if (file == null) listedOut.Clear();   // 書けなければ、名前を並べる
 
             text.Append("Excel: 利用者が COM のエクスプローラの Excel の一覧で選んだシート（").Append(shown.Count).Append(" 枚。渡すのは名前だけで、中身は渡していない）: ");
@@ -198,7 +198,7 @@ namespace Tsuzuri
         /// 今の状態に「Excel の作業ファイル」の段を書く（この会話が書く中身・台本を作るファイル。excel.ps1 は環境変数 TSUZURI_AI_NAME で同じ名前を選ぶ）。
         /// どの会話か分からなければ、書く・台本を動かすのはやめるよう書く。
         /// </summary>
-        private void AppendExcelFiles(StringBuilder text, AiTab tab)
+        private static void AppendExcelFiles(StringBuilder text, AiTab tab)
         {
             if (tab == null || string.IsNullOrEmpty(tab.Name))
             {
@@ -211,12 +211,12 @@ namespace Tsuzuri
         }
 
         /// <summary>AI の欄の下端の行に足す、Excel の分（「  ・Excel 見積.xlsx › 明細」。2つ以上なら枚数）。</summary>
-        private string ExcelSummaryPart()
+        private static string ExcelSummaryPart()
         {
             return ExcelOnlySummaryPart() + (_outlook != null ? _outlook.SummaryPart() : string.Empty);   // Outlook の分も（2026-11-26）
         }
 
-        private string ExcelOnlySummaryPart()
+        private static string ExcelOnlySummaryPart()
         {
             var choices = _excelChoices;
             if (choices.Length == 0) return string.Empty;
@@ -231,7 +231,7 @@ namespace Tsuzuri
         /// どちらも付けていなければ、選んだシートが1つのときだけそのシート。シートだけなら、選んだシートのうちその名前のもの（無ければ、選んだブックが1つならそのブック）。
         /// ブックだけなら、選んだシートのうちそのブックのものが1つのときだけそれ。instance は、選んだシートに当たれば選んだときの Excel のプロセスの番号。
         /// </summary>
-        private string ResolveExcelTarget(ref string book, ref string sheet, out long instance)
+        private static string ResolveExcelTarget(ref string book, ref string sheet, out long instance)
         {
             instance = 0;
             var all = _excelChoices;   // 一度で読む（選び替えの途中の、食い違った組にしない）
@@ -281,7 +281,7 @@ namespace Tsuzuri
         /// 付けなかったブック・シートは ResolveExcelTarget で埋める。範囲が空なら使っている範囲全体。
         /// 結果は AI の置き場所のファイルに書き、「ok→パス（説明）」を返す。読めなければ「error→わけ」。
         /// </summary>
-        private string ServeExcelRead(string request)
+        private static string ServeExcelRead(string request)
         {
             var parts = request.Split('\t');
             string book, sheet, range;
@@ -333,7 +333,7 @@ namespace Tsuzuri
         /// シートの概要（パイプの「excel-overview→ブック→シート」。どれも Base64）: 値と式に加え、書式・結合・図形・グラフなどを1つのファイルに書き、
         /// 「ok→パス（説明）」を返す。付けなかったブック・シートは ResolveExcelTarget で埋める（読むときと同じ）。
         /// </summary>
-        private string ServeExcelOverview(string request)
+        private static string ServeExcelOverview(string request)
         {
             var parts = request.Split('\t');
             string book, sheet;
@@ -373,7 +373,7 @@ namespace Tsuzuri
         /// 許可をもらったあとに利用者が選び直しても、許可をもらったのと別のシートに書かないように）。
         /// 中身はタブ区切りで、1行が Excel の1行。書けたら「ok→説明」、書けなければ「error→わけ」。
         /// </summary>
-        private string ServeExcelWrite(string request)
+        private static string ServeExcelWrite(string request, Action<string> status)
         {
             var parts = request.Split('\t');
             string book, sheet, at, content;
@@ -408,11 +408,11 @@ namespace Tsuzuri
 
             string problem;
             var written = ExcelBridge.Write(book, sheet, at, cells, instance, IsGuardedBook, 10000,
-                late => Dispatcher.BeginInvoke(new Action(() => NoteExcelWrite(late, true))), out problem);
+                late => AppDispatcher.BeginInvoke(new Action(() => NoteExcelWrite(late, true, status))), out problem);
             if (written == null) return "error\t" + (problem ?? "書けたかどうか分からない。excel.ps1 で読んで確かめる");
 
             var where = WhereOf(written);
-            Dispatcher.BeginInvoke(new Action(() => NoteExcelWrite(written, false)));
+            AppDispatcher.BeginInvoke(new Action(() => NoteExcelWrite(written, false, status)));
             if (written.Failed) return "error\t" + problem + "（" + where + "）";
             return "ok\t書いた: " + where + "（" + written.Rows + " 行 × " + written.Columns + " 列"
                    + (padded > 0 ? "。列の足りない行を、空のセルで埋めた（" + padded + " セル。そこにあった中身は消えた）" : string.Empty) + "）。"
@@ -425,15 +425,15 @@ namespace Tsuzuri
         }
 
         /// <summary>書いたことを知らせ、一覧の「※」（保存していない変更）を付け直す（画面のスレッドで）。late は、時間切れのあと Excel が遅れて応えて書けた分。</summary>
-        private void NoteExcelWrite(ExcelBridge.Written written, bool late)
+        private static void NoteExcelWrite(ExcelBridge.Written written, bool late, Action<string> status)
         {
             var where = WhereOf(written);
             if (late)
-                Status(written.Failed
+                status(written.Failed
                     ? "Excel が遅れて応えましたが、Claude が頼んでいた分を書く途中で失敗しました: " + where + "（途中まで書けているかもしれません。Claude には「応答しない」と返していました）"
                     : "Excel が遅れて応え、Claude が頼んでいた分を書きました: " + where + "（Claude には「応答しない」と返していました。保存はしていません）");
             else
-                Status(written.Failed
+                status(written.Failed
                     ? "Claude が Excel に書こうとして失敗しました: " + where + "（途中まで書けているかもしれません）"
                     : "Claude が Excel に書きました: " + where + "（保存はしていません）");
             RefreshExcelList();
@@ -485,7 +485,7 @@ namespace Tsuzuri
         /// <summary>
         /// パイプの「excel-script→台本→待つ秒」（どれも Base64）。答えは「ok→出力」「error→わけ」で、どちらも Base64（台本の出力は何行にもなるため）。
         /// </summary>
-        private string ServeExcelScript(string request)
+        private static string ServeExcelScript(string request, Action<string> status)
         {
             var parts = request.Split('\t');
             string script;
@@ -522,9 +522,9 @@ namespace Tsuzuri
             var waited = ExcelBridge.RunExclusive(() => answer = RunExcelScript(script, seconds), 10000, out started);
             if (!started) return ExcelScriptAnswer(false, waited);
             var failed = answer.StartsWith("error\t", StringComparison.Ordinal);
-            Dispatcher.BeginInvoke(new Action(() =>
+            AppDispatcher.BeginInvoke(new Action(() =>
             {
-                Status(failed ? "Claude の Excel の台本が、エラーか時間切れで止まりました（途中まで操作されているかもしれません。保存はしていません）"
+                status(failed ? "Claude の Excel の台本が、エラーか時間切れで止まりました（途中まで操作されているかもしれません。保存はしていません）"
                               : "Claude が Excel の台本を動かしました（保存はしていません）");
                 RefreshExcelList();   // 「※」（保存していない変更）を付け直す
             }));

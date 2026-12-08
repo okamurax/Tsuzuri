@@ -294,7 +294,7 @@ namespace Tsuzuri
             Loaded += delegate
             {
                 RefreshWindowLists();   // ほかの画面の一覧にも、この画面を足す
-                RestoreSwitcherTabs();   // セッションの切り替えの会話は、隠れた画面のものも先に戻す（端末はそのウィンドウに置くので、待つ理由が無い。MainWindow.Sessions.cs）
+                RestoreSessionTabs();   // セッションの切り替えの会話を戻す（アプリで1回。アプリの本体の受け持ち。端末はそのウィンドウに置くので、画面が前に出るのを待たない。MainWindow.Sessions.cs）
                 _aiRestorePending = SavedAiTabs != null && SavedAiTabs.Any(state => !state.Switcher);
 
                 if (!IsPrimary)
@@ -568,7 +568,8 @@ namespace Tsuzuri
             StoreLayout();
             if (OpenWindows.Count <= 1) { CloseLauncherWindow(); AppCore.CloseAppWindows(); }   // 最後の画面なら、つまみで出すアプリのウィンドウも閉じる（隠したウィンドウが残るとアプリが終わらない。MainWindow.AppWindows.cs）
             StopAi();
-            if (!_closingAll && OpenWindows.Count > 1) HandOverSwitcherSessions();   // この画面だけを閉じるなら、セッションの切り替えの会話をほかの画面で開き直す（MainWindow.Sessions.cs）
+            // 最後の画面なら、セッションの切り替えの会話（アプリの本体の受け持ち）も終わらせる。この画面だけを閉じるなら、そのまま続く（2026-12-08。前はほかの画面で続きから開き直していた）
+            if (OpenWindows.Count <= 1 && _appAi != null) _appAi.Stop();
             DeleteWordPressSession();   // 読み込んだ WordPress の記事の一時ファイルは、閉じたら消す（SPEC 20章）
         }
 

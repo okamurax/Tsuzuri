@@ -45,10 +45,6 @@ namespace Tsuzuri
             set { EditorShownValue = value ? (bool?)null : false; }
         }
 
-        /// <summary>セッションの切り替えのウィンドウの右の、共通ターミナルの列の幅（2026-12-08）。</summary>
-        [DataMember(Name = "sessionShellWidth")]
-        public double SessionShellWidth { get; set; }
-
         /// <summary>自前のメーラーのフォルダの列の幅（2026-11-29。SPEC 23章）。0 なら未保存で標準（230）。</summary>
         [DataMember(Name = "mailFolderWidth", EmitDefaultValue = false)]
         public double MailFolderWidth { get; set; }
@@ -79,23 +75,19 @@ namespace Tsuzuri
         }
 
         /// <summary>
-        /// 「画面を渡す」で撮る画面（2026-12-03。SPEC 19章）。選んでいなければ null。全部の画面・会話で共有。
-        /// app.json には覚えない（2026-12-08。利用者の希望: 欄にいつまでも残らないように。起動し直すと空。撮る画面を閉じていたら空に戻す）。
+        /// Claude が見る画面（2026-12-03。SPEC 19章）。利用者が「ウィンドウを選ぶ」で選んで（か、ブラウザを任せて）許している間だけ入っている。全部の画面・会話で共有。
+        /// app.json には覚えない（2026-12-08。利用者の希望: 欄にいつまでも残らないように。起動し直すと空。「停止」・画面を閉じていたら空に戻す）。
         /// </summary>
         [IgnoreDataMember]
         public Tsuzuri.Capture.CaptureWindow CaptureWindow { get; set; }
 
-        /// <summary>「画面を渡す」の Mac の受け口のフォルダ（Windows から見た場所）。空なら \\Mac\Home\Library\Application Support\TsuzuriCapture。</summary>
+        /// <summary>Claude が画面を見るための Mac の受け口のフォルダ（Windows から見た場所）。空なら \\Mac\Home\Library\Application Support\TsuzuriCapture。</summary>
         [DataMember(Name = "captureFolder", EmitDefaultValue = false)]
         public string CaptureFolder { get; set; }
 
         /// <summary>カレンダーの予定の保存先（2026-11-20。SPEC 22章）。空なら app.json の隣の schedule.md。%USERPROFILE% などの環境変数を使える。</summary>
         [DataMember(Name = "scheduleFile", EmitDefaultValue = false)]
         public string ScheduleFile { get; set; }
-
-        /// <summary>共通ノートのフォルダ（2026-12-09）。空なら app.json の隣の notes。%USERPROFILE% などの環境変数を使える。</summary>
-        [DataMember(Name = "notesFolder", EmitDefaultValue = false)]
-        public string NotesFolder { get; set; }
 
         /// <summary>
         /// カレンダーで高さを広げた週（2026-11-21）。「週の始まりの日（日曜。yyyy-MM-dd）=高さ」。広げていない週は持たない。
@@ -212,7 +204,6 @@ namespace Tsuzuri
             if (!(MailFolderWidth >= 150 && MailFolderWidth <= 4000)) MailFolderWidth = 0;   // NaN・壊れた値は未保存に戻す
             if (!(MailListWidth >= 240 && MailListWidth <= 4000)) MailListWidth = 0;
             if (!(MailPinnedHeight >= 90 && MailPinnedHeight <= 4000)) MailPinnedHeight = 0;
-            if (!(SessionShellWidth >= 200 && SessionShellWidth <= 4000)) SessionShellWidth = 560;
 
             // 壊れた値や小さすぎる大きさは「未保存」に戻す。最小サイズ（640×400）を下回るものは使わない。
             var sane = WindowWidth >= 640 && WindowHeight >= 400 && WindowWidth <= 20000 && WindowHeight <= 20000

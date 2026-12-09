@@ -11,27 +11,22 @@ namespace Tsuzuri
 {
     // MainWindow の一部: セッションの切り替えのウィンドウの、出した端末の下の段（2026-12-07。利用者の判断: AI の欄の下端の項目のうち、
     // エディタに結びつけない会話でも要るものを置く。カーソルの固定は文書を扱わないので置かない）。
-    // 上から、最後に渡した状態の一言・Claude が読むファイルのボタン（2段）・プロジェクトフォルダ・画面（撮って付ける）。
+    // 上から、最後に渡した状態の一言（右に「ファイル ▾」: Claude が読むファイルの一覧）・プロジェクトフォルダ・画面（Claude が見るウィンドウ）。
     // どれも、出している会話（_sessionBarId）のものに効く。ウィンドウはアプリに1つなので、段も1つ（static）。
     public partial class MainWindow
     {
         private static Border _sessionBar;
         private static TextBlock _sessionBarSummary;
-        private static StackPanel _sessionBarFiles;
-        private static TextBox _sessionBarProject;
+        private static Button _sessionBarFiles;
+        private static TextBlock _sessionBarProject;
+        private static Button _sessionBarProjectPick;
+        private static Button _sessionBarProjectClear;
         private static TextBlock _sessionBarCapture;
         private static Button _sessionBarPick;
-        private static Button _sessionBarSend;
-        private static Button _sessionBarRange;
         private static Button _sessionBarStop;
 
         /// <summary>段に出している会話（出している端末の会話。しまっていれば null）。</summary>
         private static string _sessionBarId;
-
-        /// <summary>会話を替えて欄に入れ直している最中（そのときの TextChanged は会話に書かない）。</summary>
-        private static bool _sessionBarRefreshing;
-
-        private static int _sessionBarGeneration;
 
         /// <summary>
         /// 最後に使った会話（セッションの切り替えで出した会話）。ランチャーのファイラーの「このフォルダをプロジェクトフォルダにする」が渡す先。
@@ -69,14 +64,9 @@ namespace Tsuzuri
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             for (var i = 0; i < 4; i++) grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
 
-            _sessionBarSummary = new TextBlock { FontSize = 13, Foreground = muted, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(8, 4, 8, 2) };
-            Grid.SetColumnSpan(_sessionBarSummary, 3);
+            _sessionBarSummary = new TextBlock { FontSize = 13, Foreground = muted, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(8, 4, 8, 2), VerticalAlignment = VerticalAlignment.Center };
+            Grid.SetColumnSpan(_sessionBarSummary, 2);
             grid.Children.Add(_sessionBarSummary);
-
-            _sessionBarFiles = new StackPanel { Margin = new Thickness(2, 0, 2, 2) };
-            Grid.SetRow(_sessionBarFiles, 1);
-            Grid.SetColumnSpan(_sessionBarFiles, 3);
-            grid.Children.Add(_sessionBarFiles);
 
             Func<string, int, string, TextBlock> label = (text, row, tip) =>
             {
@@ -93,56 +83,40 @@ namespace Tsuzuri
                 return created;
             };
 
-            // プロジェクトフォルダ（この会話のもの）
-            label("プロジェクトフォルダ", 2, "この会話で扱うプロジェクトのフォルダ。入れておくと、話しかけるたびに Claude に伝える");
-            _sessionBarProject = new TextBox
-            {
-                FontSize = 12,
-                VerticalContentAlignment = VerticalAlignment.Center,
-                Margin = new Thickness(0, 2, 8, 2),
-                AllowDrop = true,
-                Background = Brushes.Transparent,
-                BorderBrush = BarBrush("BorderBrushSoft", Brushes.Gray),
-                BorderThickness = new Thickness(0, 0, 0, 1),
-                CaretBrush = BarBrush("TextPrimary", Brushes.White),
-                Foreground = BarBrush("TextPrimary", Brushes.White),
-                ToolTip = "空なら「指定なし」と伝える。ランチャーのファイラーの「このフォルダをプロジェクトフォルダにする」でも入る（最後に使った会話に入る。打つ・エクスプローラーから落とすのでも入る）",
-            };
+            // Claude が読むファイル（2026-12-10。利用者の判断: 2 段のボタンはふだん見ないので、1 つのボタンにまとめ、押すと一覧を出す）
+            var top = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 8, 0) };
+            Grid.SetColumn(top, 2);
+            grid.Children.Add(top);
+            _sessionBarFiles = button("ファイル ▾", "Claude が読むファイル（CLAUDE.md・MEMORY.md と、Tsuzuri が渡している指示・今の状態・図の書き方・設定（フック））の一覧を出す。押すと開く", top);
+            _sessionBarFiles.Click += delegate { ShowSessionBarFiles(); };
+
+            // プロジェクトフォルダ（この会話のもの。2026-12-10 から、打つ欄でなくボタン。利用者の判断: 選ぶと、そのフォルダで Claude Code を起動し直す。MainWindow.AiProject.cs）
+            label("プロジェクトフォルダ", 2, "この会話で扱うプロジェクトのフォルダ。選ぶと、その会話を閉じて、そのフォルダで新しい会話を起動し直す（起動する前に尋ねる）");
+            _sessionBarProject = new TextBlock { FontSize = 12, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
             Grid.SetRow(_sessionBarProject, 2);
             Grid.SetColumn(_sessionBarProject, 1);
-            Grid.SetColumnSpan(_sessionBarProject, 2);
             grid.Children.Add(_sessionBarProject);
-            _sessionBarProject.TextChanged += delegate
+            var projectButtons = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 8, 0) };
+            Grid.SetRow(projectButtons, 2);
+            Grid.SetColumn(projectButtons, 2);
+            grid.Children.Add(projectButtons);
+            _sessionBarProjectPick = button("フォルダを選ぶ", "フォルダを選ぶと、この会話を閉じて、そのフォルダで Claude Code の新しい会話を起動し直す（起動する前に尋ねる。今の会話の続きには戻らない）。\nプロジェクトの CLAUDE.md・.claude の設定も読まれ、Claude が尋ねずに触れるのはそのフォルダの中になる。\nランチャーのファイラーの「このフォルダをプロジェクトフォルダにする」でも同じ", projectButtons);
+            _sessionBarProjectPick.Click += delegate
             {
                 var tab = SessionBarTab();
-                if (_sessionBarRefreshing || tab == null) return;
-                var text = _sessionBarProject.Text.Trim().Trim('"');
-                tab.Project = text.Length == 0 ? null : text;
+                if (tab == null) return;
+                var folder = Tsuzuri.Views.FolderPicker.Pick(DialogOwnerFor(_sessionsWindow), "プロジェクトフォルダ（そのフォルダで会話を起動し直す）", tab.Project, SessionStatus);
+                if (folder != null) RestartInProject(tab, folder, DialogOwnerFor(_sessionsWindow), SessionStatus);
             };
-            _sessionBarProject.LostKeyboardFocus += delegate { StoreSessionBarTab(); };
-            _sessionBarProject.PreviewKeyDown += (sender, e) =>
+            _sessionBarProjectClear = button("外す", "プロジェクトフォルダの指定をやめ、この会話を閉じて、Tsuzuri の決まったフォルダで新しい会話を起動し直す（起動する前に尋ねる）", projectButtons);
+            _sessionBarProjectClear.Click += delegate
             {
-                if (e.Key != Key.Enter) return;
-                e.Handled = true;
-                StoreSessionBarTab();
-                if (_sessions != null) _sessions.FocusLiveTerminal();
-            };
-            _sessionBarProject.PreviewDragOver += (sender, e) =>
-            {
-                e.Effects = DroppedFolder(e.Data) != null ? DragDropEffects.Copy : DragDropEffects.None;
-                e.Handled = true;
-            };
-            _sessionBarProject.PreviewDrop += (sender, e) =>
-            {
-                var folder = DroppedFolder(e.Data);
-                if (folder == null) return;
-                e.Handled = true;
-                _sessionBarProject.Text = folder;
-                StoreSessionBarTab();
+                var tab = SessionBarTab();
+                if (tab != null) RestartInProject(tab, null, DialogOwnerFor(_sessionsWindow), SessionStatus);
             };
 
-            // 画面（撮って、この会話に画像として付ける。選んだ画面は会話どうしで共有）
-            label("画面", 3, "「キャプチャ画像を添付」を押すたびに、選んだ画面を撮って、この会話に画像として付ける（送るのは自分）。前に渡したときから変わった所だけを付ける・変わっていなければ付けない（Shift を押しながらで、いつも全体）");
+            // 画面（Claude が見る・録画するウィンドウ。選んだ画面と許しは会話どうしで共有）
+            label("画面", 3, "「ウィンドウを選ぶ」で選んだウィンドウを、「停止」を押すまで、Claude が自分の好きなときに見る・しばらく録画することができる（全部の会話で共有）。マウスとキーボードの操作はさせない");
             _sessionBarCapture = new TextBlock { FontSize = 12, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
             Grid.SetRow(_sessionBarCapture, 3);
             Grid.SetColumn(_sessionBarCapture, 1);
@@ -151,32 +125,16 @@ namespace Tsuzuri
             Grid.SetRow(buttons, 3);
             Grid.SetColumn(buttons, 2);
             grid.Children.Add(buttons);
-            // 並びは、ウィンドウを選ぶ → ウィンドウ範囲を選ぶ → 停止 → キャプチャ画像を添付（利用者の指示。2026-12-09: 印でなくボタンで。録画と操作を分けず、
-            // 選んだ瞬間から「停止」まで、Claude は見る・録画する・操作するのどれもできる。対象の周りに枠が出る。MainWindow.Operate.cs）
-            _sessionBarPick = button("ウィンドウを選ぶ", "Claude が見て操作するウィンドウを選ぶ（Mac で開いている画面の一覧。Coherence の Windows の画面も出る）。\n選んだ瞬間から「停止」を押すまで、Claude は、そのウィンドウを見る・録画する・マウスとキーボードで操作することができる（全部の会話で共有。起動のたびに切）。\n対象は、そのウィンドウそのもの: 動いても・ほかの画面の裏に隠れても、そのウィンドウを追う（周りに赤い枠が出る）。そこから出たメニューやダイアログは、別の画面なので、Claude には見えない（それも操作させるなら「ウィンドウ範囲を選ぶ」）。\n自分でマウスやキーボードを触っている間は、Claude は操作しない。Tsuzuri 自身の画面と、設定の画面は操作させない", buttons);
+            // 並びは、ウィンドウを選ぶ → 停止（利用者の指示。2026-12-09: 印でなくボタンで。2026-12-10: 範囲・添付・操作をやめ、見るだけに。MainWindow.ScreenGrant.cs）
+            _sessionBarPick = button("ウィンドウを選ぶ", "Claude が見るウィンドウを選ぶ（Mac で開いている画面の一覧。Coherence の Windows の画面も出る）。\n選んだ瞬間から「停止」を押すまで、Claude は、そのウィンドウを自分の好きなときに見る・しばらく録画することができる（全部の会話で共有。起動のたびに切）。マウスとキーボードの操作はさせない。\n対象は、そのウィンドウそのもの: 動いても・ほかの画面の裏に隠れても、そのウィンドウを追う（周りに赤い枠が出る）。そこから出たメニューやダイアログは、別の画面なので写らない", buttons);
             _sessionBarPick.Click += delegate
             {
-                var tab = SessionBarTab();
-                if (tab == null) return;
-                PickCaptureWindow(false, _sessionBarPick, tab, SessionStatus, FocusSessionTerminal, false);
+                if (SessionBarTab() == null) return;
+                PickCaptureWindow(_sessionBarPick, SessionStatus);
             };
-            _sessionBarRange = button("ウィンドウ範囲を選ぶ", "Claude が見て操作する範囲を、ウィンドウで選ぶ。\n選んだ瞬間から「停止」を押すまで、Claude は、その範囲を見る・録画する・マウスとキーボードで操作することができる（全部の会話で共有。起動のたびに切）。\n対象は、選んだときにそのウィンドウがあった、画面の上の範囲: そのあとウィンドウが動いても、範囲は動かない（周りに赤い枠が出る）。範囲に今見えているもの（メニュー・ダイアログ・重なったほかの画面も）が見え、操作される。\n自分でマウスやキーボードを触っている間は、Claude は操作しない。Tsuzuri 自身の画面と、設定の画面は操作させない", buttons);
-            _sessionBarRange.Click += delegate
-            {
-                var tab = SessionBarTab();
-                if (tab == null) return;
-                PickCaptureWindow(false, _sessionBarRange, tab, SessionStatus, FocusSessionTerminal, true);
-            };
-            _sessionBarStop = button("停止", "Claude が画面を見る・録画する・操作することを、止める（枠が消える。動いている録画も止まる）。もう一度許すには、「ウィンドウを選ぶ」か「ウィンドウ範囲を選ぶ」で選び直す", buttons);
+            _sessionBarStop = button("停止", "Claude が画面を見る・録画することを、止める（枠が消える。動いている録画も止まる）。もう一度許すには、「ウィンドウを選ぶ」で選び直す", buttons);
             _sessionBarStop.IsEnabled = false;
-            _sessionBarStop.Click += delegate { SetOperateAllowed(false); };
-            _sessionBarSend = button("キャプチャ画像を添付", "選んだ画面を今撮って、この会話に画像として付ける（クリップボードの中身は撮った画像に替わる）。\nこの会話に前に渡したときから変わった所だけを付ける・変わっていなければ付けない。Shift を押しながら押すと、比べずに全体を付ける", buttons);
-            _sessionBarSend.Click += delegate
-            {
-                var tab = SessionBarTab();
-                if (tab == null) return;
-                SendCapture(tab, SessionStatus, FocusSessionTerminal, (Keyboard.Modifiers & ModifierKeys.Shift) != 0);
-            };
+            _sessionBarStop.Click += delegate { StopScreenByUser(); };
 
             _sessionBar = new Border
             {
@@ -192,18 +150,6 @@ namespace Tsuzuri
         private static void SessionStatus(string message)
         {
             if (_sessionsWindow != null) _sessionsWindow.Status(message);
-        }
-
-        private static void FocusSessionTerminal()
-        {
-            if (_sessions != null) _sessions.FocusLiveTerminal();
-        }
-
-        /// <summary>入れたプロジェクトフォルダを、次の起動でも戻すよう覚える（app.json の sessionTabs に書く）。</summary>
-        private static void StoreSessionBarTab()
-        {
-            var found = _sessionBarId != null ? FindAiTab(_sessionBarId) : null;
-            if (found != null) found.Host.Store();
         }
 
         /// <summary>出している端末が替わった（セッションの切り替えのウィンドウから）。段を出し直し、ファイラーのボタンが渡す先にする。</summary>
@@ -226,20 +172,13 @@ namespace Tsuzuri
             _sessionBar.IsEnabled = tab != null;
 
             _sessionBarSummary.Text = tab != null && tab.Summary != null ? tab.Summary : "Claude に話しかけると、渡した状態（前に出ているエディタの文書・ページ・カーソルの行）をここに出します";
-            _sessionBarRefreshing = true;
-            try
-            {
-                var project = tab != null ? tab.Project ?? string.Empty : string.Empty;
-                if (_sessionBarProject.Text != project) _sessionBarProject.Text = project;
-            }
-            finally
-            {
-                _sessionBarRefreshing = false;
-            }
+            var project = tab != null ? tab.Project : null;
+            _sessionBarProject.Text = project ?? "指定なし";
+            _sessionBarProject.ToolTip = project;
+            _sessionBarProject.Foreground = BarBrush(project != null ? "TextPrimary" : "TextMuted", Brushes.Gray);
+            _sessionBarProjectClear.Visibility = project != null ? Visibility.Visible : Visibility.Collapsed;
 
             PaintSessionBarCapture();
-
-            RefreshSessionBarFiles(found);
         }
 
         /// <summary>「画面」の行だけを出し直す（見張りの間は、秒が進むたびに呼ぶ）。</summary>
@@ -247,24 +186,18 @@ namespace Tsuzuri
         {
             if (_sessionBar == null) return;
             var found = _sessionBarId != null ? FindAiTab(_sessionBarId) : null;
-            var target = found != null ? AppCore.Settings.CaptureWindow : null;
-            var watching = WatchingLabel();
-            var allowed = OperatingLabel();
-            _sessionBarCapture.Text = watching ?? allowed ?? (target != null ? target.Label + "（Claude には許していない）" : "未選択（「ウィンドウを選ぶ」か「ウィンドウ範囲を選ぶ」で、対象の画面を選ぶ）");
-            _sessionBarCapture.Foreground = BarBrush(target != null || watching != null ? "TextPrimary" : "TextMuted", Brushes.Gray);
-            _sessionBarStop.IsEnabled = _operateAllowed;
+            var watching = found != null ? WatchingLabel() : null;
+            var allowed = found != null ? ScreenLabel() : null;
+            _sessionBarCapture.Text = watching ?? allowed ?? "未選択（「ウィンドウを選ぶ」で、Claude が見るウィンドウを選ぶ）";
+            _sessionBarCapture.Foreground = BarBrush(allowed != null || watching != null ? "TextPrimary" : "TextMuted", Brushes.Gray);
+            _sessionBarStop.IsEnabled = ScreenAllowed;
         }
 
-        /// <summary>Claude が読むファイルのボタン（2段。ファイルがあるかは裏で見る）。</summary>
-        private static void RefreshSessionBarFiles(AiTab found)
+        /// <summary>「ファイル ▾」: Claude が読むファイルの一覧をメニューで出す（ファイルがあるかは裏で見てから出す）。</summary>
+        private static void ShowSessionBarFiles()
         {
-            var generation = ++_sessionBarGeneration;
-            if (found == null)
-            {
-                _sessionBarFiles.Children.Clear();
-                return;
-            }
-            var tab = found;
+            var tab = SessionBarTab();
+            if (tab == null) return;
             var host = tab.Host;
             var folder = !string.IsNullOrEmpty(tab.Folder) ? tab.Folder : AppSessionFolder();
             var tsuzuri = new List<KeyValuePair<string, string>>
@@ -281,12 +214,12 @@ namespace Tsuzuri
                     .Select(file => new AiFile { Label = file.Key, Path = file.Value, Exists = true }).ToList();
                 AppDispatcher.BeginInvoke(new Action(delegate
                 {
-                    if (generation != _sessionBarGeneration || _sessionBarFiles == null) return;   // 後から頼んだ分がある
-                    _sessionBarFiles.Children.Clear();
-                    var first = MakeAiFileRow("Claude Code", claude, RefreshSessionBar);   // .md はエディタで開く（しまっていれば出す。OpenAiFile）
-                    if (first != null) _sessionBarFiles.Children.Add(first);
-                    var second = MakeAiFileRow("Tsuzuri", exists, RefreshSessionBar);
-                    if (second != null) _sessionBarFiles.Children.Add(second);
+                    if (_sessionBarFiles == null || SessionBarTab() != tab) return;   // 待つ間に会話を替えた
+                    var menu = new ContextMenu { PlacementTarget = _sessionBarFiles, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
+                    AddAiFileItems(menu, "Claude Code", claude);   // .md はエディタで開く（しまっていれば出す。OpenAiFile）
+                    AddAiFileItems(menu, "Tsuzuri", exists);
+                    if (menu.Items.Count == 0) return;
+                    menu.IsOpen = true;
                 }));
             });
         }

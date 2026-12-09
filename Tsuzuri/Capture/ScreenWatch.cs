@@ -6,107 +6,13 @@ using System.Text;
 
 namespace Tsuzuri.Capture
 {
-    /// <summary>「キャプチャ画像を添付」で撮った結果（2026-12-09）。前に渡した絵と比べて、全体・変わった所だけ・同じ のどれを置いたか。</summary>
-    /// <summary>変わった所の切り出し 1 つ（全体の左上からの場所と大きさ。Image は、持ってきた絵の場所）。</summary>
+    /// <summary>変わった所の切り出し 1 つ（全体の左上からの場所と大きさ）。</summary>
     public sealed class ShotPiece
     {
         public int X { get; set; }
         public int Y { get; set; }
         public int Width { get; set; }
         public int Height { get; set; }
-        public string Image { get; set; }
-    }
-
-    public sealed class ShotResult
-    {
-        public const string Whole = "whole";
-        public const string Same = "same";
-        public const string Part = "part";
-
-        /// <summary>操作の答えで: 変わった所が離れていくつかあり、固まりごとに分けて置いた（Pieces）。</summary>
-        public const string Parts = "parts";
-
-        public List<ShotPiece> Pieces { get; private set; } = new List<ShotPiece>();
-
-        /// <summary>撮った画面（番号・題は今のもの）。</summary>
-        public CaptureWindow Window { get; set; }
-
-        /// <summary>whole・same・part。</summary>
-        public string Kind { get; set; }
-
-        /// <summary>変わった所（part のとき。全体の左上から）。</summary>
-        public int X { get; set; }
-        public int Y { get; set; }
-        public int Width { get; set; }
-        public int Height { get; set; }
-
-        /// <summary>操作の頼みで: 押す所の辺りが、その会話に最後に渡した絵から変わっていたので、操作せずに今の全体を置いた。</summary>
-        public bool Stale { get; set; }
-
-
-        /// <summary>全体の大きさ（古い受け口は言わないので 0）。</summary>
-        public int FullWidth { get; set; }
-        public int FullHeight { get; set; }
-
-        /// <summary>受け口の答え（1 行目は撮った画面、2 行目は形）を読む。形が無い・読めないものは全体（古い受け口）。</summary>
-        public static ShotResult Parse(string answer, CaptureWindow asked)
-        {
-            var lines = (answer ?? string.Empty).Replace("\r\n", "\n").Split('\n');
-            var list = MacCapture.ParseList(lines.Length > 0 ? lines[0] : string.Empty);
-            var result = new ShotResult { Window = list.Count > 0 ? list[0] : asked, Kind = Whole, Stale = lines.Length > 2 && lines[2].Trim() == "stale" };
-            var parts = lines.Length > 1 ? lines[1].Split('\t') : new string[0];
-            if (parts.Length > 4 && parts[0] == Parts)
-            {
-                // parts→全体の幅→全体の高さ→「x,y,幅,高さ」…（2 つ以上）
-                int fullWidth, fullHeight;
-                if (!int.TryParse(parts[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out fullWidth) || !int.TryParse(parts[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out fullHeight) || fullWidth <= 0 || fullHeight <= 0) return result;
-                var pieces = new List<ShotPiece>();
-                for (var index = 3; index < parts.Length; index++)
-                {
-                    var each = parts[index].Split(',');
-                    int x, y, width, height;
-                    if (each.Length != 4 || !int.TryParse(each[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out x) || !int.TryParse(each[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out y)
-                        || !int.TryParse(each[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out width) || !int.TryParse(each[3], NumberStyles.Integer, CultureInfo.InvariantCulture, out height)
-                        || x < 0 || y < 0 || width <= 0 || height <= 0) return result;
-                    pieces.Add(new ShotPiece { X = x, Y = y, Width = width, Height = height });
-                }
-                result.Kind = Parts;
-                result.FullWidth = fullWidth;
-                result.FullHeight = fullHeight;
-                result.Pieces = pieces;
-                return result;
-            }
-            var numbers = new List<int>();
-            for (var index = 1; index < parts.Length; index++)
-            {
-                int number;
-                if (!int.TryParse(parts[index].Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out number) || number < 0) return result;
-                numbers.Add(number);
-            }
-            if (parts.Length > 0 && parts[0] == Part && numbers.Count == 6 && numbers[2] > 0 && numbers[3] > 0)
-            {
-                result.Kind = Part;
-                result.X = numbers[0];
-                result.Y = numbers[1];
-                result.Width = numbers[2];
-                result.Height = numbers[3];
-                result.FullWidth = numbers[4];
-                result.FullHeight = numbers[5];
-            }
-            else if (parts.Length > 0 && (parts[0] == Same || parts[0] == Whole) && numbers.Count == 2)
-            {
-                result.Kind = parts[0];
-                result.FullWidth = numbers[0];
-                result.FullHeight = numbers[1];
-            }
-            return result;
-        }
-
-        /// <summary>変わった所だけを渡すときに、会話の入力欄に添える一言（Claude が、どの画面のどこかを取り違えないように）。</summary>
-        public string PartNote()
-        {
-            return "（この画像は、前に渡した画面 " + FullWidth + "×" + FullHeight + " のうち、変わった所だけ: 左から " + X + "・上から " + Y + " の " + Width + "×" + Height + "。ほかは前と同じ）";
-        }
     }
 
     /// <summary>見張りで残したコマ（最後に残したコマから変わったもの。1 は初めの画面）。</summary>
@@ -244,6 +150,7 @@ namespace Tsuzuri.Capture
                 case "stopped": return "止められた";
                 case "gone": return "画面が無くなった・撮れなくなった（閉じた・Dock にしまった）";
                 case "replaced": return "次の見張りが始まった";
+                case "disallowed": return "受け口に、許しの知らせが届かなくなった（Tsuzuri からの知らせが途切れた・利用者が止めた）";
                 case "lost": return "Mac の受け口が応えなくなった";
                 default: return reason ?? string.Empty;
             }
@@ -287,9 +194,9 @@ namespace Tsuzuri.Capture
 
         /// <summary>
         /// 見張りの記録を、Claude に渡す文にする（画像は渡さない。コマの番号で選ばせる）。
-        /// label は撮った画面、seconds・intervalMs は頼んだ長さと間隔、left はこの見張りでまだ渡せる画像の枚数。
+        /// label は撮った画面、seconds・intervalMs は頼んだ長さと間隔。
         /// </summary>
-        public string Describe(string label, int seconds, int intervalMs, int left)
+        public string Describe(string label, int seconds, int intervalMs)
         {
             var text = new StringBuilder();
             text.Append("見張り: ").Append(Done ? "済んだ（" + ReasonText(Reason) + "）" : "続いている（" + Seconds(Ms) + " たった。頼んだ長さは " + seconds + " 秒）").Append("\n");
@@ -306,8 +213,7 @@ namespace Tsuzuri.Capture
                 text.Append("コマ ").Append(before.Number).Append(" のあと ").Append(Seconds(Ms - before.Ms)).Append("は、変わっていない");
                 text.Append(Done ? "。\n" : "（今のところ）。\n");
             }
-            text.Append("この見張りで渡せる画像は、あと ").Append(Math.Max(0, left)).Append(" 枚。");
-            return text.ToString();
+            return text.ToString().TrimEnd('\n');
         }
     }
 }

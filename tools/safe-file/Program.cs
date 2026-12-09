@@ -85,6 +85,26 @@ internal static class Program
         Check(!made && File.ReadAllText(raced) == "同期で届いた中身", "新しく作る: 置く直前に届いたファイルを上書きしない");
         Check(Leftovers(folder, "a.md").SequenceEqual(new[] { "b.md" }), "新しく作る: 一時ファイルを残さない");
 
+        // 写して新しく作る（添付の取り込み。2026-12-09）: 置く直前に同じ名前が届いたら触れずに false
+        var source = Path.Combine(folder, "source.png");
+        File.WriteAllText(source, "取り込む中身");
+        var copied = Path.Combine(folder, "copied.png");
+        Check(SafeFile.CopyNew(source, copied) && File.ReadAllText(copied) == "取り込む中身", "写して新しく作る: 無ければ写す");
+        var copyRaced = Path.Combine(folder, "raced.png");
+        SafeFile.TestBeforePut = target => File.WriteAllText(target, "同期で届いた絵");
+        try
+        {
+            made = SafeFile.CopyNew(source, copyRaced);
+        }
+        finally
+        {
+            SafeFile.TestBeforePut = null;
+        }
+        Check(!made && File.ReadAllText(copyRaced) == "同期で届いた絵", "写して新しく作る: 置く直前に届いたファイルを上書きしない");
+        File.Delete(source);
+        File.Delete(copied);
+        File.Delete(copyRaced);
+
         // 空のファイル（ファイラーの「新しいファイル」）
         var empty = Path.Combine(folder, "c.txt");
         SafeFile.TestBeforePut = target => File.WriteAllText(target, "届いた");

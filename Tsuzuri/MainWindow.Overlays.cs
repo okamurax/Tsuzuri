@@ -192,7 +192,7 @@ namespace Tsuzuri
 
         /// <summary>
         /// ファイラーの上の「このフォルダをプロジェクトフォルダにする」（2026-11-24。AI の会話のプロジェクトフォルダはここから渡す）。
-        /// ファイラーで今見ているフォルダを、最後に使った会話（セッションの切り替えで出した会話。2026-12-07）のプロジェクトフォルダにする。
+        /// ファイラーで今見ているフォルダを、最後に使った会話（セッションの切り替えで出した会話。2026-12-07）のプロジェクトフォルダにする（2026-12-10 から、そのフォルダで起動し直す）。
         /// </summary>
         private static void UseFilerFolderForAi()
         {
@@ -209,10 +209,7 @@ namespace Tsuzuri
                 status("フォルダが見つかりません");
                 return;
             }
-            tab.Project = folder;
-            tab.Host.Store();
-            RefreshSessionBar();
-            status("AI の会話" + (string.IsNullOrEmpty(tab.Name) ? string.Empty : " " + tab.Name) + " のプロジェクトフォルダにしました: " + folder);
+            RestartInProject(tab, folder, DialogOwnerFor(_launcherWindow), status);   // 起動する前に尋ねる（2026-12-10。MainWindow.AiProject.cs）
         }
 
         /// <summary>どの会話に渡すかをツールチップに出す。会話が無ければ押せない（ランチャーのウィンドウを出すとき・前に出たとき・会話を選び直したとき）。</summary>
@@ -225,7 +222,7 @@ namespace Tsuzuri
                 ? "AI の会話が無いので渡せない（セッションの切り替えのウィンドウで会話を始めてから）"
                 : "ファイラーで今見ているフォルダを、最後に使った会話" + (string.IsNullOrEmpty(tab.Name) ? string.Empty : "（" + tab.Name + "。"
                     + "セッションの切り替えのウィンドウの会話）")
-                  + "のプロジェクトフォルダにする。話しかけるたびに Claude に伝える";
+                  + "のプロジェクトフォルダにする。その会話を閉じて、このフォルダで新しい会話を起動し直す（起動する前に尋ねる）";
         }
 
         /// <summary>エディタで開くファイルか（.md と、.txt。2026-11-21）。</summary>

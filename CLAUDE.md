@@ -12,7 +12,6 @@
 - 共通ターミナル（`Tsuzuri/SharedTerminal.cs`・`Tsuzuri/TerminalText.cs`）を変えたら、`bash tools/terminal-text.sh` が OK になってからコミットする（コミットの前のフックも回す）。Claude が Enter まで押してよいか・行を伏せるかの判断は、間違うと機器に意図しないコマンドが走ったり、パスワードが Claude に渡ったりする。文字だけで決まる判断は `TerminalText.cs` に置き、見つかった場面は直す前にこの試験に足す（2026-12-08）
 - 変更を確かめるための試験は、頼まれていなくても足してよい。残す価値のあるものは `tools/` に置く。公開されるので、絶対パス・個人の名前やサイト名・パスワード・鍵・接続先を入れない
 - ページの読み書き（`Tsuzuri/Markdown/PageDocument.cs`）・表の書き戻し（`TableModel.cs`）・サブページの作成と解除（`MainWindow.Pages.cs`。`tools/page-fuzz/Program.cs` に写しがある）を変えたら、`bash tools/page-fuzz.sh` が OK になってからコミットする（コミットの前のフックも回す）。BUG を known に移すのは、直せない理由（ファイルの形・見分けられない）を TODO.md に書いたものだけ（決まりに入っていなかったので、BUG が7種類残ったまま気づかなかった。2026-11-29）
-- 共通ノート（`Tsuzuri/SharedNotes.cs`）を変えたら、`bash tools/note-check.sh` が OK になってからコミットする（コミットの前のフックも回す）。メモを足すのは新しいファイルを作るだけで、今あるメモにも利用者の文書にも触れない、が決まり（2026-12-09）
 - 保存の共通部分（`Tsuzuri/SafeFile.cs`）や、保存できないときの別名の書き出し（`PageDocument.cs` の `WriteRecovery`）を変えたら、`bash tools/safe-file.sh` が OK になってからコミットする（コミットの前のフックも回す）。SafeFile は AiLink も使うので、Windows のビルドは `all`。新しく作るファイルは `SafeFile.CreateNew` で置く（「無いのを確かめてから Write」は、間に届いたファイルを上書きする。2026-12-08）
 - テキストファイル（.txt）の読み書き（`PageDocument.cs` の `_plain`・`_shiftJis` の所）を変えたら、`bash tools/text-file.sh` が OK になってからコミットする
 - 検索の置換（`Tsuzuri/Markdown/SearchReplace.cs`・`MarkdownView` の `ReplaceAll`）を変えたら、`bash tools/replace-fuzz.sh` が OK になってからコミットする。置換は間違うと文書を壊すので、別のエージェントのレビューも通す（2026-11-22）

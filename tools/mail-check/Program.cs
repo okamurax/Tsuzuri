@@ -859,6 +859,9 @@ public static class Program
             // 脚注は HTML にも残る（本文のエディタと同じ記法。2026-11-29 の別のスレッドのレビュー）
             var footnote = MailMarkdown.Render("本文[^1]\n\n[^1]: 脚注の説明\n", folder);
             Check("Markdown: 脚注の説明が HTML に残る", footnote.Html.Contains("脚注の説明"), footnote.Html);
+            // \ は書いたとおりに送る（\\server\share のようなパスが \server になった。2026-12-10 の利用者の指摘）
+            var slashes = MailMarkdown.Render("場所は \\\\server\\share と C:\\work\\\\x です。`\\\\in-code`\n", folder);
+            Check("Markdown: \\ は書いたとおりに HTML に出る", slashes.Html.Contains("\\\\server\\share") && slashes.Html.Contains("C:\\work\\\\x") && slashes.Html.Contains("\\\\in-code"), slashes.Html);
             // 本文の行頭の <!--page: …--> を、書く画面の文書の読み込みでページの区切りと見なされない形にする（後ろが落ちた。同じレビュー）
             var marked = MailMarkdown.EscapePageMarkers("前\n<!--page: p1-->\n後ろ\n  <!--page:x-->\n> <!--page: p2-->\n");
             Check("Markdown: 本文の中のページの区切りの形の行を崩す", !System.Text.RegularExpressions.Regex.IsMatch(marked, @"(?m)^ {0,3}<!--page:") && marked.Contains("後ろ") && marked.Contains("> <!--page: p2-->"), marked);

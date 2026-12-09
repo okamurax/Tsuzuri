@@ -19,6 +19,7 @@ namespace Tsuzuri.Mail
     /// ・画像は、書く画面の添付フォルダの中のファイルだけをメールの中に埋め込む（cid:）。外のファイルは送らず、字にする（AI などが書いたリンクで、手元の別のファイルを黙って送らないように）
     /// ・画像でないファイルへのリンク（添付フォルダの中）は、添付にして、本文ではファイルの名前の字にする
     /// ・http(s) の画像はそのまま（受け手のメーラーが読みに行くかを決める）
+    /// ・\ は字のまま（\\server のパスが \server にならないように。Markdown の \ の逃がしは使わない。2026-12-10）
     /// 文字の部分は、Markdown の元の字そのまま。
     /// 下書きに保存して開き直すときのため、埋め込んだ画像・添付にしたファイルには、添付フォルダの中の名前を見出し（X-Tsuzuri-File）に書く（Restore で戻す）。
     /// </summary>
@@ -30,15 +31,23 @@ namespace Tsuzuri.Mail
         /// <summary>Tsuzuri の書く画面で書いたメールの印（文字の部分が Markdown の元の字）。</summary>
         public const string MarkdownHeader = "X-Tsuzuri-Markdown";
 
-        private static readonly MarkdownPipeline Pipeline = new MarkdownPipelineBuilder()
-            .UsePipeTables()
-            .UseTaskLists()
-            .UseAutoLinks()
-            .UseEmphasisExtras()
-            .UseFootnotes()   // 本文のエディタと同じ記法（無いと脚注の説明が HTML から消えた。2026-11-29 の別のスレッドのレビュー）
-            .UseSoftlineBreakAsHardlineBreak()
-            .DisableHtml()
-            .Build();
+        private static readonly MarkdownPipeline Pipeline = BuildPipeline();
+
+        private static MarkdownPipeline BuildPipeline()
+        {
+            var builder = new MarkdownPipelineBuilder()
+                .UsePipeTables()
+                .UseTaskLists()
+                .UseAutoLinks()
+                .UseEmphasisExtras()
+                .UseFootnotes()   // 本文のエディタと同じ記法（無いと脚注の説明が HTML から消えた。2026-11-29 の別のスレッドのレビュー）
+                .UseSoftlineBreakAsHardlineBreak()
+                .DisableHtml();
+            // \ は字のまま送る（2026-12-10。利用者の指摘: \\server のようなパスを書くと、\\ が \ 1 つになった）。
+            // メールでは、Markdown の \ の逃がし（\* で * を字にするなど）より、書いたとおりに出るほうが大事
+            builder.InlineParsers.TryRemove<Markdig.Parsers.Inlines.EscapeInlineParser>();
+            return builder.Build();
+        }
 
         private static readonly HashSet<string> ImageExtensions = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { ".png", ".jpg", ".jpeg", ".gif", ".bmp", ".webp" };
 

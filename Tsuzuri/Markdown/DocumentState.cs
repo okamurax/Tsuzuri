@@ -49,6 +49,10 @@ namespace Tsuzuri.Markdown
         [DataMember(Name = "searchFavorites", EmitDefaultValue = false)]
         public List<string> SearchFavorites { get; set; }
 
+        /// <summary>行の印（2026-12-09。行番号の左を押して付ける）。全部のページの分。無ければ null（書き出さない）。</summary>
+        [DataMember(Name = "lineMarks", EmitDefaultValue = false)]
+        public List<LineMark> LineMarks { get; set; }
+
         /// <summary>見出しのブックマーク。新しいものが先頭。無ければ null（書き出さない）。</summary>
         [DataMember(Name = "headings", EmitDefaultValue = false)]
         public List<HeadingMark> Headings { get; set; }
@@ -105,6 +109,22 @@ namespace Tsuzuri.Markdown
             }
             if (Headings.Count == 0) Headings = null;
         }
+    }
+
+    /// <summary>行の印 1 つ（ページ・行番号・その行の文字。開くときは文字で行を探し直す）。</summary>
+    [DataContract]
+    public sealed class LineMark
+    {
+        /// <summary>ファイルの中のページ。空ならルート。</summary>
+        [DataMember(Name = "page")]
+        public string Page { get; set; }
+
+        /// <summary>行（1 始まり）。</summary>
+        [DataMember(Name = "line")]
+        public int Line { get; set; }
+
+        [DataMember(Name = "text")]
+        public string Text { get; set; }
     }
 
     /// <summary>保存しておく見出しのブックマーク1つ（SPEC 7章）。行番号ではなく見出しの文字で覚える。</summary>

@@ -107,7 +107,8 @@ namespace Tsuzuri
                 case "com": return "COM のエクスプローラ";
                 case "drawing": return "図エディタ";
                 case "sessions": return "セッションの切り替え";
-                case "notes": return "共通ノート";
+                case "terminals": return "共通ターミナル";
+                case "browser": return "ブラウザ";
                 default: return key;
             }
         }
@@ -220,7 +221,19 @@ namespace Tsuzuri
                         if (!_ending)
                         {
                             Stow(from);
-                            if (vacated.HasValue && !vacated.Value.IsEmpty) OpenFrame(vacated.Value, vacatedMaximized, false);
+                            if (vacated.HasValue && !vacated.Value.IsEmpty)
+                            {
+                                // 空いた所に出す空のウィンドウは、出したアプリのすぐ後ろに置く（2026-12-09。利用者の指摘: 同じディスプレイで、後ろのウィンドウのメールを
+                                // 前の空のウィンドウのつまみで呼ぶと、新しく出た空のウィンドウが一番上に来て、呼んだメールを覆っていた。別々のディスプレイなら重ならないので出なかった）
+                                var frame = OpenFrame(vacated.Value, vacatedMaximized, false);
+                                Action below = delegate
+                                {
+                                    if (frame.IsClosed || !shown.IsVisible) return;
+                                    MainWindow.PlaceBelow(new System.Windows.Interop.WindowInteropHelper(frame).Handle, new System.Windows.Interop.WindowInteropHelper(shown).Handle);
+                                };
+                                below();
+                                frame.WhenPainted(below);
+                            }
                         }
                     }
                     finally

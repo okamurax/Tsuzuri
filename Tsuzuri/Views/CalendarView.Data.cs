@@ -29,6 +29,14 @@ namespace Tsuzuri.Views
         {
             try
             {
+                if (!File.Exists(_path) && !string.IsNullOrEmpty(_loadedText))
+                {
+                    // 一度予定を読んだファイルが見えない: 共有の切断・同期や保存の名前替えの最中のことがある。予定ゼロとして読むと、
+                    // 次に直したときに空の一覧で上書きして、予定が全部消える（2026-12-09 のレビュー）。見えるまで直させない
+                    text = null;
+                    _status("予定の保存先が見つかりません（少しして読み直します。それまで予定は直せません）: " + _path);
+                    return false;
+                }
                 text = File.Exists(_path) ? File.ReadAllText(_path, Encoding.UTF8) : string.Empty;
                 return true;
             }

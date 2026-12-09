@@ -28,7 +28,8 @@ namespace Tsuzuri
                 case "com": return ComExplorerOpen;
                 case "drawing": return DrawingShown;
                 case "sessions": return SessionsShown;
-                case "notes": return NotesShown;
+                case "terminals": return TerminalsShown;
+                case "browser": return BrowserShown;
                 default: return false;
             }
         }
@@ -47,7 +48,8 @@ namespace Tsuzuri
                 case "com": ShowComExplorer(true); break;
                 case "drawing": ShowDrawingWindow(); break;
                 case "sessions": ShowSessions(true); break;
-                case "notes": ShowNotes(true); break;
+                case "terminals": ShowTerminals(true); break;
+                case "browser": ShowBrowser(true); break;
             }
         }
 
@@ -345,7 +347,7 @@ namespace Tsuzuri
             }
             CloseSessionShells();
             StopWatchQuietly();   // Claude の画面の見張りが動いていれば、止めさせる（MainWindow.Watch.cs）
-            StopOperateQuietly();   // Claude の画面の操作の許しを切る（MainWindow.Operate.cs）
+            StopScreenQuietly();   // Claude が画面を見る許しを切る（MainWindow.ScreenGrant.cs）
             if (OpenWindows.Count == 0 && Application.Current != null) Application.Current.Shutdown();
         }
 
@@ -464,7 +466,7 @@ namespace Tsuzuri
         {
             var settings = AppCore.Settings;
             if (settings.EditorShown) return false;
-            var keys = new[] { "launcher", "com", "calendar", "mail", "sessions", "notes" };
+            var keys = new[] { "launcher", "com", "calendar", "mail", "sessions", "browser" };
             var anything = settings.AppWindows != null && settings.AppWindows.Any(state => state != null && state.Open && (state.Key == "frame" || keys.Contains(state.Key)));
             if (!anything) return false;
             StartMailBadge();
@@ -615,7 +617,7 @@ namespace Tsuzuri
                 if (settings.AppWindowOf("calendar").Open) ShowCalendarWindow(false);
                 if (settings.AppWindowOf("mail").Open) ShowMail(false);
                 if (settings.AppWindowOf("sessions").Open) ShowSessions(false);
-                if (settings.AppWindowOf("notes").Open) ShowNotes(false);
+                if (settings.AppWindowOf("browser").Open) ShowBrowser(false);
             }), DispatcherPriority.ApplicationIdle);
         }
 

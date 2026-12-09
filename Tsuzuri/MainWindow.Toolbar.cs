@@ -463,7 +463,12 @@ namespace Tsuzuri
         /// <summary>図のファイルを一時ファイルから置き換えて書く。ディスクまで書き切る（PageDocument.WriteAtomically）。新しい図（isNew）は、同じ名前が先にできていれば投げる。</summary>
         private static void WriteDrawingFile(string path, byte[] data, bool isNew)
         {
-            if (isNew && File.Exists(path)) throw new IOException(Path.GetFileName(path) + " がもうあります（上書きしません）。");
+            // 新しい図は、置く所で上書きを断る（確かめてから置くまでの間に、同期や AI が同じ名前を作っても消さない。2026-12-09 のレビュー）
+            if (isNew)
+            {
+                if (!SafeFile.CreateNew(path, data)) throw new IOException(Path.GetFileName(path) + " がもうあります（上書きしません）。");
+                return;
+            }
             PageDocument.WriteAtomically(path, data);
         }
 

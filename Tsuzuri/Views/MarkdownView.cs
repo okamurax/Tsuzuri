@@ -253,6 +253,7 @@ namespace Tsuzuri.Views
             ShowLineNumbers = true;
             LineNumbersForeground = Theme.LineNumber;
             SetUpLeftMargins();
+            SetUpLineMarks();   // 行番号の左の、行の印の欄（MarkdownView.LineMarks.cs）
 
             // 選択とカーソルも暗い背景に合わせる。既定のままだと眩しい。
             TextArea.SelectionBrush = Theme.Selection;
@@ -476,7 +477,10 @@ namespace Tsuzuri.Views
             favoriteScroll.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
             favoriteScroll.HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled;
 
+            // 3 つに分ける（2026-12-09。利用者の希望）: 左は当たった行の一覧、真ん中は検索語のお気に入り、右は行の印（MarkdownView.LineMarks.cs）
             var halves = new Grid();
+            halves.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            halves.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             halves.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             halves.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             halves.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -486,10 +490,18 @@ namespace Tsuzuri.Views
             halvesLine.Background = Theme.Divider;
             Grid.SetColumn(halvesLine, 1);
             Grid.SetColumn(favoriteScroll, 2);
+            var marksLine = new Border();
+            marksLine.Width = 1;
+            marksLine.Background = Theme.Divider;
+            Grid.SetColumn(marksLine, 3);
+            var marksColumn = CreateLineMarkColumn();
+            Grid.SetColumn(marksColumn, 4);
 
             halves.Children.Add(resultColumn);
             halves.Children.Add(halvesLine);
             halves.Children.Add(favoriteScroll);
+            halves.Children.Add(marksLine);
+            halves.Children.Add(marksColumn);
 
             _resultArea = new Border();
             _resultArea.Height = DefaultResultAreaHeight;
@@ -520,7 +532,11 @@ namespace Tsuzuri.Views
             DockPanel.SetDock(resultWrap, Dock.Top);
 
             // お気に入りはファイルごと。画面に出るたびに、そのファイルの分で並べ直す。
-            _resultArea.Loaded += delegate { RebuildFavorites(); };
+            _resultArea.Loaded += delegate
+            {
+                RebuildFavorites();
+                LoadLineMarks();   // 行の印も、画面に出たときに覚えていたものを付け直す（1 度だけ）
+            };
             RebuildResults();   // 検索語が無いときの案内を出しておく
 
             _searchDelay.Interval = TimeSpan.FromMilliseconds(150);
@@ -1944,6 +1960,7 @@ namespace Tsuzuri.Views
         private void OnRevealMouseDown(object sender, MouseButtonEventArgs e)
         {
             if (IsInTable(e.OriginalSource)) return;   // 表の上は表の部品が受け持つ（押すと表エディタを開く。SPEC 8.4.2）
+            if (HandleLineMarkClick(e)) return;        // 行番号の左の、行の印の欄
 
             _followCaret = false;
 

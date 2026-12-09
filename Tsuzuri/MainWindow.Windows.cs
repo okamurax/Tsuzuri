@@ -622,7 +622,7 @@ namespace Tsuzuri
         private static extern bool SetWindowPos(IntPtr window, IntPtr insertAfter, int x, int y, int width, int height, uint flags);
 
         /// <summary>window を under のすぐ後ろに置く（前に出さない）。</summary>
-        private static void PlaceBelow(IntPtr window, IntPtr under)
+        internal static void PlaceBelow(IntPtr window, IntPtr under)
         {
             if (window == IntPtr.Zero || under == IntPtr.Zero) return;
             SetWindowPos(window, under, 0, 0, 0, 0, SwpNoSize | SwpNoMove | SwpNoActivate);

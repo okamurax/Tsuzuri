@@ -84,6 +84,12 @@ namespace Tsuzuri
         /// </summary>
         public static bool CreateNew(string path, byte[] bytes)
         {
+            return CreateNew(path, stream => stream.Write(bytes, 0, bytes.Length));
+        }
+
+        /// <summary>CreateNew の、中身を write で書くもの（大きなファイルを写すときに、全部を読み込まない）。</summary>
+        public static bool CreateNew(string path, Action<Stream> write)
+        {
             path = Path.GetFullPath(path);
             if (File.Exists(path)) return false;
             var folder = Path.GetDirectoryName(path);
@@ -93,7 +99,7 @@ namespace Tsuzuri
             {
                 using (var stream = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None))
                 {
-                    stream.Write(bytes, 0, bytes.Length);
+                    write(stream);
                     stream.Flush(true);
                 }
                 var before = TestBeforePut;
@@ -299,6 +305,16 @@ namespace Tsuzuri
         }
 
         /// <summary>写す（上書き。中身が同じなら写さない）。</summary>
+        /// <summary>from を写して、新しいファイル to を作る（to がもうあれば、それに触れずに false。CreateNew と同じ）。</summary>
+        public static bool CopyNew(string from, string to)
+        {
+            return CreateNew(to, stream =>
+            {
+                using (var source = new FileStream(from, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                    source.CopyTo(stream);
+            });
+        }
+
         public static bool Copy(string from, string to)
         {
             return Write(to, stream =>

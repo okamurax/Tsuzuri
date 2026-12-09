@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tsuzuri の「画面を渡す」の Mac 側の受け口を入れる（2026-12-03。README の「画面を渡す」）。Mac のターミナルで一度だけ動かす。
+# Tsuzuri の「Claude が画面を見る・録画する」の Mac 側の受け口を入れる（2026-12-03。README の「画面を見る」）。Mac のターミナルで一度だけ動かす。
 #
 #   bash tools/mac-capture/install.sh             入れる（入れ直しも同じ）
 #   bash tools/mac-capture/install.sh --remove    外す
@@ -8,7 +8,6 @@
 # 受け口のフォルダは ~/Library/Application Support/TsuzuriCapture。Parallels が Mac のホームを共有していれば、
 # Windows からは \\Mac\Home\Library\Application Support\TsuzuriCapture に見える（違う場所なら app.json の captureFolder に書く）。
 # 初めて撮るとき、システム設定 → プライバシーとセキュリティ → 画面収録 で TsuzuriCapture を許可する。
-# 画面を操作させるときは、同じ所の「アクセシビリティ」でも許可する。
 #
 # 許可は 1 度きり（2026-12-09。利用者の希望: 直すたびに許可し直すのは無理）。
 # Mac は、許可を「どの署名のアプリか」で覚える。署名を決めずに作ると、作り直すたびに中身から計算した仮の署名になり、別のアプリと見なされて許可が切れる。
@@ -115,7 +114,6 @@ if [ "$signed" = yes ] && [ -n "$before" ] && [ "$before" = "$after" ]; then
 else
     kept=no
     tccutil reset ScreenCapture "$label" >/dev/null 2>&1 || true
-    tccutil reset Accessibility "$label" >/dev/null 2>&1 || true
 fi
 
 cat > "$plist" <<PLIST
@@ -136,10 +134,9 @@ launchctl bootstrap "$domain" "$plist"
 
 echo "入れました（${app}）。"
 if [ "$kept" = yes ]; then
-    echo "署名は前と同じなので、前に許可した「画面収録」と「アクセシビリティ」はそのまま残っています（まだ許可していないものは、初めて使うときに Mac が尋ねます）。"
+    echo "署名は前と同じなので、前に許可した「画面収録」はそのまま残っています（まだ許可していなければ、初めて撮るときに Mac が尋ねます）。"
 else
     echo "許可が要ります（今回だけ。次からの入れ直しでは、署名が同じなら残ります）:"
-    echo "  1. Tsuzuri の「キャプチャ画像を添付」を一度押してから、システム設定 → プライバシーとセキュリティ → 画面収録 で TsuzuriCapture をオンにし、10 秒ほど置いてもう一度「キャプチャ画像を添付」を押す。"
-    echo "  2. Claude に画面を操作させるときは、同じ所の アクセシビリティ でも TsuzuriCapture をオンにする（初めて操作を頼んだときに、Mac が尋ねます）。"
+    echo "  Tsuzuri の「ウィンドウを選ぶ」を一度押してから、システム設定 → プライバシーとセキュリティ → 画面収録 で TsuzuriCapture をオンにし、10 秒ほど置いてもう一度「ウィンドウを選ぶ」を押す。"
 fi
 echo "Windows からは \\\\Mac\\Home\\Library\\Application Support\\TsuzuriCapture に見えます（違う場所なら app.json の captureFolder に書く）。"

@@ -65,6 +65,16 @@ namespace Tsuzuri
                 return state.SearchFavorites;
             };
             view.SearchFavoritesEdited += delegate { SaveSearchFavorites(view.FilePath); };
+
+            // 行の印も、ファイルごとに state.json に覚える（2026-12-09。付け外しはすぐ書き、書き換えで動いた分は、状態を覚えるときに書く）
+            view.LineMarksSource = () =>
+            {
+                var state = view.FilePath == null ? null : StateOf(view.FilePath);
+                if (state == null) return null;
+                if (state.LineMarks == null) state.LineMarks = new List<LineMark>();
+                return state.LineMarks;
+            };
+            view.LineMarksEdited += delegate { SaveLineMarks(view.FilePath); };
             view.PageLost += delegate { OnPageLost(view); };
             view.TextChanged += OnViewTextChanged;
             view.TextArea.Caret.PositionChanged += delegate { ScheduleOutlineRefresh(); };
@@ -94,6 +104,17 @@ namespace Tsuzuri
             var target = view;
             // 開いたばかりのページはまだ並べ終わっていないので、並んでから移る（見出しのブックマークと同じ）
             Dispatcher.BeginInvoke(new Action(delegate { target.ShowSearchHitOnLine(hit.Line, hit.Pattern); }), DispatcherPriority.Loaded);
+        }
+
+        /// <summary>行の印を変えた。そのファイルの state.json に書く。</summary>
+        private void SaveLineMarks(string path)
+        {
+            var state = path == null ? null : StateOf(path);
+            if (state == null) return;
+            var list = state.LineMarks;
+            if (list != null && list.Count == 0) state.LineMarks = null;
+            SaveState(path, state);
+            if (state.LineMarks == null) state.LineMarks = list;
         }
 
         /// <summary>検索語のお気に入りを変えた。そのファイルの state.json に書き、同じファイルのページの欄を並べ直す。</summary>
@@ -295,6 +316,15 @@ namespace Tsuzuri
         /// <summary>スタックにある各ファイルのルートのページのカーソルの行を、それぞれの .ファイル名/state.json に覚える。</summary>
         private void RememberFileStates()
         {
+            // 行の印は、書き換えで動いた行と文字を覚え直す（変わったファイルだけ書く）
+            var marked = new List<string>();
+            foreach (var view in _stack)
+            {
+                if (_restoring.Contains(view) || view.FilePath == null) continue;
+                if (view.StoreLineMarks() && !marked.Any(path => SamePath(path, view.FilePath))) marked.Add(view.FilePath);
+            }
+            foreach (var path in marked) SaveLineMarks(path);
+
             foreach (var view in _stack)
             {
                 if (!string.IsNullOrEmpty(view.PageId)) continue;

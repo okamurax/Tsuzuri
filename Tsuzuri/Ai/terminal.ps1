@@ -1,4 +1,4 @@
-# Tsuzuri: the shared terminals (T1, T2, ...) on the right of the session switcher, used by the user and Claude (SPEC 19).
+# Tsuzuri: the shared terminals (T1, T2, ...) in the shared terminals window (a side tab), used by the user and Claude (SPEC 19).
 #
 #   powershell -NoProfile -ExecutionPolicy Bypass -File terminal.ps1 -Type "show status"
 #       puts the text in the input line of the terminal, without Enter (the user presses Enter)
@@ -13,8 +13,8 @@
 #   powershell -NoProfile -ExecutionPolicy Bypass -File terminal.ps1 -Open
 #       shows the terminal (starts PowerShell in it if needed) and waits until it runs. It does not take the keyboard
 #   -Terminal T1 (with -Type, -TypeFile, -Read, -Open): which terminal, for a conversation of the session switcher.
-#       The session switcher has terminals T1, T2, ... on its right. Not needed when there is only one (but always needed with -Enter).
-#   -Open -New: makes another terminal in the session switcher and prints its name
+#       The shared terminals window has terminals T1, T2, .... Not needed when there is only one (but always needed with -Enter).
+#   -Open -New: makes another terminal in the shared terminals window and prints its name
 #
 # It sends one line to the editor through the pipe of the window (TSUZURI_AI_PIPE, set for the claude of each conversation)
 # and prints the answer. Exit code 1 when the editor refused.

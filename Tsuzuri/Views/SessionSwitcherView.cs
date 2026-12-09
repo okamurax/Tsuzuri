@@ -51,6 +51,37 @@ namespace Tsuzuri.Views
         /// <summary>このウィンドウに新しい会話を作る。作った会話の番号（作らなかったら null）。</summary>
         public Func<string> NewSession;
 
+        /// <summary>「要約保存」を押した（出している会話の番号。作るのは MainWindow.Summaries.cs）。</summary>
+        public Action<string> SaveSummary;
+
+        /// <summary>右の列（会話の要約の一覧。2026-12-09。中身は MainWindow.Summaries.cs が作る。前はここに共通ターミナルを並べていた）。</summary>
+        public UIElement Side
+        {
+            set
+            {
+                if (_side != null) Children.Remove(_side);
+                _side = value;
+                if (value == null) return;
+                SetColumn(value, 1);
+                SetRowSpan(value, 2);
+                Children.Add(value);
+            }
+        }
+
+        private UIElement _side;
+
+        /// <summary>作った会話を正面に出して、端末を出す（「復元してスレッド作成」で作ったとき）。</summary>
+        public void OpenSession(string id)
+        {
+            if (id == null) return;
+            _selectedId = id;
+            _confirmed = false;
+            Reload();
+            var at = _cards.FindIndex(card => card.Info.Id == id);
+            if (at >= 0 && at != _selected) Select(at);
+            Confirm(true);
+        }
+
         /// <summary>出している端末が替わった（出した会話の番号。しまったら null）。下の段（渡した状態など）を出し直すため。</summary>
         public event Action<string> LiveChanged;
 
@@ -140,46 +171,6 @@ namespace Tsuzuri.Views
         };
         private readonly DispatcherTimer _timer;
 
-        /// <summary>
-        /// 右の共通ターミナルのタイル（2026-12-08。組み替えの 2。利用者の判断: 回すのは会話のカードだけで、共通ターミナルは右にタイル状に並べる。
-        /// 1つなら右の全部、2つなら上下に2等分、3つなら3等分）。中身は MainWindow.SessionShells.cs が渡す。
-        /// </summary>
-        private sealed class ShellTile
-        {
-            public string Name;
-            public TerminalView View;
-            public Border Frame;
-            public TextBlock Status;
-            public Button Stop;
-        }
-
-        private readonly List<ShellTile> _shells = new List<ShellTile>();
-        private readonly Grid _shellPanel = new Grid { Visibility = Visibility.Collapsed };
-        private readonly GridSplitter _shellSplitter = new GridSplitter { Width = 4, HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Stretch, Visibility = Visibility.Collapsed };
-        private readonly ColumnDefinition _shellColumn = new ColumnDefinition { Width = new GridLength(0) };
-        private readonly ColumnDefinition _shellSplitterColumn = new ColumnDefinition { Width = new GridLength(0) };
-        private double _shellWidth = 560;
-
-        /// <summary>共通ターミナルにキーボードを渡す前に、いったん移す見えない欄（会話の端末と同じ）。</summary>
-        private readonly TextBox _shellSink = new TextBox { Width = 1, Height = 1, Opacity = 0, IsTabStop = false, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top };
-
-        /// <summary>「＋ 共通ターミナル」を押した（作るのは MainWindow.SessionShells.cs）。</summary>
-        public Action NewShell;
-
-        /// <summary>共通ターミナルの列の幅を変えた（覚えるのは呼ぶ側）。</summary>
-        public event Action<double> ShellWidthChanged;
-
-        /// <summary>共通ターミナルの列の幅（覚えていたもの）。</summary>
-        public double ShellWidth
-        {
-            get { return _shellWidth; }
-            set
-            {
-                if (value >= 200) _shellWidth = value;
-                ApplyShellColumn();
-            }
-        }
-
         private int _selected;
         private string _selectedId;
 
@@ -245,8 +236,7 @@ namespace Tsuzuri.Views
             RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
             RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star), MinWidth = 360 });
-            ColumnDefinitions.Add(_shellSplitterColumn);
-            ColumnDefinitions.Add(_shellColumn);
+            ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });   // 右の列（要約の一覧。無ければ畳む）
 
             _viewport.Camera = _camera;
             _viewport.SizeChanged += delegate
@@ -281,20 +271,29 @@ namespace Tsuzuri.Views
             // 確定したカードに重ねる、その会話の本物の端末（2026-12-07。利用者の希望: 確定したら端末として使いたい。選択肢を選ぶ・画像を貼るなど）
             _liveTitle.Foreground = Brush("TextPrimary");
             var back = new Button { Content = "カードに戻す", Padding = new Thickness(12, 2, 12, 2), Focusable = false, ToolTip = "端末をしまって、またカードを回せるようにする（会話は動いたまま。何もない所を押しても同じ）" };
+            var summary = new Button { Content = "要約保存", Padding = new Thickness(12, 2, 12, 2), Margin = new Thickness(4, 0, 0, 0), Focusable = false, ToolTip = "この会話の要約（新しい会話への引き継ぎ）を作って、右の一覧に置く。会話には何も足さない（写しを裏で開いて作らせる）。しばらくかかる" };
             var openHere = new Button { Content = "この会話を閉じる", Padding = new Thickness(12, 2, 12, 2), Margin = new Thickness(4, 0, 0, 0), Focusable = false, ToolTip = "この会話を閉じる（中の PowerShell と Claude Code も終わる）" };
             var style = Application.Current != null ? Application.Current.TryFindResource("ToolButton") as Style : null;
             if (style != null)
             {
                 back.Style = style;
+                summary.Style = style;
                 openHere.Style = style;
             }
             back.Foreground = Brush("SidebarText");
+            summary.Foreground = Brush("SidebarText");
             openHere.Foreground = Brush("SidebarText");
             back.Click += delegate { Confirm(false); };
+            summary.Click += delegate
+            {
+                var card = Current;
+                if (card != null && SaveSummary != null) SaveSummary(card.Info.Id);
+            };
             openHere.Click += delegate { CloseNow(); };
             var liveHead = new DockPanel { Margin = new Thickness(4, 0, 0, 6) };
             var liveButtons = new StackPanel { Orientation = Orientation.Horizontal };
             liveButtons.Children.Add(back);
+            liveButtons.Children.Add(summary);
             liveButtons.Children.Add(openHere);
             DockPanel.SetDock(liveButtons, Dock.Right);
             liveHead.Children.Add(liveButtons);
@@ -340,31 +339,6 @@ namespace Tsuzuri.Views
             SetRow(bottom, 1);
             Children.Add(bottom);
 
-            // 右の共通ターミナルのタイル（2026-12-08）。「＋ 共通ターミナル」は下の段の右に
-            var addShell = new Button { Content = "＋ 共通ターミナル", Padding = new Thickness(12, 4, 12, 4), Margin = new Thickness(8, 0, 0, 0), Focusable = false, VerticalAlignment = VerticalAlignment.Center, ToolTip = "右に共通ターミナル（利用者と Claude が一緒に使う PowerShell）を足す。T1・T2… と名前が付き、このウィンドウのどの会話からも使える（Claude は名前で選ぶ）" };
-            if (style != null) addShell.Style = style;
-            addShell.Foreground = Brush("AccentText");
-            addShell.Click += delegate { if (NewShell != null) NewShell(); };
-            DockPanel.SetDock(addShell, Dock.Right);
-            top.Children.Insert(0, addShell);
-            _shellSplitter.Background = Brush("BorderBrushSoft");
-            _shellSplitter.DragCompleted += delegate
-            {
-                if (_shellColumn.ActualWidth < 200) return;
-                _shellWidth = Math.Floor(_shellColumn.ActualWidth);
-                var changed = ShellWidthChanged;
-                if (changed != null) changed(_shellWidth);
-                ApplyShellColumn();   // 狭いウィンドウで広げすぎたら、縮め直す
-            };
-            SetColumn(_shellSplitter, 1);
-            SetRowSpan(_shellSplitter, 2);
-            Children.Add(_shellSplitter);
-            _shellPanel.Margin = new Thickness(4, 8, 8, 8);
-            SetColumn(_shellPanel, 2);
-            SetRowSpan(_shellPanel, 2);
-            Children.Add(_shellPanel);
-            Children.Add(_shellSink);
-
             PreviewKeyDown += OnKey;
             // カードの並びで ←→・Esc を受けられるよう、このビューがキーボードを持てるようにする（2026-12-08 のレビュー。前は持てず、端末をしまうと ←→ も Esc も効かなかった）
             Focusable = true;
@@ -385,7 +359,7 @@ namespace Tsuzuri.Views
                         if (IsMouseOver && (Mouse.LeftButton == MouseButtonState.Pressed || Mouse.RightButton == MouseButtonState.Pressed)) return;   // この中を押して前に出した: 押した所に任せる
                         if (_liveView != null)
                         {
-                            if (!_liveView.IsKeyboardFocusWithin && !_shells.Any(tile => tile.View.IsKeyboardFocusWithin) && !(Keyboard.FocusedElement is System.Windows.Controls.Primitives.TextBoxBase && !ReferenceEquals(Keyboard.FocusedElement, _liveSink)))
+                            if (!_liveView.IsKeyboardFocusWithin && !(Keyboard.FocusedElement is System.Windows.Controls.Primitives.TextBoxBase && !ReferenceEquals(Keyboard.FocusedElement, _liveSink)))
                                 FocusLive();
                         }
                         else if (!IsKeyboardFocusWithin) Keyboard.Focus(this);
@@ -394,8 +368,6 @@ namespace Tsuzuri.Views
             };
             // 見えない欄に残った文字は捨てる（キーボードを端末へ渡す途中で打たれた分）
             _liveSink.LostKeyboardFocus += delegate { _liveSink.Clear(); };
-            _shellSink.LostKeyboardFocus += delegate { _shellSink.Clear(); };
-            SizeChanged += delegate { ApplyShellColumn(); };
             _timer = new DispatcherTimer(DispatcherPriority.Background, Dispatcher) { Interval = TimeSpan.FromSeconds(1) };
             _timer.Tick += delegate { Tick(); };
             IsVisibleChanged += delegate
@@ -454,7 +426,7 @@ namespace Tsuzuri.Views
             const int WM_MOUSEWHEEL = 0x020A, WM_MOUSEHWHEEL = 0x020E;
             if (msg != WM_MOUSEWHEEL && msg != WM_MOUSEHWHEEL) return IntPtr.Zero;
             if (_liveView != null) return IntPtr.Zero;   // 端末を出している間のホイールは端末のもの
-            if (_shellPanel.IsVisible && Mouse.GetPosition(_shellSplitter).X >= 0) return IntPtr.Zero;   // 共通ターミナルの列（仕切りから右）の上のホイールは、共通ターミナルのもの
+            if (_side != null && _side.IsVisible && _side.IsMouseOver) return IntPtr.Zero;   // 右の列（要約の一覧）の上なら、その一覧をスクロールする
             var delta = (short)((wParam.ToInt64() >> 16) & 0xFFFF);
             handled = true;
             OnWheel(msg == WM_MOUSEHWHEEL ? -delta : delta);   // 横は右へ動かすと次（縦の下へと同じ）
@@ -744,8 +716,7 @@ namespace Tsuzuri.Views
             if (changed != null) changed(null);
             // 端末にあったキーボードは、カードの並びへ移す（←→ で回す・Esc で閉じるが効くように）。端末をマウスで直接押したときは WPF の上の持ち主が変わらないことがあるので、
             // ウィンドウが前に出ていて、持ち主が共通ターミナル・文字の欄でなければ、移す
-            var elsewhere = _shells.Any(tile => tile.View.IsKeyboardFocusWithin) || ReferenceEquals(Keyboard.FocusedElement, _shellSink)
-                            || (Keyboard.FocusedElement is System.Windows.Controls.Primitives.TextBoxBase && !ReferenceEquals(Keyboard.FocusedElement, _liveSink));
+            var elsewhere = (Keyboard.FocusedElement is System.Windows.Controls.Primitives.TextBoxBase && !ReferenceEquals(Keyboard.FocusedElement, _liveSink));
             if (IsVisible && IsWindowActive() && (hadKeyboard || !elsewhere)) Keyboard.Focus(this);
         }
 
@@ -918,14 +889,13 @@ namespace Tsuzuri.Views
         {
             // 端末にキーボードがある間のキー（Esc・←→・Enter も）は端末のもの（Claude Code の取り消し・選択肢を選ぶなど）
             if (_liveView != null && (_liveView.IsKeyboardFocusWithin || ReferenceEquals(Keyboard.FocusedElement, _liveSink))) return;
-            if (ReferenceEquals(Keyboard.FocusedElement, _shellSink) || _shells.Any(tile => tile.View.IsKeyboardFocusWithin)) return;   // 共通ターミナルのキーも
             // キーの出どころが端末（会話・共通ターミナル）の中なら、端末のもの（2026-12-08 のレビュー。端末をマウスで直接押したときは、WPF の上のキーボードの持ち主が変わらないことがあり、
             // 上の確かめだけでは、端末から回ってきた Esc・←→ をここで取っていた。前の AI の欄は出どころも見ていた）
             var source = e.OriginalSource as Visual;
-            if (source != null && (Within(_terminals, source) || Within(_shellPanel, source))) return;
+            if (source != null && Within(_terminals, source)) return;
             // 文字を打つ欄（プロジェクトフォルダなど）のキーは、その欄のもの。Esc だけは、端末へキーボードを戻す
             var box = Keyboard.FocusedElement as System.Windows.Controls.Primitives.TextBoxBase;
-            if (box != null && !ReferenceEquals(box, _liveSink) && !ReferenceEquals(box, _shellSink))
+            if (box != null && !ReferenceEquals(box, _liveSink))
             {
                 if (e.Key == Key.Escape && _liveView != null)
                 {
@@ -952,117 +922,6 @@ namespace Tsuzuri.Views
         private static bool Within(Visual parent, Visual child)
         {
             return ReferenceEquals(parent, child) || parent.IsAncestorOf(child);
-        }
-
-        /// <summary>共通ターミナルを右に足す（作った・出したとき）。名前の順に並べる。</summary>
-        /// <param name="stop">見出しの「止める」（Claude が続けて送っている・1行ずつ置いている残りを止める）。</param>
-        public void AddShell(string name, TerminalView view, Action close, Action stop)
-        {
-            if (view == null || _shells.Any(each => ReferenceEquals(each.View, view))) return;
-            var title = new TextBlock { Text = "共通ターミナル " + name, FontSize = 13, FontWeight = FontWeights.SemiBold, Foreground = Brush("TextPrimary"), VerticalAlignment = VerticalAlignment.Center };
-            var status = new TextBlock { FontSize = 11, Foreground = Brush("TextMuted"), Margin = new Thickness(10, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
-            var shut = new Button { Content = "閉じる", Padding = new Thickness(10, 1, 10, 1), Focusable = false, ToolTip = "この共通ターミナルを閉じる（中の PowerShell も終わる。つないでいる ssh も切れる）" };
-            var style = Application.Current != null ? Application.Current.TryFindResource("ToolButton") as Style : null;
-            if (style != null) shut.Style = style;
-            shut.Foreground = Brush("SidebarText");
-            shut.Click += delegate { if (close != null) close(); };
-            // 残りの行があるときだけ出す「止める」（2026-12-08 のレビュー。キーボードはふつう会話の端末にあり、そこで Esc を押しても、ここへ送るのは止まらないため）
-            var halt = new Button { Content = "止める", Padding = new Thickness(10, 1, 10, 1), Margin = new Thickness(0, 0, 6, 0), Focusable = false, Visibility = Visibility.Collapsed, ToolTip = "Claude が続けて送っている・1行ずつ置いている残りの行を止める（もう送った行は取り消せない）" };
-            if (style != null) halt.Style = style;
-            halt.Foreground = Brush("AccentText");
-            halt.Click += delegate { if (stop != null) stop(); };
-            var head = new DockPanel { Margin = new Thickness(4, 0, 0, 4) };
-            DockPanel.SetDock(shut, Dock.Right);
-            head.Children.Add(shut);
-            DockPanel.SetDock(halt, Dock.Right);
-            head.Children.Add(halt);
-            head.Children.Add(title);
-            head.Children.Add(status);
-            DockPanel.SetDock(head, Dock.Top);
-            var body = new DockPanel();
-            body.Children.Add(head);
-            view.Visibility = Visibility.Visible;
-            body.Children.Add(view);
-            var frame = new Border
-            {
-                Child = body,
-                CornerRadius = new CornerRadius(8),
-                BorderThickness = new Thickness(1),
-                BorderBrush = Brush("BorderBrushSoft"),
-                Background = new SolidColorBrush(Color.FromRgb(0x10, 0x18, 0x27)),
-                Padding = new Thickness(8, 6, 8, 8),
-                Margin = new Thickness(0, 0, 0, 6),
-            };
-            var tile = new ShellTile { Name = name, View = view, Frame = frame, Status = status, Stop = halt };
-            view.FocusRequested += () => FocusShell(view);
-            _shells.Add(tile);
-            _shells.Sort((left, right) => ShellOrder(left.Name).CompareTo(ShellOrder(right.Name)));
-            LayoutShells();
-        }
-
-        /// <summary>名前（T1・T2…）の番号（並べる順）。</summary>
-        private static int ShellOrder(string name)
-        {
-            int number;
-            return name != null && name.Length > 1 && int.TryParse(name.Substring(1), out number) ? number : int.MaxValue;
-        }
-
-        /// <summary>共通ターミナルを外す（閉じたとき。片付けは呼ぶ側）。</summary>
-        public void RemoveShell(TerminalView view)
-        {
-            var tile = _shells.FirstOrDefault(each => ReferenceEquals(each.View, view));
-            if (tile == null) return;
-            _shells.Remove(tile);
-            var body = tile.Frame.Child as DockPanel;
-            if (body != null) body.Children.Remove(view);
-            LayoutShells();
-        }
-
-        /// <summary>共通ターミナルの見出しの一言（1行ずつ置いている残り・Claude が置いたこと）。</summary>
-        /// <param name="stoppable">残りの行がある（「止める」を出す）。</param>
-        public void SetShellStatus(TerminalView view, string text, bool stoppable)
-        {
-            var tile = _shells.FirstOrDefault(each => ReferenceEquals(each.View, view));
-            if (tile == null) return;
-            tile.Status.Text = text ?? string.Empty;
-            tile.Stop.Visibility = stoppable ? Visibility.Visible : Visibility.Collapsed;
-        }
-
-        /// <summary>共通ターミナルにキーボードを渡す（いったん見えない欄を経る。会話の端末と同じ）。</summary>
-        public void FocusShell(TerminalView view)
-        {
-            if (view == null || !_shells.Any(each => ReferenceEquals(each.View, view))) return;
-            Keyboard.Focus(_shellSink);
-            Dispatcher.BeginInvoke(new Action(delegate
-            {
-                if (_shells.Any(each => ReferenceEquals(each.View, view))) view.FocusTerminal();
-            }), DispatcherPriority.Background);
-        }
-
-        /// <summary>タイルを並べ直す（同じ高さで上から。1つなら全部）。無ければ列ごと畳む。</summary>
-        private void LayoutShells()
-        {
-            _shellPanel.Children.Clear();
-            _shellPanel.RowDefinitions.Clear();
-            for (var i = 0; i < _shells.Count; i++)
-            {
-                _shellPanel.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-                SetRow(_shells[i].Frame, i);
-                _shellPanel.Children.Add(_shells[i].Frame);
-            }
-            ApplyShellColumn();
-        }
-
-        private void ApplyShellColumn()
-        {
-            var shown = _shells.Count > 0;
-            _shellPanel.Visibility = shown ? Visibility.Visible : Visibility.Collapsed;
-            _shellSplitter.Visibility = shown ? Visibility.Visible : Visibility.Collapsed;
-            _shellSplitterColumn.Width = new GridLength(shown ? 4 : 0);
-            // ウィンドウが狭いときは、左（会話のカード。最小 360）を残して縮める（覚えた幅は変えない。2026-12-08 のレビュー: 前は右にはみ出して切れた）
-            var room = ActualWidth > 0 ? Math.Max(200, ActualWidth - 364) : _shellWidth;
-            _shellColumn.Width = new GridLength(shown ? Math.Min(_shellWidth, room) : 0);
-            _shellColumn.MinWidth = shown ? 200 : 0;
         }
 
         private void CreateNow()

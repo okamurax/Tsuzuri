@@ -950,30 +950,30 @@ namespace Tsuzuri
             var name = Path.GetFileName(source);
             var destination = Path.Combine(folder, name);
 
-            if (!File.Exists(destination))
+            // 新しく置くファイルは、置く所で上書きを断る（確かめてから置くまでの間に、同期や AI が同じ名前を作っても消さない。2026-12-09 のレビュー）。
+            // 先にできていたら、中身が同じならそれを使い、違えば別名で
+            if (!File.Exists(destination) && ImportCopy(source, destination)) return name;
+            if (File.Exists(destination) && SameContent(destination, source)) return name;
+            for (var tries = 0; tries < 20; tries++)
             {
-                ImportCopy(source, destination);
+                name = UniqueName(folder, Path.GetFileName(source));
+                if (ImportCopy(source, Path.Combine(folder, name))) return name;
             }
-            else if (!SameContent(destination, source))
-            {
-                // 同じ名前で中身が違うものは、別名で取り込む。
-                name = UniqueName(folder, name);
-                ImportCopy(source, Path.Combine(folder, name));
-            }
-
-            return name;
+            throw new IOException("添付フォルダに置けませんでした（同じ名前のファイルが次々にできました）: " + Path.GetFileName(source));
         }
 
         /// <summary>
         /// 添付フォルダに写す（SafeFile。一時ファイルから置く）。File.Copy と同じく、更新時刻は元のものにする（SameContent は大きさと更新時刻で同じものとみなす）。
         /// フォルダは作らない（無ければ投げる）。
         /// </summary>
-        private static void ImportCopy(string source, string destination)
+        /// <summary>新しいファイル destination として写す。もうあれば触れずに false。</summary>
+        private static bool ImportCopy(string source, string destination)
         {
             var folder = Path.GetDirectoryName(destination);
             if (!Directory.Exists(folder)) throw new DirectoryNotFoundException("添付フォルダがありません: " + folder);
-            SafeFile.Copy(source, destination);
+            if (!SafeFile.CopyNew(source, destination)) return false;
             SafeFile.Retry(() => File.SetLastWriteTimeUtc(destination, File.GetLastWriteTimeUtc(source)));
+            return true;
         }
 
         /// <summary>

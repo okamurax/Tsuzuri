@@ -227,6 +227,13 @@ namespace TableEditor
             // 範囲を選びながら面の外へ出たら、その向きへ送り続ける。
             _dragTimer.Interval = TimeSpan.FromMilliseconds(60);
             _dragTimer.Tick += delegate { AutoScroll(); };
+            // 動いているタイマーは画面のスレッドが握り続けるので、表を閉じたら止める（コピーの点線のまま閉じると、閉じた表と元に戻す履歴が残り続けた。2026-12-09 のレビュー）
+            Unloaded += delegate
+            {
+                _marqueeTimer.Stop();
+                _dragTimer.Stop();
+            };
+            Loaded += delegate { if (_marquee) _marqueeTimer.Start(); };
 
             Loaded += delegate
             {

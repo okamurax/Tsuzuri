@@ -54,7 +54,7 @@ namespace Tsuzuri
         /// 文は標準入力で、<message> で囲んで渡す（コマンドラインに載せない。長さ・引用符の心配が無い。どこまでが利用者の文かをはっきりさせる）。
         /// 会話を始めるフォルダではなく、Tsuzuri の AI の置き場所で動かす（文書のフォルダの CLAUDE.md などを読ませない）。
         /// 道具・MCP は使わせず、会話の記録も残さない（--tools "" --strict-mcp-config --no-session-persistence。2026-11-22 のレビュー）。
-        /// 入っている claude が古くてこれらを知らなければ（終わりの番号が 0 でない）、付けずにもう一度だけ試す。90 秒で諦める。
+        /// 失敗したら題は付けない（前は、古い claude のためにこれらを外してもう一度試していたが、失敗のわけは古さとは限らず、指示だけに頼る道になる。2026-12-09 のレビュー）。90 秒で諦める。
         /// </summary>
         private static string AskAiTopic(string prompt)
         {
@@ -69,12 +69,11 @@ namespace Tsuzuri
             var input = "<message>\n" + prompt.Replace("</message>", "< /message>") + "\n</message>";
 
             var answer = RunClaudeOnce(claude, "-p \"" + instruction + "\" --model haiku --tools \"\" --strict-mcp-config --no-session-persistence", input);
-            if (answer == null) answer = RunClaudeOnce(claude, "-p \"" + instruction + "\" --model haiku", input);
             return CleanAiTopic(answer);
         }
 
-        /// <summary>claude を1回動かし、標準出力を返す。終わりの番号が 0 でない・90 秒を越えた・動かせなければ null。</summary>
-        private static string RunClaudeOnce(string claude, string arguments, string input)
+        /// <summary>claude を1回動かし、標準出力を返す。終わりの番号が 0 でない・時間（既定 90 秒）を越えた・動かせなければ null。folder は動かすフォルダ（既定は AI の置き場所）。</summary>
+        private static string RunClaudeOnce(string claude, string arguments, string input, string folder = null, int milliseconds = 90000)
         {
             try
             {
@@ -88,7 +87,7 @@ namespace Tsuzuri
                     RedirectStandardError = true,
                     StandardOutputEncoding = new UTF8Encoding(false),
                     StandardErrorEncoding = new UTF8Encoding(false),
-                    WorkingDirectory = AiFolder,
+                    WorkingDirectory = folder ?? AiFolder,
                 };
                 using (var process = Process.Start(info))
                 {
@@ -101,7 +100,7 @@ namespace Tsuzuri
                     process.StandardInput.BaseStream.Write(bytes, 0, bytes.Length);
                     process.StandardInput.Close();
 
-                    if (!process.WaitForExit(90000))
+                    if (!process.WaitForExit(milliseconds))
                     {
                         try
                         {

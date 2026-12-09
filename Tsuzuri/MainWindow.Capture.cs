@@ -13,13 +13,13 @@ namespace Tsuzuri
     // MainWindow の一部: 画面を撮って会話に付ける（2026-12-03。SPEC 19章。利用者の希望: Mac のスクリーンショットを保存して貼るのが毎回面倒）。
     // 2026-12-08 から、押すのはセッションの切り替えのウィンドウの、会話の端末の下の段の「画面」の行だけ（MainWindow.SessionBar.cs。AI の欄はやめた）。
     //
-    // 一度「選ぶ」で画面を選んでおけば、「渡す」を押すたびにその画面を撮り、選んでいる会話の Claude Code に画像として付ける（送るのは利用者）。
+    // 一度「ウィンドウを選ぶ」で画面を選んでおけば、「キャプチャ画像を添付」を押すたびにその画面を撮り、選んでいる会話の Claude Code に画像として付ける（送るのは利用者）。
     // 撮るのは Mac の受け口（tools/mac-capture。Capture/MacCapture.cs）。Coherence なら Windows のアプリの画面も Mac の画面として出ているので、
     // Mac と Windows の画面を同じ一覧から選べ、ほかの画面の裏にあっても撮れる（Dock にしまった画面は撮れない）。
     // 付けるのは、手で貼るときと同じく、画像をクリップボードに入れて Alt+V（Claude Code がクリップボードの画像を付ける。terminal.html の貼り付けと同じ）。
     // 2026-12-09 から、同じ会話に前に渡した絵と比べる（利用者の希望: トークンを無駄にしない。絵のトークンは画素の数で決まる）。
     // 変わっていなければ付けない。少し変わっただけなら、変わった所だけを切り出して付け、入力欄に「前の画面のどこか」の一言を添える。
-    // 比べるのは Mac の受け口（会話ごとの鍵で「前の絵」を 30 分まで持つ）。Shift を押しながら「渡す」なら、比べずに全体（会話を /clear したあとなど）。
+    // 比べるのは Mac の受け口（会話ごとの鍵で「前の絵」を 30 分まで持つ）。Shift を押しながら「キャプチャ画像を添付」なら、比べずに全体（会話を /clear したあとなど）。
     // Claude が自分で撮る・見張るのは MainWindow.Watch.cs。
     // 撮った画像は %LOCALAPPDATA%\Tsuzuri\ai\captures にも残す（3 日で消す）。選んだ画面は会話どうしで共有し、app.json には覚えない（起動し直すと空。撮ろうとして見つからなければ空に戻す）。
     public partial class MainWindow
@@ -41,9 +41,10 @@ namespace Tsuzuri
         }
 
         /// <summary>Mac の受け口に画面の一覧を聞き、メニューで選ばせる。sendAfter なら、選んだらそのまま撮って付ける。</summary>
-        /// <param name="placement">メニューを出す所（セッションの切り替えの下の段の「選ぶ」）。</param>
+        /// <param name="placement">メニューを出す所（セッションの切り替えの下の段の「ウィンドウを選ぶ」）。</param>
         /// <param name="tab">付ける会話。status・focus は知らせる先とキーボードを戻す先。</param>
-        private static void PickCaptureWindow(bool sendAfter, UIElement placement, AiTab tab, Action<string> status, Action focus)
+        /// <param name="ranged">選んだら、Claude が見る・操作するのを許す（true は範囲・false はウィンドウそのもの）。null なら、許さない（「キャプチャ画像を添付」のために選ぶだけ）。</param>
+        private static void PickCaptureWindow(bool sendAfter, UIElement placement, AiTab tab, Action<string> status, Action focus, bool? ranged = null)
         {
             if (_captureBusy) return;
             var folder = CaptureFolder;
@@ -66,15 +67,17 @@ namespace Tsuzuri
                         status("撮れる画面が無い（Mac の「画面収録」で TsuzuriCapture を許可しているか確かめる）");
                         return;
                     }
-                    ShowCaptureMenu(list, sendAfter, placement, tab, status, focus);
+                    ShowCaptureMenu(list, sendAfter, placement, tab, status, focus, ranged);
                 }));
             });
         }
 
-        private static void ShowCaptureMenu(System.Collections.Generic.List<CaptureWindow> list, bool sendAfter, UIElement placement, AiTab tab, Action<string> status, Action focus)
+        private static void ShowCaptureMenu(System.Collections.Generic.List<CaptureWindow> list, bool sendAfter, UIElement placement, AiTab tab, Action<string> status, Action focus, bool? ranged)
         {
             var menu = new ContextMenu { PlacementTarget = placement, Placement = System.Windows.Controls.Primitives.PlacementMode.Top };
-            menu.Items.Add(Views.FilerView.MenuTitle("撮る画面（Mac の画面と、Coherence の Windows の画面）"));
+            menu.Items.Add(Views.FilerView.MenuTitle(ranged == true ? "Claude が見て操作する範囲にする画面（今その画面がある所が、範囲になる）"
+                : ranged == false ? "Claude が見て操作するウィンドウ（動いても・裏に隠れても、そのウィンドウ）"
+                : "撮る画面（Mac の画面と、Coherence の Windows の画面）"));
             menu.Items.Add(new Separator());
             var current = AppCore.Settings.CaptureWindow;
             // アプリごとにまとめる（並びは、そのアプリの一番前の画面の順）
@@ -86,10 +89,15 @@ namespace Tsuzuri
                     var label = window.Label;
                     if (label.Length > 90) label = label.Substring(0, 90) + "…";
                     var item = new MenuItem { Header = label, IsCheckable = false };
-                    item.IsChecked = current != null && current.Id == window.Id;
+                    // 印は、「ウィンドウを選ぶ」「ウィンドウ範囲を選ぶ」の一覧では、今そのボタンの選び方で Claude に許している画面にだけ付ける
+                    // （「停止」のあとは、どれにも付かない。選んだ画面そのものは、添付のために覚えたまま）。添付のための一覧では、選んである画面に付ける
+                    item.IsChecked = current != null && current.Id == window.Id && (ranged == null || OperateAllowedAs(ranged.Value));
                     item.Click += delegate
                     {
                         AppCore.Settings.CaptureWindow = chosen;   // app.json には覚えない（起動し直すと空）
+                        // 「ウィンドウを選ぶ」「ウィンドウ範囲を選ぶ」からなら、選んだ瞬間に許す（枠が出る）。添付のために選んだだけなら、前の許しは別の画面のものなので切る（MainWindow.Operate.cs）
+                        if (ranged != null) SetOperateAllowed(true, ranged.Value);
+                        else RefreshOperateUi();
                         RefreshSessionBar();   // セッションの切り替えの下の段に出す
                         if (sendAfter) SendCapture(tab, status, focus, false);
                     };
@@ -154,7 +162,7 @@ namespace Tsuzuri
                     }
                     if (result.Kind == ShotResult.Same)
                     {
-                        status("「" + (shot ?? target).Label + "」は、この会話に前に渡したときから変わっていないので、付けなかった（それでも付けるなら、Shift を押しながら「渡す」）");
+                        status("「" + (shot ?? target).Label + "」は、この会話に前に渡したときから変わっていないので、付けなかった（それでも付けるなら、Shift を押しながら「キャプチャ画像を添付」）");
                         return;
                     }
                     if (!AllAiTabs.Contains(tab) || !tab.View.IsRunning)
@@ -177,7 +185,7 @@ namespace Tsuzuri
                     if (result.Kind == ShotResult.Part) tab.View.WriteInput("\u001b[200~" + result.PartNote() + " \u001b[201~");
                     if (focus != null) focus();
                     status(result.Kind == ShotResult.Part
-                        ? "「" + (shot ?? target).Label + "」の、前に渡したときから変わった所だけ（" + result.Width + "×" + result.Height + "）を、" + (tab.Name ?? "会話") + " に付けた（送るのは Enter。全体を付けるなら、Shift を押しながら「渡す」）"
+                        ? "「" + (shot ?? target).Label + "」の、前に渡したときから変わった所だけ（" + result.Width + "×" + result.Height + "）を、" + (tab.Name ?? "会話") + " に付けた（送るのは Enter。全体を付けるなら、Shift を押しながら「キャプチャ画像を添付」）"
                         : "「" + (shot ?? target).Label + "」を撮って、" + (tab.Name ?? "会話") + " に付けた（送るのは Enter）");
                 }));
             });

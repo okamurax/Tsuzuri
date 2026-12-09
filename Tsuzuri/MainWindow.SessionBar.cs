@@ -22,8 +22,8 @@ namespace Tsuzuri
         private static TextBlock _sessionBarCapture;
         private static Button _sessionBarPick;
         private static Button _sessionBarSend;
-        private static CheckBox _sessionBarWatch;
-        private static Button _sessionBarWatchStop;
+        private static Button _sessionBarRange;
+        private static Button _sessionBarStop;
 
         /// <summary>段に出している会話（出している端末の会話。しまっていれば null）。</summary>
         private static string _sessionBarId;
@@ -142,7 +142,7 @@ namespace Tsuzuri
             };
 
             // 画面（撮って、この会話に画像として付ける。選んだ画面は会話どうしで共有）
-            label("画面", 3, "「渡す」を押すたびに、選んだ画面を撮って、この会話に画像として付ける（送るのは自分）。前に渡したときから変わった所だけを付ける・変わっていなければ付けない（Shift を押しながらで、いつも全体）");
+            label("画面", 3, "「キャプチャ画像を添付」を押すたびに、選んだ画面を撮って、この会話に画像として付ける（送るのは自分）。前に渡したときから変わった所だけを付ける・変わっていなければ付けない（Shift を押しながらで、いつも全体）");
             _sessionBarCapture = new TextBlock { FontSize = 12, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
             Grid.SetRow(_sessionBarCapture, 3);
             Grid.SetColumn(_sessionBarCapture, 1);
@@ -151,26 +151,26 @@ namespace Tsuzuri
             Grid.SetRow(buttons, 3);
             Grid.SetColumn(buttons, 2);
             grid.Children.Add(buttons);
-            // Claude が自分で撮る・見張るのを許す（MainWindow.Watch.cs。起動のたびに切。全部の会話で共有）
-            _sessionBarWatch = new CheckBox
-            {
-                Content = "見張りを許す", FontSize = 12, Focusable = false, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 4, 0),
-                Foreground = BarBrush("TextPrimary", Brushes.White),
-                ToolTip = "印を付けている間、Claude が必要なときに、選んだ画面を自分で撮る・しばらく見張る（動きを見る）ことができる（全部の会話で共有。起動のたびに切に戻る）。\n撮るのは「選ぶ」で選んだ画面だけ。見張っている間は、画面の右上に知らせと「止める」が出る。長さは " + WatchMaxSeconds + " 秒まで",
-            };
-            buttons.Children.Add(_sessionBarWatch);
-            _sessionBarWatch.Click += delegate { SetWatchAllowed(_sessionBarWatch.IsChecked == true); };
-            _sessionBarWatchStop = button("止める", "Claude の見張りを今止める", buttons);
-            _sessionBarWatchStop.Visibility = Visibility.Collapsed;
-            _sessionBarWatchStop.Click += delegate { StopWatchByUser(); };
-            _sessionBarPick = button("選ぶ", "撮る画面を選ぶ（Mac で開いている画面の一覧。Coherence の Windows の画面も出る。全部の会話で共有）", buttons);
+            // 並びは、ウィンドウを選ぶ → ウィンドウ範囲を選ぶ → 停止 → キャプチャ画像を添付（利用者の指示。2026-12-09: 印でなくボタンで。録画と操作を分けず、
+            // 選んだ瞬間から「停止」まで、Claude は見る・録画する・操作するのどれもできる。対象の周りに枠が出る。MainWindow.Operate.cs）
+            _sessionBarPick = button("ウィンドウを選ぶ", "Claude が見て操作するウィンドウを選ぶ（Mac で開いている画面の一覧。Coherence の Windows の画面も出る）。\n選んだ瞬間から「停止」を押すまで、Claude は、そのウィンドウを見る・録画する・マウスとキーボードで操作することができる（全部の会話で共有。起動のたびに切）。\n対象は、そのウィンドウそのもの: 動いても・ほかの画面の裏に隠れても、そのウィンドウを追う（周りに赤い枠が出る）。そこから出たメニューやダイアログは、別の画面なので、Claude には見えない（それも操作させるなら「ウィンドウ範囲を選ぶ」）。\n自分でマウスやキーボードを触っている間は、Claude は操作しない。Tsuzuri 自身の画面と、設定の画面は操作させない", buttons);
             _sessionBarPick.Click += delegate
             {
                 var tab = SessionBarTab();
                 if (tab == null) return;
-                PickCaptureWindow(false, _sessionBarPick, tab, SessionStatus, FocusSessionTerminal);
+                PickCaptureWindow(false, _sessionBarPick, tab, SessionStatus, FocusSessionTerminal, false);
             };
-            _sessionBarSend = button("渡す", "選んだ画面を今撮って、この会話に画像として付ける（クリップボードの中身は撮った画像に替わる）。\nこの会話に前に渡したときから変わった所だけを付ける・変わっていなければ付けない。Shift を押しながら押すと、比べずに全体を付ける", buttons);
+            _sessionBarRange = button("ウィンドウ範囲を選ぶ", "Claude が見て操作する範囲を、ウィンドウで選ぶ。\n選んだ瞬間から「停止」を押すまで、Claude は、その範囲を見る・録画する・マウスとキーボードで操作することができる（全部の会話で共有。起動のたびに切）。\n対象は、選んだときにそのウィンドウがあった、画面の上の範囲: そのあとウィンドウが動いても、範囲は動かない（周りに赤い枠が出る）。範囲に今見えているもの（メニュー・ダイアログ・重なったほかの画面も）が見え、操作される。\n自分でマウスやキーボードを触っている間は、Claude は操作しない。Tsuzuri 自身の画面と、設定の画面は操作させない", buttons);
+            _sessionBarRange.Click += delegate
+            {
+                var tab = SessionBarTab();
+                if (tab == null) return;
+                PickCaptureWindow(false, _sessionBarRange, tab, SessionStatus, FocusSessionTerminal, true);
+            };
+            _sessionBarStop = button("停止", "Claude が画面を見る・録画する・操作することを、止める（枠が消える。動いている録画も止まる）。もう一度許すには、「ウィンドウを選ぶ」か「ウィンドウ範囲を選ぶ」で選び直す", buttons);
+            _sessionBarStop.IsEnabled = false;
+            _sessionBarStop.Click += delegate { SetOperateAllowed(false); };
+            _sessionBarSend = button("キャプチャ画像を添付", "選んだ画面を今撮って、この会話に画像として付ける（クリップボードの中身は撮った画像に替わる）。\nこの会話に前に渡したときから変わった所だけを付ける・変わっていなければ付けない。Shift を押しながら押すと、比べずに全体を付ける", buttons);
             _sessionBarSend.Click += delegate
             {
                 var tab = SessionBarTab();
@@ -249,10 +249,10 @@ namespace Tsuzuri
             var found = _sessionBarId != null ? FindAiTab(_sessionBarId) : null;
             var target = found != null ? AppCore.Settings.CaptureWindow : null;
             var watching = WatchingLabel();
-            _sessionBarCapture.Text = watching ?? (target != null ? target.Label : "未選択（「選ぶ」で撮る画面を選ぶ）");
+            var allowed = OperatingLabel();
+            _sessionBarCapture.Text = watching ?? allowed ?? (target != null ? target.Label + "（Claude には許していない）" : "未選択（「ウィンドウを選ぶ」か「ウィンドウ範囲を選ぶ」で、対象の画面を選ぶ）");
             _sessionBarCapture.Foreground = BarBrush(target != null || watching != null ? "TextPrimary" : "TextMuted", Brushes.Gray);
-            _sessionBarWatch.IsChecked = _watchAllowed;
-            _sessionBarWatchStop.Visibility = watching != null ? Visibility.Visible : Visibility.Collapsed;
+            _sessionBarStop.IsEnabled = _operateAllowed;
         }
 
         /// <summary>Claude が読むファイルのボタン（2段。ファイルがあるかは裏で見る）。</summary>

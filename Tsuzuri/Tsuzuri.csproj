@@ -82,6 +82,7 @@
     <Content Include="Ai\terminal.ps1"><CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory></Content>
     <Content Include="Ai\note.ps1"><CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory></Content>
     <Content Include="Ai\watch.ps1"><CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory></Content>
+    <Content Include="Ai\operate.ps1"><CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory></Content>
     <Content Include="Ai\excel.ps1"><CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory></Content>
     <Content Include="Ai\outlook.ps1"><CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory></Content>
     <Content Include="Ai\mail.ps1"><CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory></Content>
@@ -206,6 +207,9 @@
     <Compile Include="MainWindow.Capture.cs">
       <DependentUpon>MainWindow.xaml</DependentUpon>
     </Compile>
+    <Compile Include="MainWindow.Operate.cs">
+      <DependentUpon>MainWindow.xaml</DependentUpon>
+    </Compile>
     <Compile Include="MainWindow.Watch.cs">
       <DependentUpon>MainWindow.xaml</DependentUpon>
     </Compile>
@@ -288,6 +292,7 @@
     <Compile Include="Office\OutlookLink.cs" />
     <Compile Include="Capture\MacCapture.cs" />
     <Compile Include="Capture\ScreenWatch.cs" />
+    <Compile Include="Capture\ScreenAct.cs" />
     <Compile Include="Views\AppSideTabs.cs" />
     <Compile Include="Views\AppWindow.cs" />
     <Compile Include="Mail\MailAccount.cs" />

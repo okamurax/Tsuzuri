@@ -76,7 +76,12 @@ namespace Tsuzuri
         /// </summary>
         internal static void AddTabs(AppSideTabs tabs, Window owner)
         {
-            tabs.Clicked += target => Summon(target, owner);
+            tabs.Clicked += target =>
+            {
+                // 「別のウィンドウで開く」は、アプリのつまみだけの小さな板を出す。板で押したアプリを、別のウィンドウで開く（OpenApart）
+                if (target == "newframe") tabs.ShowApart(key => ApartTip(key, tabs.Owner), key => ShownWindowOf(key) != null, key => OpenApart(key, owner));
+                else Summon(target, owner);
+            };
             tabs.HoverChanged += PaintTabs;
             Tabs.Add(tabs);
             owner.Closed += delegate { Tabs.Remove(tabs); };
@@ -121,7 +126,7 @@ namespace Tsuzuri
         private static string TabTip(string key, string owner)
         {
             if (key == "exit") return "Tsuzuri を終了する（終了してよいか一度尋ねる。保存していない文書・考え中の AI の会話・書きかけのメールがあれば、それも尋ねる）";
-            if (key == "newframe") return "つまみだけの空のウィンドウを1つ開く（ほかのディスプレイに置いて、そこでつまみを押してアプリを出す）";
+            if (key == "newframe") return "アプリを別のウィンドウで開く（アプリのつまみだけの小さな板が出る。そこで押したアプリが、このウィンドウとは別のウィンドウで開く。このウィンドウはそのまま）";
             if (key == owner)
                 return "このウィンドウに出ている" + AppName(key) + "。もう一度押すと、" + AppName(key) + "を隠して、このウィンドウをつまみだけの空のウィンドウにする（" + AppName(key) + "は閉じない。つまみで出し直せば続きから。ウィンドウを閉じるのは ×）";
             var tip = ShownWindowOf(key) != null
@@ -168,15 +173,7 @@ namespace Tsuzuri
                 MainWindow.ExitApp(true, from);   // つまみの「終了」は、押し間違えで終えないよう一度尋ねる（2026-12-08。利用者の希望）。尋ねるのは押したウィンドウで
                 return;
             }
-            if (key == "newframe")
-            {
-                // つまみだけの空のウィンドウを開く（押したウィンドウから少しずらして。ほかのディスプレイへ動かして使う）
-                var at = BoundsOf(from);
-                if (at.IsEmpty || double.IsNaN(at.Left)) at = new Rect(100, 100, 1100, 720);
-                OpenFrame(new Rect(at.Left + 40, at.Top + 40, at.Width, at.Height), false, true);
-                PaintTabs();
-                return;
-            }
+            if (key == "newframe") return;   // 板を出すのは、つまみの側（AddTabs）
             // 前の切り替えが済むまで（出したウィンドウが描き終わって、元のウィンドウをしまうまで。長くて 1 秒）は、次の切り替えを受けない
             if (_switching) return;
             var fromKey = KeyOf(from);
@@ -246,6 +243,38 @@ namespace Tsuzuri
             {
                 if (!waiting) _switching = false;
             }
+            PaintTabs();
+        }
+
+        /// <summary>「別のウィンドウで開く」の板のつまみの説明。owner は、板を出したウィンドウのアプリ。</summary>
+        private static string ApartTip(string key, string owner)
+        {
+            if (key == owner) return "このウィンドウに出ている" + AppName(key) + "（もう出ているので、押しても何も起きない）";
+            return ShownWindowOf(key) != null
+                ? "ほかのウィンドウに出ている" + AppName(key) + "を、前に出す（もう別のウィンドウに出ている。場所は動かさない）"
+                : AppName(key) + "を、別のウィンドウで開く（このウィンドウはそのまま）";
+        }
+
+        /// <summary>
+        /// 「別のウィンドウで開く」の板でアプリを押した（2026-12-09。利用者の考え）: key のアプリを、from とは別のウィンドウで開く（from はそのまま。少しずらした場所に）。
+        /// もうどこかのウィンドウに出していれば、そこを前に出すだけ（アプリはどれもアプリに 1 つのウィンドウ。from に出ているなら、何もしない）。
+        /// </summary>
+        private static void OpenApart(string key, Window from)
+        {
+            if (_switching) return;
+            var current = ShownWindowOf(key);
+            if (current != null)
+            {
+                if (ReferenceEquals(current, from)) return;
+                if (current.WindowState == WindowState.Minimized) current.WindowState = WindowState.Normal;
+                current.Activate();
+                return;
+            }
+            var at = BoundsOf(from);
+            if (at.IsEmpty || double.IsNaN(at.Left)) at = new Rect(100, 100, 1100, 720);
+            var bounds = new Rect(at.Left + 40, at.Top + 40, at.Width, at.Height);
+            if (key == "editor") MainWindow.ShowEditorAt(bounds, false);
+            else ShowAppAt(key, bounds, false);
             PaintTabs();
         }
 

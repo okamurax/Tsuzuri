@@ -63,7 +63,7 @@ namespace Tsuzuri.Views
             Add(stack, "drawing", "");
             Add(stack, "sessions", "");
             Add(stack, "notes", "");   // 共通ノート（QuickNote。2026-12-09）
-            // 線を挟んで「新しいウィンドウ」（つまみだけの空のウィンドウを開く。2026-12-08）と「終了」（アプリではなく、どのウィンドウにも共通の機能なので分ける）
+            // 線を挟んで「別のウィンドウで開く」（アプリのつまみだけの小さな板を出し、押したアプリを別のウィンドウで開く。ShowApart。2026-12-09。前は、つまみだけの空のウィンドウを開いた）と「終了」（アプリではなく、どのウィンドウにも共通の機能なので分ける）
             stack.Children.Add(new Border { Height = 1, Margin = new Thickness(4, 6, 4, 2), Background = DarkUi.Res("BorderBrushSoft") });
             Add(stack, "newframe", "");
             Add(stack, "exit", "");
@@ -151,6 +151,103 @@ namespace Tsuzuri.Views
                 tab.Icon.Foreground = DarkUi.Res(shown ? "AccentText" : hover || away ? "SidebarTextActive" : "SidebarText");
                 tab.Grid.ToolTip = tip(tab.Key);
             }
+        }
+
+        /// <summary>アプリのつまみ（「別のウィンドウで開く」の板に並べるもの。線より上のもの）。</summary>
+        private static readonly string[] AppKeys = { "editor", "mail", "calendar", "launcher", "com", "drawing", "sessions", "notes" };
+
+        private System.Windows.Controls.Primitives.Popup _apart;
+
+        /// <summary>板が消えた時刻（つまみをもう一度押すと、外を押したとして先に板が消えるので、その直後の押しでは出し直さない）。</summary>
+        private DateTime _apartClosed = DateTime.MinValue;
+
+        /// <summary>
+        /// 「別のウィンドウで開く」のつまみの右に、アプリのつまみだけの小さな板を出す（2026-12-09。利用者の考え: つまみのアプリの部分だけが別に出てきて、
+        /// それを押したら、別のウィンドウでアプリを開ける）。押すと pick。板の外を押す・Esc で消える。
+        /// </summary>
+        /// <param name="tip">つまみの説明。</param>
+        /// <param name="shown">そのアプリを、今どこかのウィンドウに出しているか（左の縁に棒を出す）。</param>
+        public void ShowApart(Func<string, string> tip, Func<string, bool> shown, Action<string> pick)
+        {
+            if (_apart != null && _apart.IsOpen)
+            {
+                _apart.IsOpen = false;
+                return;
+            }
+            if ((DateTime.UtcNow - _apartClosed).TotalMilliseconds < 300) return;
+            var anchor = _tabs.Find(tab => tab.Key == "newframe");
+            if (anchor == null) return;
+            var row = new StackPanel { Orientation = Orientation.Horizontal };
+            var popup = new System.Windows.Controls.Primitives.Popup
+            {
+                PlacementTarget = anchor.Grid,
+                Placement = System.Windows.Controls.Primitives.PlacementMode.Right,
+                HorizontalOffset = 10,
+                StaysOpen = false,
+                AllowsTransparency = true,
+                Child = new Border
+                {
+                    Padding = new Thickness(4),
+                    Margin = new Thickness(0, 0, 8, 8),
+                    CornerRadius = new CornerRadius(10),
+                    Background = DarkUi.Res("SidebarBackground"),
+                    BorderBrush = DarkUi.Res("FrameBorder"),
+                    BorderThickness = new Thickness(1),
+                    Child = row,
+                },
+            };
+            foreach (var each in AppKeys)
+            {
+                var key = each;
+                var source = _tabs.Find(tab => tab.Key == key);
+                if (source == null) continue;
+                var own = key == Owner;
+                var open = shown != null && shown(key);
+                var grid = new Grid { Width = 32, Height = 32, Cursor = Cursors.Hand, Background = Brushes.Transparent, Margin = new Thickness(row.Children.Count == 0 ? 0 : 4, 0, 0, 0), ToolTip = tip != null ? tip(key) : null };
+                var back = new Border { CornerRadius = new CornerRadius(8), Background = own ? DarkUi.Res("AccentFill") : Brushes.Transparent };
+                // このウィンドウのアプリは青・ほかのウィンドウに出ているアプリは灰色の棒（左のつまみと同じ見分け。板は横並びなので、棒は下の縁に）
+                var bar = new Border
+                {
+                    Width = 16, Height = 3, CornerRadius = new CornerRadius(1.5), VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 0, -5),
+                    Background = DarkUi.Res(own ? "AccentBrush" : "TextMuted"), Visibility = own || open ? Visibility.Visible : Visibility.Hidden, IsHitTestVisible = false,
+                };
+                var icon = new TextBlock
+                {
+                    Text = source.Icon.Text, FontFamily = source.Icon.FontFamily, FontSize = 16, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+                    Foreground = DarkUi.Res(own ? "AccentText" : open ? "SidebarTextActive" : "SidebarText"), IsHitTestVisible = false,
+                };
+                grid.Children.Add(back);
+                grid.Children.Add(bar);
+                grid.Children.Add(icon);
+                if (!own)
+                {
+                    grid.MouseEnter += delegate { back.Background = DarkUi.Res("HoverFill"); };
+                    grid.MouseLeave += delegate { back.Background = Brushes.Transparent; };
+                }
+                grid.MouseLeftButtonDown += (sender, e) =>
+                {
+                    e.Handled = true;
+                    popup.IsOpen = false;
+                    if (pick != null) pick(key);
+                };
+                row.Children.Add(grid);
+            }
+            // Esc は、板ではなくこのウィンドウに届く（板はフォーカスを取らない）ので、出ている間だけウィンドウのキーで受ける
+            var host = Window.GetWindow(this);
+            KeyEventHandler escape = (sender, e) =>
+            {
+                if (e.Key != Key.Escape || !popup.IsOpen) return;
+                e.Handled = true;
+                popup.IsOpen = false;
+            };
+            if (host != null)
+            {
+                host.PreviewKeyDown += escape;
+                popup.Closed += delegate { host.PreviewKeyDown -= escape; };
+            }
+            popup.Closed += delegate { _apartClosed = DateTime.UtcNow; };
+            _apart = popup;
+            popup.IsOpen = true;
         }
 
         /// <summary>メーラーのつまみの未読の数（null なら出さない）。</summary>

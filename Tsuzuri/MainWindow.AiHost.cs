@@ -453,6 +453,15 @@ namespace Tsuzuri
                             writer.Flush();
                             server.WaitForPipeDrain();
                         }
+                        else if (request != null && request.StartsWith("act\t", StringComparison.Ordinal))
+                        {
+                            // 画面の操作（2026-12-09。operate.ps1。MainWindow.Operate.cs）。答えは「ok・error」と Base64 で包んだ文の1行
+                            var answer = ServeOperate(request);
+                            var writer = new StreamWriter(server, new UTF8Encoding(false), 256, true);
+                            writer.WriteLine(answer);
+                            writer.Flush();
+                            server.WaitForPipeDrain();
+                        }
                         else if (request != null && request.StartsWith("watch-", StringComparison.Ordinal))
                         {
                             // 画面の見張り（2026-12-09。watch.ps1。MainWindow.Watch.cs）。答えは「ok・run・error」と Base64 で包んだ文の1行

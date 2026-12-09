@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Runtime.Serialization;
@@ -60,7 +61,7 @@ namespace Tsuzuri.Capture
                 var alive = Path.Combine(folder, "alive.txt");
                 if (!Directory.Exists(folder) || !File.Exists(alive))
                 {
-                    problem = "Mac の受け口が見つからない（" + folder + "）。Mac で tools/mac-capture/install.sh を一度動かす（README の「画面を渡す」）";
+                    problem = "Mac の受け口が見つからない（" + folder + "）。Mac で tools/mac-capture/install.sh を一度動かす";
                     return false;
                 }
                 // 時計が Mac と少しずれていても、書き直されていれば新しい
@@ -154,12 +155,140 @@ namespace Tsuzuri.Capture
             try
             {
                 var lines = File.ReadAllText(Path.Combine(folder, "alive.txt"), Encoding.UTF8).Replace("\r\n", "\n").Split('\n');
-                return lines.Length > 1 && lines[1].Trim() == "v2";
+                return lines.Length > 1 && (lines[1].Trim() == "v2" || lines[1].Trim() == "v3");
             }
             catch (Exception)
             {
                 return false;
             }
+        }
+
+        /// <summary>受け口が、操作（マウス・キーボード）を知っているか（alive.txt の 2 行目が v3）。</summary>
+        public static bool CanAct(string folder)
+        {
+            try
+            {
+                var lines = File.ReadAllText(Path.Combine(folder, "alive.txt"), Encoding.UTF8).Replace("\r\n", "\n").Split('\n');
+                return lines.Length > 1 && lines[1].Trim() == "v3";
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
+
+        public const string OldHelperForAct = "Mac の受け口が古い（画面の操作を知らない）。Mac のターミナルで bash tools/mac-capture/install.sh を動かし直す";
+
+        /// <summary>
+        /// 画面を操作させ、そのあとの画面を撮らせる（2026-12-09）。act.IsLook なら、操作せずに今の画面の全体を撮る。
+        /// できたら true と、操作の直前と比べた結果（全体・変わった所だけ・同じ）。same でなければ saveTo に絵を置く。
+        /// できなければ false と、わけ（受け口が「何も操作していない」かどうかを言う）。
+        /// </summary>
+        public static bool Act(string folder, CaptureWindow target, ScreenAct act, string saveTo, TimeSpan timeout, out ShotResult result, out string problem)
+        {
+            result = null;
+            if (target == null)
+            {
+                problem = "操作する画面を選んでいない";
+                return false;
+            }
+            if (!Alive(folder, out problem)) return false;
+            if (!CanAct(folder))
+            {
+                problem = OldHelperForAct;
+                return false;
+            }
+            var token = NewToken();
+            var request = target.Id + "\t" + Clean(target.Owner) + "\t" + Clean(target.Title) + "\t" + act.WaitMs + "\t" + act.SeenWidth + "\t" + act.SeenHeight + "\t" + (act.Whole ? "whole" : string.Empty) + "\t" + Clean(act.Owner) + "\n" + act.Line + "\n";
+            string answer;
+            if (!Ask(folder, token, ".act.req", request, ".act.txt", timeout + TimeSpan.FromMilliseconds(act.WaitMs + act.WorkMs + (act.IsLook ? 0 : 5000)), out answer, out problem))
+            {
+                // 頼みを取り下げられたか（受け口がまだ読んでいなかった）は分からない。操作したかもしれない、と言う
+                if (problem != null && problem.Contains("応えなかった"))
+                {
+                    problem += "（操作したかどうか分からない。-Look で見直してから続ける）";
+                    Unsee(folder, act.Owner);
+                }
+                return false;
+            }
+            var parsed = ShotResult.Parse(answer, target);
+            var image = Path.Combine(folder, token + ".png");
+            if (parsed.Kind != ShotResult.Same)
+            {
+                try
+                {
+                    var directory = Path.GetDirectoryName(saveTo);
+                    if (!string.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
+                    File.Copy(image, saveTo, true);
+                    // 分けて置かれた切り出し: 1 つ目は <番号>.png、2 つ目からは <番号>.2.png…。持ってくる先は saveTo と、その名前に -2… を付けたもの
+                    for (var index = 0; index < parsed.Pieces.Count; index++)
+                    {
+                        var to = index == 0 ? saveTo : Path.Combine(directory ?? string.Empty, Path.GetFileNameWithoutExtension(saveTo) + "-" + (index + 1) + Path.GetExtension(saveTo));
+                        if (index > 0)
+                        {
+                            var from = Path.Combine(folder, token + "." + (index + 1) + ".png");
+                            File.Copy(from, to, true);
+                            TryDelete(from);
+                        }
+                        parsed.Pieces[index].Image = to;
+                    }
+                }
+                catch (Exception ex)
+                {
+                    problem = (act.IsLook ? "撮った" : "操作はしたが、そのあとの") + "画像を持ってこられなかった（" + ex.Message + "）。-Look で見直してから続ける";
+                    TryDelete(image);
+                    for (var index = 1; index < parsed.Pieces.Count; index++) TryDelete(Path.Combine(folder, token + "." + (index + 1) + ".png"));
+                    Unsee(folder, act.Owner);
+                    return false;
+                }
+            }
+            TryDelete(image);
+            result = parsed;
+            return true;
+        }
+
+        /// <summary>
+        /// 「操作を許している」と受け口に知らせる（2026-12-09）。許している間、数秒ごとに beat を替えて書き直す。
+        /// 受け口は、中身が変わるのを 15 秒より長く見ていなければ操作しない（Tsuzuri が落ちた・止めたあとに、残った頼みを実行しない。時計の違いに頼らない）。
+        /// </summary>
+        /// grant は、利用者が選ぶたびに替わる印（受け口は、許しごとに、範囲を決め直し、会話に渡した絵を捨てる）。range は、対象が範囲か（false なら、選んだウィンドウそのもの）。ownTitles は、Tsuzuri の今出ている窓の題（受け口は、その題の画面を押さない）。
+        public static void AllowAct(string folder, long windowId, long beat, long grant = 0, IEnumerable<string> ownTitles = null, bool range = true)
+        {
+            var path = Path.Combine(folder, "act.allow");
+            var temp = path + ".tmp";
+            var text = new StringBuilder();
+            text.Append(windowId.ToString(CultureInfo.InvariantCulture)).Append('\t').Append(beat.ToString(CultureInfo.InvariantCulture)).Append('\t').Append(grant.ToString(CultureInfo.InvariantCulture)).Append('\t').Append(range ? "range" : "window").Append('\n');
+            foreach (var title in ownTitles ?? new string[0])
+            {
+                var clean = Clean(title);
+                if (clean.Length > 0) text.Append(clean).Append('\n');
+            }
+            File.WriteAllText(temp, text.ToString(), new UTF8Encoding(false));
+            if (File.Exists(path)) File.Delete(path);
+            File.Move(temp, path);
+        }
+
+        /// <summary>
+        /// 操作の答えの絵を Claude に渡せなかった、と受け口に知らせる（答えは待たない）。
+        /// 受け口は、その会話に最後に渡した絵を覚えていて、次の答えはそれと比べる。渡せなかった絵を「見た」ことにしない。
+        /// </summary>
+        public static void Unsee(string folder, string key)
+        {
+            try
+            {
+                var path = Path.Combine(folder, NewToken() + ".unsee.req");
+                File.WriteAllText(path + ".tmp", Clean(key) + "\n", new UTF8Encoding(false));
+                File.Move(path + ".tmp", path);
+            }
+            catch (Exception)
+            {
+            }
+        }
+
+        /// <summary>操作の許しを切ったと受け口に知らせる（打っている途中の文字も、ここで止まる）。</summary>
+        public static void DisallowAct(string folder)
+        {
+            TryDelete(Path.Combine(folder, "act.allow"));
         }
 
         public const string OldHelper = "Mac の受け口が古い（画面の見張りを知らない）。Mac のターミナルで bash tools/mac-capture/install.sh を動かし直す";
@@ -347,7 +476,7 @@ namespace Tsuzuri.Capture
             {
                 if (!Directory.Exists(captures)) return;
                 var old = DateTime.Now.AddDays(-3);
-                foreach (var file in Directory.GetFiles(captures, "screen-*.png").Where(file => File.GetLastWriteTime(file) < old)) TryDelete(file);
+                foreach (var file in Directory.GetFiles(captures, "screen-*.png").Concat(Directory.GetFiles(captures, "act-*.png")).Where(file => File.GetLastWriteTime(file) < old)) TryDelete(file);
                 // 見張りのコマ（watch-日時 のフォルダ）
                 foreach (var directory in Directory.GetDirectories(captures, "watch-*").Where(directory => Directory.GetLastWriteTime(directory) < old))
                 {

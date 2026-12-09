@@ -1,5 +1,5 @@
 # Tsuzuri: take a picture of, or watch for a while, the screen the user has chosen ("screen" row under the terminal
-# of a conversation in the session switcher). Works only while the user has ticked "allow watching" there.
+# of a conversation in the session switcher). Works from the moment the user chooses a target there until the user presses the stop button.
 # The pictures are taken locally; you get a text record of what changed and when, and you choose which frames to look at.
 #
 #   powershell -NoProfile -ExecutionPolicy Bypass -File watch.ps1 -Shot

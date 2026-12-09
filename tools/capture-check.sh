@@ -18,7 +18,7 @@ faker=""
 trap 'kill $helper $faker 2>/dev/null || true; rm -rf "$work"' EXIT
 mkdir -p "$work/tools/capture-check" "$work/Tsuzuri/Capture" "$work/box" "$work/fakebox" "$work/fake"
 cp "$root/tools/capture-check/Program.cs" "$root/tools/capture-check/WatchCheck.cs" "$root/tools/capture-check/CaptureCheck.csproj" "$work/tools/capture-check/"
-cp "$root/Tsuzuri/Capture/MacCapture.cs" "$root/Tsuzuri/Capture/ScreenWatch.cs" "$work/Tsuzuri/Capture/"
+cp "$root/Tsuzuri/Capture/MacCapture.cs" "$root/Tsuzuri/Capture/ScreenWatch.cs" "$root/Tsuzuri/Capture/ScreenAct.cs" "$work/Tsuzuri/Capture/"
 
 swiftc -O -o "$work/TsuzuriCapture" "$root/tools/mac-capture/TsuzuriCapture.swift"
 "$work/TsuzuriCapture" "$work/box" &

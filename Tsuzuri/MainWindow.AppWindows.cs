@@ -345,6 +345,7 @@ namespace Tsuzuri
             }
             CloseSessionShells();
             StopWatchQuietly();   // Claude の画面の見張りが動いていれば、止めさせる（MainWindow.Watch.cs）
+            StopOperateQuietly();   // Claude の画面の操作の許しを切る（MainWindow.Operate.cs）
             if (OpenWindows.Count == 0 && Application.Current != null) Application.Current.Shutdown();
         }
 

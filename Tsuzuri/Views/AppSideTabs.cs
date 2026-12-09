@@ -62,6 +62,7 @@ namespace Tsuzuri.Views
             Add(stack, "com", "");
             Add(stack, "drawing", "");
             Add(stack, "sessions", "");
+            Add(stack, "notes", "");   // 共通ノート（QuickNote。2026-12-09）
             // 線を挟んで「新しいウィンドウ」（つまみだけの空のウィンドウを開く。2026-12-08）と「終了」（アプリではなく、どのウィンドウにも共通の機能なので分ける）
             stack.Children.Add(new Border { Height = 1, Margin = new Thickness(4, 6, 4, 2), Background = DarkUi.Res("BorderBrushSoft") });
             Add(stack, "newframe", "");

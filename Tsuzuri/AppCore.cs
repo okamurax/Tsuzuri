@@ -102,6 +102,7 @@ namespace Tsuzuri
                 case "com": return "COM のエクスプローラ";
                 case "drawing": return "図エディタ";
                 case "sessions": return "セッションの切り替え";
+                case "notes": return "共通ノート";
                 default: return key;
             }
         }

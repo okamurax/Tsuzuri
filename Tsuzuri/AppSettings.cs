@@ -93,6 +93,10 @@ namespace Tsuzuri
         [DataMember(Name = "scheduleFile", EmitDefaultValue = false)]
         public string ScheduleFile { get; set; }
 
+        /// <summary>共通ノートのフォルダ（2026-12-09）。空なら app.json の隣の notes。%USERPROFILE% などの環境変数を使える。</summary>
+        [DataMember(Name = "notesFolder", EmitDefaultValue = false)]
+        public string NotesFolder { get; set; }
+
         /// <summary>
         /// カレンダーで高さを広げた週（2026-11-21）。「週の始まりの日（日曜。yyyy-MM-dd）=高さ」。広げていない週は持たない。
         /// 予定のデータではなく見た目なので、schedule.md ではなくここに置く。

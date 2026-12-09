@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- 共通ノート（SharedNotes）の確かめ（tools/note-check.sh から動かす）。本体の SharedNotes・SafeFile をそのままコンパイルする -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Optimize>true</Optimize>
+    <NoWarn>CS0162;CS0168;CS0219</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../Tsuzuri/SharedNotes.cs" />
+    <Compile Include="../../Tsuzuri/SafeFile.cs" />
+  </ItemGroup>
+</Project>

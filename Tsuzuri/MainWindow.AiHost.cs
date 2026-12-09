@@ -462,10 +462,10 @@ namespace Tsuzuri
                             writer.Flush();
                             server.WaitForPipeDrain();
                         }
-                        else if (request != null && request.StartsWith("sticky-", StringComparison.Ordinal))
+                        else if (request != null && request.StartsWith("note-", StringComparison.Ordinal))
                         {
-                            // 付箋（2026-12-08。sticky.ps1。MainWindow.Stickies.cs）。答えは Base64 で包んだ1行
-                            var answer = ServeSticky(request);
+                            // 共通ノート（2026-12-09。note.ps1。MainWindow.Notes.cs）。答えは Base64 で包んだ1行
+                            var answer = ServeNote(request);
                             var writer = new StreamWriter(server, new UTF8Encoding(false), 256, true);
                             writer.WriteLine(answer);
                             writer.Flush();

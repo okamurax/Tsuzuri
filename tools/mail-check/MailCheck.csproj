@@ -11,7 +11,10 @@
   <ItemGroup>
     <Compile Include="../../Tsuzuri/Mail/MailAccount.cs" />
     <Compile Include="../../Tsuzuri/Mail/MailStore.cs" />
+    <Compile Include="../../Tsuzuri/Mail/PstMail.cs" />
+    <Compile Include="../../Tsuzuri/Mail/PstXst.cs" />
     <Compile Include="../../Tsuzuri/Mail/MailCounts.cs" />
+    <Compile Include="../../Tsuzuri/Mail/MailFolderTree.cs" />
     <Compile Include="../../Tsuzuri/Mail/MailAddresses.cs" />
     <Compile Include="../../Tsuzuri/Mail/MailBadge.cs" />
     <Compile Include="../../Tsuzuri/Mail/MailArrivals.cs" />
@@ -25,6 +28,7 @@
     <Compile Include="../../Tsuzuri/Mail/MailQuote.cs" />
     <Compile Include="../../Tsuzuri/SafeFile.cs" />
     <PackageReference Include="MailKit" Version="4.18.2" />
+    <PackageReference Include="XstReader.Api" Version="1.0.6" />
     <PackageReference Include="Markdig" Version="0.33.0" />
   </ItemGroup>
 </Project>

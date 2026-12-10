@@ -75,6 +75,20 @@ namespace Tsuzuri.Mail
             return Apply(account, unread, effective);
         }
 
+        /// <summary>
+        /// メーラー（reporter）が出しているアカウントの受信トレイの数を、全部知らせる（MailLink が出し直すたびに呼ぶ）。
+        /// PST のアカウントは数えない（見るだけで既読にできないので、数が減らない。2026-12-10。利用者の指摘: PST を足したらバッジが 99+ のまま。裏の見回りも PST は見ない）。
+        /// </summary>
+        public void ReportStates(object reporter, IEnumerable<MailAccountState> states, Func<long> observe)
+        {
+            foreach (var state in states ?? Enumerable.Empty<MailAccountState>())
+            {
+                if (state.Account == null || state.Account.IsPst) continue;
+                var inbox = state.Folders.FirstOrDefault(item => item.Role == "inbox");
+                if (inbox != null) Report(reporter, state.Account.Name, inbox.Unread, inbox.Observed, observe);
+            }
+        }
+
         /// <summary>このメーラーはもう知らせてこない（画面を閉じた）。</summary>
         public void Forget(object reporter)
         {
@@ -92,6 +106,15 @@ namespace Tsuzuri.Mail
             foreach (var mine in _reported.Values)
                 foreach (var name in gone) mine.Remove(name);
             if (Total != before) Raise();
+        }
+
+        /// <summary>
+        /// 今のアカウント（mail.json）のうち、数えるもの（PST のほか）の数だけを残す
+        /// （同じ名前のまま IMAP から PST に替えたアカウントの、前に数えた数を残さない。2026-12-10 のレビュー）。
+        /// </summary>
+        public void RetainAccounts(IEnumerable<MailAccount> accounts)
+        {
+            Retain((accounts ?? Enumerable.Empty<MailAccount>()).Where(account => !account.IsPst).Select(account => account.Name));
         }
 
         private void Raise()

@@ -805,6 +805,8 @@ namespace Tsuzuri.Views
 
             var line = TextArea.Caret.Line;
             var scroll = VerticalOffset;
+            // 行の印は中身を入れ替えると錨ごと消えるので、控えておいて付け直す（2026-12-10 のレビュー: AI などが書き換えたファイルを読み直すと、印が消え、state.json からも消えた）
+            var marks = SaveLineMarksForReload();
 
             _lineMarks = null;
             FlushPending();
@@ -818,6 +820,7 @@ namespace Tsuzuri.Views
                 _loading = false;
             }
 
+            RestoreLineMarksAfterReload(marks);
             CaretOffset = Document.GetLineByNumber(Math.Min(line, Document.LineCount)).Offset;
             ScrollToVerticalOffset(scroll);
         }

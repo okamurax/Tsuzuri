@@ -42,9 +42,23 @@ namespace Tsuzuri
         private static readonly List<AppSideTabs> Tabs = new List<AppSideTabs>();
 
         /// <summary>
-        /// 利用者が最後に触った（前に出した）ウィンドウ（2026-12-04）。"editor"（エディタの画面）・"launcher"・"calendar"・"mail"・"com"・"drawing"。
+        /// 利用者が最後に触った（前に出した）ウィンドウ（2026-12-04）。"editor"（エディタの画面）・"launcher"・"calendar"・"mail"・"drawing"（"com" は 2026-12-10 まで）。
         /// </summary>
         internal static string LastTouchedApp = "editor";
+
+        /// <summary>
+        /// 利用者が最後に Tsuzuri のウィンドウ（最後に触ったウィンドウに数えるもの）を触った時刻（2026-12-10）。Outlook で前に出ているものが、これより後に変わったかを
+        /// 今の状態に書くため（Outlook は Tsuzuri の外なので、Outlook でメールを開いても最後に触ったウィンドウは変わらない。MainWindow.Outlook.cs）。
+        /// 利用者がマウスかキーで触ったときだけ進める（Outlook の窓を閉じたときなどに Windows が前に出しただけでは進めない。2026-12-10 のレビュー）。時計の合わせ直しに左右されないよう UTC。
+        /// </summary>
+        internal static DateTime LastTouchedAt = DateTime.MinValue;
+
+        /// <summary>利用者が触ったウィンドウを、最後に触ったものとして覚える（時刻も）。</summary>
+        internal static void Touch(string key)
+        {
+            LastTouchedApp = key;
+            LastTouchedAt = DateTime.UtcNow;
+        }
 
         /// <summary>アプリのウィンドウを作る（初めて出すとき）。出した・隠したら全部の画面のつまみを塗り直し、前に出たら最後に触ったものとして覚える。</summary>
         internal static AppWindow CreateAppWindow(string title, UIElement content, string key, bool touched = true)
@@ -56,7 +70,13 @@ namespace Tsuzuri
                 if (!window.IsShown && LastTouchedApp == key) LastTouchedApp = "editor";
             };
             // touched が false なら、最後に触ったものに数えない（セッションの切り替え。AI に頼む相手ではないため。2026-12-05）
-            if (touched) window.Activated += delegate { if (!window.Warming) LastTouchedApp = key; };   // 下ごしらえで見えないまま出している間は数えない
+            if (touched)
+            {
+                window.Activated += delegate { if (!window.Warming) LastTouchedApp = key; };
+                // 触った時刻は、利用者の入力のときだけ（AppCore.LastTouchedAt）
+                window.PreviewMouseDown += delegate { if (!window.Warming) Touch(key); };
+                window.PreviewKeyDown += delegate { if (!window.Warming) Touch(key); };
+            }   // 下ごしらえで見えないまま出している間は数えない
             // しまった（最小化）ら、隠したときと同じくエディタに戻す（利用者には見えていないため。2026-12-04 のレビュー）
             window.StateChanged += delegate
             {
@@ -129,7 +149,6 @@ namespace Tsuzuri
                 case "mail": return "メール";
                 case "calendar": return "カレンダー";
                 case "launcher": return "ランチャー";
-                case "com": return "COM のエクスプローラ";
                 case "drawing": return "図エディタ";
                 case "sessions": return "セッションの切り替え";
                 case "terminals": return "共通ターミナル";

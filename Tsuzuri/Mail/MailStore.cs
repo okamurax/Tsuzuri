@@ -91,7 +91,8 @@ namespace Tsuzuri.Mail
         /// <summary>アカウントを見分ける名前（名前に、名前・つなぐ先・ユーザーの印を足す。名前の字を置き換えて同じ形になっても、パスワードと手元を取り違えないように）。</summary>
         public static string AccountKey(MailAccount account)
         {
-            return SafeName(account.Name) + "-" + Mark(account.Name + "\n" + account.Host + "\n" + account.User);
+            // PST は場所も混ぜる（同じ名前のまま別のファイルに替えたら、前のファイルの手元を使わない。IMAP の印は前のまま）
+            return SafeName(account.Name) + "-" + Mark(account.Name + "\n" + account.Host + "\n" + account.User + (account.IsPst ? "\n" + account.Pst : string.Empty));
         }
 
         public static string AccountFolder(string store, MailAccount account)

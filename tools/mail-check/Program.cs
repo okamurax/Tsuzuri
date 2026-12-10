@@ -84,6 +84,8 @@ public static class Program
             Folders();
             FolderSafety();
             AiCheck.Run(Check, Store, Use);
+            PstCheck.Run(Check, Store);
+            TreeCheck.Run(Check);
             HtmlPrepare();
             MarkdownBody();
             CacheByValidity();
@@ -193,6 +195,40 @@ public static class Program
         Check("宛先の候補: 入れた形を読み直せる（漢字の名前・空白のある名前）", back.Count == 2 && back[0].Name == "山田 太郎" && back[0].Address == "yamada@example.invalid" && back[1].Name == "Erin Example",
               string.Join(" / ", back.Select(box => box.Name + "|" + box.Address)));
         Check("宛先の候補: 返事を受け付けないアドレス", MailAddresses.NoReply("no-reply@example.invalid") && MailAddresses.NoReply("noreply+abc@example.invalid") && MailAddresses.NoReply("mailer-daemon@example.invalid") && !MailAddresses.NoReply("nori@example.invalid"));
+        // アドレス帳（2026-12-10。名前とアドレスだけ。候補の一番上に出し、名前はアドレス帳のもの）
+        var bad = new List<int>();
+        var entries = MailAddresses.ParseBook("# 取引先\r\n佐藤 花子 <hanako@example.invalid>\r\n鈴木, suzuki@example.invalid\nbob@example.invalid, ボブ\n\n  plain@example.invalid  \n名前だけ\na@example.invalid, b@example.invalid\n\"Doe, John\" <john@example.invalid>\n田中\tTANAKA@example.invalid\n佐藤 花子（新）, hanako@example.invalid", bad);
+        Check("アドレス帳: 「名前 <アドレス>」「名前, アドレス」「アドレス, 名前」「アドレス」・タブ・引用符の名前",
+              string.Join(" | ", entries.Select(entry => entry.Name + "=" + entry.Address)) == "佐藤 花子（新）=hanako@example.invalid | 鈴木=suzuki@example.invalid | ボブ=bob@example.invalid | =plain@example.invalid | Doe, John=john@example.invalid | 田中=TANAKA@example.invalid",
+              string.Join(" | ", entries.Select(entry => entry.Name + "=" + entry.Address)));
+        Check("アドレス帳: 読めない行の番号（アドレスが無い・2 つある）", bad.SequenceEqual(new[] { 7, 8 }), string.Join(",", bad));
+        book = MailAddresses.Build(store, new List<MailAccount> { account }, "ボブ様, bob@example.invalid\n新しい人 <new@example.invalid>\n" + "me@example.invalid");
+        var order = book.Find("example", null, 20).Select(contact => contact.Address).ToList();
+        Check("アドレス帳: 検索ではアドレス帳の人を先に（やり取りの無い人も出す）",
+              order.Take(3).OrderBy(address => address).SequenceEqual(new[] { "bob@example.invalid", "me@example.invalid", "new@example.invalid" }) && order.IndexOf("carol@example.invalid") > 2, string.Join(", ", order));
+        var bobBook = book.All.First(contact => contact.Address == "bob@example.invalid");
+        Check("アドレス帳: 名前はアドレス帳のもの（宛先に入れる形にも）", bobBook.Name == "ボブ様" && bobBook.Text == "ボブ様 <bob@example.invalid>" && bobBook.Received == 2, bobBook.Text);
+        Check("アドレス帳: 名前で探せる", book.Find("ボブ", null).Select(contact => contact.Address).FirstOrDefault() == "bob@example.invalid");
+        var noName = MailAddresses.Build(store, new List<MailAccount> { account }, "yamada@example.invalid").All.First(contact => contact.Address == "yamada@example.invalid");
+        Check("アドレス帳: 名前の無い行なら、やり取りで覚えた名前のまま", noName.InBook && noName.Name == "山田 太郎", noName.Name);
+        // レビュー（2026-12-10）: Outlook から写した「'アドレス' <アドレス>」を読めない行にしていた・後の名前の無い行が前の名前を消していた
+        var outlookBad = new List<int>();
+        var outlook = MailAddresses.ParseBook("'kato@example.invalid' <kato@example.invalid>\n\"ito@example.invalid\" <ito@example.invalid>\n山田 <yamada@example.invalid>\nyamada@example.invalid", outlookBad);
+        Check("アドレス帳: 名前がアドレスと同じ形の行も読む・後の名前の無い行で前の名前を消さない",
+              outlookBad.Count == 0 && string.Join(" | ", outlook.Select(entry => entry.Name + "=" + entry.Address)) == "=kato@example.invalid | =ito@example.invalid | 山田=yamada@example.invalid",
+              string.Join(",", outlookBad) + " / " + string.Join(" | ", outlook.Select(entry => entry.Name + "=" + entry.Address)));
+        // レビュー（2026-12-10）: Shift_JIS で書いたアドレス帳を UTF-8 として読み、化けたまま保存していた
+        Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
+        var sjisBook = Encoding.GetEncoding(932).GetBytes("佐藤 花子 <hanako@example.invalid>\r\n");
+        Check("アドレス帳: Shift_JIS のファイルも化けずに読む・UTF-8（BOM あり・なし）も読む",
+              MailAddresses.DecodeBook(sjisBook) == "佐藤 花子 <hanako@example.invalid>\r\n"
+              && MailAddresses.DecodeBook(new UTF8Encoding(false).GetBytes("鈴木, s@example.invalid")) == "鈴木, s@example.invalid"
+              && MailAddresses.DecodeBook(new UTF8Encoding(true).GetPreamble().Concat(Encoding.UTF8.GetBytes("鈴木")).ToArray()) == "鈴木",
+              MailAddresses.DecodeBook(sjisBook));
+        Check("アドレス帳: UTF-16（メモ帳の「Unicode」）のファイルも読む",
+              MailAddresses.DecodeBook(Encoding.Unicode.GetPreamble().Concat(Encoding.Unicode.GetBytes("佐藤 <s@example.invalid>")).ToArray()) == "佐藤 <s@example.invalid>"
+              && MailAddresses.DecodeBook(Encoding.BigEndianUnicode.GetPreamble().Concat(Encoding.BigEndianUnicode.GetBytes("佐藤")).ToArray()) == "佐藤",
+              MailAddresses.DecodeBook(Encoding.Unicode.GetPreamble().Concat(Encoding.Unicode.GetBytes("佐藤 <s@example.invalid>")).ToArray()));
     }
 
     /// <summary>完全に削除: UIDPLUS が無ければ消し去らず（印だけ）、あれば選んだメールだけを消し去る。ほかのメーラーが印を付けたメールは消さない。</summary>
@@ -1047,6 +1083,18 @@ public static class Program
         string problem;
         var unread = MailClient.InboxUnread(account, "secret", out observed, out authFailed, out problem);
         Check("バッジ: 受信トレイの未読だけを数える（2）", unread == 2 && observed > 0 && !authFailed, problem ?? unread.ToString());
+
+        // PST のアカウント（見るだけ。既読にできない）の受信トレイは数えない（2026-12-10。利用者の指摘: PST を足したらバッジが 99+ のまま）
+        var pstBadge = new MailBadge();
+        var imapState = new MailAccountState { Account = new MailAccount { Name = "imap" }, Folders = new List<MailFolderInfo> { new MailFolderInfo { FullName = "INBOX", Role = "inbox", Unread = 2, Observed = MailClient.Observe() } } };
+        var pstState = new MailAccountState { Account = new MailAccount { Name = "pst", Pst = "x.pst" }, Folders = new List<MailFolderInfo> { new MailFolderInfo { FullName = "受信トレイ", Role = "inbox", Unread = 150, Observed = MailClient.Observe() } } };
+        pstBadge.ReportStates(new object(), new List<MailAccountState> { imapState, pstState }, MailClient.Observe);
+        Check("バッジ: PST のアカウントの受信トレイは数えない（2）", pstBadge.Total == 2, pstBadge.Total.ToString());
+        // レビュー（2026-12-10）: 同じ名前のまま IMAP から PST に替えたアカウントの、前に数えた数が残っていた
+        var switched = new MailBadge();
+        switched.Apply("same", 4, MailClient.Observe());
+        switched.RetainAccounts(new List<MailAccount> { new MailAccount { Name = "same", Pst = "x.pst" } });
+        Check("バッジ: 同じ名前で PST に替えたアカウントの前の数を捨てる（0）", switched.Total == 0, switched.Total.ToString());
 
         var badge = new MailBadge();
         var changes = 0;

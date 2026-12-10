@@ -11,7 +11,7 @@ namespace Tsuzuri
 {
     // MainWindow の一部: つまみで出すアプリの独立したウィンドウ（2026-12-04。一覧とつまみは 2026-12-08 から AppCore で、ここはエディタの画面の側の分。SPEC 4章。利用者の判断: つまみで出すものは、押すと最初から独立したウィンドウで開く。
     // エディタの画面とは結びつけず、AI にはエディタの情報と別に「開いているアプリ」の情報として渡す）。
-    // ランチャー（launcher）・カレンダー（calendar）・メーラー（mail）・COM のエクスプローラ（com）・図エディタ（drawing）・セッションの切り替え（sessions。2026-12-05）。どれもアプリに1つで、どの画面のつまみから出しても同じウィンドウ。
+    // ランチャー（launcher）・カレンダー（calendar）・メーラー（mail）・図エディタ（drawing）・セッションの切り替え（sessions。2026-12-05）。どれもアプリに1つで、どの画面のつまみから出しても同じウィンドウ。
     // 中身の状態（一覧・選んだもの・開いている図など）もアプリに1つ（static）。つまみは「出す（出していれば前に出す）」で、閉じるのはウィンドウの × か、光っているつまみをもう一度押す（隠すだけ。2026-12-08）。
     // 位置・大きさ・出していたかは app.json の appWindows に覚え、次の起動で戻す。どのウィンドウを最後に触ったかを覚え、AI に渡す（「これ」などを解くため）。
     public partial class MainWindow
@@ -25,7 +25,6 @@ namespace Tsuzuri
                 case "mail": return MailOpen;
                 case "calendar": return CalendarOnTop;
                 case "launcher": return LauncherShown;
-                case "com": return ComExplorerOpen;
                 case "drawing": return DrawingShown;
                 case "sessions": return SessionsShown;
                 case "terminals": return TerminalsShown;
@@ -45,7 +44,6 @@ namespace Tsuzuri
                 case "mail": ShowMail(true); break;
                 case "calendar": ShowCalendarWindow(true); break;
                 case "launcher": ShowLauncherWindow(true); break;
-                case "com": ShowComExplorer(true); break;
                 case "drawing": ShowDrawingWindow(); break;
                 case "sessions": ShowSessions(true); break;
                 case "terminals": ShowTerminals(true); break;
@@ -419,7 +417,7 @@ namespace Tsuzuri
             var shown = front;
             AppDispatcher.BeginInvoke(new Action(() => shown.NoteEditorState("エディタを出して落ち着いた")), DispatcherPriority.ApplicationIdle);
             // エディタを最後に触ったものにする（出したエディタを AI への「これ」にする。2026-12-07 のレビュー）
-            AppCore.LastTouchedApp = "editor";
+            AppCore.Touch("editor");
             _caretInCompose = false;
             RememberEditorShown(true);
             AppCore.PaintTabs();
@@ -466,7 +464,7 @@ namespace Tsuzuri
         {
             var settings = AppCore.Settings;
             if (settings.EditorShown) return false;
-            var keys = new[] { "launcher", "com", "calendar", "mail", "sessions", "browser" };
+            var keys = new[] { "launcher", "calendar", "mail", "sessions", "browser" };
             var anything = settings.AppWindows != null && settings.AppWindows.Any(state => state != null && state.Open && (state.Key == "frame" || keys.Contains(state.Key)));
             if (!anything) return false;
             StartMailBadge();
@@ -484,7 +482,7 @@ namespace Tsuzuri
         /// <summary>
         /// 起動のあと、手すきの間に、つまみのアプリを全部裏で作っておく（2026-12-08。利用者の希望: 初めてつまみで出すときに待たされる。とくにエディタ）。
         /// ・エディタをしまって終えていて、エディタの画面が無ければ、見えなくしたまま作って前回の文書を開いておく（つまみで出すと、すぐ出る）
-        /// ・ランチャー・カレンダー・メーラー・COM のエクスプローラ・セッションの切り替えは、中身とウィンドウを作り、見えないまま一度出して描かせてから隠す（利用者には出さない。IsShown は false のまま）
+        /// ・ランチャー・カレンダー・メーラー・セッションの切り替えは、中身とウィンドウを作り、見えないまま一度出して描かせてから隠す（利用者には出さない。IsShown は false のまま）
         /// ・図エディタは、中身とウィンドウを作るだけ
         /// 1つずつ、手すきのたびに作る（まとめて作って画面を止めない）。出しているか・次の起動で戻すかの覚えは変えない。
         /// </summary>
@@ -517,7 +515,6 @@ namespace Tsuzuri
                 Warm(_mailWindow);
                 done();
             });
-            steps.Enqueue(done => { EnsureOfficeTabs(); Warm(_comWindow); WarmShow(_comWindow, done); });
             steps.Enqueue(done => { EnsureSessions(); Warm(_sessionsWindow); WarmShow(_sessionsWindow, done); });
             // 図エディタは、見えないまま出すことはしない（図を開いていないと出せないウィンドウ。出しているかで「図を開いている」を見る所がある）
             steps.Enqueue(done => { EnsureDrawingWindow(); Warm(_drawingWindow); done(); });
@@ -613,7 +610,6 @@ namespace Tsuzuri
             {
                 var settings = AppCore.Settings;
                 if (settings.AppWindowOf("launcher").Open) ShowLauncherWindow(false);
-                if (settings.AppWindowOf("com").Open) ShowComExplorer(false);
                 if (settings.AppWindowOf("calendar").Open) ShowCalendarWindow(false);
                 if (settings.AppWindowOf("mail").Open) ShowMail(false);
                 if (settings.AppWindowOf("sessions").Open) ShowSessions(false);
@@ -627,7 +623,7 @@ namespace Tsuzuri
         private void NoteEditorTouched(object source)
         {
             if (!(source is System.Windows.Media.Visual)) return;
-            AppCore.LastTouchedApp = "editor";
+            AppCore.Touch("editor");
             _caretInCompose = false;   // 図エディタの「カーソル位置に挿入」は、エディタの文書へ（2026-12-07）
         }
     }

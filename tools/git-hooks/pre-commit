@@ -9,6 +9,7 @@
 # 保存の共通部分（Tsuzuri/SafeFile.cs・PageDocument.cs・tools/safe-file/）を変えたコミットなら、その試験（tools/safe-file.sh）を回し、NG なら止める（2026-12-08）。
 # MCP の受け口（TsuzuriMcp/・tools/mcp-check/）を変えたコミットなら、その試験（tools/mcp-check.sh）を回し、NG なら止める（2026-12-10）。
 # MeshCentral の端末（Tsuzuri/Remote/・TsuzuriMcp/Json.cs・tools/mesh-check/）を変えたコミットなら、偽の MeshCentral での試験（tools/mesh-check.sh）を回し、NG なら止める（2026-12-10）。
+# 表エディタ（TableEditor/TableData.cs・TableGrid.cs・tools/table-check/）を変えたコミットなら、その試験（tools/table-check.sh）を回し、NG なら止める（2026-12-10）。
 set -uo pipefail
 
 root="$(git rev-parse --show-toplevel)"
@@ -45,6 +46,15 @@ if git diff --cached --name-only | grep -qE '^(TsuzuriMcp/|tools/mcp-check)'; th
     if ! bash "$root/tools/mcp-check.sh" > /dev/null; then
         echo
         echo "MCP の受け口の確かめが通らなかったので、コミットを止めました（bash tools/mcp-check.sh で中身を見る）。" >&2
+        exit 1
+    fi
+fi
+
+if git diff --cached --name-only | grep -qE '^(TableEditor/TableData.cs|TableEditor/TableGrid.cs|tools/table-check)'; then
+    echo "表エディタが変わったので、確かめます（tools/table-check.sh）…"
+    if ! bash "$root/tools/table-check.sh" > /dev/null; then
+        echo
+        echo "表エディタの確かめが通らなかったので、コミットを止めました（bash tools/table-check.sh で中身を見る）。" >&2
         exit 1
     fi
 fi

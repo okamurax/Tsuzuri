@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
+using MimeKit;
 
 namespace Tsuzuri.Mail
 {
@@ -42,6 +43,38 @@ namespace Tsuzuri.Mail
                 using (var sha = System.Security.Cryptography.SHA1.Create())
                     return string.Concat(sha.ComputeHash(Encoding.UTF8.GetBytes(all)).Take(6).Select(b => b.ToString("x2")));
             }
+        }
+    }
+
+    /// <summary>書く画面を開くときの差出人の決め方（2026-12-10。画面の MailLink.Compose から分けた。試験は tools/mail-check）。</summary>
+    public static class ComposeStart
+    {
+        /// <summary>
+        /// 差出人は送れるアカウントだけ（wanted が送れなければ、送れる最初のアカウント）。
+        /// origin は中身を引き継いだ元のアカウント（from。カレンダーの写しなら登録したアカウント。null なら wanted）で、差出人を替えても元のまま（PST のメールへの返信で、元のアカウントを差出人にすり替えると、AI に渡さない PST の引用を、渡すアカウントのものとして Claude に読ませてしまう。2026-12-10 のレビュー）。
+        /// </summary>
+        public static void Choose(IList<MailAccount> sendable, string wanted, string from, out string sender, out string origin)
+        {
+            sender = wanted != null && sendable.Any(account => account.Name == wanted) ? wanted : sendable[0].Name;
+            origin = from ?? wanted;
+        }
+
+        /// <summary>
+        /// 送れないアカウント（PST）のメール・カレンダーの写しに返信・転送するときの差出人: preferred が送れればそれ、無ければ宛先・CC に自分のアドレスがあるアカウント、
+        /// 無ければ差出人が自分のアドレスのアカウント（自分が送ったメール）、無ければ送れる最初のアカウント。送れるアカウントが無ければ null。
+        /// 宛先の「自分を除く」と署名は、このアカウントで決める（PST のアカウントにはアドレスも署名も無い。2026-12-10 のレビュー）。
+        /// </summary>
+        public static MailAccount SenderFor(IList<MailAccount> sendable, MimeMessage message, string preferred)
+        {
+            if (sendable == null || sendable.Count == 0) return null;
+            var chosen = sendable.FirstOrDefault(account => preferred != null && account.Name == preferred);
+            if (chosen != null) return chosen;
+            Func<IEnumerable<MailboxAddress>, MailAccount> mine = boxes =>
+            {
+                var addresses = boxes.Select(box => box.Address ?? string.Empty).ToList();
+                return sendable.FirstOrDefault(account => addresses.Any(address => string.Equals(address, account.Address, StringComparison.OrdinalIgnoreCase)));
+            };
+            return mine(message.To.Mailboxes.Concat(message.Cc.Mailboxes)) ?? mine(message.From.Mailboxes) ?? sendable[0];
         }
     }
 

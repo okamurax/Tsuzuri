@@ -2,14 +2,15 @@
 # of a conversation in the session switcher), and print its output. Works from the moment the user chooses a device
 # there until the user presses the stop button. One command at a time; there is no interactive shell.
 #
-#   powershell -NoProfile -ExecutionPolicy Bypass -File mesh.ps1 -Run -Device "name" -Command "Get-Service" [-Shell powershell] [-Seconds 60]
-#   powershell -NoProfile -ExecutionPolicy Bypass -File mesh.ps1 -Run -Device "name" -CommandFile C:\path\cmd.txt [-Shell cmd|powershell|sh] [-Seconds 60]
+#   powershell -NoProfile -ExecutionPolicy Bypass -File mesh.ps1 -Run -Device "name #mark" -Command "Get-Service" [-Shell powershell] [-Seconds 60]
+#   powershell -NoProfile -ExecutionPolicy Bypass -File mesh.ps1 -Run -Device "name #mark" -CommandFile C:\path\cmd.txt [-Shell cmd|powershell|sh] [-Seconds 60]
 #       -Run sends the command (or the text of the file, UTF-8) to the device, waits up to -Seconds (1 to 540; 60 when not given)
 #       for it to finish and prints the output. -Shell: cmd or powershell on Windows devices (powershell when not given),
 #       sh on the others (the only one there).
-#       -Device is the name of the device as the context shows it. The editor sends nothing when the chosen device
-#       has another name now (the user chose another device after the context was written, or the name was miscopied).
-#       Devices with the same name cannot be told apart.
+#       -Device is the device as the context shows it: its name, a space and its mark (# and 6 characters, made from
+#       the MeshCentral id, so devices with the same name can be told apart). The editor sends nothing when the chosen
+#       device has another name or mark now (the user chose another device after the context was written, or it was
+#       miscopied).
 #       When it does not finish in time, it says so; the device goes on running it, and the output can be read later with -Status.
 #   powershell -NoProfile -ExecutionPolicy Bypass -File mesh.ps1 -Status
 #       prints the chosen device (and whether it is connected now), the command the device is still running (sent by
@@ -40,7 +41,7 @@ function Fail([string]$message) { [Console]::Error.WriteLine($message); exit 1 }
 $pipe = $env:TSUZURI_AI_PIPE
 if (-not $pipe) { Fail 'TSUZURI_AI_PIPE is not set. Run this from claude in a conversation of the session switcher of Tsuzuri.' }
 
-$usage = 'usage: -Run -Device "name" (-Command "..." | -CommandFile path) [-Shell cmd|powershell|sh] [-Seconds N] | -Status'
+$usage = 'usage: -Run -Device "name #mark" (-Command "..." | -CommandFile path) [-Shell cmd|powershell|sh] [-Seconds N] | -Status'
 $hasCommand = $PSBoundParameters.ContainsKey('Command')
 $hasFile = $PSBoundParameters.ContainsKey('CommandFile')
 $hasShell = $PSBoundParameters.ContainsKey('Shell')
@@ -48,7 +49,7 @@ $hasSeconds = $PSBoundParameters.ContainsKey('Seconds')
 $hasDevice = $PSBoundParameters.ContainsKey('Device')
 if (($Run -and $Status) -or (-not $Run -and -not $Status)) { Fail ('give exactly one of -Run, -Status (nothing was sent). ' + $usage) }
 if ($Status -and ($hasCommand -or $hasFile -or $hasShell -or $hasSeconds -or $hasDevice)) { Fail ('-Status takes nothing else (nothing was sent). ' + $usage) }
-if ($Run -and (-not $Device -or $Device.Trim().Length -eq 0)) { Fail ('-Run needs -Device with the name of the device as the context shows it (nothing was sent). ' + $usage) }
+if ($Run -and (-not $Device -or $Device.Trim().Length -eq 0)) { Fail ('-Run needs -Device with the device as the context shows it: the whole text inside the corner brackets of the device in the MeshCentral block of the context that allows commands and names a device (not from a -Status answer, and not the block that says it is not allowed), that is its name, a space and its # mark. If there is no such block, the user does not allow commands: do not -Run (nothing was sent). ' + $usage) }
 if ($Run -and ($hasCommand -eq $hasFile)) { Fail ('-Run needs -Command or -CommandFile, not both (nothing was sent). ' + $usage) }
 if ($hasShell -and @('cmd', 'powershell', 'sh') -notcontains $Shell) { Fail ('-Shell is cmd, powershell or sh (nothing was sent). ' + $usage) }
 if (-not $hasSeconds) { $Seconds = 60 }

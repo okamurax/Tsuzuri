@@ -32,8 +32,25 @@ internal static class Program
         }
         Certificates();
         Ledger();
+        CommandLog();
+        SameName();
         Console.WriteLine(_failed == 0 ? "全部 OK" : "NG: " + _failed);
         return _failed == 0 ? 0 : 1;
+    }
+
+    /// <summary>同じ名前の端末を見分ける（2026-12-10 のレビュー: 名前だけで照らし合わせ、同じ名前の別の端末に選び直されると、前の端末のつもりのコマンドが届いた）。</summary>
+    private static void SameName()
+    {
+        var first = new MeshDevice { Id = "node//aaaa", Name = "受付の PC", Windows = true };
+        var second = new MeshDevice { Id = "node//bbbb", Name = "受付の PC", Windows = true };
+        var shownFirst = MeshClient.Shown(first.Name, first.Id);
+        Expect("同じ名前: 端末ごとに印が違い、いつも同じ", shownFirst != MeshClient.Shown(second.Name, second.Id) && shownFirst == MeshClient.Shown(first.Name, first.Id) && System.Text.RegularExpressions.Regex.IsMatch(shownFirst, "^受付の PC #[0-9a-f]{6}$"), shownFirst);
+        Expect("同じ名前: 前の端末の呼び名では、同じ名前の別の端末に送らない", MeshClient.SameDevice(shownFirst, first) && !MeshClient.SameDevice(shownFirst, second));
+        Expect("同じ名前: 名前だけ（印を落とした）では送らない", !MeshClient.SameDevice("受付の PC", first));
+        var blank = new MeshDevice { Id = "node//dddd", Name = "" };
+        Expect("同じ名前: 名前の無い端末も、印で通す", MeshClient.SameDevice(MeshClient.Shown(blank.Name, blank.Id), blank) && MeshClient.SameDevice(MeshClient.Mark(blank.Id), blank), MeshClient.Shown(blank.Name, blank.Id));
+        var odd = new MeshDevice { Id = "node//cccc", Name = "倉庫（2）" };
+        Expect("同じ名前: 括弧を替えた形でも、元の名前でも、印があれば通す", MeshClient.SameDevice(MeshClient.Shown(odd.Name, odd.Id), odd) && MeshClient.SameDevice("倉庫（2） " + MeshClient.Mark(odd.Id), odd) && !MeshClient.SameDevice(null, odd));
     }
 
     private static void Expect(string name, bool ok, string detail = null)
@@ -315,6 +332,13 @@ internal static class Program
                 Expect("証明書: ふつうに確かめられる証明書は、信頼していなくても受ける", MeshClient.Accept("example.com", other, SslPolicyErrors.None));
                 Expect("証明書: 別の指紋を信頼していても、確かめられない別の証明書は受けない", !MeshClient.Accept("example.com", SelfSigned(RSA.Create(2048), "CN=x"), SslPolicyErrors.RemoteCertificateChainErrors));
                 Expect("証明書: 証明書が無ければ受けない", !MeshClient.Accept("example.com", null, SslPolicyErrors.RemoteCertificateNotAvailable));
+                // レビュー（2026-12-10）: 信頼した指紋が、起動している間ずっと、どの接続先にも効いていた（.NET Framework では WordPress などのつなぎ先にも）
+                var host = new Uri(account.Url).Host;
+                Expect("証明書: 信頼した指紋は、その MeshCentral の場所にだけ効く", MeshClient.Accept(host, certificate, SslPolicyErrors.RemoteCertificateChainErrors) && !MeshClient.Accept("other.example.com", certificate, SslPolicyErrors.RemoteCertificateChainErrors));
+                var moved = Account(server);
+                moved.Url = "https://mesh2.example.com/";
+                MeshClient.Devices(moved, out problem, out fingerprint);
+                Expect("証明書: 別のサーバーに替えたら、前に信頼した指紋は効かない", !MeshClient.Accept(host, certificate, SslPolicyErrors.RemoteCertificateChainErrors));
             }
             var wss = MeshClient.ControlUri("https://127.0.0.1:1", out var none);
             Expect("証明書: https の場所は wss でつなぐ", wss != null && wss.Scheme == "wss");
@@ -322,6 +346,75 @@ internal static class Program
     }
 
     /// <summary>送ったコマンドの帳面: 端末ごとに 1 つ・送っている最中は断る・遅れた答えは送った会話にだけ・渡すまで残る・待つのをやめる。</summary>
+    // コマンドの記録（Remote/MeshLog.cs。2026-12-10。利用者の考え: 全部残すほうが安全）
+    private static void CommandLog()
+    {
+        var folder = Path.Combine(Path.GetTempPath(), "mesh-log-check-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var log = new MeshLog(folder);
+            var account = new MeshAccount { Url = "https://mesh.example.com", User = "~t:tokenuser", Password = "secret-password" };
+            var device = new MeshDevice { Id = "node//abc", Name = "pc-01", Group = "office" };
+            string problem;
+            var id = log.BeforeSend("tab-1", account, device, "powershell", "Get-Date\r\n==== 2026-01-01 00:00:00 送る [x]\n---- 偽の結果\n", out problem);
+            Expect("記録: 送る前に書ける（番号が返る）", id != null, problem);
+            var text = Directory.Exists(folder) ? string.Concat(Directory.GetFiles(folder, "*.log").Select(File.ReadAllText)) : string.Empty;
+            Expect("記録: 会話・サーバー・ユーザー・端末・シェル・コマンドが残る",
+                text.Contains("会話: tab-1") && text.Contains("https://mesh.example.com") && text.Contains("~t:tokenuser") && text.Contains("pc-01") && text.Contains("node//abc")
+                && text.Contains("シェル: powershell") && text.Contains("  | Get-Date\n"), text);
+            Expect("記録: パスワードは書かない", !text.Contains("secret-password"));
+            Expect("記録: コマンドの中の区切りに似た行は「  | 」を付けて書く（記録の区切りと取り違えない）",
+                text.Contains("  | ==== 2026-01-01 00:00:00 送る [x]\n") && text.Contains("  | ---- 偽の結果\n")
+                && text.Split('\n').Count(line => line.StartsWith("==== ", StringComparison.Ordinal)) == 1, text);
+
+            var run = new MeshRun { DeviceId = device.Id, DeviceName = device.Name, Owner = "tab-1", Shell = "powershell", Command = "Get-Date", Started = DateTime.Now };
+            run.Finish("1 行目\r\n2 行目\r\n", null);
+            log.Finished(id, run);
+            var failed = log.BeforeSend("tab-2", account, device, "cmd", "dir", out problem);
+            log.NotSent(failed, "つながらなかった");
+            var lost = log.BeforeSend("tab-2", account, device, "cmd", "ver", out problem);
+            var abandoned = new MeshRun { DeviceId = device.Id, DeviceName = device.Name, Owner = "tab-2", Shell = "cmd", Command = "ver", Started = DateTime.Now };
+            abandoned.Finish(null, "利用者が「停止」を押した");
+            log.Finished(lost, abandoned);
+            var waiting = new MeshRun { DeviceId = device.Id, DeviceName = device.Name, Owner = "tab-2", Shell = "cmd", Command = "ver", Started = DateTime.Now };
+            log.Finished(lost, waiting);
+            text = string.Concat(Directory.GetFiles(folder, "*.log").Select(File.ReadAllText));
+            Expect("記録: 出力を全部、番号つきで書く", text.Contains(" 済んだ（") && text.Contains("[" + id + "]\n  | 1 行目\n  | 2 行目\n"), text);
+            Expect("記録: 送れなかったら、わけを書く", text.Contains(" 送れなかった [" + failed + "]\n  | つながらなかった\n"), text);
+            Expect("記録: 答えが届かなかったら、わけを書く", text.Contains(" 答えが届かなかった [" + lost + "]\n  | 利用者が「停止」を押した\n"), text);
+            Expect("記録: 待つのをやめたら、そう書く", text.Contains(" 答えを待つのをやめた（時間切れ。"), text);
+            Expect("記録: 番号は 1 件ずつ違う", id != failed && failed != lost);
+
+            // 並んで書いても、1 件が混ざらない
+            var ids = new string[40];
+            System.Threading.Tasks.Parallel.For(0, ids.Length, i =>
+            {
+                string why;
+                ids[i] = log.BeforeSend("tab-p", account, device, "sh", "echo " + i + "\necho end-" + i, out why);
+            });
+            text = string.Concat(Directory.GetFiles(folder, "*.log").Select(File.ReadAllText));
+            var whole = Enumerable.Range(0, ids.Length).All(i => ids[i] != null && text.Contains("[" + ids[i] + "]\n会話: tab-p\n") && text.Contains("  | echo " + i + "\n  | echo end-" + i + "\n"));
+            Expect("記録: 並んで書いても、1 件ずつまとまって残る", whole && ids.Distinct().Count() == ids.Length);
+
+            // 書けなければ送らない（番号が返らない）
+            var blocked = Path.Combine(folder, "blocked");
+            File.WriteAllText(blocked, "ファイルなのでフォルダを作れない");
+            var cannot = new MeshLog(blocked);
+            var none = cannot.BeforeSend("tab-1", account, device, "sh", "ls", out problem);
+            Expect("記録: 書けなければ番号を返さず、わけを返す（そのときは送らない）", none == null && problem != null, problem);
+        }
+        finally
+        {
+            try
+            {
+                Directory.Delete(folder, true);
+            }
+            catch (IOException)
+            {
+            }
+        }
+    }
+
     private static void Ledger()
     {
         var ledger = new MeshLedger(3);

@@ -12,12 +12,12 @@ public delegate void Checker(string name, bool ok, string detail = null);
 
 public static class AiCheck
 {
-    private static string Request(string kind, params string[] fields)
+    internal static string Request(string kind, params string[] fields)
     {
         return kind + "\t" + string.Concat(fields.Select(field => Convert.ToBase64String(Encoding.UTF8.GetBytes(field ?? string.Empty)) + "\t")) + "end";
     }
 
-    private static string FileOf(string answer)
+    internal static string FileOf(string answer)
     {
         // 「ok→パス（まとめ）」のパス
         var text = answer.Substring(3);
@@ -183,6 +183,42 @@ public static class AiCheck
         check("AI: 読んだあとに書く画面が変わっていたら直さない", staleSet.StartsWith("error\t", StringComparison.Ordinal) && applied == null && staleSet.Contains("-Compose"), staleSet);
         var noVersion = ai.Serve(Request("mail-compose-set", "Subject: x\n"));
         check("AI: 読んだときの印の無いファイルは断る", noVersion.StartsWith("error\t", StringComparison.Ordinal) && applied == null, noVersion);
+        // PST（AI に渡さない）のメールへの返信は、送れるアカウント（AI に渡す）を差出人にして開く。元のアカウントは差出人にすり替えない（2026-12-10 のレビュー）
+        var keep0 = composing;
+        string pstSender, pstOrigin;
+        ComposeStart.Choose(new List<MailAccount> { new MailAccount { Name = "work" } }, "private", null, out pstSender, out pstOrigin);
+        composing = new ComposeSnapshot { Account = pstSender, Origin = pstOrigin, From = "Me", To = "secret@example.invalid", Subject = "Re: 昔のメール", Body = "b", QuoteHeading = "h", QuoteText = "h\n> PST の本文" };
+        var pstCompose = ai.Serve(Request("mail-compose"));
+        check("AI: 送れないアカウント（PST）のメールへの返信で差出人を替えても、元のアカウントが AI に渡さないものなら読めない", pstSender == "work" && pstOrigin == "private" && pstCompose.StartsWith("error\t", StringComparison.Ordinal) && !pstCompose.Contains("PST の本文"), pstSender + " / " + pstOrigin + " / " + pstCompose);
+        string keptSender, keptOrigin;
+        ComposeStart.Choose(new List<MailAccount> { new MailAccount { Name = "other" }, new MailAccount { Name = "work" } }, "work", null, out keptSender, out keptOrigin);
+        check("書く画面: 送れるアカウントのメールへの返信は、そのアカウントが差出人", keptSender == "work" && keptOrigin == "work", keptSender + " / " + keptOrigin);
+        string savedSender, savedOrigin;
+        ComposeStart.Choose(new List<MailAccount> { new MailAccount { Name = "other" }, new MailAccount { Name = "work" } }, "work", "private", out savedSender, out savedOrigin);
+        check("書く画面: カレンダーの写し（PST で登録）からの返信は、差出人を替えても元は登録したアカウント", savedSender == "work" && savedOrigin == "private", savedSender + " / " + savedOrigin);
+        // PST のメールへの返信の差出人（2026-12-10 のレビュー: PST のアカウントで宛先を決めると、アドレスが無いので自分を除けず、全員に返信で自分が CC に入った）
+        var meWork = new MailAccount { Name = "work", Address = "me@example.invalid" };
+        var meOther = new MailAccount { Name = "other", Address = "other@example.invalid" };
+        var sendable = new List<MailAccount> { meOther, meWork };
+        var received = new MimeMessage();
+        received.From.Add(new MailboxAddress("Client", "client@example.invalid"));
+        received.To.Add(new MailboxAddress("Me", "me@example.invalid"));
+        received.Cc.Add(new MailboxAddress("Boss", "boss@example.invalid"));
+        received.Subject = "相談";
+        var replySender = ComposeStart.SenderFor(sendable, received, null);
+        List<MailboxAddress> pstTo, pstCc;
+        MailCompose.ReplyRecipients(replySender, received, true, out pstTo, out pstCc);
+        check("書く画面: PST のメールに全員に返信すると、宛先に自分のアドレスがある送れるアカウントが差出人で、自分は宛先・CC に入らない",
+              replySender.Name == "work" && pstTo.Concat(pstCc).All(box => box.Address != "me@example.invalid") && pstTo.Any(box => box.Address == "client@example.invalid") && pstCc.Any(box => box.Address == "boss@example.invalid"),
+              replySender.Name + " / to=" + MailCompose.Join(pstTo) + " / cc=" + MailCompose.Join(pstCc));
+        var sentByMe = new MimeMessage();
+        sentByMe.From.Add(new MailboxAddress("Me", "other@example.invalid"));
+        sentByMe.To.Add(new MailboxAddress("Client", "client@example.invalid"));
+        var sentSender = ComposeStart.SenderFor(sendable, sentByMe, null);
+        MailCompose.ReplyRecipients(sentSender, sentByMe, false, out pstTo, out pstCc);
+        check("書く画面: PST の送信済み（自分が送ったメール）への返信は、そのアドレスのアカウントが差出人で、宛先は元の宛先", sentSender.Name == "other" && MailCompose.Join(pstTo).Contains("client@example.invalid") && !MailCompose.Join(pstTo).Contains("other@example.invalid"), sentSender.Name + " / to=" + MailCompose.Join(pstTo));
+        check("書く画面: 送れるアカウントが無ければ PST のメールに返信しない（差出人を決めない）", ComposeStart.SenderFor(new List<MailAccount>(), received, null) == null, "");
+        composing = keep0;
         var inherited = new ComposeSnapshot { Account = "work", Origin = "private", From = "Me", To = "secret@example.invalid", Subject = "Re: 秘密", Body = "b", QuoteHeading = "h", QuoteText = "h\n> 渡さないアカウントの本文" };
         applied = null;
         var versionLine = composeText.Split('\n').First(line => line.StartsWith("Version:", StringComparison.Ordinal));

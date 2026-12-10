@@ -81,6 +81,16 @@ namespace TableEditor
             while (_rows.Count < rows) _rows.Add(NewRow());
         }
 
+        /// <summary>
+        /// シートに持つ行（列）の数: 要る所（wanted。カーソル・選び・見えている所など）の次まで、上限 max まで。ただし字のある所（lastUsed）は上限を超えても切らない
+        /// （2026-12-10 のレビュー: 上限より大きな表を開く・貼り付けると、超えた所の字を捨て、書き戻すと元の文書からも消えた）。
+        /// keep（今のセル・選びの端の番号）も、上限を超えていてもシートに残す（同じレビュー: 上限の外の最後の行の字を消すと、今のセルがシートの外に出て描かれなかった）。
+        /// </summary>
+        public static int SheetExtent(int wanted, int lastUsed, int max, int keep = -1)
+        {
+            return Math.Max(Math.Max(Math.Min(wanted + 1, max), lastUsed + 1), keep + 1);
+        }
+
         /// <summary>rows 行・columns 列より後ろを捨てる（字の無い空きを縮めるとき）。1行・1列は残す。</summary>
         public void TrimTo(int rows, int columns)
         {
@@ -138,8 +148,17 @@ namespace TableEditor
 
         public TableData Clone()
         {
+            return Clone(RowCount);
+        }
+
+        /// <summary>
+        /// 上から rows 行だけを写す（列の寄せ・幅は全部）。元に戻すために覚えるとき、シートの広げた空きの行まで写さない（2026-12-10。表エディタを広いシートにした）。
+        /// 戻すと行が少なくなるが、表エディタがすぐ要る所まで広げ直す。
+        /// </summary>
+        public TableData Clone(int rows)
+        {
             var copy = new TableData();
-            foreach (var row in _rows) copy._rows.Add(new List<string>(row));
+            for (var r = 0; r < Math.Min(Math.Max(1, rows), RowCount); r++) copy._rows.Add(new List<string>(_rows[r]));
             copy._aligns.AddRange(_aligns);
             copy._widths.AddRange(_widths);
             return copy;

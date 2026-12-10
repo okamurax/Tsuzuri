@@ -91,6 +91,30 @@ namespace Tsuzuri.Views
             RebuildLineMarks();
         }
 
+        /// <summary>中身を入れ替える前に、今の印を控える（行番号とその行の文字。まだ読み込んでいなければ null）。</summary>
+        private List<LineMark> SaveLineMarksForReload()
+        {
+            if (!_markedLoaded) return null;
+            var page = PageId ?? string.Empty;
+            return MarkedLines().Select(line => new LineMark { Page = page, Line = line, Text = LineText(line) }).ToList();
+        }
+
+        /// <summary>
+        /// 中身を入れ替えたあと、控えた印を付け直す（開くときと同じ探し方: 同じ文字の行のうち一番近いもの、無ければ同じ行番号）。
+        /// 行が動いていれば state.json にも書く（受け手が書く）。
+        /// </summary>
+        private void RestoreLineMarksAfterReload(List<LineMark> saved)
+        {
+            if (saved == null) return;
+            _marked.Clear();
+            foreach (var mark in saved)
+            {
+                var line = FindMarkedLine(mark);
+                if (line > 0 && !IsLineMarked(line)) AddLineMark(line);
+            }
+            LineMarksChanged();
+        }
+
         private int FindMarkedLine(LineMark saved)
         {
             var count = Document.LineCount;

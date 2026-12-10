@@ -16,6 +16,8 @@ namespace Tsuzuri.Views
     public sealed class MailDraft
     {
         public string Account;
+        /// <summary>中身を引き継いだ元のメールのアカウント（PST のメールへの返信では Account は送れるアカウントに替わるので、元はここに残す。2026-12-10。ComposeStart.Choose）。</summary>
+        public string Origin;
         /// <summary>元のメール（返信・下書き）のアカウントのつなぐ先（MailLink.Identity）。今のアカウントと違えば、返信済みの印も下書きの差し替えもしない。</summary>
         public string AccountIdentity;
         /// <summary>このメールの Message-ID と、それを作ったときの中身（宛先・件名・本文・添付。中身が同じ送り直し・保存し直しだけ同じ Message-ID を使う）。</summary>
@@ -521,7 +523,7 @@ namespace Tsuzuri.Views
                 Body = _bodyText(),
                 Busy = _busy,
                 // 返信・転送・開いた下書きは、元のメールのアカウントの中身（引用・添付・初めの宛先）を引き継ぐ（2026-12-03 のレビュー）
-                Origin = Draft.Quote != null || Draft.Entities.Count > 0 || Draft.DraftFolder != null || Draft.InReplyTo != null ? Draft.Account : null,
+                Origin = Draft.Quote != null || Draft.Entities.Count > 0 || Draft.DraftFolder != null || Draft.InReplyTo != null ? Draft.Origin ?? Draft.Account : null,
             };
             for (var i = 0; i < _entities.Count; i++) snapshot.Attachments.Add(MailClient.AttachmentName(_entities[i], i));
             foreach (var path in _paths) snapshot.Attachments.Add(Path.GetFileName(path));

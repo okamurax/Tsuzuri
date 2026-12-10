@@ -53,6 +53,13 @@ namespace Tsuzuri
         [DataMember(Name = "mailListWidth", EmitDefaultValue = false)]
         public double MailListWidth { get; set; }
 
+        /// <summary>自前のメーラーのフォルダの列で、利用者が開いたフォルダ・閉じたフォルダ（2026-12-10。「アカウント \u0001 フォルダ」。Mail/MailFolderTree）。</summary>
+        [DataMember(Name = "mailOpenFolders", EmitDefaultValue = false)]
+        public List<string> MailOpenFolders { get; set; }
+
+        [DataMember(Name = "mailClosedFolders", EmitDefaultValue = false)]
+        public List<string> MailClosedFolders { get; set; }
+
         /// <summary>自前のメーラーの、読む欄の上の星付きと下書きの段の高さ（2026-11-30）。0 なら未保存で標準（300）。</summary>
         [DataMember(Name = "mailPinnedHeight", EmitDefaultValue = false)]
         public double MailPinnedHeight { get; set; }
@@ -204,6 +211,8 @@ namespace Tsuzuri
             if (!(MailFolderWidth >= 150 && MailFolderWidth <= 4000)) MailFolderWidth = 0;   // NaN・壊れた値は未保存に戻す
             if (!(MailListWidth >= 240 && MailListWidth <= 4000)) MailListWidth = 0;
             if (!(MailPinnedHeight >= 90 && MailPinnedHeight <= 4000)) MailPinnedHeight = 0;
+            if (MailOpenFolders != null) MailOpenFolders.RemoveAll(key => string.IsNullOrEmpty(key));
+            if (MailClosedFolders != null) MailClosedFolders.RemoveAll(key => string.IsNullOrEmpty(key));
 
             // 壊れた値や小さすぎる大きさは「未保存」に戻す。最小サイズ（640×400）を下回るものは使わない。
             var sane = WindowWidth >= 640 && WindowHeight >= 400 && WindowWidth <= 20000 && WindowHeight <= 20000

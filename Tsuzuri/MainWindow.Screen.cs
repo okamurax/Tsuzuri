@@ -203,7 +203,7 @@ namespace Tsuzuri
         }
 
         /// <summary>
-        /// 起動したとき、終了したときにつまみで出していたもの（カレンダー・メーラー・COM のエクスプローラ）を出す（2026-12-01。利用者の希望）。
+        /// 起動したとき、終了したときにつまみで出していたもの（カレンダー・メーラー）を出す（2026-12-01。利用者の希望）。
         /// ランチャーは独立したウィンドウで、RestoreLastScreen が戻す。どれも出していなければ何もしない。出せない（図エディタを出している等）ときは、それぞれが知らせて出さない。
         /// </summary>
         private void RestoreSideTab(ScreenState screen)
@@ -213,7 +213,6 @@ namespace Tsuzuri
             var started = PerfLog.Start();
             if (screen.SideTab == "calendar") ShowCalendarWindow(false);
             else if (screen.SideTab == "mail") ShowMail(false);
-            else if (screen.SideTab == "com") ShowComExplorer(false);
             PerfLog.BootStep("画面" + _windowNumber + ":つまみ" + screen.SideTab, started);
         }
 

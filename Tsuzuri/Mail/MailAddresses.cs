@@ -24,11 +24,13 @@ namespace Tsuzuri.Mail
         public int Received;
         /// <summary>いちばん新しいやり取りの日時（"yyyy-MM-dd HH:mm"。比べるだけ）。</summary>
         public string Last = string.Empty;
+        /// <summary>アドレス帳に書いてある（名前はアドレス帳のもの。2026-12-10）。</summary>
+        public bool InBook;
 
-        /// <summary>段（0 = 送ったことがある、1 = 返信したことがある、2 = 受け取っただけ）。</summary>
+        /// <summary>段（-1 = アドレス帳、0 = 送ったことがある、1 = 返信したことがある、2 = 受け取っただけ）。</summary>
         public int Tier
         {
-            get { return Sent > 0 ? 0 : Replied > 0 ? 1 : 2; }
+            get { return InBook ? -1 : Sent > 0 ? 0 : Replied > 0 ? 1 : 2; }
         }
 
         private static readonly char[] Specials = { '(', ')', '<', '>', '[', ']', ':', ';', '@', '\\', ',', '.', '"' };
@@ -46,10 +48,10 @@ namespace Tsuzuri.Mail
     }
 
     /// <summary>
-    /// 宛先の候補（2026-12-01。利用者の希望: Gmail と同じく、宛先に打ち始めたら、やり取りしたことのあるアドレスを絞って出す。アドレス帳は作らない）。
+    /// 宛先の候補（2026-12-01。利用者の希望: Gmail と同じく、宛先に打ち始めたら、やり取りしたことのあるアドレスを絞って出す。2026-12-10 からアドレス帳（mail-addresses.txt）の人を一番上の段に）。
     /// 候補は手元の一覧（各フォルダの index.json。サーバーから読んだ見出し）と、Tsuzuri から送ったときに書く sent-addresses.json から作る。サーバーには聞かない。
     /// 差出人が自分のアカウントのアドレスのメールは「送った」（宛先・CC が候補）、ほかの人からのメールは「受け取った」（差出人が候補）。
-    /// 受け取ったメールに返信の印（\Answered）があれば「返信した」。並びは、送った人・返信した人・受け取っただけの人の順で、同じ段ではやり取りの多い順・新しい順。
+    /// 受け取ったメールに返信の印（\Answered）があれば「返信した」。並びは、アドレス帳の人・送った人・返信した人・受け取っただけの人の順で、同じ段ではやり取りの多い順・新しい順。
     /// 受け取っただけの人のうち、返事を受け付けないアドレス（noreply など）は出さない。
     /// 送信済みのフォルダは、開いていなくても見出しを手元に持つ（MailClient.Refresh）。
     /// 画面にも Windows にも頼らない（tools/mail-check で確かめる）。
@@ -71,8 +73,11 @@ namespace Tsuzuri.Mail
             get { return _contacts.Values; }
         }
 
-        /// <summary>手元の一覧と送った宛先の覚えから作る（重いので、画面のスレッドでは呼ばない）。読めないファイルは飛ばす。</summary>
-        public static MailAddresses Build(string store, IEnumerable<MailAccount> accounts)
+        /// <summary>
+        /// 手元の一覧と送った宛先の覚えと、アドレス帳（addressBook。AddressBook.Text の字。無ければ null）から作る（重いので、画面のスレッドでは呼ばない）。読めないファイルは飛ばす。
+        /// アドレス帳の人は、候補の一番上の段に出し、名前はアドレス帳のものを使う（2026-12-10。利用者の判断: 検索時、アドレス帳優先）。
+        /// </summary>
+        public static MailAddresses Build(string store, IEnumerable<MailAccount> accounts, string addressBook = null)
         {
             var book = new MailAddresses();
             foreach (var account in accounts ?? Enumerable.Empty<MailAccount>())
@@ -80,8 +85,20 @@ namespace Tsuzuri.Mail
                 if (!string.IsNullOrEmpty(account.Address)) book._own.Add(account.Address.Trim());
                 if (!string.IsNullOrEmpty(account.User) && account.User.Contains("@")) book._own.Add(account.User.Trim());
             }
-            if (string.IsNullOrEmpty(store) || !Directory.Exists(store)) return book;
+            if (!string.IsNullOrEmpty(store) && Directory.Exists(store)) book.Learn(store, accounts);
+            foreach (var entry in ParseBook(addressBook))
+            {
+                MailContact contact;
+                if (!book._contacts.TryGetValue(entry.Address, out contact)) book._contacts[entry.Address] = contact = new MailContact { Address = entry.Address };
+                contact.InBook = true;
+                if (entry.Name.Length > 0) contact.Name = entry.Name;   // 名前の無い行なら、やり取りで覚えた名前のまま
+            }
+            return book;
+        }
 
+        /// <summary>手元の一覧と送った宛先の覚えから、やり取りした人を数える。</summary>
+        private void Learn(string store, IEnumerable<MailAccount> accounts)
+        {
             var seen = new HashSet<string>(StringComparer.Ordinal);   // 同じメールを2度数えない（送信済みとほかのフォルダの両方にある・送った覚えにもある）
             foreach (var account in accounts ?? Enumerable.Empty<MailAccount>())
             {
@@ -111,7 +128,7 @@ namespace Tsuzuri.Mail
                     foreach (var item in index.Messages)
                     {
                         if (!string.IsNullOrEmpty(item.MessageId) && !seen.Add(item.MessageId)) continue;
-                        book.Count(item);
+                        Count(item);
                     }
                 }
             }
@@ -119,9 +136,90 @@ namespace Tsuzuri.Mail
             foreach (var record in LoadRecords(store))
             {
                 if (!string.IsNullOrEmpty(record.MessageId) && !seen.Add(record.MessageId)) continue;
-                foreach (var text in record.To ?? new List<string>()) book.Add(text, record.Date, contact => contact.Sent++);
+                foreach (var text in record.To ?? new List<string>()) Add(text, record.Date, contact => contact.Sent++);
             }
-            return book;
+        }
+
+        // ---------------------------------------------------------------
+        // アドレス帳（2026-12-10。利用者の希望: 送ると相手に名前が見えるので、名前とアドレスだけを登録したい。テキストに 1 行 1 人でよい）
+        // ---------------------------------------------------------------
+
+        /// <summary>アドレス帳の 1 行。</summary>
+        public sealed class BookEntry
+        {
+            public string Address;
+            public string Name = string.Empty;
+        }
+
+        /// <summary>
+        /// アドレス帳の字を読む。1 行に 1 人で、「名前 &lt;アドレス&gt;」「名前, アドレス」「アドレス, 名前」「アドレス」（区切りは「,」「、」かタブ）。
+        /// 空の行と「#」で始まる行は飛ばす。読めない行（アドレスが無い・2 つある）は bad に行の番号（1 から）を入れて飛ばす。同じアドレスは後の行を使う（後の行に名前が無ければ、前の行の名前のまま）。
+        /// </summary>
+        public static List<BookEntry> ParseBook(string text, List<int> bad = null)
+        {
+            var entries = new Dictionary<string, BookEntry>(StringComparer.OrdinalIgnoreCase);
+            var order = new List<string>();
+            var lines = (text ?? string.Empty).Replace("\r\n", "\n").Split('\n');
+            for (var i = 0; i < lines.Length; i++)
+            {
+                var line = lines[i].Trim();
+                if (line.Length == 0 || line.StartsWith("#", StringComparison.Ordinal)) continue;
+                var entry = BookLine(line);
+                if (entry == null)
+                {
+                    if (bad != null) bad.Add(i + 1);
+                    continue;
+                }
+                BookEntry before;
+                if (!entries.TryGetValue(entry.Address, out before)) order.Add(entry.Address);
+                else if (entry.Name.Length == 0) entry.Name = before.Name;   // 後の名前の無い行で、前の行の名前を消さない
+                entries[entry.Address] = entry;
+            }
+            return order.Select(address => entries[address]).ToList();
+        }
+
+        /// <summary>
+        /// アドレス帳のファイルのバイトを字にする。UTF-16（BOM のあるもの）・UTF-8（BOM はあってもなくてもよい）として読めなければ Shift_JIS として読む
+        /// （古いメモ帳などで書いたファイルを化けたまま読み、そのまま保存して名前を壊さないように。2026-12-10 のレビュー）。
+        /// </summary>
+        public static string DecodeBook(byte[] bytes)
+        {
+            bytes = bytes ?? new byte[0];
+            // UTF-16（メモ帳の「Unicode」）は BOM で見分ける（Shift_JIS として読んで化けたまま保存しないように。2026-12-10 のレビュー）
+            if (bytes.Length >= 2 && bytes[0] == 0xFF && bytes[1] == 0xFE) return Encoding.Unicode.GetString(bytes, 2, bytes.Length - 2);
+            if (bytes.Length >= 2 && bytes[0] == 0xFE && bytes[1] == 0xFF) return Encoding.BigEndianUnicode.GetString(bytes, 2, bytes.Length - 2);
+            var start = bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF ? 3 : 0;
+            try
+            {
+                return new UTF8Encoding(false, true).GetString(bytes, start, bytes.Length - start);
+            }
+            catch (DecoderFallbackException)
+            {
+                return Encoding.GetEncoding(932).GetString(bytes);
+            }
+        }
+
+        private static readonly Regex AddressPattern = new Regex(@"^[^\s@<>,;""]+@[^\s@<>,;""]+\.[^\s@<>,;""]+$");
+
+        private static BookEntry BookLine(string line)
+        {
+            // 「名前 <アドレス>」
+            var open = line.LastIndexOf('<');
+            if (open >= 0 && line.EndsWith(">", StringComparison.Ordinal))
+            {
+                var address = line.Substring(open + 1, line.Length - open - 2).Trim();
+                var name = line.Substring(0, open).Trim().Trim(',', '、', '\t').Trim().Trim('"').Trim();
+                // Outlook から写すと名前の所にアドレスが入る（'a@example.com' <a@example.com>）。名前がアドレスと同じなら名前は無しにする
+                name = name.Trim('\'', '"').Trim();
+                if (string.Equals(name, address, StringComparison.OrdinalIgnoreCase)) name = string.Empty;
+                if (!AddressPattern.IsMatch(address) || name.Contains("@")) return null;
+                return new BookEntry { Address = address, Name = MailClient.Line(name) };
+            }
+            // 「名前, アドレス」「アドレス, 名前」「アドレス」
+            var parts = line.Split(new[] { ',', '、', '\t' }).Select(part => part.Trim().Trim('"').Trim()).Where(part => part.Length > 0).ToList();
+            var addresses = parts.Where(part => part.Contains("@")).ToList();
+            if (addresses.Count != 1 || !AddressPattern.IsMatch(addresses[0])) return null;
+            return new BookEntry { Address = addresses[0], Name = MailClient.Line(string.Join(" ", parts.Where(part => !part.Contains("@")))) };
         }
 
         /// <summary>1通を数える。</summary>
@@ -204,7 +302,7 @@ namespace Tsuzuri.Mail
                 .Where(contact => contact.Tier < 2 || !NoReply(contact.Address))
                 .Where(contact => Matches(contact, query, wide))
                 .OrderBy(contact => contact.Tier)
-                .ThenByDescending(contact => contact.Tier == 0 ? contact.Sent : contact.Tier == 1 ? contact.Replied : contact.Received)
+                .ThenByDescending(contact => contact.Tier <= 0 ? contact.Sent : contact.Tier == 1 ? contact.Replied : contact.Received)
                 .ThenByDescending(contact => contact.Last, StringComparer.Ordinal)
                 .ThenBy(contact => contact.Address, StringComparer.OrdinalIgnoreCase)
                 .Take(max)

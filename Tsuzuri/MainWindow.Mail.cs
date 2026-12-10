@@ -110,7 +110,9 @@ namespace Tsuzuri
                 return;
             }
 
-            text.Append("Tsuzuri のメーラー: AI に渡すアカウントは ").Append(string.Join("・", allowed.Select(name => "「" + name + "」"))).Append("。");
+            // PST ファイルのアカウント（2026-12-10）は見るだけなので、下書きを頼まれて断られる前に分かるよう、名前に添える
+            var pst = new HashSet<string>(accounts.Where(account => account.Ai && account.IsPst).Select(account => account.Name), StringComparer.Ordinal);
+            text.Append("Tsuzuri のメーラー: AI に渡すアカウントは ").Append(string.Join("・", allowed.Select(name => "「" + name + "」" + (pst.Contains(name) ? "（PST ファイルを見るだけのアカウント。フォルダの一覧・探す・読む・添付の保存はできるが、下書きは置けない）" : string.Empty)))).Append("。");
             if (ComposeOpen)
             {
                 // 書いているメール（2026-12-03）: 差出人が AI に渡すアカウントなら、mail.ps1 で読める・直せる。中身はここに書かない

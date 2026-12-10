@@ -178,7 +178,7 @@ namespace Tsuzuri
                     string store, problem;
                     bool missing;
                     MailSettings.Load(out store, out missing, out problem);
-                    book = MailAddresses.Build(store, list);
+                    book = MailAddresses.Build(store, list, MailSettings.LoadAddressBook());   // アドレス帳の人を先に（2026-12-10）
                 }
                 catch (Exception)
                 {

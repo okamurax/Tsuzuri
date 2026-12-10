@@ -12,39 +12,19 @@ using Tsuzuri.Views;
 namespace Tsuzuri
 {
     // MainWindow の一部: 開いている Excel を読み書きする（2026-11-24。利用者の考え。SPEC 19章・4章）。
-    // ・Claude は、開いているブックのどのシートも読める・書ける（2026-11-25。利用者の判断。前は一覧で選んだ1つのシートだけ書けた）。
+    // ・COM のオン・オフ（2026-12-10。利用者の判断: COM のエクスプローラの画面をやめ、Excel と Outlook をまとめて「オン」「オフ」だけにする。
+    //   触ってほしいときは、対象のブックや Outlook を開いてから話しかける。ブックを選ぶ仕組みは要らない。MainWindow.Com.cs）。
+    //   オンの間、Claude は開いているブックのどのシートも読める・書ける・COM の台本で操作できる。オフなら excel.ps1 の頼みを断る。
     //   AI に渡さない場所・https:// などの URL の場所・隠れたブックは扱わない（LAN の共有フォルダ・NAS は扱う）。書く前に、Claude が利用者の許可を取る（AI に渡す文で指示する）。保存は利用者がする。
-    // ・COM のエクスプローラ（本文の場所に重ねて出す。2026-11-27 まではランチャーのファイラーの下の段）に、開いているブックとシートの一覧。選び方はエクスプローラーと同じ（押すとそれだけ・Ctrl で足す外す・Shift で範囲。ブックの行はシート全部。初めは何も選んでいない）。
-    //   選んだシートが、AI への「このシート」になる。話しかけるたびの今の状態に、選んだブックとシートの名前だけを書く（中身・Excel で前に出ているもの・保存したかは渡さない）。
+    // ・今の状態の「Excel」の段に、開いているブックとシートの名前と、Excel で前に出ているブック・シートを書く（どのブックの話かを Claude が決められるように。
+    //   一覧はオンの間、裏で数秒ごとに読み直す。今の状態を作るときは Excel を呼ばない）。
     // ・Claude が範囲を指定して読む（excel.ps1 → パイプの excel-read）・書く（excel.ps1 -Write → パイプの excel-write）・COM の台本を動かす（excel.ps1 -Script → excel-script）。
-    //   読むときは、ブック・シートを付けなければ、選んだシートが1つのときだけそのシート（2つ以上なら付けさせる）。書くときは、どちらも付けさせる
-    //   （付けなければ断る。許可をもらったあとに利用者が選び直しても、許可をもらったのと別のシートに書かないように）。
+    //   読むときは、ブックを付けなければ開いているブックが1冊のときだけそのブック、シートを付けなければそのブックのシートが1枚のときだけそのシート。
+    //   書くときは、どちらも付けさせる（付けなければ断る。許可をもらったのと別のシートに書かないように）。
     // ・戻す仕組みは持たない（2026-11-25。利用者の判断。Claude は保存しないので、利用者は保存せずに閉じれば元に戻せる）。
-    //   保存していない変更があるブックには、一覧で名前の右に「※」（Claude の分も、手で直した分も）。
     // COM を使うのは Office/ExcelBridge.cs だけ。
     public partial class MainWindow
     {
-        /// <summary>一覧で選んだシート1つ（ブックはフルパスか、保存していなければ名前）。</summary>
-        private sealed class ExcelChoice
-        {
-            public readonly string Book;
-            public readonly string Sheet;
-            /// <summary>選んだときの Excel のプロセスの番号（保存していない新しいブックを、Excel を開き直したあとの同じ名前のブックと取り違えないため）。</summary>
-            public readonly long Instance;
-
-            public ExcelChoice(string book, string sheet, long instance)
-            {
-                Book = book;
-                Sheet = sheet;
-                Instance = instance;
-            }
-        }
-
-        private static readonly ExcelChoice[] NoExcelChoices = new ExcelChoice[0];
-
-        /// <summary>一覧で選んだシート（選んだ順）。パイプのスレッドからも読むので、配列ごと入れ替える（中は変えない）。</summary>
-        private static volatile ExcelChoice[] _excelChoices = NoExcelChoices;
-
         /// <summary>
         /// AI に渡さないブックか。OneDrive・SharePoint などの https の場所は、目印のフォルダ（AiGuard）を確かめられないので渡さない側にする。
         /// </summary>
@@ -60,13 +40,7 @@ namespace Tsuzuri
             return string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
         }
 
-        /// <summary>保存していない新しいブック（フルパスでなく名前）か。</summary>
-        private static bool UnsavedExcelBook(string book)
-        {
-            return book.IndexOf('\\') < 0 && book.IndexOf('/') < 0;
-        }
-
-        /// <summary>選んだシートがこれより多いブックは、全部を選んでいなくても、名前を並べずにファイルに書く。</summary>
+        /// <summary>今の状態の段にシートの名前を並べるのは、全部のブックのシートの合計がこれまで。超えたら、名前はファイルに書く。</summary>
         private const int ExcelSheetsInline = 30;
 
         /// <summary>
@@ -114,74 +88,83 @@ namespace Tsuzuri
         }
 
         /// <summary>
-        /// 今の状態に「Excel」の段を書く（選んだブックとシートの名前だけ。選んでいなくても、そう書く）。Excel は読まない。
-        /// 2枚以上のシートがあるブックで、一覧を最後に読んだときのシートを全部選んでいれば「全シート（N 枚）」、
-        /// 選んだシートが ExcelSheetsInline 枚より多ければ「シート N 枚」と書き、名前は並べずにファイルに書いてそのパスを添える
-        /// （2026-11-25。利用者の考え。シートがとても多いブックで、話しかけるたびに名前を全部並べないため）。ファイルを書けなければ名前を並べる。
+        /// 今の状態に「Excel」の段を書く（COM がオンのときだけ。MainWindow.Com.cs の AppendComContext から）。Excel は呼ばず、裏で読んだ最後の一覧を使う。
+        /// 開いているブック（AI に渡さない場所のブックは数だけ）とシートの名前、Excel で前に出ているブックとシート。シートが多ければ、名前はファイルに書いてそのパスを添える。
         /// </summary>
         private static void AppendExcelContext(StringBuilder text, string key)
         {
-            var choices = _excelChoices;
-            if (choices.Length == 0)
+            var books = _lastExcelBooks;
+            var problem = _excelListProblem;
+            var age = _excelListedAt == DateTime.MinValue ? -1 : (int)Math.Max(0, (DateTime.Now - _excelListedAt).TotalSeconds);
+            var when = age >= 0 ? "（" + age + " 秒前に読んだ一覧）" : string.Empty;
+            if (books == null)
             {
-                text.Append("Excel: COM のエクスプローラの Excel の一覧でシートを選んでいない（前の頼みで選んでいても、今は外されている）\n");
+                text.Append("Excel: 開いているブックの一覧をまだ読めていない").Append(problem != null ? "（" + Tsuzuri.Remote.MeshClient.Outside(problem) + "）" : string.Empty)
+                    .Append("。ブックの名前は、利用者に尋ねるか、excel.ps1 を動かして返ったわけを見る\n");
                 return;
             }
-            // 画面のスレッドで動くので、ファイルを確かめに行かず、一覧を読んだときに裏で決めたものを使う（つながらない共有フォルダで画面を止めないように。2026-11-26 のレビュー）
-            var known = _excelGuarded;
-            var shown = choices.Where(choice => !(known != null ? known.Contains(choice.Book) || choice.Book.IndexOf("://", StringComparison.Ordinal) >= 0 : IsGuardedBook(choice.Book))).ToList();
-            var hidden = choices.Length - shown.Count;
+            var guarded = _excelGuarded;
+            var shown = books.Where(book => !(book.Path != null && (book.Path.IndexOf("://", StringComparison.Ordinal) >= 0 || (guarded != null && guarded.Contains(book.Path))))).ToList();
+            var hidden = books.Count - shown.Count;
+            var failed = problem != null ? "。最後の読み直しは失敗した（" + Tsuzuri.Remote.MeshClient.Outside(problem) + "。この一覧は今と違うことがある）" : string.Empty;
+            if (books.Count == 0)
+            {
+                text.Append("Excel: 開いているブックは無い（Excel が動いていないか、ブックを開いていない）").Append(when).Append(failed).Append('\n');
+                return;
+            }
             if (shown.Count == 0)
             {
-                text.Append("Excel: COM のエクスプローラの Excel の一覧で選んだシートは、AI に渡さない場所のブックにあるので、名前も渡していない。尋ねたり探したりしない\n");
+                text.Append("Excel: 開いているブックは、どれも AI に渡さない場所のブック（").Append(hidden).Append(" 冊。名前も渡していない。扱えない。尋ねたり探したりしない）").Append(when).Append(failed).Append('\n');
                 return;
             }
 
-            // ブックごとにまとめる（ブックは最初に選んだ順）。名前を並べないブックの分は、先にファイルの中身を作る
-            var books = _lastExcelBooks;
-            var groups = shown.GroupBy(choice => choice.Book, StringComparer.OrdinalIgnoreCase).ToList();
-            var sheetList = new StringBuilder();
-            var listedOut = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            var wholeBooks = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach (var group in groups)
+            var total = shown.Sum(book => book.Sheets.Count);
+            string file = null;
+            if (total > ExcelSheetsInline)
             {
-                var chosen = group.ToList();
-                var listed = books != null ? books.FirstOrDefault(item => SameExcelBook(item.Path ?? item.Name, group.Key)) : null;
-                var whole = listed != null && listed.Sheets.Count >= 2 && chosen.Count == listed.Sheets.Count
-                            && listed.Sheets.All(sheet => chosen.Any(choice => string.Equals(choice.Sheet, sheet, StringComparison.OrdinalIgnoreCase)));
-                if (!whole && chosen.Count <= ExcelSheetsInline) continue;
-                listedOut.Add(group.Key);
-                if (whole) wholeBooks.Add(group.Key);
-                sheetList.Append("# ブック: ").Append(group.Key).Append(whole ? "（全シート " + chosen.Count + " 枚）" : "（選んだシート " + chosen.Count + " 枚）").Append('\n');
-                foreach (var sheet in whole ? listed.Sheets : chosen.Select(choice => choice.Sheet).ToList()) sheetList.Append(sheet).Append('\n');
+                var list = new StringBuilder();
+                foreach (var book in shown)
+                {
+                    list.Append("# ブック: ").Append(book.Path ?? book.Name).Append("（シート ").Append(book.Sheets.Count).Append(" 枚）\n");
+                    foreach (var sheet in book.Sheets) list.Append(sheet).Append('\n');
+                }
+                file = WriteExcelSheets(list.ToString(), key);
             }
-            var file = sheetList.Length > 0 ? WriteExcelSheets(sheetList.ToString(), key) : null;
-            if (file == null) listedOut.Clear();   // 書けなければ、名前を並べる
 
-            text.Append("Excel: 利用者が COM のエクスプローラの Excel の一覧で選んだシート（").Append(shown.Count).Append(" 枚。渡すのは名前だけで、中身は渡していない）: ");
+            text.Append("Excel: AI に渡せる開いているブックは ").Append(shown.Count).Append(" 冊").Append(when).Append(": ");
             var first = true;
-            foreach (var group in groups)
+            foreach (var book in shown)
             {
-                var chosen = group.ToList();
-                var unsaved = UnsavedExcelBook(group.Key) ? "（まだ保存していない新しいブック）" : string.Empty;
-                if (listedOut.Contains(group.Key))
-                {
-                    if (!first) text.Append("、");
-                    first = false;
-                    text.Append("ブック「").Append(group.Key).Append("」").Append(unsaved)
-                        .Append(wholeBooks.Contains(group.Key) ? "の全シート（" : "のシート（").Append(chosen.Count)
-                        .Append(" 枚。シートの名前はここに並べず、ファイル「").Append(file).Append("」に書いた）");
-                    continue;
-                }
-                foreach (var choice in chosen)
-                {
-                    if (!first) text.Append("、");
-                    first = false;
-                    text.Append("ブック「").Append(group.Key).Append("」").Append(unsaved).Append("のシート「").Append(choice.Sheet).Append("」");
-                }
+                if (!first) text.Append("、");
+                first = false;
+                text.Append("ブック「").Append(ExcelShown(book.Path ?? book.Name)).Append("」");
+                var notes = new List<string>();
+                if (book.Path == null) notes.Add("まだ保存していない新しいブック");
+                if (book.Unsaved) notes.Add("保存していない変更がある");
+                if (file != null) notes.Add("シート " + book.Sheets.Count + " 枚");
+                else notes.Add("シート " + string.Join("・", book.Sheets.Select(sheet => "「" + ExcelShown(sheet) + "」")));
+                text.Append("（").Append(string.Join("。", notes)).Append("）");
             }
-            if (hidden > 0) text.Append("（ほかに選んだ ").Append(hidden).Append(" 枚は、AI に渡さない場所のブックなので、名前も渡していない。尋ねたり探したりしない）");
-            text.Append('\n');
+            if (file != null) text.Append("。シートの名前は多いのでここに並べず、ファイル「").Append(file).Append("」に書いた");
+            if (hidden > 0) text.Append("。ほかに AI に渡さない場所のブックが ").Append(hidden).Append(" 冊開いている（名前も渡していない。尋ねたり探したりしない）");
+            var front = books.FirstOrDefault(book => book.Front);
+            if (front == null) text.Append("。Excel で前に出ているブックは分からない");
+            else if (!shown.Contains(front)) text.Append("。Excel で前に出ているのは、AI に渡さない場所のブック");
+            else text.Append("。Excel で前に出ているのはブック「").Append(ExcelShown(front.Path ?? front.Name)).Append("」")
+                     .Append(front.ActiveSheet != null ? "のシート「" + ExcelShown(front.ActiveSheet) + "」" : string.Empty);
+            text.Append(failed).Append('\n');
+        }
+
+        /// <summary>
+        /// 今の状態に書くブック・シートの名前（2026-12-10）。Claude がそのまま -Book・-Sheet に写すので、括弧などは替えない（替えると「見積 (1).xlsx」が読めなかった。レビュー）。
+        /// 改行・制御文字は空白に、段の区切りに使う「」は『』に替える。替えた名前で頼まれても、ResolveExcelTarget が一覧の本当の名前に戻す。
+        /// </summary>
+        private static string ExcelShown(string name)
+        {
+            if (string.IsNullOrEmpty(name)) return string.Empty;
+            var shown = new StringBuilder(name.Length);
+            foreach (var c in name) shown.Append(c == '「' ? '『' : c == '」' ? '』' : char.IsControl(c) ? ' ' : c);
+            return shown.ToString();
         }
 
         /// <summary>
@@ -210,68 +193,42 @@ namespace Tsuzuri
                 .Append("」、台本は「").Append(Path.Combine(AiFolder, "excel-script-" + suffix + ".ps1")).Append("」\n");
         }
 
-        /// <summary>セッションの切り替えの下の段の「渡した状態」の一言に足す、Excel の分（「  ・Excel 見積.xlsx › 明細」。2つ以上なら枚数）。</summary>
-        private static string ExcelSummaryPart()
-        {
-            return ExcelOnlySummaryPart() + (_outlook != null ? _outlook.SummaryPart() : string.Empty);   // Outlook の分も（2026-11-26）
-        }
-
-        private static string ExcelOnlySummaryPart()
-        {
-            var choices = _excelChoices;
-            if (choices.Length == 0) return string.Empty;
-            if (choices.Length > 1) return "  ・Excel " + choices.Length + " シート";
-            var guarded = _excelGuarded;   // 一覧を読んだときに裏で決めたもの（下端の行は何度も出し直すので、ここでファイルを確かめに行かない）
-            if (guarded != null && guarded.Contains(choices[0].Book)) return "  ・Excel（AI に渡さないブック）";
-            return "  ・Excel " + Path.GetFileName(choices[0].Book) + " › " + choices[0].Sheet;
-        }
-
         /// <summary>
-        /// 付けなかったブック・シートを、一覧で選んだシートで埋める（Excel で前に出ているものは使わない）。決まらなければ、わけを返す。
-        /// どちらも付けていなければ、選んだシートが1つのときだけそのシート。シートだけなら、選んだシートのうちその名前のもの（無ければ、選んだブックが1つならそのブック）。
-        /// ブックだけなら、選んだシートのうちそのブックのものが1つのときだけそれ。instance は、選んだシートに当たれば選んだときの Excel のプロセスの番号。
+        /// 付けなかったブック・シートを埋める（Excel で前に出ているものは使わない）。決まらなければ、わけを返す。
+        /// ブックを付けなければ、開いているブック（AI に渡さない場所のものを除く）が1冊のときだけそのブック。シートを付けなければ、そのブックのシートが1枚のときだけそのシート。
+        /// instance は、一覧のブックに当たれば、そのときの Excel のプロセスの番号（保存していない新しいブックを、Excel を開き直したあとの同じ名前のブックと取り違えない）。
         /// </summary>
         private static string ResolveExcelTarget(ref string book, ref string sheet, out long instance)
         {
             instance = 0;
-            var all = _excelChoices;   // 一度で読む（選び替えの途中の、食い違った組にしない）
-            // AI に渡さない場所のブックのシートは数えない（今の状態の段にも書いていないので、枚数を段と合わせる）
-            var choices = all.Where(choice => !IsGuardedBook(choice.Book)).ToArray();
-            if (book.Length == 0 && sheet.Length == 0 && choices.Length == 0 && all.Length > 0)
-                return "COM のエクスプローラの Excel の一覧で選んだシートは、AI に渡さない場所のブックにあるので扱わない。利用者にそう伝える（名前を尋ねたり探したりしない）";
-            if (book.Length == 0 && sheet.Length == 0)
+            var books = (_lastExcelBooks ?? new List<ExcelBridge.Book>()).Where(item => !IsGuardedBook(item.Path)).ToList();
+            if (book.Length == 0)
             {
-                if (choices.Length == 0) return "COM のエクスプローラの Excel の一覧でシートが選ばれていない。どのブックのどのシートかを推し量らず、利用者に一覧で選んでもらうか、名前を教えてもらう";
-                if (choices.Length > 1) return "COM のエクスプローラの Excel の一覧でシートを " + choices.Length + " 枚選んでいる。どのシートかを -Book と -Sheet で付ける（分からなければ利用者に尋ねる）";
-                book = choices[0].Book;
-                sheet = choices[0].Sheet;
+                if (books.Count != 1) return "どのブックかを -Book で付ける（今の状態の「Excel」の段のブックの名前。どのブックの話か分からなければ利用者に尋ねる）";
+                book = books[0].Path ?? books[0].Name;
             }
-            else if (book.Length == 0)
+            var given = book;
+            var listed = books.Where(item => SameExcelBook(item.Path ?? item.Name, given) || SameExcelBook(item.Name, given)).ToList();
+            if (listed.Count == 0)
             {
-                var name = sheet;
-                var named = choices.Where(choice => string.Equals(choice.Sheet, name, StringComparison.OrdinalIgnoreCase)).ToList();
-                var books = choices.Select(choice => choice.Book).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-                if (named.Count == 1) book = named[0].Book;
-                else if (named.Count == 0 && books.Count == 1) book = books[0];
-                else return "どのブックのシートかを -Book で付ける";
+                // 今の状態に書いた形（ExcelShown）で付けられたら、一覧の本当の名前に戻す
+                listed = books.Where(item => ExcelShown(item.Path ?? item.Name) == given || ExcelShown(item.Name) == given).ToList();
             }
-            else if (sheet.Length == 0)
+            if (sheet.Length == 0)
             {
-                var given = book;
-                var inBook = choices.Where(choice => SameExcelBook(choice.Book, given) || SameExcelBook(Path.GetFileName(choice.Book), given)).ToList();
-                if (inBook.Count != 1) return "シートも -Sheet で付ける";
-                book = inBook[0].Book;
-                sheet = inBook[0].Sheet;
+                if (listed.Count != 1 || listed[0].Sheets.Count != 1) return "どのシートかを -Sheet で付ける（今の状態の「Excel」の段のシートの名前）";
+                sheet = listed[0].Sheets[0];
             }
-
-            var bookName = book;
-            var sheetName = sheet;
-            var match = choices.FirstOrDefault(choice => (SameExcelBook(choice.Book, bookName) || SameExcelBook(Path.GetFileName(choice.Book), bookName))
-                                                         && string.Equals(choice.Sheet, sheetName, StringComparison.OrdinalIgnoreCase));
-            if (match != null)
+            if (listed.Count == 1)
             {
-                instance = match.Instance;
-                book = match.Book;   // 選んだシートに当たれば、そのブックのフルパス（名前だけで渡されても、同じ名前の別のブックと取り違えない）
+                var named = sheet;
+                if (!listed[0].Sheets.Any(item => string.Equals(item, named, StringComparison.OrdinalIgnoreCase)))
+                {
+                    var shown = listed[0].Sheets.Where(item => ExcelShown(item) == named).ToList();
+                    if (shown.Count == 1) sheet = shown[0];
+                }
+                instance = listed[0].Instance;
+                book = listed[0].Path ?? listed[0].Name;   // 名前だけで渡されても、一覧のフルパス（同じ名前の別のブックと取り違えない）
             }
             return null;
         }
@@ -680,66 +637,13 @@ namespace Tsuzuri
         }
 
         // ---------------------------------------------------------------
-        // COM のエクスプローラ（2026-11-27。利用者の判断。Excel と Outlook の一覧。前はランチャーのファイラーの下の段）
-        // 2026-12-04 から独立したウィンドウ（Views/AppWindow。アプリに1つ。利用者の判断: つまみで出すものは独立したウィンドウで開き、エディタの画面とは結びつけない）。
-        // ウィンドウの左端の帯の下のつまみ（上から5つ目）で出す（つまみは出す・前に出す。閉じるのはウィンドウの ×・光っているつまみ。隠すだけ）。一覧と選んだもの（シート・Outlook のフォルダとメール）はアプリに1つ。
-        // 前は本文の場所いっぱいに重ね、カレンダー・メーラーとはどれか1つだけだった。
+        // 開いているブックの一覧（2026-12-10 から、COM がオンの間だけ裏で読む。今の状態の「Excel」の段に書く。
+        // 前は COM のエクスプローラの Excel の一覧に出し、選んだシートを渡していた。2026-12-10。利用者の判断で画面をやめた）
         // ---------------------------------------------------------------
-
-        /// <summary>COM のエクスプローラのウィンドウ（初めて出すときに作る）。</summary>
-        private static AppWindow _comWindow;
-
-        /// <summary>COM のエクスプローラのウィンドウを出しているか（しまっていても出しているうち）。</summary>
-        private static bool ComExplorerOpen
-        {
-            get { return _comWindow != null && _comWindow.IsShown; }
-        }
-
-        private static void ShowComExplorer(bool activate)
-        {
-            if (_comWindow == null) MeasureSideTab("COM のエクスプローラ（作る）");
-            EnsureOfficeTabs();
-            AppCore.ShowAppWindow(_comWindow, activate);
-            RefreshExcelList();
-        }
-
-        /// <summary>COM のエクスプローラの知らせ（ウィンドウの下の行。まだ無ければエディタのステータスバー）。</summary>
-        private static void ComStatus(string message)
-        {
-            if (_comWindow != null) _comWindow.Status(message);
-            else
-            {
-                var editor = Editor();
-                if (editor != null) editor.Status(message);
-            }
-        }
-
-        /// <summary>Excel と Outlook の一覧とタブを作って、COM のエクスプローラのウィンドウに入れる（初めて出すとき）。</summary>
-        private static void EnsureOfficeTabs()
-        {
-            if (_excelList != null) return;
-            _excelList = new ExcelListView();
-            _excelList.RefreshRequested += () => { RefreshExcelList(); };
-            _excelList.NotesRequested += () => ComStatus(ExcelNotes.Open());
-            _excelList.RowClicked += (book, sheet, instance, control, shift) => { ChooseExcelRow(book, sheet, instance, control, shift); };
-            _excelList.EmptyClicked += () => { ClearExcelChoices(); };
-            // Excel と Outlook はタブで切り替える（2026-11-26。利用者の判断。MainWindow.Outlook.cs）。Outlook のタブを初めて出したときに読む
-            _officeTabs = new OfficeTabs(_excelList, Outlook.View);
-            _officeTabs.Switched += index =>
-            {
-                if (index == 1) Outlook.Refresh(false);
-            };
-            _comWindow = AppCore.CreateAppWindow("COM のエクスプローラ — Tsuzuri", _officeTabs, "com");
-            _comWindow.Activated += delegate { RefreshExcelListSoon(); };
-        }
-
-        private static ExcelListView _excelList;
 
         /// <summary>自前のメーラー（2026-11-28。SPEC 23章。2026-11-29 からつまみ（2026-12-07 から上から2つ目）。MainWindow.MailHost.cs）。初めて出したときに作る。</summary>
         private static Tsuzuri.Mail.MailLink Mail;   // アプリに1つ（2026-12-04 から独立したウィンドウ）
 
-        /// <summary>Excel・Outlook の一覧を切り替えるタブ（2026-11-26。2026-11-28〜29 は3つ目に「メール」があった）。</summary>
-        private static OfficeTabs _officeTabs;
         private static bool _excelListing;
         private static bool _excelListPending;
 
@@ -761,12 +665,10 @@ namespace Tsuzuri
             _excelListSoon.Start();
         }
 
-        /// <summary>一覧を読み直す（裏で。COM のエクスプローラを出していなければ何もしない）。選んだシートが無くなっていれば外す。</summary>
+        /// <summary>一覧を読み直す（裏で。COM がオフなら何もしない）。</summary>
         private static void RefreshExcelList()
         {
-            if (!ComExplorerOpen) return;
-            EnsureOfficeTabs();
-            if (_officeTabs.Current == 1) Outlook.Refresh(false);   // Outlook のタブを出していれば（まだ読めていなければ読む）
+            if (!ComOn) return;
             if (_excelListing)
             {
                 _excelListPending = true;
@@ -792,195 +694,38 @@ namespace Tsuzuri
                     RefreshExcelList();
                     return;
                 }
+                // 読んでいる途中で COM をオフにしたなら、読めた一覧を書き戻さない（次にオンにしたとき、オフの前の一覧を渡さない。2026-12-10 のレビュー）
+                if (!ComOn) return;
                 var books = task.IsFaulted ? null : task.Result;
                 if (books != null)
                 {
-                    // 無くなったシート（閉じた・名前を変えた・保存していないブックの Excel を開き直した）は外す
-                    var choices = _excelChoices;
-                    var kept = choices.Where(choice => books.Any(book => SameExcelBook(book.Path ?? book.Name, choice.Book) && book.Sheets.Contains(choice.Sheet)
-                                                                         && (book.Path != null || choice.Instance == 0 || book.Instance == choice.Instance))).ToArray();
-                    if (kept.Length < choices.Length)
-                    {
-                        ComStatus("選んでいた Excel のシートが見つからなくなったので、外しました: "
-                               + string.Join("、", choices.Except(kept).Select(choice => Path.GetFileName(choice.Book) + " › " + choice.Sheet)));
-                        _excelChoices = kept;
-                    }
                     _lastExcelBooks = books;
                     _excelGuarded = guarded;
+                    _excelListedAt = DateTime.Now;
                 }
                 _excelListProblem = task.IsFaulted ? task.Exception.GetBaseException().Message : listProblem;
-                ShowExcelList(books);
             }, TaskScheduler.FromCurrentSynchronizationContext());
         }
 
-        /// <summary>最後に読めた一覧（押したときに出し直すため。Excel を読み直さずに済ませる）。</summary>
-        private static List<ExcelBridge.Book> _lastExcelBooks;
+        /// <summary>最後に読めた一覧（COM をオフにすると消す）。</summary>
+        private static volatile List<ExcelBridge.Book> _lastExcelBooks;
 
-        /// <summary>最後に一覧を読めなかったわけ（一覧に出す）。</summary>
+        /// <summary>最後に一覧を読めた時刻（今の状態に「何秒前に読んだ一覧か」を書く）。</summary>
+        private static DateTime _excelListedAt = DateTime.MinValue;
+
+        /// <summary>最後に一覧を読めなかったわけ（読めたら null）。</summary>
         private static string _excelListProblem;
 
         /// <summary>最後に読めた一覧のうち、AI に渡さない場所のブック（フルパス）。</summary>
         private static HashSet<string> _excelGuarded;
 
-        private static void ShowExcelList(List<ExcelBridge.Book> books)
+        /// <summary>COM をオフにしたときに、覚えている一覧を捨てる（次にオンにしたとき、古い一覧を渡さない）。</summary>
+        private static void ForgetExcelList()
         {
-            if (_excelList == null) return;
-            var guarded = _excelGuarded;
-            var choices = _excelChoices;
-            _excelList.Show(books, path => path != null && guarded != null && guarded.Contains(path),
-                            (book, sheet) => choices.Any(choice => SameExcelBook(choice.Book, book.Path ?? book.Name) && string.Equals(choice.Sheet, sheet, StringComparison.OrdinalIgnoreCase)
-                                                                 && (book.Path != null || SameExcelInstance(choice.Book, choice.Instance, book.Instance))),
-                            _excelListProblem);
-        }
-
-        /// <summary>Shift で範囲を選ぶときの起点: 最後に Shift なしで押した行のブック。null なら起点なし。</summary>
-        private static string _excelAnchorBook;
-
-        /// <summary>起点のシート。null ならブックの行（そのブックのシート全部）。</summary>
-        private static string _excelAnchorSheet;
-
-        /// <summary>起点のブックの Excel のプロセスの番号。</summary>
-        private static long _excelAnchorInstance;
-
-        /// <summary>一覧の並びの、選べるシート（AI に渡さない場所のブックを除く）。</summary>
-        private static List<ExcelChoice> SelectableExcelSheets()
-        {
-            var all = new List<ExcelChoice>();
-            var books = _lastExcelBooks;
-            var guarded = _excelGuarded;
-            if (books == null) return all;
-            foreach (var book in books)
-            {
-                if (book.Path != null && guarded != null && guarded.Contains(book.Path)) continue;
-                foreach (var sheet in book.Sheets) all.Add(new ExcelChoice(book.Path ?? book.Name, sheet, book.Instance));
-            }
-            return all;
-        }
-
-        /// <summary>行が並びのどこからどこまでか（シートなら1枚、ブックならそのシート全部）。無ければ false。</summary>
-        private static bool ExcelRowSpan(List<ExcelChoice> all, string book, string sheet, long instance, out int first, out int last)
-        {
-            first = -1;
-            last = -1;
-            if (book == null) return false;
-            for (var i = 0; i < all.Count; i++)
-            {
-                // 番号も比べる（別々の Excel に同じ名前の未保存のブックがあると、名前だけでは2冊にまたがり、間のブックまで範囲に入る）
-                if (!SameExcelBook(all[i].Book, book) || all[i].Instance != instance) continue;
-                if (sheet != null && !string.Equals(all[i].Sheet, sheet, StringComparison.OrdinalIgnoreCase)) continue;
-                if (first < 0) first = i;
-                last = i;
-            }
-            return first >= 0;
-        }
-
-        private static bool SameExcelChoice(ExcelChoice left, ExcelChoice right)
-        {
-            return SameExcelBook(left.Book, right.Book) && string.Equals(left.Sheet, right.Sheet, StringComparison.OrdinalIgnoreCase)
-                   && SameExcelInstance(left.Book, left.Instance, right.Instance);
-        }
-
-        /// <summary>
-        /// 同じ Excel のブックか（保存していない新しいブックだけ番号を比べる。別々の Excel に同じ名前の Book1 があっても取り違えないように。
-        /// 保存したブックはフルパスで決まり、Excel を開き直して番号が変わっても同じブック）。番号が分からない（0）ときは同じとみなす。
-        /// </summary>
-        private static bool SameExcelInstance(string book, long left, long right)
-        {
-            if (left == 0 || right == 0 || left == right) return true;
-            return book != null && (book.IndexOf('\\') >= 0 || book.IndexOf('/') >= 0);
-        }
-
-        /// <summary>
-        /// シートかブックの行を押した（2026-11-26。利用者の判断。選び方はエクスプローラーと同じ）。sheet が null ならブックの行で、そのブックのシート全部として扱う
-        /// （2026-11-25。シートがとても多いブックを、1枚ずつ押さずに渡すため）。
-        /// そのまま押す: それだけを選ぶ（ほかは外れる）。Ctrl: 足す（全部選んでいれば外す）。Shift: 起点からの範囲だけを選ぶ。Ctrl＋Shift: 起点からの範囲を足す。
-        /// 起点は Shift なしで最後に押した行（起点が一覧に無ければ、押した行を起点にする。Shift ならその行だけ、Ctrl＋Shift ならその行を足す）。AI に渡さない場所のブックは選ばない（範囲にも入れない）。Excel の側は何も切り替えない。
-        /// </summary>
-        private static void ChooseExcelRow(string book, string sheet, long instance, bool control, bool shift)
-        {
-            var all = SelectableExcelSheets();
-            int first, last;
-            if (!ExcelRowSpan(all, book, sheet, instance, out first, out last)) return;
-
-            var choices = _excelChoices;
-            int anchorFirst, anchorLast;
-            List<ExcelChoice> picked;
-            if (shift)
-            {
-                // 起点が一覧に無ければ、押した行を起点にする（その行だけの範囲）
-                if (!ExcelRowSpan(all, _excelAnchorBook, _excelAnchorSheet, _excelAnchorInstance, out anchorFirst, out anchorLast))
-                {
-                    anchorFirst = first;
-                    anchorLast = last;
-                    _excelAnchorBook = book;
-                    _excelAnchorSheet = sheet;
-                    _excelAnchorInstance = instance;
-                }
-                var from = Math.Min(first, anchorFirst);
-                var to = Math.Max(last, anchorLast);
-                var range = all.GetRange(from, to - from + 1);
-                picked = control ? choices.ToList() : new List<ExcelChoice>();
-                picked.AddRange(range.Where(item => !picked.Any(choice => SameExcelChoice(choice, item))));
-            }
-            else
-            {
-                var target = all.GetRange(first, last - first + 1);
-                if (control)
-                {
-                    var allChosen = target.All(item => choices.Any(choice => SameExcelChoice(choice, item)));
-                    picked = allChosen
-                        ? choices.Where(choice => !target.Any(item => SameExcelChoice(choice, item))).ToList()
-                        : choices.Concat(target.Where(item => !choices.Any(choice => SameExcelChoice(choice, item)))).ToList();
-                }
-                else
-                {
-                    picked = target;
-                }
-                _excelAnchorBook = book;
-                _excelAnchorSheet = sheet;
-                _excelAnchorInstance = instance;
-            }
-
-            _excelChoices = picked.ToArray();
-            ShowExcelChoiceStatus();
-            ShowExcelList(_lastExcelBooks);
-        }
-
-        /// <summary>一覧の何もない所を押した: 選んでいるシートを全部外す。</summary>
-        private static void ClearExcelChoices()
-        {
-            _excelAnchorBook = null;
-            _excelAnchorSheet = null;
-            if (_excelChoices.Length == 0) return;
-            _excelChoices = NoExcelChoices;
-            ComStatus("Excel のシートを全部外しました。");
-            ShowExcelList(_lastExcelBooks);
-        }
-
-        private static void ShowExcelChoiceStatus()
-        {
-            var choices = _excelChoices;
-            if (choices.Length == 0)
-            {
-                ComStatus("Excel のシートを全部外しました。");
-                return;
-            }
-            var books = choices.Select(choice => choice.Book).Distinct(StringComparer.OrdinalIgnoreCase).Count();
-            ComStatus("Excel のシートを選んでいます: "
-                   + (choices.Length == 1 ? Path.GetFileName(choices[0].Book) + " › " + choices[0].Sheet : books + " 冊の " + choices.Length + " 枚")
-                   + "（話しかけると、名前を Claude に渡します）");
-        }
-
-        // ---------------------------------------------------------------
-        // Excel で AI にいつも伝えること（2026-11-26。利用者の考え。中身は Office/OfficeNotes.cs。Outlook と共通）
-        // ---------------------------------------------------------------
-
-        private static readonly OfficeNotes ExcelNotes = new OfficeNotes("Tsuzuri", "Excel", "Claude");
-
-        /// <summary>一覧の一番下の「Excel で AI にいつも伝えること」: ファイルを（無ければ空で作って）メモ帳で開く。</summary>
-        private void OpenExcelNotes()
-        {
-            Status(ExcelNotes.Open());
+            _lastExcelBooks = null;
+            _excelGuarded = null;
+            _excelListProblem = null;
+            _excelListedAt = DateTime.MinValue;
         }
     }
 }

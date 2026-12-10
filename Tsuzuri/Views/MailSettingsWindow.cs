@@ -23,6 +23,11 @@ namespace Tsuzuri.Views
         private readonly ListBox _list = new ListBox();
         private readonly TextBox _store = new TextBox();
         private readonly Dictionary<string, Control> _fields = new Dictionary<string, Control>();
+        /// <summary>PST のアカウントの項目（名前・ファイル・AI に渡す。2026-12-10）。</summary>
+        private readonly Dictionary<string, Control> _pstFields = new Dictionary<string, Control>();
+        /// <summary>今作っている項目の入れ先（BuildForm の間だけ替える）。</summary>
+        private Dictionary<string, Control> _building;
+        private StackPanel _buildingPart;
         private readonly PasswordBox _password = new PasswordBox();
         private readonly StackPanel _form = new StackPanel { Margin = new Thickness(24, 4, 24, 20), MaxWidth = 560, HorizontalAlignment = HorizontalAlignment.Left };
         private Dictionary<string, object> _current;
@@ -76,14 +81,30 @@ namespace Tsuzuri.Views
                 ((TextBox)_fields["name"]).Focus();
                 ((TextBox)_fields["name"]).SelectAll();
             };
+            // PST ファイル（Outlook のデータファイル）を見るだけのアカウントを足す（2026-12-10。利用者の希望）
+            var addPst = new TextBlock { Text = "＋ PST ファイルを足す", Foreground = DarkUi.Res("AccentText"), Cursor = Cursors.Hand, Margin = new Thickness(14, 0, 8, 12), ToolTip = "Outlook のデータファイル（.pst・.ost）を、見るだけのアカウントとして並べる" };
+            addPst.MouseLeftButtonDown += (sender, e) =>
+            {
+                e.Handled = true;
+                Commit();
+                var path = PickPst(null);
+                if (path == null) return;
+                var account = new Dictionary<string, object> { { "name", UniqueName(System.IO.Path.GetFileNameWithoutExtension(path)) }, { "pst", path } };
+                _accounts.Add(account);
+                _current = account;
+                Fill();
+                Show(account);
+            };
             _list.BorderThickness = new Thickness(0);
             _list.Background = Brushes.Transparent;
             _list.Padding = new Thickness(6, 0, 6, 0);
             var leftHead = new TextBlock { Text = "アカウント", FontSize = 12, FontWeight = FontWeights.SemiBold, Foreground = DarkUi.Res("SidebarHeaderText"), Margin = new Thickness(16, 12, 8, 6) };
             var left = new DockPanel();
             DockPanel.SetDock(leftHead, Dock.Top);
+            DockPanel.SetDock(addPst, Dock.Bottom);
             DockPanel.SetDock(add, Dock.Bottom);
             left.Children.Add(leftHead);
+            left.Children.Add(addPst);
             left.Children.Add(add);
             left.Children.Add(_list);
             var sidebar = new Border
@@ -127,10 +148,14 @@ namespace Tsuzuri.Views
 
         private void BuildForm()
         {
-            _empty = new TextBlock { Text = "左の「＋ アカウントを足す」で、メールのアカウントを足してください。", Foreground = DarkUi.Res("TextMuted"), Margin = new Thickness(0, 24, 0, 0), TextWrapping = TextWrapping.Wrap };
+            _empty = new TextBlock { Text = "左の「＋ アカウントを足す」で、メールのアカウントを足してください（Outlook の PST ファイルを見るだけなら「＋ PST ファイルを足す」）。", Foreground = DarkUi.Res("TextMuted"), Margin = new Thickness(0, 24, 0, 0), TextWrapping = TextWrapping.Wrap };
             _form.Children.Add(_empty);
             _accountPart = new StackPanel();
             _form.Children.Add(_accountPart);
+            _pstPart = new StackPanel();
+            _form.Children.Add(_pstPart);
+            _building = _fields;
+            _buildingPart = _accountPart;
 
             // アカウントの名前（一覧の見出し）と差出人の名前（送るメールに出る）は別の項目（2026-11-29。利用者の指摘。前は両方「名前」で、別に付けられると分からなかった）
             Section("アカウント");
@@ -162,19 +187,33 @@ namespace Tsuzuri.Views
             Pair(Field("drafts", "下書き", null, new TextBox(), false), Field("sent", "送信済み", null, new TextBox(), false));
             Pair(Field("trash", "ごみ箱", null, new TextBox(), false), Field("junk", "迷惑メール", null, new TextBox(), false));
 
-            var remove = new TextBlock { Text = "このアカウントを消す", Foreground = new SolidColorBrush(Color.FromRgb(0xE5, 0x6B, 0x6B)), Cursor = Cursors.Hand, Margin = new Thickness(0, 20, 0, 0), HorizontalAlignment = HorizontalAlignment.Left };
-            remove.MouseLeftButtonDown += (sender, e) =>
+            _accountPart.Children.Add(RemoveLink("このアカウントを設定から消しますか？（サーバーのメールは消えない）"));
+
+            // PST のアカウント（見るだけ）
+            _building = _pstFields;
+            _buildingPart = _pstPart;
+            Section("PST ファイル（見るだけ）");
+            _pstPart.Children.Add(DarkUi.Note("Outlook のデータファイル（.pst・.ost）のフォルダとメールを、ほかのアカウントと同じように並べて見る。送る・消す・移す・既読にするなどはできない（ファイルには書かない）。返信・転送は、送れるアカウントで書く"));
+            Field("name", "アカウントの名前", "メーラーのフォルダの一覧の見出しに出す名前", new TextBox());
+            var file = new TextBox();
+            var browse = new Button { Content = "選ぶ…", Margin = new Thickness(8, 5, 0, 0), Padding = new Thickness(12, 0, 12, 0), Height = FieldHeight, VerticalAlignment = VerticalAlignment.Top };
+            browse.Click += delegate
             {
-                e.Handled = true;
-                if (_current == null) return;
-                if (Dialog.Show(this, "このアカウントを設定から消しますか？（サーバーのメールは消えない）", "メールの設定", MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK) return;
-                _accounts.Remove(_current);
-                _passwords.Remove(_current);
-                _current = _accounts.Count > 0 ? _accounts[0] : null;
-                Fill();
-                Show(_current);
+                var path = PickPst(file.Text.Trim());
+                if (path != null) file.Text = path;
             };
-            _accountPart.Children.Add(remove);
+            var filePanel = (StackPanel)Field("pst", "PST ファイル", "Outlook で開いていると読めないことがある（そのときは Outlook を閉じてから読み直す）", file, false);
+            var row = new DockPanel();
+            filePanel.Children.Remove(file);
+            DockPanel.SetDock(browse, Dock.Right);
+            row.Children.Add(browse);
+            row.Children.Add(file);
+            filePanel.Children.Add(row);
+            _pstPart.Children.Add(filePanel);
+            Field("ai", "AI に渡す", "入れると、この PST のメールを AI の会話（セッションの切り替え）の Claude が探す・読む・添付を保存する（下書きに保存はできない）。中身は Claude（クラウド）に渡るので、会社の決まりは確かめる", new CheckBox { Content = "渡す" });
+            _pstPart.Children.Add(RemoveLink("この PST ファイルを設定から外しますか？（ファイルは消えない）"));
+            _building = null;
+            _buildingPart = null;
 
             // 全体（アカウントに依らない）
             var whole = new StackPanel();
@@ -190,11 +229,63 @@ namespace Tsuzuri.Views
         /// <summary>1行の入力欄・コンボボックスの高さ（どれも同じにする）。</summary>
         private const double FieldHeight = 30;
 
+        private StackPanel _pstPart;
+
         private void Section(string title)
         {
             var header = SectionHeader(title);
-            if (_accountPart.Children.Count == 0) header.Margin = new Thickness(0, 14, 0, 0);   // いちばん上は詰める
-            _accountPart.Children.Add(header);
+            if (_buildingPart.Children.Count == 0) header.Margin = new Thickness(0, 14, 0, 0);   // いちばん上は詰める
+            _buildingPart.Children.Add(header);
+        }
+
+        private TextBlock RemoveLink(string question)
+        {
+            var remove = new TextBlock { Text = _building == _pstFields ? "この PST ファイルを外す" : "このアカウントを消す", Foreground = new SolidColorBrush(Color.FromRgb(0xE5, 0x6B, 0x6B)), Cursor = Cursors.Hand, Margin = new Thickness(0, 20, 0, 0), HorizontalAlignment = HorizontalAlignment.Left };
+            remove.MouseLeftButtonDown += (sender, e) =>
+            {
+                e.Handled = true;
+                if (_current == null) return;
+                if (Dialog.Show(this, question, "メールの設定", MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK) return;
+                _accounts.Remove(_current);
+                _passwords.Remove(_current);
+                _current = _accounts.Count > 0 ? _accounts[0] : null;
+                Fill();
+                Show(_current);
+            };
+            return remove;
+        }
+
+        /// <summary>PST ファイルを選ぶ（やめたら null）。</summary>
+        private string PickPst(string initial)
+        {
+            var dialog = new Microsoft.Win32.OpenFileDialog
+            {
+                Title = "PST ファイルを選ぶ",
+                Filter = "Outlook のデータファイル (*.pst;*.ost)|*.pst;*.ost|すべてのファイル (*.*)|*.*",
+                CheckFileExists = true,
+            };
+            try
+            {
+                if (!string.IsNullOrEmpty(initial) && System.IO.File.Exists(initial)) dialog.InitialDirectory = System.IO.Path.GetDirectoryName(initial);
+            }
+            catch (Exception)
+            {
+            }
+            return dialog.ShowDialog(this) == true ? dialog.FileName : null;
+        }
+
+        /// <summary>ほかのアカウントと重ならない名前（重なれば「 (2)」を足す）。</summary>
+        private string UniqueName(string name)
+        {
+            if (string.IsNullOrWhiteSpace(name)) name = "PST";
+            var unique = name;
+            for (var n = 2; _accounts.Any(account => string.Equals(Text(account, "name"), unique, StringComparison.OrdinalIgnoreCase)); n++) unique = name + " (" + n + ")";
+            return unique;
+        }
+
+        private static bool IsPst(Dictionary<string, object> account)
+        {
+            return account != null && account.ContainsKey("pst");
         }
 
         /// <summary>区分の見出し（VS Code の設定のように、少し大きい字だけで区切る。線は引かない）。</summary>
@@ -219,14 +310,14 @@ namespace Tsuzuri.Views
                 field.VerticalContentAlignment = VerticalAlignment.Center;
             }
             panel.Children.Add(field);
-            if (key != "password") _fields[key] = field;
+            if (key != "password") _building[key] = field;
             if (key == "name" || key == "user")
                 field.LostFocus += delegate
                 {
                     Commit();
                     Fill();
                 };
-            if (add) _accountPart.Children.Add(panel);
+            if (add) _buildingPart.Children.Add(panel);
             return panel;
         }
 
@@ -256,7 +347,7 @@ namespace Tsuzuri.Views
                 }
                 column = 2;
             }
-            _accountPart.Children.Add(grid);
+            _buildingPart.Children.Add(grid);
         }
 
         private static ComboBox Choice(params string[] items)
@@ -293,10 +384,11 @@ namespace Tsuzuri.Views
 
         private void Show(Dictionary<string, object> account)
         {
-            _accountPart.Visibility = account != null ? Visibility.Visible : Visibility.Collapsed;
+            _accountPart.Visibility = account != null && !IsPst(account) ? Visibility.Visible : Visibility.Collapsed;
+            _pstPart.Visibility = IsPst(account) ? Visibility.Visible : Visibility.Collapsed;
             _empty.Visibility = account != null ? Visibility.Collapsed : Visibility.Visible;
             _password.Password = account != null && _passwords.ContainsKey(account) ? _passwords[account] : string.Empty;
-            foreach (var pair in _fields)
+            foreach (var pair in Fields(account))
             {
                 var value = account != null ? Text(account, pair.Key) : string.Empty;
                 var box = pair.Value as TextBox;
@@ -318,7 +410,8 @@ namespace Tsuzuri.Views
         private void Commit()
         {
             if (_current == null) return;
-            foreach (var pair in _fields)
+            var pst = IsPst(_current);
+            foreach (var pair in Fields(_current))
             {
                 var box = pair.Value as TextBox;
                 var combo = pair.Value as ComboBox;
@@ -335,14 +428,21 @@ namespace Tsuzuri.Views
                 if (pair.Key == "signature" && box != null) text = box.Text.Replace("\r\n", "\n").TrimEnd();
                 if (text.Length == 0)
                 {
-                    _current.Remove(pair.Key);
+                    if (pst && pair.Key == "pst") _current["pst"] = string.Empty;   // 空でも PST のアカウントのまま（保存のときに尋ねる）
+                    else _current.Remove(pair.Key);
                     continue;
                 }
                 int number;
                 if ((pair.Key == "port" || pair.Key == "smtpPort") && int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out number)) _current[pair.Key] = number;
                 else _current[pair.Key] = text;
             }
-            if (_password.Password.Length > 0) _passwords[_current] = _password.Password;
+            if (!pst && _password.Password.Length > 0) _passwords[_current] = _password.Password;
+        }
+
+        /// <summary>そのアカウントの項目（PST か IMAP か）。</summary>
+        private Dictionary<string, Control> Fields(Dictionary<string, object> account)
+        {
+            return IsPst(account) ? _pstFields : _fields;
         }
 
         private void Save()
@@ -350,6 +450,16 @@ namespace Tsuzuri.Views
             Commit();
             foreach (var account in _accounts)
             {
+                if (IsPst(account))
+                {
+                    if (Text(account, "pst").Length == 0)
+                    {
+                        Dialog.Show(this, "「" + (Text(account, "name").Length > 0 ? Text(account, "name") : "（名前なし）") + "」の PST ファイルを選んでください", "メールの設定", MessageBoxButton.OK, MessageBoxImage.Warning);
+                        return;
+                    }
+                    if (Text(account, "name").Length == 0) account["name"] = UniqueName(System.IO.Path.GetFileNameWithoutExtension(Text(account, "pst")));
+                    continue;
+                }
                 if (Text(account, "host").Length == 0 || Text(account, "user").Length == 0)
                 {
                     Dialog.Show(this, "「" + (Text(account, "name").Length > 0 ? Text(account, "name") : "（名前なし）") + "」の受信サーバーとユーザーを入れてください", "メールの設定", MessageBoxButton.OK, MessageBoxImage.Warning);

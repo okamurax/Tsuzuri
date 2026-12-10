@@ -109,6 +109,14 @@ namespace Tsuzuri
                 AppCore.Settings.MailListWidth = Math.Floor(list);
                 AppCore.Settings.Save();
             };
+            // フォルダの開き方も覚える（2026-12-10。全部の画面で共有）
+            Mail.View.SetFolderTree(AppCore.Settings.MailOpenFolders, AppCore.Settings.MailClosedFolders);
+            Mail.View.FolderTreeChanged += (open, closed) =>
+            {
+                AppCore.Settings.MailOpenFolders = open.Count > 0 ? open : null;
+                AppCore.Settings.MailClosedFolders = closed.Count > 0 ? closed : null;
+                AppCore.Settings.Save();
+            };
             // 読む欄の上の星付きと下書きの段の高さも覚える（2026-11-30）
             Mail.View.SetPinnedHeight(AppCore.Settings.MailPinnedHeight);
             Mail.View.PinnedChanged += height =>

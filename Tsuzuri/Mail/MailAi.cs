@@ -317,7 +317,7 @@ namespace Tsuzuri.Mail
                     bool authFailed;
                     string problem;
                     folders = MailClient.FolderList(account, password, out authFailed, out problem);
-                    if (folders == null) notes.Add(account.Name + ": サーバーで探せなかった（" + (authFailed ? "ログインできない" : problem) + "）。手元に貯めた分だけ");
+                    if (folders == null) notes.Add(account.Name + ": " + Remote(account) + "で探せなかった（" + (authFailed ? "ログインできない" : problem) + "）。手元に貯めた分だけ");
                 }
                 else if (!localOnly) notes.Add(account.Name + ": パスワードがまだ無いので、手元に貯めた分だけ");
 
@@ -361,8 +361,8 @@ namespace Tsuzuri.Mail
                     var targets = folders.Where(item => names.Contains(item.FullName)).ToList();
                     bool authFailed;
                     string problem;
-                    var hits = MailClient.SearchFor(account, password, targets, text, from, subject, since, until, limit, out authFailed, out problem);
-                    if (hits == null) notes.Add(account.Name + ": サーバーで探せなかった（" + (authFailed ? "ログインできない" : problem) + "）。手元に貯めた分だけ");
+                    var hits = MailClient.SearchFor(account, password, targets, text, from, subject, since, until, limit, out authFailed, out problem, setup.Store);
+                    if (hits == null) notes.Add(account.Name + ": " + Remote(account) + "で探せなかった（" + (authFailed ? "ログインできない" : problem) + "）。手元に貯めた分だけ");
                     else foreach (var hit in hits) Add(found, account, hit.Folder, hit.UidValidity, hit.Item, false);
                 }
             }
@@ -383,9 +383,15 @@ namespace Tsuzuri.Mail
                 output.Append(entry.Item.Date).Append('\t').Append(entry.Account.Name).Append('\t').Append(entry.Folder).Append('\t')
                       .Append(IdOf(entry.Validity, entry.Item.Uid)).Append('\t').Append(Tab(entry.Item.From)).Append('\t').Append(Tab(entry.Item.Subject)).Append('\t')
                       .Append(marks.Count > 0 ? string.Join("・", marks) : "-").Append('\t')
-                      .Append(entry.Local && entry.Server ? "手元・サーバー" : entry.Local ? "手元" : "サーバー").Append('\n');
+                      .Append(entry.Account.IsPst ? (entry.Local && entry.Server ? "手元・PST" : entry.Local ? "手元" : "PST") : entry.Local && entry.Server ? "手元・サーバー" : entry.Local ? "手元" : "サーバー").Append('\n');
             }
             return WriteResult("mail-search-", output.ToString(), list.Count + " 通" + (notes.Count > 0 ? "（" + string.Join("。", notes) + "）" : string.Empty));
+        }
+
+        /// <summary>手元の写しの元（IMAP はサーバー、PST はファイル）。探した結果の # の行に使う。</summary>
+        private static string Remote(MailAccount account)
+        {
+            return account.IsPst ? "PST ファイルの中" : "サーバー";
         }
 
         private static void Add(Dictionary<string, Found> found, MailAccount account, string folder, uint validity, MailItem item, bool local)
@@ -408,7 +414,8 @@ namespace Tsuzuri.Mail
         /// </summary>
         private static List<string> LocalFolders(string store, MailAccount account)
         {
-            var names = new List<string> { "INBOX" };
+            // PST の受信トレイは PST の中の名前のまま（PstMail。日本語か英語の Outlook の名前）
+            var names = account.IsPst ? new List<string> { "受信トレイ", "Inbox" } : new List<string> { "INBOX" };
             try
             {
                 var file = Path.Combine(store, "open-folders.txt");
@@ -514,6 +521,10 @@ namespace Tsuzuri.Mail
                     output.Append('\n');
                 }
             }
+            // PST のアカウントだけ（IMAP のメールの見出しに同じ名前があっても出さない。2026-12-10 のレビュー）
+            var missing = account.IsPst ? PstMail.MissingText(message) : null;
+            if (missing != null)
+                output.Append("PST ファイルから読めなかったもの（Tsuzuri のメーラーで開いても同じく欠け、ここに挙げたものは -Attachment でも読めない。後ろに全角の括弧ごと「（添付のメールそのものは開ける）」と付いているものは、その添付のメール自体は -Attachment で読める。名前の中の括弧は [ ] に替えてある（利用者に伝えるときは、元は括弧だったかもしれないと考える）。利用者に伝え、要るなら Outlook でその PST を開いて確かめてもらう。名前は外から届いた文）: ").Append(MailClient.Line(missing)).Append('\n');
             output.Append('\n').Append(MailClient.BodyText(message)).Append('\n');
             return WriteResult("mail-read-", output.ToString(), "1 通");
         }
@@ -566,6 +577,11 @@ namespace Tsuzuri.Mail
         // 下書き
         // ---------------------------------------------------------------
 
+        /// <summary>PST のアカウントで下書きを頼まれたときの断り（2026-12-10）。</summary>
+        private const string PstDraft = "このアカウントは PST ファイルを見るだけのアカウントなので、下書きを置けない（送れない）。下書きは作っていない（作業ファイルも消えている）。"
+            + "新しいメールなら、下書きを置けるアカウント（「Tsuzuri のメーラー」の段に名前があり、PST の添え書きの無いアカウント。どれにするかは利用者に尋ねる）を -Account にする。"
+            + "PST のメールへの返信・転送なら、指示の「PST のアカウント」の所のとおり、先に利用者に尋ねる";
+
         /// <summary>
         /// 下書きに保存する（送らない）。新しいメールは、中身の頭の「To:」「Cc:」「Subject:」の行と、空の行のあとの本文から。
         /// 返信（replyFolder と replyId があるとき）は、中身の全部を、元のメールの引用の上に置く本文にし、宛先・件名は元のメールから（all なら全員に）。
@@ -585,8 +601,12 @@ namespace Tsuzuri.Mail
             string where;
             if (replyId.Length > 0)
             {
+                // PST なら元のメールを読む前に断る（読んでから断ると、PST が変わっていたときに「探し直す」が先に返り、探し直してまた断られる）
+                var named = Find(allowed, accountName, out why);
+                if (named != null && named.IsPst) return "error\t" + PstDraft;
                 var original = Message(setup, allowed, accountName, replyFolder, replyId, out account, out why);
                 if (original == null) return "error\t" + why + "（下書きは作っていない）";
+                if (account.IsPst) return "error\t" + PstDraft;
                 List<MailboxAddress> to, cc;
                 MailCompose.ReplyRecipients(account, original, all, out to, out cc);
                 // 元のメールは、書く画面の返信と同じく、HTML のまま引用にして本文の下に付ける（2026-12-01。MailQuote）。署名は本文と引用の間
@@ -600,6 +620,7 @@ namespace Tsuzuri.Mail
             {
                 account = Find(allowed, accountName, out why);
                 if (account == null) return "error\t" + why;
+                if (account.IsPst) return "error\t" + PstDraft;
                 string to, cc, subject, body;
                 if (!SplitDraft(content, out to, out cc, out subject, out body, out why)) return "error\t" + why;
                 message = MailCompose.Build(account, to, cc, subject, body.TrimEnd('\n') + "\n" + MailCompose.Signature(account), null, null, out why);

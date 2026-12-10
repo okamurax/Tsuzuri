@@ -46,5 +46,16 @@ namespace Tsuzuri.Mail
         /// AI の台本（mail.ps1）で探す・読む・添付を保存する・下書きに保存するのを許す。渡さないアカウントは、選んでいても名前も中身も渡さない。
         /// </summary>
         public bool Ai;
+
+        /// <summary>
+        /// PST ファイル（Outlook のデータファイル）の場所（2026-12-10）。書いてあれば、サーバーにはつながず、この PST を見るだけのアカウント（PstMail）。
+        /// つなぐ先・ユーザー・送りの項目は使わない。
+        /// </summary>
+        public string Pst;
+
+        public bool IsPst
+        {
+            get { return !string.IsNullOrEmpty(Pst); }
+        }
     }
 }

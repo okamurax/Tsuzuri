@@ -11,7 +11,7 @@ namespace Tsuzuri.Views
     /// <summary>
     /// どのウィンドウ（エディタの画面・メーラー・カレンダーなど）にもある、左下のつまみ（2026-12-07。利用者の希望: アプリのウィンドウからも、つまみでほかのアプリに切り替えたい。
     /// 同じ日に、エディタも1つの機能としてつまみに入れ、エディタの画面のつまみもこの部品にして同じ場所・同じ動きにした。利用者の考え: エディタは母艦ではなく、機能の1つ）。
-    /// 上からエディタ・メーラー・カレンダー・ランチャー・COM のエクスプローラ・図エディタ・セッションの切り替え・共通ターミナル・ブラウザ、線を挟んで「別のウィンドウで開く」と、一番下に「終了」（どのウィンドウにも共通の機能）。
+    /// 上からエディタ・メーラー・カレンダー・ランチャー・図エディタ・セッションの切り替え・共通ターミナル・ブラウザ、線を挟んで「別のウィンドウで開く」と、一番下に「終了」（どのウィンドウにも共通の機能）。
     /// 中身の上に重ねず、ウィンドウの左端の細い帯の下に置く（メールの画面・セッションの切り替えの入力欄などにかぶらないように）。
     /// 押したときの動き（そのアプリをこのウィンドウに出し、ここに出ていたものはしまう。「終了」は Tsuzuri を終える）は AppCore.Summon、
     /// 光っているつまみ（このウィンドウのアプリ）をもう一度押すと、このウィンドウを閉じる（ウィンドウの × と同じ。AppCore.CloseOwn）。
@@ -74,7 +74,6 @@ namespace Tsuzuri.Views
             Add(stack, "mail", "");
             Add(stack, "calendar", "");
             Add(stack, "launcher", "");
-            Add(stack, "com", "");
             Add(stack, "drawing", "");
             Add(stack, "sessions", "");
             Add(stack, "terminals", "");   // 共通ターミナル（2026-12-09。前はセッションの切り替えのウィンドウの右の列）
@@ -216,7 +215,7 @@ namespace Tsuzuri.Views
         }
 
         /// <summary>アプリのつまみ（「別のウィンドウで開く」の板に並べるもの。線より上のもの）。</summary>
-        private static readonly string[] AppKeys = { "editor", "mail", "calendar", "launcher", "com", "drawing", "sessions", "terminals", "browser" };
+        private static readonly string[] AppKeys = { "editor", "mail", "calendar", "launcher", "drawing", "sessions", "terminals", "browser" };
 
         private System.Windows.Controls.Primitives.Popup _apart;
 

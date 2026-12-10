@@ -1,0 +1,332 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text;
+using MessageFlags = MailKit.MessageFlags;
+using MimeKit;
+using Tsuzuri.Mail;
+
+// PST を見るだけのアカウント（Mail/PstMail.cs。2026-12-10）の確かめ。
+// 偽の PST の木（IPstSource）を本体の PstMail・MailClient・MailAi にそのまま渡し、フォルダの並び・手元の一覧・読む・探す・本文の頭・AI の頼みと、
+// PST に書く操作（既読・移す・消す・送る・下書き・フォルダ）を全部断るか（スターは PST に書かず手元に覚える）、ファイルが変わったら古い番号で読まないかを見る。
+// 本物の PST の読み（PstXst.cs・XstReader）は、偽の木では通らない（利用者の PST で確かめる）。RTF を文字にする所（Rtf.ToText）はここで見る。
+public static class PstCheck
+{
+    private sealed class FakePst : IPstSource
+    {
+        public PstNode Root { get; set; }
+        public int Opened;
+        public void Dispose() { }
+    }
+
+    private static int _loads;
+
+    private static PstEntry Entry(string subject, string from, DateTime date, string body, bool read = true, bool html = false)
+    {
+        return new PstEntry
+        {
+            Subject = subject,
+            From = from,
+            To = "me@example.invalid",
+            Date = DateTime.SpecifyKind(date, DateTimeKind.Utc),
+            Read = read,
+            Size = 100,
+            Body = () => body,
+            Load = () =>
+            {
+                _loads++;
+                var message = new MimeMessage();
+                message.From.Add(MailboxAddress.Parse(from));
+                message.To.Add(MailboxAddress.Parse("me@example.invalid"));
+                message.Subject = subject;
+                message.Date = new DateTimeOffset(DateTime.SpecifyKind(date, DateTimeKind.Utc));
+                var builder = new BodyBuilder();
+                if (html) builder.HtmlBody = body;
+                else builder.TextBody = body;
+                message.Body = builder.ToMessageBody();
+                return message;
+            },
+        };
+    }
+
+    private static PstNode Folder(string name, string kind, params PstEntry[] entries)
+    {
+        return new PstNode { Name = name, Class = kind, Count = entries.Length, Unread = entries.Count(entry => !entry.Read), Messages = () => entries.ToList() };
+    }
+
+    public static void Run(Checker check, Func<string, string> store)
+    {
+        var root = store("pst");
+        var file = Path.Combine(root, "old.pst");
+        File.WriteAllBytes(file, new byte[] { 1, 2, 3 });
+        var inbox = Folder("Inbox", "IPF.Note",
+            Entry("古い見積もり", "client@example.invalid", new DateTime(2020, 1, 10, 1, 0, 0), "見積もりの本文です"),
+            Entry("会議のお知らせ", "boss@example.invalid", new DateTime(2020, 3, 5, 1, 0, 0), "<html><body><p>来週の<b>会議</b>は 10 時から</p></body></html>", false, true),
+            Entry("請求書", "billing@example.invalid", new DateTime(2020, 2, 1, 1, 0, 0), "請求書を送ります"));
+        var projects = Folder("Projects", "IPF.Note", Entry("案件 A", "a@example.invalid", new DateTime(2019, 5, 1), "A の話"));
+        projects.Children.Add(Folder("A/B", "IPF.Note"));
+        var top = new PstNode { Name = "Top of Personal Folders", Count = 0 };
+        top.Children.Add(Folder("Calendar", "IPF.Appointment", Entry("予定", "x@example.invalid", new DateTime(2020, 1, 1), "予定")));
+        top.Children.Add(projects);
+        top.Children.Add(Folder("Sent Items", "IPF.Note"));
+        top.Children.Add(inbox);
+        top.Children.Add(Folder("Projects", "IPF.Note"));
+        top.Children.Add(Folder("Deleted Items", "IPF.Note"));
+        var pstRoot = new PstNode { Name = "root" };
+        pstRoot.Children.Add(new PstNode { Name = "Search Root" });
+        pstRoot.Children.Add(top);
+        var fake = new FakePst { Root = pstRoot };
+        PstMail.Opener = path =>
+        {
+            fake.Opened++;
+            return fake;
+        };
+        var account = new MailAccount { Name = "古い PST", Pst = file, Ai = true };
+        try
+        {
+            // フォルダの並び
+            var state = MailClient.Refresh(new List<MailAccount> { account }, root, a => "", new Dictionary<string, HashSet<string>> { { "古い PST", new HashSet<string> { "Inbox" } } })[0];
+            var names = state.Folders.Select(folder => folder.FullName + "=" + folder.Name + "@" + folder.Depth).ToList();
+            check("PST: 仕組みのフォルダ・予定表は出さず、最上位の入れ物の中を一番上にする",
+                  state.Problem == null && !names.Any(name => name.Contains("Search Root") || name.Contains("Calendar") || name.Contains("Top of")), string.Join(" | ", names));
+            check("PST: 受信トレイ・送信済み・ごみ箱を先に、役の名前で出す", names.Take(3).SequenceEqual(new[] { "Inbox=受信トレイ@0", "Sent Items=送信済み@0", "Deleted Items=ごみ箱@0" }), string.Join(" | ", names));
+            check("PST: 子のフォルダ・名前の「/」・同じ名前の兄弟", names.Contains("Projects/A／B=A／B@1") && names.Contains("Projects (2)=Projects (2)@0") && names.IndexOf("Projects/A／B=A／B@1") == names.IndexOf("Projects=Projects@0") + 1, string.Join(" | ", names));
+            var inboxInfo = state.Folders.First(folder => folder.FullName == "Inbox");
+            check("PST: 未読と通数", inboxInfo.Count == 3 && inboxInfo.Unread == 1);
+
+            // 手元の一覧
+            var validity = PstMail.Validity(file);
+            var dir = MailStore.FolderPath(root, account, "Inbox");
+            var index = MailStore.Load(dir);
+            check("PST: 開いたフォルダの手元の一覧（番号は PST の並びの 1 から、新しい順、世代はファイルから）",
+                  index.UidValidity == validity && index.Messages.Select(item => item.Uid).SequenceEqual(new uint[] { 2, 3, 1 }) && index.Messages[0].Subject == "会議のお知らせ" && !index.Messages[0].Seen,
+                  string.Join(",", index.Messages.Select(item => item.Uid + ":" + item.Subject)));
+
+            // 読む
+            _loads = 0;
+            bool marked, authFailed;
+            string problem;
+            var message = MailClient.Read(account, "", root, "Inbox", 1, validity, true, out marked, out authFailed, out problem);
+            check("PST: 読める（既読にはしない）", message != null && message.Subject == "古い見積もり" && !marked && problem == null, problem);
+            check("PST: 読んだメールを手元に置く（.eml と .txt）", File.Exists(MailStore.EmlPath(dir, validity, 1)) && File.ReadAllText(MailStore.TextPath(dir, validity, 1)).Contains("見積もりの本文です"));
+            MailClient.Read(account, "", root, "Inbox", 1, validity, false, out marked, out authFailed, out problem);
+            check("PST: 2 回目は手元の写しを使う（PST から組み立て直さない）", _loads == 1, _loads.ToString());
+            var none = MailClient.Read(account, "", root, "Inbox", 9, validity, false, out marked, out authFailed, out problem);
+            check("PST: 無い番号は読まない", none == null && problem != null && problem.Contains("ありません"), problem);
+
+            // 本文の頭（HTML はタグを除く）
+            var previews = MailClient.Previews(account, "", root, "Inbox", validity, new List<uint> { 2 }, out authFailed, out problem);
+            string preview;
+            check("PST: 本文の頭（HTML はタグを除いた文字）", previews.TryGetValue(2, out preview) && preview.Contains("来週の会議は 10 時から") && !preview.Contains("<"), preview);
+            check("PST: 本文の頭を手元の一覧にも書く", MailStore.Load(dir).Messages.First(item => item.Uid == 2).Preview == preview);
+
+            // 探す
+            var folders = MailClient.FolderList(account, "", out authFailed, out problem);
+            var hits = MailClient.SearchFor(account, "", folders, "会議", null, null, null, null, 50, out authFailed, out problem);
+            check("PST: 本文の言葉で探せる（HTML の本文も）", hits != null && hits.Count == 1 && hits[0].Item.Uid == 2 && hits[0].UidValidity == validity, hits == null ? problem : hits.Count.ToString());
+            hits = MailClient.SearchFor(account, "", folders, null, "billing", null, null, null, 50, out authFailed, out problem);
+            check("PST: 差出人で探せる", hits.Count == 1 && hits[0].Item.Subject == "請求書");
+            hits = MailClient.SearchFor(account, "", folders, null, null, null, new DateTime(2020, 2, 1), new DateTime(2020, 2, 28), 50, out authFailed, out problem);
+            check("PST: 日付で絞れる（-Until の日も含む）", hits.Count == 1 && hits[0].Item.Subject == "請求書", string.Join(",", hits.Select(hit => hit.Item.Subject)));
+            // 探すのをやめる（2026-12-10。利用者の指摘: PST を探したら固まった。本文を全部読み、やめても裏で読み続け、その間ほかの PST の操作も待たされた）
+            var asked = 0;
+            var stopped = PstMail.Search(account, folders, "見つからない言葉", null, null, null, null, 50, out problem, () => ++asked > 2);
+            check("PST: 探すのをやめられる（やめたら途中で返し、わけを言う）", stopped == null && problem != null && problem.Contains("やめ") && asked == 3, (stopped == null ? "null" : stopped.Count.ToString()) + " / " + asked + " / " + problem);
+            var seenCounts = new List<int>();
+            PstMail.Search(account, folders, "見つからない言葉", null, null, null, null, 50, out problem, null, seen => seenCounts.Add(seen));
+            check("PST: 探している途中で、見た通数を知らせる（終わりにも）", seenCounts.Count > 0 && seenCounts.Last() == 4 && problem == null, string.Join(",", seenCounts) + " / " + problem);
+            var opensBefore = fake.Opened;
+            PstMail.ReopenAfter = 1;
+            var reopened = PstMail.Search(account, folders, "10 時から", null, null, null, null, 50, out problem);
+            PstMail.ReopenAfter = 2000;
+            check("PST: 本文を探す途中で開き直しても（読んだ中身を手放す）、同じメールが見つかる", reopened != null && reopened.Count == 1 && reopened[0].Item.Uid == 2 && fake.Opened > opensBefore,
+                  (reopened == null ? problem : reopened.Count + "") + " / 開いた " + (fake.Opened - opensBefore));
+            hits = MailClient.Search(account, "", folders, "example.invalid", out authFailed, out problem);
+            check("PST: 画面の検索も通る（新しい順）", hits.Count == 4 && hits[0].Item.Subject == "会議のお知らせ", string.Join(",", hits.Select(hit => hit.Item.Subject)));
+
+            // スター（2026-12-10。利用者の希望: 過去のメールを何通か読み返したいので、PST でもスターを付けたい）。PST には書かず、Tsuzuri の手元に覚える
+            var sync = new Dictionary<string, HashSet<string>> { { "古い PST", new HashSet<string> { "Inbox" } } };
+            var starOk = MailClient.SetFlagged(account, "", root, "Inbox", new List<uint> { 1 }, validity, true, out authFailed, out problem);
+            check("PST: スターは付けられる（PST には書かず、手元に覚える）", starOk && problem == null, problem);
+            check("PST: スターを手元の一覧にも付ける", MailStore.Load(dir).Messages.First(item => item.Uid == 1).Flagged);
+            var starred = MailClient.Refresh(new List<MailAccount> { account }, root, a => "", sync)[0].Starred;
+            check("PST: スターを付けたメールを星の段に出す", starred.Count == 1 && starred[0].Folder == "Inbox" && starred[0].Item.Uid == 1 && starred[0].UidValidity == validity && starred[0].FolderName == "受信トレイ" && starred[0].Item.Subject == "古い見積もり",
+                  string.Join(",", starred.Select(hit => hit.Folder + "#" + hit.Item.Uid + ":" + hit.Item.Subject)));
+            var starHits = MailClient.Search(account, "", folders, "見積もり", out authFailed, out problem, null, null, root);
+            check("PST: 探した結果にもスターが付く", starHits.Count == 1 && starHits[0].Item.Flagged, string.Join(",", starHits.Select(hit => hit.Item.Subject + ":" + hit.Item.Flagged)));
+
+            // 書く操作は全部断る（PST に書かない・サーバーにもつながない）
+            var uids = new List<uint> { 1 };
+            var refusals = new List<Tuple<string, bool, string>>();
+            Func<string, bool, string, bool> refused = (name, ok, why) => { refusals.Add(Tuple.Create(name, ok, why)); return !ok && why == PstMail.ReadOnly; };
+            var all = true;
+            all &= refused("既読", MailClient.SetSeen(account, "", root, "Inbox", uids, validity, true, out authFailed, out problem), problem);
+            all &= refused("移す", MailClient.Move(account, "", root, "Inbox", uids, validity, "Projects", out authFailed, out problem), problem);
+            all &= refused("消す", MailClient.Expunge(account, "", root, "Inbox", uids, validity, out authFailed, out problem), problem);
+            all &= refused("下書き", MailClient.Append(account, "", "Inbox", new MimeMessage(), MessageFlags.Draft, out authFailed, out problem), problem);
+            bool unsure;
+            all &= refused("送る", MailClient.Send(account, "", new MimeMessage(), out authFailed, out unsure, out problem), problem);
+            all &= refused("フォルダを作る", MailClient.CreateFolder(account, "", null, "x", out authFailed, out problem) != null, problem);
+            all &= refused("全部既読", MailClient.MarkAllSeen(account, "", root, "Inbox", out authFailed, out problem) >= 0, problem);
+            check("PST: 書く操作（既読・移す・消す・下書き・送る・フォルダ・全部既読）は全部断る", all, string.Join(" / ", refusals.Select(item => item.Item1 + ":" + item.Item2 + ":" + item.Item3)));
+            check("PST: 受信の見回りに入れない", MailClient.InboxCheck(account, "", validity2 => 0, out authFailed, out problem) == null && problem == null);
+
+            // AI の頼み（mail.ps1 と同じ形）
+            var aiFolder = Path.Combine(root, "ai");
+            var ai = new MailAi(aiFolder, () => new MailAiSetup { Accounts = new List<MailAccount> { account }, Store = root, Password = a => "" }, name => false, null);
+            var found = ai.Serve(AiCheck.Request("mail-search", "古い PST", "", "見積もり", "", "", "", "", "50", "0"));
+            var foundText = found.StartsWith("ok\t", StringComparison.Ordinal) ? File.ReadAllText(AiCheck.FileOf(found), Encoding.UTF8) : found;
+            var id = MailAi.IdOf(validity, 1);
+            check("PST: AI が探せる", foundText.Contains("古い見積もり") && foundText.Contains(id), foundText);
+            var read = ai.Serve(AiCheck.Request("mail-read", "古い PST", "Inbox", id));
+            var readText = read.StartsWith("ok\t", StringComparison.Ordinal) ? File.ReadAllText(AiCheck.FileOf(read), Encoding.UTF8) : read;
+            check("PST: AI が読める", readText.Contains("見積もりの本文です"), readText);
+            var draft = ai.Serve(AiCheck.Request("mail-draft", "古い PST", "", "", "0", "To: client@example.invalid\nSubject: x\n\nbody"));
+            check("PST: AI の下書きは断る（見るだけのアカウントと言う）", draft.StartsWith("error\t", StringComparison.Ordinal) && draft.Contains("PST ファイルを見るだけ"), draft);
+
+            // ファイルが変わったら、古い番号では読まない・一覧を作り直す
+            File.WriteAllBytes(file, new byte[] { 1, 2, 3, 4, 5 });
+            File.SetLastWriteTimeUtc(file, DateTime.UtcNow.AddMinutes(5));
+            var opened = fake.Opened;
+            var stale = MailClient.Read(account, "", root, "Inbox", 1, validity, false, out marked, out authFailed, out problem);
+            check("PST: ファイルが変わったら、前の番号では読まない（開き直す）", stale == null && problem != null && problem.Contains("変わりました") && fake.Opened == opened + 1, problem);
+            var staleReply = ai.Serve(AiCheck.Request("mail-draft", "古い PST", "Inbox", id, "0", "返事の本文"));
+            check("PST: 返信の下書きは、元のメールを読む前に断る（ファイルが変わっていても「探し直す」と言わない）", staleReply.StartsWith("error\t", StringComparison.Ordinal) && staleReply.Contains("PST ファイルを見るだけ") && !staleReply.Contains("変わりました"), staleReply);
+            MailClient.Refresh(new List<MailAccount> { account }, root, a => "", new Dictionary<string, HashSet<string>> { { "古い PST", new HashSet<string> { "Inbox" } } });
+            check("PST: 一覧は新しい世代で作り直す", MailStore.Load(dir).UidValidity == PstMail.Validity(file) && PstMail.Validity(file) != validity);
+            var restarred = MailClient.Refresh(new List<MailAccount> { account }, root, a => "", sync)[0].Starred;
+            check("PST: ファイルが変わっても、スターは同じメールに残る（新しい世代の番号で）", restarred.Count == 1 && restarred[0].Item.Subject == "古い見積もり" && restarred[0].UidValidity == PstMail.Validity(file) && MailStore.Load(dir).Messages.First(item => item.Uid == 1).Flagged,
+                  string.Join(",", restarred.Select(hit => hit.Item.Subject + "@" + hit.UidValidity)));
+            MailClient.SetFlagged(account, "", root, "Inbox", new List<uint> { 1 }, PstMail.Validity(file), false, out authFailed, out problem);
+            var unstarred = MailClient.Refresh(new List<MailAccount> { account }, root, a => "", sync)[0].Starred;
+            check("PST: スターを外せる", unstarred.Count == 0 && problem == null && !MailStore.Load(dir).Messages.First(item => item.Uid == 1).Flagged, problem);
+
+            // ファイルが無い
+            var missing = new MailAccount { Name = "無い", Pst = Path.Combine(root, "none.pst") };
+            var gone = MailClient.Refresh(new List<MailAccount> { missing }, root, a => "", null)[0];
+            check("PST: ファイルが無ければ、そう言う", gone.Problem != null && gone.Problem.Contains("見つかりません") && gone.Folders.Count == 0, gone.Problem);
+
+            // 開けない（壊れている・Outlook が開いている）
+            PstMail.Opener = path => { throw new IOException("locked"); };
+            var broken = MailClient.Refresh(new List<MailAccount> { account }, root, a => "", null)[0];
+            check("PST: 開けなければ、わけと Outlook を閉じる手順", broken.Problem != null && broken.Problem.Contains("locked") && broken.Problem.Contains("Outlook"), broken.Problem);
+
+            // 日本語の Outlook の PST（根に「Outlook データ ファイルのトップ」と、名前の知らない仕組みのフォルダが並ぶ。利用者の PST で、トップが一番上の段に出て役も付かなかった。2026-12-10）
+            var jpFile = Path.Combine(root, "jp.pst");
+            File.WriteAllBytes(jpFile, new byte[] { 9 });
+            var jpTop = new PstNode { Name = "Outlook データ ファイルのトップ" };
+            var work = Folder("仕事", "IPF.Note");
+            work.Children.Add(Folder("2025", "IPF.Note"));
+            jpTop.Children.Add(Folder("削除済みアイテム", "IPF.Note"));
+            jpTop.Children.Add(Folder("受信トレイ", "IPF.Note", Entry("こんにちは", "x@example.invalid", new DateTime(2025, 1, 1), "本文")));
+            jpTop.Children.Add(Folder("送信済みアイテム", "IPF.Note"));
+            jpTop.Children.Add(work);
+            jpTop.Children.Add(Folder("予定表", "IPF.Appointment"));
+            var jpRoot = new PstNode { Name = "" };
+            jpRoot.Children.Add(new PstNode { Name = "検索ルート" });
+            jpRoot.Children.Add(jpTop);
+            jpRoot.Children.Add(new PstNode { Name = "SPAM Search Folder 2" });
+            jpRoot.Children.Add(new PstNode { Name = "スヌーズ" });
+            PstMail.Opener = path => new FakePst { Root = jpRoot };
+            var jp = new MailAccount { Name = "日本語の PST", Pst = jpFile };
+            var jpState = MailClient.Refresh(new List<MailAccount> { jp }, root, a => "", null)[0];
+            var jpNames = jpState.Folders.Select(folder => folder.FullName + "=" + folder.Name + "@" + folder.Depth + ":" + folder.Role).ToList();
+            check("PST: 根にほかのフォルダが並んでいても、受信トレイの入っている入れ物の中を一番上の段にする（入れ物・仕組みのフォルダ・予定表は出さない）",
+                  jpState.Problem == null && jpNames.SequenceEqual(new[] { "受信トレイ=受信トレイ@0:inbox", "送信済みアイテム=送信済み@0:sent", "削除済みアイテム=ごみ箱@0:trash", "仕事=仕事@0:", "仕事/2025=2025@1:" }),
+                  string.Join(" | ", jpNames));
+
+            // 読めなかった添付（2026-12-10 のレビュー: 黙って飛ばし、欠けたメールを手元に貯めて、次も転送でも欠けたままだった）
+            var partialLoads = 0;
+            var partial = Entry("添付が壊れたメール", "z@example.invalid", new DateTime(2025, 2, 1), "本文");
+            partial.Load = () =>
+            {
+                partialLoads++;
+                var message = new MimeMessage();
+                message.From.Add(MailboxAddress.Parse("z@example.invalid"));
+                message.Subject = "添付が壊れたメール";
+                message.Body = new TextPart("plain") { Text = "本文" };
+                PstMail.MarkMissing(message, new[] { "見積書.pdf" }, null, false);
+                return message;
+            };
+            jpTop.Children[1].Messages = () => new List<PstEntry> { partial };
+            PstMail.CloseAll();
+            var jpValidity = PstMail.Validity(jpFile);
+            MailClient.Refresh(new List<MailAccount> { jp }, root, a => "", null);
+            var jpDir = MailStore.FolderPath(root, jp, "受信トレイ");
+            var got = MailClient.Read(jp, "", root, "受信トレイ", 1, jpValidity, false, out marked, out authFailed, out problem);
+            check("PST: 読めなかった添付があれば、メールは見せて、そう言う（名前も）", got != null && problem != null && problem.Contains("見積書.pdf") && PstMail.MissingText(got) == "添付 見積書.pdf", problem);
+            // レビュー（2026-12-10）: 添付の名前（外から届いた文）で、Tsuzuri の添え書きをまねられた
+            var forged = new MimeMessage();
+            PstMail.MarkMissing(forged, new[] { "a.pdf（添付のメールそのものは開ける）" }, new[] { "「x」" }, false);
+            check("PST: 読めなかった添付の名前の括弧は [ ] に替える（添え書きをまねられない）",
+                  PstMail.MissingText(forged) == "添付 a.pdf[添付のメールそのものは開ける]、添付のメール [x] の中の添付（添付のメールそのものは開ける）", PstMail.MissingText(forged));
+            check("PST: 欠けたメールは手元に貯めない", !File.Exists(MailStore.EmlPath(jpDir, jpValidity, 1)) && !File.Exists(MailStore.TextPath(jpDir, jpValidity, 1)));
+            MailClient.Read(jp, "", root, "受信トレイ", 1, jpValidity, false, out marked, out authFailed, out problem);
+            check("PST: 次に開くと PST から読み直す", partialLoads == 2 && problem != null, partialLoads.ToString());
+
+            // スターのレビュー（2026-12-10）: 同じ Message-Id のメールが 2 通あると、星の段と一覧の星が食い違った。
+            // スターの覚えが一時的に読めないときに一覧を作り直すと、星の無い一覧のまま、PST が変わるまで直らなかった
+            var twinA = Entry("同じメール", "t@example.invalid", new DateTime(2025, 3, 1), "一通目");
+            var twinB = Entry("同じメール", "t@example.invalid", new DateTime(2025, 3, 1), "二通目");
+            twinA.MessageId = twinB.MessageId = "<same@example.invalid>";
+            work.Messages = () => new List<PstEntry> { twinA, twinB };
+            work.Count = 2;
+            var jpSync = new Dictionary<string, HashSet<string>> { { "日本語の PST", new HashSet<string> { "仕事" } } };
+            MailClient.Refresh(new List<MailAccount> { jp }, root, a => "", jpSync);
+            jpValidity = PstMail.Validity(jpFile);
+            var workDir = MailStore.FolderPath(root, jp, "仕事");
+            Func<string> workFlags = () => string.Join(",", MailStore.Load(workDir).Messages.OrderBy(item => item.Uid).Select(item => item.Uid + ":" + item.Flagged));
+            MailClient.SetFlagged(jp, "", root, "仕事", new List<uint> { 2 }, jpValidity, true, out authFailed, out problem);
+            check("PST: 同じ鍵のメールにスターを付けると、一覧でも同じ鍵のメールに付く（作り直したときと同じ）", workFlags() == "1:True,2:True", workFlags() + " / " + problem);
+            MailClient.SetFlagged(jp, "", root, "仕事", new List<uint> { 1 }, jpValidity, false, out authFailed, out problem);
+            check("PST: 同じ鍵のメールのスターを外すと、一覧でも同じ鍵のメールから外れる", workFlags() == "1:False,2:False", workFlags() + " / " + problem);
+            MailClient.SetFlagged(jp, "", root, "仕事", new List<uint> { 1 }, jpValidity, true, out authFailed, out problem);
+            var starPath = Path.Combine(MailStore.AccountFolder(root, jp), "pst-stars.json");
+            var starText = File.ReadAllText(starPath, Encoding.UTF8);
+            File.WriteAllText(starPath, "{ 壊れた", Encoding.UTF8);
+            File.WriteAllBytes(jpFile, new byte[] { 9, 9 });
+            File.SetLastWriteTimeUtc(jpFile, DateTime.UtcNow.AddMinutes(7));
+            MailClient.Refresh(new List<MailAccount> { jp }, root, a => "", jpSync);
+            File.WriteAllText(starPath, starText, Encoding.UTF8);
+            MailClient.Refresh(new List<MailAccount> { jp }, root, a => "", jpSync);
+            check("PST: スターの覚えが読めない間に一覧を作り直しても、読めるようになったら一覧に星が戻る", workFlags() == "1:True,2:True", workFlags());
+            // レビュー（2026-12-10）: 手元のファイル（スターの覚え・一覧）を書けないときも「PST ファイルを読めません…Outlook を閉じて」と案内していた
+            var accountDir = MailStore.AccountFolder(root, jp);
+            File.SetUnixFileMode(accountDir, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+            bool lockedOk;
+            try
+            {
+                lockedOk = MailClient.SetFlagged(jp, "", root, "仕事", new List<uint> { 1 }, PstMail.Validity(jpFile), false, out authFailed, out problem);
+            }
+            finally
+            {
+                File.SetUnixFileMode(accountDir, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            }
+            var leftAt = problem == null ? -1 : problem.IndexOf("中身の全部は ", StringComparison.Ordinal);
+            var leftEnd = leftAt < 0 ? -1 : problem.IndexOf(" に残って", leftAt, StringComparison.Ordinal);
+            if (leftEnd > 0) File.Delete(problem.Substring(leftAt + "中身の全部は ".Length, leftEnd - leftAt - "中身の全部は ".Length));   // 書けなかった中身の写し（試験のもの）を残さない
+            check("PST: 手元のファイルを書けないときは、PST や Outlook のせいにしない", !lockedOk && problem != null && !problem.Contains("Outlook") && !problem.Contains("PST ファイルを読めません") && problem.Contains("スター"), problem);
+            // レビュー（2026-12-10）: Message-ID・日時・差出人・件名が全部空のメールは鍵が同じになり、1 通にスターを付けると全部に付いた
+            var blankA = new PstEntry { Subject = "", From = "", Size = 1, Body = () => "", Load = () => new MimeMessage() };
+            var blankB = new PstEntry { Subject = "", From = "", Size = 1, Body = () => "", Load = () => new MimeMessage() };
+            work.Messages = () => new List<PstEntry> { blankA, blankB };
+            File.WriteAllBytes(jpFile, new byte[] { 9, 9, 9 });
+            File.SetLastWriteTimeUtc(jpFile, DateTime.UtcNow.AddMinutes(9));
+            MailClient.Refresh(new List<MailAccount> { jp }, root, a => "", jpSync);
+            MailClient.SetFlagged(jp, "", root, "仕事", new List<uint> { 1 }, PstMail.Validity(jpFile), true, out authFailed, out problem);
+            check("PST: 中身の空のメールは、スターを付けたメールだけに付く", workFlags() == "1:True,2:False", workFlags() + " / " + problem);
+        }
+        finally
+        {
+            PstMail.CloseAll();
+            PstMail.Opener = path => PstXst.Open(path);
+        }
+
+        // RTF を文字に
+        var rtf = "{\\rtf1\\ansi\\ansicpg932\\deff0{\\fonttbl{\\f0 MS Gothic;}}{\\colortbl;\\red0\\green0\\blue0;}\\f0 \\'82\\'a0\\'82\\'a2 abc\\par \\u12358?\\u12360? end{\\*\\generator x}\\par\\htmlrtf skip\\htmlrtf0 keep}";
+        var text = Rtf.ToText(rtf);
+        check("PST: RTF を文字に（\\'hh の日本語・\\uN・段落・書式の表と \\* と \\htmlrtf は捨てる）", text == "あい abc\nうえ end\nkeep", text.Replace("\n", "⏎"));
+        check("PST: RTF でなければそのまま", Rtf.ToText("plain") == "plain");
+    }
+}

@@ -197,8 +197,6 @@ namespace Tsuzuri
             RebuildStack(false);
             AfterStackChanged();
 
-            // 開いたものを見せるため、COM のエクスプローラ・メーラーを出していれば閉じる（ランチャーは 2026-12-04 から独立したウィンドウなので閉じない）。
-
             RestoreFileState(_stack[0]);
         }
 

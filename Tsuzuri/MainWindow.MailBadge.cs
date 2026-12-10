@@ -108,7 +108,7 @@ namespace Tsuzuri
                     NotifyArrivals(arrived, accounts != null && accounts.Count > 1);
                     if (MailBadge.Shared.HasReporters) return;   // 数えている間にメーラーを出した（そちらの数を使う）
                     if (accounts == null) return;   // mail.json が無い・読めない（一時のこともあるので、数は消さない。メーラーを出せばそちらで決まる）
-                    MailBadge.Shared.Retain(accounts.Select(account => account.Name));
+                    MailBadge.Shared.RetainAccounts(accounts);
                     foreach (var count in counts) MailBadge.Shared.Apply(count.Item1, count.Item2, count.Item3);
                 }));
             });

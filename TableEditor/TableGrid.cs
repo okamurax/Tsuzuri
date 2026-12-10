@@ -31,9 +31,17 @@ namespace TableEditor
         private const int UndoLimit = 200;
         private const int CacheLimit = 5000;
 
+        // シートの広さ（2026-12-10。利用者の希望: Excel やスプレッドシートのように広げる。書き戻すのは字のある範囲だけ）。
+        // 開いたときから少なくとも MinSheetRows 行・MinSheetColumns 列を出し、送ると先へ広がる（MaxSheetRows 行・MaxSheetColumns 列まで）。
+        private const int MinSheetRows = 100;
+        private const int MinSheetColumns = 26;
+        private const int MaxSheetRows = 10000;
+        private const int MaxSheetColumns = 702;   // ZZ 列まで
+
         // 選んだ範囲の枠と、オートフィルのつまみの縁。描くたびに作らない。
         private static readonly Pen SelectionPen = Freeze(new Pen(Palette.Accent, 2));
         private static readonly Pen HandlePen = Freeze(new Pen(Palette.Page, 1));
+        private static readonly Pen UsedPen = Freeze(new Pen(Palette.Muted, 1));
 
         private enum Mode
         {
@@ -382,9 +390,10 @@ namespace TableEditor
         // =====================================================================
 
         /// <summary>
-        /// 行と列を「字のある範囲 ＋ 空きの1行・1列」にそろえる（2026-10-18。前は見えている所まで無限に広げていた）。
-        /// 書き戻される範囲が、そのまま目に見えるように。空きに打つ・貼る・埋めると表に入り、その先にまた空きができる。
-        /// 端の行・列を空にすると縮める。ただし今のセル・選んでいる範囲・埋める先・コピーした範囲までは残す（作業している所が急に消えないように）。
+        /// シートの行と列をそろえる（2026-12-10。利用者の希望で、Excel やスプレッドシートのような広いシートにした）。
+        /// 少なくとも MinSheetRows 行・MinSheetColumns 列。字のある範囲・今のセル・選んでいる範囲・埋める先・コピーした範囲と、見えている所の1画面先までは出し、
+        /// 送るとその先へ広がる（MaxSheetRows 行・MaxSheetColumns 列まで）。戻ると縮める（書き戻すのは字のある範囲だけなので、空きの行・列はいくつあってもよい）。
+        /// 前（2026-10-18〜12-10）は「字のある範囲 ＋ 空きの1行・1列」だけを出し、空きを暗くしていた。
         /// </summary>
         private void Normalize()
         {
@@ -392,6 +401,8 @@ namespace TableEditor
 
             var rows = Math.Max(_lastRow + 1, Math.Max(_activeRow, _extentRow));
             var columns = Math.Max(_lastColumn + 1, Math.Max(_activeColumn, _extentColumn));
+            rows = Math.Max(rows, Math.Max(MinSheetRows - 1, _topRow + VisibleRows * 2));
+            columns = Math.Max(columns, Math.Max(MinSheetColumns - 1, _leftColumn + VisibleColumns * 2));
 
             if (_drag == Drag.Fill && _fillValid)
             {
@@ -405,23 +416,25 @@ namespace TableEditor
                 columns = Math.Max(columns, _marqueeRight);
             }
 
-            _data.EnsureSize(rows + 1, columns + 1);
-            _data.TrimTo(rows + 1, columns + 1);
+            rows = TableData.SheetExtent(rows, _lastRow, MaxSheetRows, Math.Max(_activeRow, _extentRow));
+            columns = TableData.SheetExtent(columns, _lastColumn, MaxSheetColumns, Math.Max(_activeColumn, _extentColumn));
+            _data.EnsureSize(rows, columns);
+            _data.TrimTo(rows, columns);
         }
 
-        /// <summary>打ち足せる空きの行（字のある一番下の行の次）。動ける・選べるのはここまで。</summary>
+        /// <summary>動ける・選べる一番下の行（シートの端）。</summary>
         private int RowLimit
         {
-            get { return Math.Max(_lastRow + 1, 0); }
+            get { return Math.Max(MaxSheetRows - 1, _lastRow); }   // 上限より大きな表（開いた・貼り付けた）なら、字のある所までは動ける
         }
 
         private int ColumnLimit
         {
-            get { return Math.Max(_lastColumn + 1, 0); }
+            get { return Math.Max(MaxSheetColumns - 1, _lastColumn); }
         }
 
-        /// <summary>空きの行・列（表の外）か。少し暗く描く。</summary>
-        private bool IsSpare(int row, int column)
+        /// <summary>書き戻される範囲（字のある範囲。字が無ければ左上の1つ）の外か。見出しの字を控えめにする。</summary>
+        private bool IsOutsideUsed(int row, int column)
         {
             return row > Math.Max(_lastRow, 0) || column > Math.Max(_lastColumn, 0);
         }
@@ -553,8 +566,8 @@ namespace TableEditor
                     var c = columns[j];
                     var cell = new Rect(xs[j], rowTop, _data.WidthOf(c), RowHeight);
 
-                    // 空きの行・列は表の外なので少し暗く。1行目（見出し行）もほかの行と同じ地で、字をやや太くするだけ（本体の表と同じ。2026-10-18）。
-                    if (IsSpare(r, c)) dc.DrawRectangle(Palette.Spare, null, cell);
+                    // 1行目（見出し行）もほかの行と同じ地で、字をやや太くするだけ（本体の表と同じ。2026-10-18）。
+                    // 字のある範囲の外も同じ地（2026-12-10。Excel のように。前は空きを暗くしていた）。書き戻す範囲は、下の枠で見せる。
 
                     if (multi && IsSelected(r, c) && !(r == _activeRow && c == _activeColumn))
                         dc.DrawRectangle(Palette.Selection, null, cell);
@@ -571,6 +584,10 @@ namespace TableEditor
                 dc.DrawRectangle(Palette.Rule, null, new Rect(xs[j] + _data.WidthOf(columns[j]) - 1, HeaderHeight, 1, gridBottom - HeaderHeight));
             for (var i = 0; i < rows.Count; i++)
                 dc.DrawRectangle(Palette.Rule, null, new Rect(rowHeader, HeaderHeight + (i + 1) * RowHeight - 1, gridRight - rowHeader, 1));
+
+            // 書き戻される範囲（字のある範囲）の枠。保存すると、この中だけが Markdown の表になる（2026-12-10）。
+            if (_lastRow >= 0 && _lastColumn >= 0)
+                dc.DrawRectangle(null, UsedPen, RangeRect(0, 0, _lastRow, _lastColumn));
 
             // 選んだ範囲の枠と、オートフィルのつまみ。
             var selection = RangeRect(top, left, bottom, right);
@@ -599,7 +616,7 @@ namespace TableEditor
                 var selected = c >= left && c <= right;
 
                 if (selected) dc.DrawRectangle(Palette.HeaderSelected, null, rect);
-                DrawCentered(dc, ColumnName(c), rect, c > Math.Max(_lastColumn, 0));
+                DrawCentered(dc, ColumnName(c), rect, IsOutsideUsed(0, c));
                 dc.DrawRectangle(Palette.Rule, null, new Rect(rect.Right - 1, 0, 1, HeaderHeight));
                 if (selected) dc.DrawRectangle(Palette.Accent, null, new Rect(rect.X, HeaderHeight - 2, rect.Width, 2));
             }
@@ -615,7 +632,7 @@ namespace TableEditor
                 var selected = r >= top && r <= bottom;
 
                 if (selected) dc.DrawRectangle(Palette.HeaderSelected, null, rect);
-                DrawCentered(dc, (r + 1).ToString(CultureInfo.InvariantCulture), rect, r > Math.Max(_lastRow, 0));
+                DrawCentered(dc, (r + 1).ToString(CultureInfo.InvariantCulture), rect, IsOutsideUsed(r, 0));
                 dc.DrawRectangle(Palette.Rule, null, new Rect(0, rect.Bottom - 1, rowHeader, 1));
                 if (selected) dc.DrawRectangle(Palette.Accent, null, new Rect(rowHeader - 2, rect.Y, 2, RowHeight));
             }
@@ -1159,7 +1176,7 @@ namespace TableEditor
                 column += columns;
             }
 
-            // 動けるのは空きの行・列まで（その先は表の外）。空きに打つと表に入り、その先にまた空きができる（Normalize）。
+            // 動けるのはシートの端まで（Normalize が要る所まで広げる）。
             row = Math.Max(0, Math.Min(row, RowLimit));
             column = Math.Max(0, Math.Min(column, ColumnLimit));
 
@@ -1204,7 +1221,8 @@ namespace TableEditor
                 if (filled(r)) return r;
             }
 
-            return step < 0 ? 0 : _data.RowCount - 1;
+            // 先に字が無ければ、上は1行目、下は字のある範囲の次の行（シートの一番下までは飛ばない。広いシートでも、書き戻す範囲のすぐ外に止まる）
+            return step < 0 ? 0 : Math.Max(row, _lastRow + 1);
         }
 
         private int JumpColumn(int row, int column, int step)
@@ -1224,7 +1242,7 @@ namespace TableEditor
                 if (filled(c)) return c;
             }
 
-            return step < 0 ? 0 : _data.ColumnCount - 1;
+            return step < 0 ? 0 : Math.Max(column, _lastColumn + 1);
         }
 
         /// <summary>字のある範囲を選ぶ（Ctrl+A・左上の角）。字が無ければ今のセルだけ。</summary>
@@ -1649,9 +1667,11 @@ namespace TableEditor
 
         private Snapshot Capture()
         {
+            int lastRow, lastColumn;
+            _data.UsedRange(out lastRow, out lastColumn);
             return new Snapshot
             {
-                Data = _data.Clone(),
+                Data = _data.Clone(Math.Max(Math.Max(lastRow, _activeRow), _extentRow) + 2),   // 広げた空きの行までは覚えない
                 ActiveRow = _activeRow,
                 ActiveColumn = _activeColumn,
                 ExtentRow = _extentRow,

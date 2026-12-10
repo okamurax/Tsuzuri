@@ -269,7 +269,7 @@ namespace Tsuzuri
             var front = IsOnScreen ? this : FrontWindow() ?? this;   // 文書を開いた画面（見えていれば）を前に出す
             if (front.WindowState == WindowState.Minimized) front.WindowState = WindowState.Normal;
             front.Activate();
-            AppCore.LastTouchedApp = "editor";   // 開いた文書を見せたので、エディタを最後に触ったものにする（2026-12-04 のレビュー）
+            AppCore.Touch("editor");   // 開いた文書を見せたので、エディタを最後に触ったものにする（2026-12-04 のレビュー）
         }
 
         /// <summary>

@@ -32,7 +32,7 @@ namespace Tsuzuri.Remote
 
         public string Label
         {
-            get { return Name + (Group.Length > 0 ? "（" + Group + "）" : string.Empty); }
+            get { return (string.IsNullOrWhiteSpace(Name) ? "名前の無い端末" : Name) + (Group.Length > 0 ? "（" + Group + "）" : string.Empty); }
         }
     }
 
@@ -209,8 +209,11 @@ namespace Tsuzuri.Remote
         // ---------------------------------------------------------------
         // 証明書（MeshCentral は、自分で作った証明書のまま使うことが多い）
 
-        /// <summary>信頼すると決めた証明書（SHA-256）。.NET Framework では証明書の確かめが全体で 1 つなので、ここに並べる。</summary>
-        private static readonly ConcurrentDictionary<string, bool> Pins = new ConcurrentDictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+        /// <summary>
+        /// 信頼すると決めた証明書（今の設定の場所と SHA-256 の組。1 つだけ）。.NET Framework では証明書の確かめが全体で 1 つなので、
+        /// ほかのつなぎ先（WordPress など）や、前に設定していたサーバーには効かないよう、場所と組にし、つなぐたびに今の設定のものに替える（2026-12-10 のレビュー）。
+        /// </summary>
+        private static volatile Tuple<string, string> _pin;
 
         /// <summary>確かめられずに断った証明書（場所 → SHA-256）。利用者に「信頼するか」を尋ねるため。</summary>
         private static readonly ConcurrentDictionary<string, string> Rejected = new ConcurrentDictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -246,17 +249,21 @@ namespace Tsuzuri.Remote
             if (errors == SslPolicyErrors.None) return true;
             var fingerprint = Fingerprint(certificate);
             if (fingerprint == null) return false;   // 証明書が無い
-            if (Pins.ContainsKey(NormalizePin(fingerprint))) return true;
+            var pin = _pin;
+            if (pin != null && pin.Item2 == NormalizePin(fingerprint) && (host == null || string.Equals(host, pin.Item1, StringComparison.OrdinalIgnoreCase))) return true;
             _lastRejected = fingerprint;
             if (!string.IsNullOrEmpty(host)) Rejected[host] = fingerprint;
             return false;
         }
 
-        private static void Trust(MeshAccount account)
+        private static void Trust(MeshAccount account, Uri uri)
         {
             var pin = NormalizePin(account.Pin);
-            if (pin.Length == 64) Pins[pin] = true;
+            _pin = pin.Length == 64 && uri != null ? Tuple.Create(uri.Host, pin) : null;
 #if !NETCOREAPP
+            // TLS の版は OS 任せ（SystemDefault）にしない（2026-12-10。ARM の Windows で x64 のエミュレーションで動く .NET Framework は、SystemDefault だと
+            // 「SslProtocolType の値が無効」で握手の前に失敗し、「SSL/TLS のチャネルを作成できません」になった。WordPress・Google の接続と同じく TLS 1.2 を足す）
+            ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
             // .NET Framework の ClientWebSocket は、全体の確かめ（ServicePointManager）を使う（本体の古い形の csproj は NETFRAMEWORK を定めないので、NETCOREAPP（Mac の試験の .NET 8）でないほうをこれにする）。ふつうに確かめられる証明書は今までどおり受けるので、ほかのつなぎ先（WordPress など）には効かない
             if (Interlocked.Exchange(ref _hooked, 1) == 0)
             {
@@ -288,12 +295,12 @@ namespace Tsuzuri.Remote
             fingerprint = null;
             var uri = ControlUri(account.Url, out problem);
             if (uri == null) return null;
+            Trust(account, uri);   // ユーザーが空で断るときも、前の設定の指紋を残さない
             if (string.IsNullOrEmpty(account.User) || string.IsNullOrEmpty(account.Password))
             {
                 problem = "MeshCentral のユーザーかパスワードが空です（「設定…」で入れる）";
                 return null;
             }
-            Trust(account);
             Rejected.TryRemove(uri.Host, out fingerprint);
             fingerprint = null;
             _lastRejected = null;
@@ -406,7 +413,34 @@ namespace Tsuzuri.Remote
             }
         }
 
-        /// <summary>サーバーがコマンドを断ったときの答え（{"action":"runcommands","result":…}）のわけ。</summary>
+        /// <summary>
+        /// 端末を見分ける印（「#」と 16 進の 6 字。MeshCentral の番号から作る。同じ名前の端末を見分けるため。2026-12-10 のレビュー:
+        /// 名前だけで照らし合わせていたので、話しかけられたあとで同じ名前の別の端末が選ばれると、前の端末のつもりのコマンドがその端末に届いた）。
+        /// </summary>
+        public static string Mark(string id)
+        {
+            using (var sha = SHA256.Create())
+            {
+                var hash = sha.ComputeHash(Encoding.UTF8.GetBytes(id ?? string.Empty));
+                return "#" + BitConverter.ToString(hash, 0, 3).Replace("-", string.Empty).ToLowerInvariant();
+            }
+        }
+
+        /// <summary>AI に渡す端末の呼び名（名前（Outside の形）と、空白と印）。今の状態の「端末「…」」の中と、答えの文に使う。</summary>
+        public static string Shown(string name, string id)
+        {
+            return Outside(name) + " " + Mark(id);
+        }
+
+        /// <summary>頼みの端末（asked。今の状態から写したもの）が、この端末か。名前と印の両方が合うときだけ（名前は Outside の形でも、元の名前でもよい）。</summary>
+        public static bool SameDevice(string asked, MeshDevice device)
+        {
+            if (device == null) return false;
+            asked = (asked ?? string.Empty).Trim();
+            // 名前が空の端末は「 #印」になるので、比べる側も前後の空白を除く
+            return asked.Length > 0 && (asked == Shown(device.Name, device.Id).Trim() || asked == ((device.Name ?? string.Empty).Trim() + " " + Mark(device.Id)).Trim());
+        }
+
         /// <summary>
         /// 外から届いた短い文（端末の名前・サーバーのわけ）を、AI に渡す文の中に埋められる形にする: 改行を空白に、
         /// 括弧（「」『』（）()）を別の字に替え（埋めた文の区切りをまねて、Tsuzuri の文の続きに見せられないように）、200 字までにする。
@@ -429,6 +463,7 @@ namespace Tsuzuri.Remote
             return result.Length > 200 ? result.Substring(0, 200) + "…" : result;
         }
 
+        /// <summary>サーバーがコマンドを断ったときの答え（{"action":"runcommands","result":…}）のわけ。</summary>
         public static string RefusalReason(string result)
         {
             switch (result)

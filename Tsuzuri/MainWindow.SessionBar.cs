@@ -136,6 +136,9 @@ namespace Tsuzuri
             _sessionBarStop.IsEnabled = false;
             _sessionBarStop.Click += delegate { StopScreenByUser(); };
 
+            // COM（Excel・Outlook）のオン・オフ（2026-12-10。COM のエクスプローラの画面の代わり。オンは会話どうしで共有。MainWindow.Com.cs）
+            BuildSessionBarCom(grid, 1, label, button);
+
             // MeshCentral の端末（Claude がコマンドを動かす端末。許しは会話どうしで共有。2026-12-10。MainWindow.Mesh.cs）
             BuildSessionBarMesh(grid, 4, label, button);
 
@@ -235,7 +238,6 @@ namespace Tsuzuri
             if (MailOpen) names.Add("メーラー");
             if (CalendarOnTop) names.Add("カレンダー");
             if (LauncherShown) names.Add("ランチャー");
-            if (ComExplorerOpen) names.Add("COM のエクスプローラ");
             if (DrawingShown) names.Add("図エディタ");
             return names.Count > 0 ? string.Join("・", names) : "出しているアプリなし";
         }

@@ -7,7 +7,7 @@ namespace TsuzuriMcp
 {
     /// <summary>
     /// MeshCentral の端末でコマンドを動かすことを MCP の道具にする（2026-12-10。mesh.ps1 と同じ働き）。
-    /// 道具の呼び出しを、mesh.ps1 と同じパイプの頼み（mesh-run\t会話の印\tシェル\t秒\tBase64(コマンド)\tBase64(端末の名前)・mesh-status\t会話の印）に置き換える。
+    /// 道具の呼び出しを、mesh.ps1 と同じパイプの頼み（mesh-run\t会話の印\tシェル\t秒\tBase64(コマンド)\tBase64(端末の「名前 #印」)・mesh-status\t会話の印）に置き換える。
     /// コマンドは文字列のまま渡せる（台本のように、引数の書き方やファイルに気をつけなくてよい）。
     /// </summary>
     public sealed partial class McpServer
@@ -24,7 +24,7 @@ namespace TsuzuriMcp
             {
                 Tool("mesh_run", "利用者が選んだ端末でコマンドを 1 回動かし、済むまで待って出力を返す（対話はできない。途中で止める仕組みは無い）。seconds のうちに済まなければ、そう返す（端末では動き続け、出力はあとで mesh_status で読む）。" + MeshCommon,
                     Schema(new[] { "device", "command" },
-                        Prop("device", "string", "端末の名前（今の状態の「MeshCentral: 利用者が許している（端末「…」」の「」の中をそのまま。今、許している端末の名前と違えば、何も送らずに断る）"),
+                        Prop("device", "string", "端末（今の状態の「MeshCentral: 利用者が許している（端末「…」」の「」の中を、名前と後ろの # の印までそのまま。今、許している端末と名前か印が違えば、何も送らずに断る）"),
                         Prop("command", "string", "動かすコマンド（何行でもよい。シェルの標準入力に 1 行ずつ渡る）"),
                         Choice("shell", "シェル（Windows の端末は powershell か cmd。付けなければ powershell。ほかの端末は sh）", MeshShells),
                         Prop("seconds", "integer", "待つ秒（1〜" + MeshMaxSeconds + "。付けなければ 60）"))),
@@ -43,7 +43,7 @@ namespace TsuzuriMcp
                     string command;
                     if (!Words(arguments, "command", out command) || command.Trim().Length == 0) return Refuse("command（動かすコマンド）を付ける（何も送っていない）。");
                     string device;
-                    if (!Words(arguments, "device", out device) || device.Trim().Length == 0) return Refuse("device（今の状態に出ている端末の名前）を付ける（何も送っていない）。");
+                    if (!Words(arguments, "device", out device) || device.Trim().Length == 0) return Refuse("device（今の状態に出ている端末の「」の中。名前と # の印）を付ける（何も送っていない）。");
                     string shell;
                     if (!OptionalWords(arguments, "shell", out shell)) return Refuse("shell は文字列（何も送っていない）。");
                     if (shell.Length > 0 && Array.IndexOf(MeshShells, shell) < 0) return Refuse("shell は " + string.Join("・", MeshShells) + " のどれか（何も送っていない）。");

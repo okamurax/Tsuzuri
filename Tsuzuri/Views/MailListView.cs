@@ -73,6 +73,10 @@ namespace Tsuzuri.Views
         public bool Running;
         public string Problem;
         public List<MailHit> Hits = new List<MailHit>();
+        /// <summary>出す数（当たりが多いと、行を作るだけで画面が止まるので区切る。「さらに出す」で増える。2026-12-10）。</summary>
+        public int Shown = 100;
+        /// <summary>探している途中で、PST の中で見たメールの数（PST は本文まで 1 通ずつ見るので時間がかかる）。</summary>
+        public int Seen;
     }
 
     /// <summary>
@@ -119,10 +123,14 @@ namespace Tsuzuri.Views
         public event Action RefreshRequested;
         /// <summary>仕切りを動かし終えた（フォルダの列の幅, 一覧の列の幅）。MainWindow が app.json に覚える（2026-11-29）。</summary>
         public event Action<double, double> ColumnsChanged;
+        /// <summary>フォルダを開いた・閉じた（開いたフォルダ, 閉じたフォルダ。キーは MailFolderTree.Key）。MainWindow が app.json に覚える（2026-12-10）。</summary>
+        public event Action<List<string>, List<string>> FolderTreeChanged;
         /// <summary>「新規作成」を押した。</summary>
         public event Action ComposeRequested;
         /// <summary>「設定」を押した・設定が無い知らせを押した（設定の窓を開く）。</summary>
         public event Action SetupRequested;
+        /// <summary>「アドレス帳」を押した（2026-12-10）。</summary>
+        public event Action AddressBookRequested;
         /// <summary>ごみ箱の「空にする」を押した。</summary>
         public event Action<string, string> EmptyRequested;
         /// <summary>アカウントの「パスワードを入れる」を押した。</summary>
@@ -136,6 +144,8 @@ namespace Tsuzuri.Views
 
         /// <summary>前に押したメールの行と時刻（ダブルクリックを見分ける）。</summary>
         private string _lastDownKey;
+        private string _lastFolderDownKey;
+        private int _lastFolderDownTick;
         private int _lastDownTick;
 
         [System.Runtime.InteropServices.DllImport("user32.dll")]
@@ -182,6 +192,7 @@ namespace Tsuzuri.Views
             _head = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
             _head.Children.Add(_busyText);
             _head.Children.Add(HeadButton("新規作成", "新しいメールを書く", style, () => Raise(ComposeRequested)));
+            _head.Children.Add(HeadButton("アドレス帳", "宛先の名前とアドレスを登録する（1 行に 1 人。宛先に打ち始めると、ここの人を先に出す）", style, () => Raise(AddressBookRequested)));
             _head.Children.Add(HeadButton("設定", "アカウント（サーバー・ユーザー・パスワード・フォルダの根・送る先・署名など）を足す・直す", style, () => Raise(SetupRequested)));
 
             // 知らせの段（上の端。空なら隠す）
@@ -392,6 +403,13 @@ namespace Tsuzuri.Views
                    : when.ToString("yyyy/M/d", CultureInfo.InvariantCulture);
         }
 
+        /// <summary>覚えていたフォルダの開き方に戻す（2026-12-10）。</summary>
+        public void SetFolderTree(IEnumerable<string> open, IEnumerable<string> closed)
+        {
+            _openFolders = new HashSet<string>(open ?? Enumerable.Empty<string>(), StringComparer.Ordinal);
+            _closedFolders = new HashSet<string>(closed ?? Enumerable.Empty<string>(), StringComparer.Ordinal);
+        }
+
         /// <summary>覚えていた列の幅に戻す（0 なら標準のまま）。読む欄は残りを取る。</summary>
         public void SetColumns(double folder, double list)
         {
@@ -499,6 +517,18 @@ namespace Tsuzuri.Views
             parts.From.Foreground = parts.Unread || chosen ? Brush("SidebarTextActive") : Brush("TextPrimary");
         }
 
+        private static string SearchCount(MailSearchView search)
+        {
+            if (!search.Running) return search.Hits.Count + " 通";
+            return "探しています…" + (search.Seen > 0 ? "（PST の " + search.Seen.ToString("N0", CultureInfo.InvariantCulture) + " 通を見た）" : string.Empty) + "  Esc でやめる";
+        }
+
+        /// <summary>探している途中の数だけを出し直す（作り直さない。2026-12-10）。</summary>
+        public void ShowSearchProgress(MailSearchView search)
+        {
+            if (search != null && ReferenceEquals(search, _shownSearch)) _listCount.Text = SearchCount(search);
+        }
+
         /// <summary>選んでいるメールが変わっただけのとき: 作り直さず、行の色だけを塗り替える（2026-12-05）。</summary>
         public void ShowSelection(Func<string, bool> selected)
         {
@@ -536,7 +566,18 @@ namespace Tsuzuri.Views
             _bodyKey = body != null ? body.Key : null;
             ShowFolders(states, folderKey, marking);
             ShowList(states, folderKey, page, search);
+            _shownSearch = search;
+            _showAgain = () =>
+            {
+                var offset = _mailScroll.VerticalOffset;
+                ShowList(states, folderKey, page, search);
+                _mailScroll.ScrollToVerticalOffset(offset);
+            };
         }
+
+        private MailSearchView _shownSearch;
+        /// <summary>今の一覧を同じ中身で出し直す（探した結果の「さらに出す」）。</summary>
+        private Action _showAgain;
 
         public static string Key(string account, string folder, uint uid)
         {
@@ -559,6 +600,14 @@ namespace Tsuzuri.Views
 
         private readonly List<FolderRowParts> _folderRows = new List<FolderRowParts>();
 
+        // フォルダの開き方（2026-12-10。利用者の希望: Outlook のようにフォルダを開く・閉じる。PST でフォルダが全部並び、多すぎた）。決まりは MailFolderTree
+        private HashSet<string> _openFolders = new HashSet<string>(StringComparer.Ordinal);
+        private HashSet<string> _closedFolders = new HashSet<string>(StringComparer.Ordinal);
+        /// <summary>上のフォルダを開いて見えるようにした、選んでいるフォルダ（選び直したときだけ開く。開いたあとで利用者が閉じたら、そのままにする）。</summary>
+        private string _revealedKey;
+        private string _shownFolderKey;
+        private Func<string, string, bool> _shownMarking;
+
         private void Paint(FolderRowParts parts)
         {
             parts.Row.Background = parts.Chosen ? Brush("SelectionFill") : parts.Row.IsMouseOver ? Brush("HoverFill") : Brushes.Transparent;
@@ -571,16 +620,60 @@ namespace Tsuzuri.Views
         {
             _folders.Children.Clear();
             _folderRows.Clear();
+            _shownFolderKey = folderKey;
+            _shownMarking = marking;
+            // 選び直したフォルダ（AI や探した結果から開いたものも）が閉じたフォルダの中なら、上を開いて見えるようにする
+            if (folderKey != _revealedKey)
+            {
+                var revealed = false;
+                foreach (var state in states)
+                {
+                    if (folderKey == null || !folderKey.StartsWith(state.Account.Name + "\u0001", StringComparison.Ordinal)) continue;
+                    var fullName = folderKey.Substring(state.Account.Name.Length + 1);
+                    if (state.Folders.Any(folder => folder.FullName == fullName))
+                    {
+                        revealed = true;
+                        if (MailFolderTree.Reveal(state.Account.Name, state.Folders, fullName, _openFolders, _closedFolders)) TellFolderTree();
+                    }
+                }
+                if (revealed || folderKey == null) _revealedKey = folderKey;   // まだフォルダの一覧が届いていなければ、届いてから開く
+            }
             // 一番上の「スター付き」は置かない（2026-11-30。利用者の判断。右の上の「スター付き」でいつも見えるので要らない）
             foreach (var state in states)
             {
                 _folders.Children.Add(AccountHead(state));
-                foreach (var folder in state.Folders)
+                foreach (var row in MailFolderTree.Rows(state.Account.Name, state.Folders, _openFolders, _closedFolders))
                 {
-                    var key = state.Account.Name + "\u0001" + folder.FullName;
-                    _folders.Children.Add(FolderRow(state.Account.Name, folder, key == folderKey, marking(state.Account.Name, folder.FullName), RoleIcon(folder.Role)));
+                    var folder = row.Folder;
+                    var key = MailFolderTree.Key(state.Account.Name, folder.FullName);
+                    _folders.Children.Add(FolderRow(state.Account.Name, folder, key == folderKey, marking(state.Account.Name, folder.FullName), RoleIcon(folder.Role), row.HasChildren, row.Open));
                 }
             }
+        }
+
+        /// <summary>フォルダを開く・閉じる（左の印を押した・行をダブルクリックした）。フォルダの列だけを作り直す。</summary>
+        private void ToggleFolder(string account, string fullName)
+        {
+            var state = _states == null ? null : _states.FirstOrDefault(entry => entry.Account.Name == account);
+            if (state == null) return;
+            MailFolderTree.Toggle(account, state.Folders, fullName, _openFolders, _closedFolders);
+            TellFolderTree();
+            // 押して色だけ移したフォルダがあれば、その色のまま作り直す（読み終えて全部を作り直すまでの間）
+            var chosen = _folderRows.FirstOrDefault(parts => parts.Chosen);
+            var scroll = _folders.Parent as ScrollViewer;
+            var offset = scroll != null ? scroll.VerticalOffset : 0;
+            var shown = chosen != null ? chosen.Key : _shownFolderKey;
+            // 押したフォルダ（色だけ移したもの）の上を、読み終える前に閉じたなら、そのあと開き直さない（2026-12-10 のレビュー）。
+            // 押したフォルダが無いとき（選び直したフォルダの一覧がまだ届かず、届いたら開くのを待っている）は、待っているほうを残す
+            if (chosen != null) _revealedKey = shown;
+            ShowFolders(_states, shown, _shownMarking ?? ((a, f) => false));
+            if (scroll != null) scroll.ScrollToVerticalOffset(offset);
+        }
+
+        private void TellFolderTree()
+        {
+            var changed = FolderTreeChanged;
+            if (changed != null) changed(_openFolders.OrderBy(key => key, StringComparer.Ordinal).ToList(), _closedFolders.OrderBy(key => key, StringComparer.Ordinal).ToList());
         }
 
         private static string RoleIcon(string role)
@@ -667,6 +760,15 @@ namespace Tsuzuri.Views
             menu.Items.Add(delete);
         }
 
+        /// <summary>
+        /// PST ファイルを見るだけのアカウントか（2026-12-10。利用者の指摘: 既読にできないので、未読の数や太字が消えずに困る）。
+        /// PST のアカウントでは、未読の数・未読の太字と青い線を出さず、既読・未読・移動・削除・すべて既読にするのボタンとメニューも出さない（押しても断るだけなので）。
+        /// </summary>
+        private bool IsPst(string account)
+        {
+            return account != null && _states != null && _states.Any(entry => entry.Account.Name == account && entry.Account.IsPst);
+        }
+
         /// <summary>name が parent の中のフォルダか（区切りの字はサーバーのもの）。</summary>
         private static bool IsInside(string name, string parent, char separator)
         {
@@ -676,7 +778,7 @@ namespace Tsuzuri.Views
         private UIElement AccountHead(MailAccountState state)
         {
             var panel = new StackPanel { Margin = new Thickness(14, 14, 10, 4), Background = Brushes.Transparent };
-            if (!state.AuthFailed && state.Folders.Count > 0)
+            if (!state.AuthFailed && state.Folders.Count > 0 && !state.Account.IsPst)
             {
                 // アカウントの見出しの右クリックで、一番上にフォルダを作る（2026-11-30）
                 var name = state.Account.Name;
@@ -693,11 +795,11 @@ namespace Tsuzuri.Views
             panel.Children.Add(new TextBlock
             {
                 Text = state.Account.Name,
-                FontSize = 12,
+                FontSize = 13,   // フォルダと同じ大きさ（2026-12-10。利用者の判断。前は 12 で小さかった）。見出しとは太字と上の空きで分ける
                 FontWeight = FontWeights.SemiBold,
                 Foreground = Brush("SidebarHeaderText"),
                 TextTrimming = TextTrimming.CharacterEllipsis,
-                ToolTip = state.Account.User + " @ " + state.Account.Host,
+                ToolTip = state.Account.IsPst ? "PST ファイル（見るだけ）: " + state.Account.Pst : state.Account.User + " @ " + state.Account.Host,
             });
             if (state.Problem != null)
             {
@@ -719,8 +821,9 @@ namespace Tsuzuri.Views
         }
 
         /// <summary>フォルダの行のポップアップ: サーバー上の名前・サーバーの印・役をどう選んだか・操作。</summary>
-        private static string FolderTip(MailFolderInfo folder)
+        private static string FolderTip(MailFolderInfo folder, bool pst)
         {
+            if (pst) return "PST の中のフォルダ: " + folder.FullName + "（見るだけ）";
             var text = "サーバー上の名前: " + folder.FullName
                        + "\nサーバーの印: " + (string.IsNullOrEmpty(folder.Marks) ? "なし" : folder.Marks);
             if (folder.Role != null && folder.Role != "inbox")
@@ -730,14 +833,37 @@ namespace Tsuzuri.Views
             return text + (folder.Selectable ? "\nメールをここへドラッグすると移す。右クリックで「すべて既読にする」・フォルダを作る・名前を変える・移動・削除" : "\n入れ物だけのフォルダ（メールは無い）");
         }
 
-        private UIElement FolderRow(string account, MailFolderInfo folder, bool chosen, bool marking, string icon)
+        private UIElement FolderRow(string account, MailFolderInfo folder, bool chosen, bool marking, string icon, bool hasChildren = false, bool open = false)
         {
             var starredRow = account == null;
             var content = new DockPanel();
+            // 開く・閉じるの印（中にフォルダがあるときだけ。無い行も同じ幅を空けて、名前の位置をそろえる）
+            var chevron = new TextBlock
+            {
+                Text = hasChildren ? (open ? "\uE70D" : "\uE76C") : string.Empty,
+                FontFamily = Icons,
+                FontSize = 10,
+                Width = 16,
+                Foreground = Brush("TextMuted"),
+                Background = Brushes.Transparent,
+                VerticalAlignment = VerticalAlignment.Center,
+                Cursor = hasChildren ? Cursors.Hand : null,
+                ToolTip = hasChildren ? (open ? "閉じる" : "開く") : null,
+            };
+            if (hasChildren)
+            {
+                chevron.MouseLeftButtonDown += (sender, e) =>
+                {
+                    e.Handled = true;
+                    ToggleFolder(account, folder.FullName);
+                };
+            }
+            DockPanel.SetDock(chevron, Dock.Left);
+            if (!starredRow) content.Children.Add(chevron);
             var glyph = new TextBlock { Text = icon, FontFamily = Icons, FontSize = 14, Width = 24, VerticalAlignment = VerticalAlignment.Center };
             DockPanel.SetDock(glyph, Dock.Left);
             content.Children.Add(glyph);
-            var unread = !starredRow && folder.Unread > 0 && !marking;
+            var unread = !starredRow && folder.Unread > 0 && !marking && !IsPst(account);
             var number = starredRow ? folder.Count : unread ? folder.Unread : 0;
             if (number > 0)
             {
@@ -769,11 +895,11 @@ namespace Tsuzuri.Views
             {
                 Child = content,
                 Margin = new Thickness(6, 1, 6, 1),
-                Padding = new Thickness(8 + 14 * folder.Depth, 5, 8, 5),
+                Padding = new Thickness(2 + 14 * folder.Depth, 5, 8, 5),
                 CornerRadius = new CornerRadius(4),
-                ToolTip = starredRow ? "スターを付けたメール（全部のアカウントの、ごみ箱と迷惑メールのほかのフォルダから）" : FolderTip(folder),
+                ToolTip = starredRow ? "スターを付けたメール（全部のアカウントの、ごみ箱と迷惑メールのほかのフォルダから）" : FolderTip(folder, IsPst(account)),
                 Cursor = folder.Selectable ? Cursors.Hand : null,
-                AllowDrop = !starredRow && folder.Selectable,
+                AllowDrop = !starredRow && folder.Selectable && !IsPst(account),   // PST の中へは移せない
             };
             var parts = new FolderRowParts { Key = account + "\u0001" + folder.FullName, Row = row, Glyph = glyph, Label = label, Chosen = chosen, Unread = unread, Selectable = folder.Selectable };
             Paint(parts);
@@ -784,7 +910,19 @@ namespace Tsuzuri.Views
             row.MouseLeftButtonDown += (sender, e) =>
             {
                 e.Handled = true;
-                if (e.ClickCount > 1 || !folder.Selectable) return;
+                // 1 回目の押しで選んだフォルダを読むと、フォルダの列を作り直すので、2 回目は別の行の部品に来る。
+                // ClickCount だけに頼らず、同じフォルダの行を Windows のダブルクリックの間に 2 度押したかも自分で見る（メールの行と同じ。2026-12-10 のレビュー）
+                var now = Environment.TickCount;
+                var twice = e.ClickCount == 2 || (_lastFolderDownKey == parts.Key && unchecked(now - _lastFolderDownTick) >= 0 && unchecked(now - _lastFolderDownTick) <= DoubleClickTime);
+                _lastFolderDownKey = twice ? null : parts.Key;
+                _lastFolderDownTick = now;
+                if (twice && hasChildren)
+                {
+                    // ダブルクリックでも開く・閉じる（Outlook と同じ）
+                    ToggleFolder(account, folder.FullName);
+                    return;
+                }
+                if (twice || !folder.Selectable) return;
                 // 押したフォルダにすぐ色を移し、画面に出してから読む（2026-12-05。前は手元の一覧を読んで全部を作り直すまで、色が前のフォルダに残った）
                 foreach (var other in _folderRows)
                 {
@@ -797,7 +935,7 @@ namespace Tsuzuri.Views
             if (starredRow) return row;
 
             var menu = new ContextMenu();
-            if (folder.Selectable)
+            if (folder.Selectable && !IsPst(account))
             {
                 var all = new MenuItem { Header = "すべて既読にする", IsEnabled = folder.Unread > 0 && !marking };
                 all.Click += delegate
@@ -818,8 +956,12 @@ namespace Tsuzuri.Views
                 }
                 menu.Items.Add(new Separator());
             }
-            AddFolderMenu(menu, account, folder);
-            row.ContextMenu = menu;
+            if (!IsPst(account))
+            {
+                // PST はフォルダを作る・名前を変える・移す・消すができないので、右クリックのメニューを出さない
+                AddFolderMenu(menu, account, folder);
+                row.ContextMenu = menu;
+            }
             if (!folder.Selectable) return row;
 
             // メールをドラッグして離すと、このフォルダへ移す（同じアカウントで、別のフォルダから来たときだけ）
@@ -877,9 +1019,25 @@ namespace Tsuzuri.Views
             if (search != null)
             {
                 _listTitle.Text = "「" + search.Text + "」";
-                _listCount.Text = search.Running ? "探しています…" : search.Hits.Count + " 通";
+                _listCount.Text = SearchCount(search);
                 if (search.Problem != null) _mails.Children.Add(Note(search.Problem));
-                foreach (var hit in search.Hits) _mails.Children.Add(MailRow(hit.Account, hit.Folder, hit.Account + " / " + hit.FolderName, hit.Item, true));
+                var shown = Math.Min(search.Shown, search.Hits.Count);
+                for (var i = 0; i < shown; i++)
+                {
+                    var hit = search.Hits[i];
+                    _mails.Children.Add(MailRow(hit.Account, hit.Folder, hit.Account + " / " + hit.FolderName, hit.Item, true));
+                }
+                if (search.Hits.Count > shown)
+                {
+                    var more = Link("さらに出す（あと " + (search.Hits.Count - shown) + " 通）", () =>
+                    {
+                        search.Shown += 100;
+                        var again = _showAgain;
+                        if (again != null) again();
+                    });
+                    more.Margin = new Thickness(14, 10, 10, 14);
+                    _mails.Children.Add(more);
+                }
                 if (!search.Running && search.Hits.Count == 0 && search.Problem == null) _mails.Children.Add(Note("見つかりませんでした"));
                 return;
             }
@@ -905,7 +1063,7 @@ namespace Tsuzuri.Views
             var state = states.FirstOrDefault(item => item.Account.Name == account);
             var info = state != null ? state.Folders.FirstOrDefault(item => item.FullName == name) : null;
             _listTitle.Text = info != null ? info.Name : name;
-            _listCount.Text = info == null ? string.Empty : (info.Unread > 0 ? "未読 " + info.Unread + " ・ " : string.Empty) + "全 " + info.Count + " 通";
+            _listCount.Text = info == null ? string.Empty : (info.Unread > 0 && !IsPst(account) ? "未読 " + info.Unread + " ・ " : string.Empty) + "全 " + info.Count + " 通";
             if (page == null || (page.Loading && page.Items.Count == 0))
             {
                 _mails.Children.Add(Note("読んでいます…"));
@@ -940,7 +1098,7 @@ namespace Tsuzuri.Views
             var key = Key(account, folder, item.Uid);
             if (counted) _order.Add(Tuple.Create(account, folder, item.Uid, item.UidValidity));
             var open = key == _bodyKey;
-            var unread = !item.Seen;
+            var unread = !item.Seen && !IsPst(account);
 
             var star = new TextBlock
             {
@@ -1142,7 +1300,8 @@ namespace Tsuzuri.Views
             var bar = new WrapPanel { Margin = new Thickness(180 + 12, 3, 0, 0) };
             var state = _states.FirstOrDefault(entry => entry.Account.Name == account);
             var info = state != null ? state.Folders.FirstOrDefault(entry => entry.FullName == folder) : null;
-            var draft = info != null && info.Role == "drafts";
+            var pst = IsPst(account);
+            var draft = info != null && info.Role == "drafts" && !pst;   // PST の下書きは直せない（見るだけ）。ほかのメールと同じく返信・転送を出す
             Func<string, string, string, Button> add = (glyph, text, command) =>
             {
                 var button = RowButton(glyph, text);
@@ -1153,8 +1312,9 @@ namespace Tsuzuri.Views
             if (draft) add("", "編集する", "edit");
             else
             {
-                // 未読にする・既読にするは一番左（2026-12-07。利用者の判断: 一番使う）
-                if (item.Seen) add("", "未読にする", "unseen");
+                // 未読にする・既読にするは一番左（2026-12-07。利用者の判断: 一番使う）。PST は見るだけなので出さない
+                if (pst) { }
+                else if (item.Seen) add("", "未読にする", "unseen");
                 else add("", "既読にする", "seen");
                 add("", "返信", "reply");
                 add("", "全員に返信", "replyAll");
@@ -1162,7 +1322,8 @@ namespace Tsuzuri.Views
                 var calendar = add("", "カレンダーに登録", null);
                 calendar.Click += delegate { PickCalendarDate(calendar, account, folder, item.Uid, item.UidValidity); };
             }
-            if (state != null)
+            // PST は移動・削除もしない（見るだけ）
+            if (state != null && !pst)
             {
                 var move = add("", "移動", null);
                 move.Click += delegate
@@ -1179,7 +1340,7 @@ namespace Tsuzuri.Views
                     menu.IsOpen = true;
                 };
             }
-            add("", info != null && info.Role == "trash" ? "完全に削除" : "削除", "delete");
+            if (!pst) add("", info != null && info.Role == "trash" ? "完全に削除" : "削除", "delete");
             // ボタンを押しても、行の押し（選ぶ・ダブルクリックで開く・ドラッグ）にしない
             bar.PreviewMouseLeftButtonDown += (source, e) =>
             {
@@ -1213,6 +1374,14 @@ namespace Tsuzuri.Views
         /// <summary>↑↓で前後のメールへ、Delete で削除（一覧にキーボードがあるとき）。</summary>
         private void ListKeyDown(object sender, KeyEventArgs e)
         {
+            // 探している途中は、一覧の行を押したあとでも Esc でやめられる（「Esc でやめる」と出しているので。2026-12-10 のレビュー）
+            if (e.Key == System.Windows.Input.Key.Escape && _shownSearch != null && _shownSearch.Running)
+            {
+                e.Handled = true;
+                _searchBox.Text = string.Empty;
+                Raise(SearchRequested, string.Empty);
+                return;
+            }
             if (_order.Count == 0) return;
             // 今の行は、最後に押した行（Shift の基点。2026-12-04 から押しても開かないので、開いているメールではなく）
             var at = _order.FindIndex(item => Key(item.Item1, item.Item2, item.Item3) == _anchorKey);
@@ -1269,10 +1438,11 @@ namespace Tsuzuri.Views
             };
             var state = _states.FirstOrDefault(entry => entry.Account.Name == account);
             var info = state != null ? state.Folders.FirstOrDefault(entry => entry.FullName == folder) : null;
-            if (info != null && info.Role == "drafts") add("編集する", "edit");
+            if (info != null && info.Role == "drafts" && !IsPst(account)) add("編集する", "edit");
             add("返信", "reply");
             add("全員に返信", "replyAll");
             add("転送", "forward");
+            if (IsPst(account)) return menu;   // PST は返信・転送だけ（既読・未読・移動・削除は、見るだけのファイルにはできない）
             menu.Items.Add(new Separator());
             add("既読にする", "seen");
             add("未読にする", "unseen");

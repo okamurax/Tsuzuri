@@ -165,13 +165,8 @@ namespace Tsuzuri
                     }
                     CopySshFolder(Status);
                     Directory.CreateDirectory(Path.Combine(AiFolder, "mesh"));   // MeshCentral で動かすコマンドを Claude が書いておく所（rules-mesh.md の {mesh-folder}）
-                    // 決まりのファイル（要るときだけ読ませる。2026-12-07）。利用者が書いた「Excel で AI にいつも伝えること」「Outlook で AI にいつも伝えること」（Office/OfficeNotes.cs）は、
-                    // それぞれの決まりのファイルの終わりに付ける（メモの中の「上の「下書き」の決まり」などがそのファイルの中を指すように。メモは埋めた後に足す）
-                    foreach (var rule in AiRules)
-                    {
-                        var notes = rule.Key == "rules-excel.md" ? ExcelNotes.Section(true) : rule.Key == "rules-outlook.md" ? OutlookNotes.Section(true) : string.Empty;
-                        WriteIfChanged(Path.Combine(AiFolder, rule.Key), FillAiInstructions(rule.Value, askpass) + notes);
-                    }
+                    // 決まりのファイル（要るときだけ読ませる。2026-12-07）。「Excel・Outlook で AI にいつも伝えること」は 2026-12-10 にやめた（利用者の判断: 使わなかった）
+                    foreach (var rule in AiRules) WriteIfChanged(Path.Combine(AiFolder, rule.Key), FillAiInstructions(rule.Value, askpass));
                     WriteIfChanged(instructions, FillAiInstructions(AiInstructions, askpass));
                     // 中身は起動の間ずっと同じなので、変わっていなければ書かない（2026-12-08 のレビュー。前は会話を起動するたびに空にしてから書き直していて、
                     // 動いているほかの会話の claude が読み直す瞬間と重なると、フック（AI に渡さない場所の確かめも）が外れるおそれがあった）
@@ -490,7 +485,9 @@ namespace Tsuzuri
                         {
                             // Excel を範囲を指定して読む・書く・COM の台本を動かす（2026-11-24・25。excel.ps1。MainWindow.Excel.cs）。画面のスレッドは使わない
                             MaybeDeleteStaleAiFiles();
-                            var answer = request.StartsWith("excel-read\t", StringComparison.Ordinal) ? ServeExcelRead(request)
+                            // COM がオフなら断る（2026-12-10。MainWindow.Com.cs。台本の答えだけは中身を Base64 で包む形）
+                            var answer = !ComOn ? (request.StartsWith("excel-script\t", StringComparison.Ordinal) ? ExcelScriptAnswer(false, ComRefusal("Excel")) : "error\t" + ComRefusal("Excel"))
+                                         : request.StartsWith("excel-read\t", StringComparison.Ordinal) ? ServeExcelRead(request)
                                          : request.StartsWith("excel-write\t", StringComparison.Ordinal) ? ServeExcelWrite(request, Status)
                                          : request.StartsWith("excel-overview\t", StringComparison.Ordinal) ? ServeExcelOverview(request) : ServeExcelScript(request, Status);
                             var writer = new StreamWriter(server, new UTF8Encoding(false), 256, true);

@@ -21,13 +21,10 @@ namespace TableEditor
         /// <summary>罫線（BorderBrushSoft）。</summary>
         public static readonly Brush Rule = Make(0x31, 0x38, 0x4A);
 
-        /// <summary>打ち足せる空きの行・列（表の外）の地。セルより少し暗い。</summary>
-        public static readonly Brush Spare = Make(0x0D, 0x14, 0x22);
-
-        /// <summary>行・列の無い所（表のさらに外）の地。空きより暗い。</summary>
+        /// <summary>行・列の無い所（シートの外）の地。</summary>
         public static readonly Brush Outside = Make(0x0A, 0x0F, 0x1A);
 
-        /// <summary>空きの行・列の見出しの字（TextMuted）。</summary>
+        /// <summary>書き戻す範囲の外の見出しの字と、書き戻す範囲の枠（TextMuted）。</summary>
         public static readonly Brush Muted = Make(0x93, 0x97, 0x9F);
 
         /// <summary>選んだ範囲の地（本文の選択の青を、透かして重ねる）。</summary>

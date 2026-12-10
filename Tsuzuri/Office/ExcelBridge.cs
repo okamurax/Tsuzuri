@@ -310,7 +310,7 @@ namespace Tsuzuri.Office
             }
         }
 
-        /// <summary>開いているブック（COM のエクスプローラの Excel の一覧）。</summary>
+        /// <summary>開いているブック（Tsuzuri は今の状態の「Excel」の段、AiLink は Excel の一覧）。</summary>
         public sealed class Book
         {
             /// <summary>フルパス。まだ保存していなければ null。</summary>
@@ -321,6 +321,10 @@ namespace Tsuzuri.Office
             public long Instance;
             /// <summary>保存していない変更がある（Workbook.Saved が偽。AI の分も、手で直した分も）。</summary>
             public bool Unsaved;
+            /// <summary>Excel で前に出ているブック（ActiveWorkbook。2026-12-10。Tsuzuri の今の状態に書く。読めなければ偽）。</summary>
+            public bool Front;
+            /// <summary>このブックで前に出ているシート（Workbook.ActiveSheet。読めなければ null）。</summary>
+            public string ActiveSheet;
         }
 
         /// <summary>開いているブックとシートの一覧。Excel が動いていなければ空。読めなければ null で、problem にわけ。</summary>
@@ -359,6 +363,16 @@ namespace Tsuzuri.Office
         private static void ListBooksInto(Scope scope, object app, List<Book> list)
         {
             {
+                string front = null;
+                try
+                {
+                    var active = scope.Get(app, "ActiveWorkbook");
+                    if (active != null) front = Text(scope.Get(active, "FullName"));
+                }
+                catch (Exception)
+                {
+                    // 前に出ているブックが分からなくても、一覧は読む
+                }
                 var books = scope.Get(app, "Workbooks");
                 var count = Convert.ToInt32(scope.Get(books, "Count"), CultureInfo.InvariantCulture);
                 for (var i = 1; i <= count; i++)
@@ -375,6 +389,16 @@ namespace Tsuzuri.Office
                     var sheets = scope.Get(book, "Sheets");
                     var sheetCount = Convert.ToInt32(scope.Get(sheets, "Count"), CultureInfo.InvariantCulture);
                     for (var j = 1; j <= sheetCount; j++) entry.Sheets.Add(Text(scope.Get(scope.Get(sheets, "Item", j), "Name")));
+                    entry.Front = front != null && string.Equals(front, full, StringComparison.OrdinalIgnoreCase);
+                    try
+                    {
+                        var activeSheet = scope.Get(book, "ActiveSheet");
+                        if (activeSheet != null) entry.ActiveSheet = Text(scope.Get(activeSheet, "Name"));
+                    }
+                    catch (Exception)
+                    {
+                        // 前に出ているシートが分からなくても、一覧は読む
+                    }
                     list.Add(entry);
                 }
             }

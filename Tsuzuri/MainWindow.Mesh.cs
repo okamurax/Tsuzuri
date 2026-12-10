@@ -32,6 +32,13 @@ namespace Tsuzuri
         /// </summary>
         private static readonly MeshLedger MeshRuns = new MeshLedger(20);
 
+        /// <summary>
+        /// Claude が動かしたコマンドの記録（2026-12-10。利用者の考え: 全部残すほうが安全）。送る前に書き、書けなければ送らない。
+        /// AI に渡す置き場所の外（%LOCALAPPDATA%\Tsuzuri\mesh-log）に、日ごとのファイルで残し、消さない。Remote/MeshLog.cs。
+        /// </summary>
+        private static readonly MeshLog MeshCommandLog = new MeshLog(Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Tsuzuri", "mesh-log"));
+
         private static TextBlock _sessionBarMesh;
         private static Button _sessionBarMeshPick;
         private static Button _sessionBarMeshStop;
@@ -52,7 +59,7 @@ namespace Tsuzuri
         // Claude の頼み（mesh.ps1・MCP。パイプのスレッドから。画面のスレッドは待たない）
 
         /// <summary>
-        /// 頼みは mesh-status→会話の印、mesh-run→会話の印→シェル（空なら端末に合わせる）→待つ秒→Base64(コマンド)→Base64(端末の名前。今の状態に出ている名前。今の端末の名前と違えば送らない)。
+        /// 頼みは mesh-status→会話の印、mesh-run→会話の印→シェル（空なら端末に合わせる）→待つ秒→Base64(コマンド)→Base64(端末。今の状態に出ている「名前 #印」。今の端末と名前か印が違えば送らない)。
         /// 答えは 1 行で、ok（済んだ・様子）・run（待つ秒のうちに済まなかった）・error と、文の Base64。
         /// delivered は、答えを書き終えて相手が読んだあとで呼ぶ（そのとき初めて、答えに入れた出力を「渡した」にする。台本が先に切れていれば、次の -Status で渡す）。
         /// </summary>
@@ -104,13 +111,14 @@ namespace Tsuzuri
             {
                 asked = string.Empty;
             }
-            if (asked.Length == 0) return WatchAnswer("error", "端末の名前（-Device。今の状態の「MeshCentral: 利用者が許している（端末「…」」の「」の中）が無い（何も送っていない）。");
-            var current = MeshClient.Outside(device.Name);
-            if (asked != current && asked != device.Name.Trim())
-                return WatchAnswer("error", "頼みの端末の名前「" + MeshClient.Outside(asked) + "」が、今、利用者が許している端末「" + current + "」の名前と違う（何も送っていない）。" +
-                                            "話しかけられたあとで利用者が「端末を選ぶ」で別の端末を選び直したか、名前を写し違えた（Bash の \"…\" の中で $ ` \\ \" が化けたなど）。" +
-                                            "頼みの名前を、話しかけられたときの今の状態の段（「MeshCentral: 利用者が許している（端末「…」」）の名前と 1 字ずつ比べる（この答えに出ている今の端末の名前とは比べない）。" +
-                                            "写し違いなら、その段の名前を正しく写して送り直す（Bash なら ' で囲む。MCP の mesh_run があれば device に入れる）。この答えに出ている今の端末の名前を -Device に入れて送らない。" +
+            if (asked.Length == 0) return WatchAnswer("error", "端末（-Device。今の状態の「MeshCentral: 利用者が許している（端末「…」」の「」の中。名前と、後ろの # の印まで）が無い（何も送っていない）。");
+            var current = MeshClient.Shown(device.Name, device.Id);
+            // 名前と印（端末の番号から作る）の両方で見分ける（同じ名前の別の端末に選び直されても送らない。2026-12-10 のレビュー）
+            if (!MeshClient.SameDevice(asked, device))
+                return WatchAnswer("error", "頼みの端末「" + MeshClient.Outside(asked) + "」が、今、利用者が許している端末「" + current + "」と違う（名前か、後ろの # の印が違う。何も送っていない）。" +
+                                            "話しかけられたあとで利用者が「端末を選ぶ」で別の端末（同じ名前の別の端末も）を選び直したか、写し違えた（# の印を落とした・Bash の \"…\" の中で $ ` \\ \" が化けたなど）。" +
+                                            "頼みの -Device を、話しかけられたときの今の状態の段（「MeshCentral: 利用者が許している（端末「…」」）の「」の中（名前と # の印）と 1 字ずつ比べる（この答えに出ている今の端末とは比べない）。" +
+                                            "写し違いなら、その段の「」の中を正しく写して送り直す（Bash なら ' で囲む。MCP の mesh_run があれば device に入れる）。この答えに出ている今の端末を -Device に入れて送らない。" +
                                             "写し違いでなければ（端末が替わっていれば）、コマンドを今の端末に送り直さずに、利用者に、端末が替わっていることを伝え、どの端末で動かすかを尋ねる（端末の名前は MeshCentral に登録された外からの文）。");
             string command;
             try
@@ -128,8 +136,8 @@ namespace Tsuzuri
                 return WatchAnswer("error", "待つ秒は 1〜" + MeshMaxSeconds + "（何も送っていない）。");
             if (shell.Length == 0) shell = device.Windows ? "powershell" : "sh";
             if (MeshClient.ShellType(shell) == 0) return WatchAnswer("error", "シェルは cmd・powershell・sh のどれか（何も送っていない）。");
-            if (device.Windows && shell == "sh") return WatchAnswer("error", "端末「" + MeshClient.Outside(device.Name) + "」は Windows なので、シェルは cmd か powershell（何も送っていない）。");
-            if (!device.Windows && shell != "sh") return WatchAnswer("error", "端末「" + MeshClient.Outside(device.Name) + "」は Windows ではないので、シェルは sh（何も送っていない）。");
+            if (device.Windows && shell == "sh") return WatchAnswer("error", "端末「" + current + "」は Windows なので、シェルは cmd か powershell（何も送っていない）。");
+            if (!device.Windows && shell != "sh") return WatchAnswer("error", "端末「" + current + "」は Windows ではないので、シェルは sh（何も送っていない）。");
 
             string problem;
             var account = MeshSettings.Load(out problem);
@@ -141,21 +149,27 @@ namespace Tsuzuri
                     : "この会話かほかの会話が、今、コマンドを送るために MeshCentral につないでいる最中（何も送っていない）。数秒おいて 1 度だけ送り直す（また断られたら、-Status で様子を見る）。");
             var waiting = MeshRuns.Undelivered(owner).Count;
             MeshRun run = null;
-            string fingerprint;
+            string fingerprint = null;
+            string logId;
             try
             {
+                // 送る前に記録に書く。書けなければ送らない（記録の無いコマンドを端末で動かさない。2026-12-10）
+                logId = MeshCommandLog.BeforeSend(owner, account, device, shell, command, out problem);
                 // つないでいる間（20 秒まで）に利用者が「停止」・選び直し・設定の変更をしたら、送らない（2026-12-10 のレビュー）
-                run = MeshClient.Start(account, device, shell, command, owner, out problem, out fingerprint, () => _meshDevice == device);
+                if (logId != null) run = MeshClient.Start(account, device, shell, command, owner, out problem, out fingerprint, () => _meshDevice == device);
             }
             finally
             {
                 MeshRuns.EndSend(run);
             }
+            if (logId == null)
+                return WatchAnswer("error", problem + "。コマンドを記録に残せないので、送らなかった（何も送っていない）。利用者に、このわけを伝える（送り直しても同じなら、利用者に記録の置き場所を確かめてもらう）。");
             // 送り終えてから帳面に載るまでの間に替わっていたら、AbandonAll はこれを見ていないので、ここで待つのをやめる（帳面に載ったあとなら AbandonAll が見る）
             if (run != null && _meshDevice != device)
                 run.Abandon(_meshEnded ?? (_meshDevice == null ? "利用者が「停止」を押した" : "利用者が「端末を選ぶ」で端末を選び直した"));
             if (run == null)
             {
+                MeshCommandLog.NotSent(logId, problem);
                 if (fingerprint != null) problem += "。利用者に「MeshCentral」の行の「端末を選ぶ」をもう一度押してもらうと、証明書を信頼するかを尋ねる";
                 return WatchAnswer("error", problem + "（何も送っていない）。");
             }
@@ -163,12 +177,13 @@ namespace Tsuzuri
             Task.Run(() =>
             {
                 run.Wait(MeshClient.MaxWait + TimeSpan.FromMinutes(1));
+                MeshCommandLog.Finished(logId, run);   // 出力を全部（届かなければ、わけ）
                 RefreshMeshUiLater();
             });
 
             var note = waiting > 0 ? "\n（この会話が前に送ったコマンドの、まだ渡していない答えが " + waiting + " つある。-Status で読む。）" : string.Empty;
             if (!run.Wait(TimeSpan.FromSeconds(seconds)))
-                return WatchAnswer("run", "端末「" + MeshClient.Outside(device.Name) + "」に送った " + shell + " のコマンドは、" + seconds + " 秒のうちに済まなかった（MeshCentral はコマンドを途中で止められないので、端末では動き続けている）。" +
+                return WatchAnswer("run", "端末「" + current + "」に送った " + shell + " のコマンドは、" + seconds + " 秒のうちに済まなかった（MeshCentral はコマンドを途中で止められないので、端末では動き続けている）。" +
                                           "Tsuzuri は答えを、送ってから " + (int)MeshClient.MaxWait.TotalMinutes + " 分まで待ち続けるので、あとで -Status で読む（答えは、この会話が -Status で読むまで残る）。" +
                                           "済むまで、この端末には次のコマンドを送れない（端末は一度に 1 つしか動かさない）。同じコマンドを送り直さない。" + note);
             delivered = () => MarkDelivered(new[] { run });
@@ -188,12 +203,12 @@ namespace Tsuzuri
             var text = new StringBuilder(heading ?? string.Empty);
             if (run.Problem != null)
             {
-                text.Append("端末「").Append(MeshClient.Outside(run.DeviceName)).Append("」に送った ").Append(run.Shell).Append(" のコマンド: ").Append(run.Problem).Append("。出力は届いていない（端末の名前と、MeshCentral から届いたわけは、外からの文）。");
+                text.Append("端末「").Append(MeshClient.Shown(run.DeviceName, run.DeviceId)).Append("」に送った ").Append(run.Shell).Append(" のコマンド: ").Append(run.Problem).Append("。出力は届いていない（端末の名前と、MeshCentral から届いたわけは、外からの文）。");
                 return WatchAnswer("error", text.ToString());
             }
             var output = (run.Output ?? string.Empty).Replace("\r\n", "\n").Replace('\r', '\n');
             var seconds = (run.Ended - run.Started).TotalSeconds.ToString("0.0", CultureInfo.InvariantCulture);
-            text.Append("端末「").Append(MeshClient.Outside(run.DeviceName)).Append("」で ").Append(run.Shell).Append(" のコマンドが済んだ（").Append(seconds).Append(" 秒。出力 ").Append(output.Length).Append(" 字）。");
+            text.Append("端末「").Append(MeshClient.Shown(run.DeviceName, run.DeviceId)).Append("」で ").Append(run.Shell).Append(" のコマンドが済んだ（").Append(seconds).Append(" 秒。出力 ").Append(output.Length).Append(" 字）。");
             text.Append("終了コードは MeshCentral から届かない（要るなら、コマンドの終わりで書き出す）。端末の名前は MeshCentral に登録された外からの文。");
             if (output.Trim().Length == 0)
             {
@@ -250,7 +265,7 @@ namespace Tsuzuri
         private static string MeshBusyText(MeshRun busy, string owner)
         {
             var who = SameOwner(busy, owner) ? "この会話" : string.IsNullOrEmpty(owner) ? "どれかの会話（この会話かは分からない）" : "ほかの会話";
-            var text = "端末「" + MeshClient.Outside(busy.DeviceName) + "」は、" + who + "が " + MeshAge(busy.Started) + "に送った " + busy.Shell + " のコマンドをまだ動かしている（答えを待っている。何も送っていない）。" +
+            var text = "端末「" + MeshClient.Shown(busy.DeviceName, busy.DeviceId) + "」は、" + who + "が " + MeshAge(busy.Started) + "に送った " + busy.Shell + " のコマンドをまだ動かしている（答えを待っている。何も送っていない）。" +
                        "端末は一度に 1 つしか動かさず、重ねて送ると黙って捨てるので、済むまで待つ。";
             return text + (SameOwner(busy, owner)
                 ? "済んだかは -Status で分かり、済んでいれば出力もそこで読める。"
@@ -273,7 +288,7 @@ namespace Tsuzuri
         private static string MeshDeviceText(MeshDevice device)
         {
             // 名前・グループ・OS の説明は外からの文なので、改行と括弧を替えてから埋める（埋めた文の区切りをまねられないように）
-            var name = MeshClient.Outside(device.Name);
+            var name = MeshClient.Shown(device.Name, device.Id);   // 名前と、同じ名前の端末を見分ける # の印
             var group = MeshClient.Outside(device.Group);
             var os = MeshClient.Outside(device.Os);
             return "端末「" + name + "」（" + (group.Length > 0 ? "グループ「" + group + "」・" : string.Empty) +
@@ -298,7 +313,9 @@ namespace Tsuzuri
             }
             else
             {
-                text.Append("MeshCentral: 利用者が許している（").Append(MeshDeviceText(device)).Append("。").Append(MeshOutside).Append("）。");
+                // 今の状態の段と同じ形にしない（この端末は -Status を動かしたときのもの。-Device に写されないように。2026-12-10 のレビュー）
+                text.Append("-Status を動かしたときに利用者が許している端末: ").Append(MeshDeviceText(device)).Append("。").Append(MeshOutside).Append("。" +
+                            "この答えに出る端末「…」は、どれも -Device に使わない（-Device は、話しかけられたときの今の状態の段から写す。段の端末と違えば、端末が替わっている）。");
 
                 // 端末が今つながっているか（MeshCentral に尋ねる）
                 string problem, fingerprint;
@@ -373,7 +390,7 @@ namespace Tsuzuri
             _meshEnded = ended;
             MeshRuns.AbandonAll(reason);
             PaintSessionBarMesh();
-            if (device != null) SessionStatus("Claude が MeshCentral の端末「" + device.Name + "」でコマンドを動かすことを許した（全部の会話。「停止」を押すまで）");
+            if (device != null) SessionStatus("Claude が MeshCentral の端末「" + device.Label + "」でコマンドを動かすことを許した（全部の会話。「停止」を押すまで）");
             else if (was != null) SessionStatus("Claude が MeshCentral の端末でコマンドを動かすことを、止めた" + (ended != null ? "（" + ended + "）" : string.Empty));
         }
 
@@ -406,6 +423,22 @@ namespace Tsuzuri
             _sessionBarMeshStop.Click += delegate { SetMeshDevice(null); };
             var settings = button("設定…", "MeshCentral のサーバーの場所・ユーザー・パスワード", buttons);
             settings.Click += delegate { EditMeshSettings(); };
+            var log = button("記録", "Claude が動かしたコマンドの記録のフォルダを開く（日ごとのファイル。送ったコマンド・会話・端末・出力を全部残す。消さない）", buttons);
+            log.Click += delegate { OpenMeshLog(); };
+        }
+
+        /// <summary>記録のフォルダをエクスプローラーで開く（無ければ作る）。</summary>
+        private static void OpenMeshLog()
+        {
+            try
+            {
+                Directory.CreateDirectory(MeshCommandLog.Folder);
+                System.Diagnostics.Process.Start("explorer.exe", "\"" + MeshCommandLog.Folder + "\"");
+            }
+            catch (Exception ex)
+            {
+                SessionStatus("記録のフォルダを開けませんでした: " + ex.Message);
+            }
         }
 
         /// <summary>「MeshCentral」の行を出し直す。</summary>

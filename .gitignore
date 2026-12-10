@@ -51,3 +51,4 @@ memory/
 # 自前のメーラーのつなぐ先と、暗号にしたパスワード（exe の隣。SPEC 23章）
 mail.json
 mail-password-*.dat
+mail-addresses.txt

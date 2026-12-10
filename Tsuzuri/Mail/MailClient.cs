@@ -248,6 +248,12 @@ namespace Tsuzuri.Mail
         {
             authFailed = false;
             problem = null;
+            // PST のアカウントはサーバーにつながない（見るだけ。読むものは呼ぶ前に PstMail へ分けてある。ここに来るのは書く頼みだけ。2026-12-10）
+            if (account.IsPst)
+            {
+                problem = PstMail.ReadOnly;
+                return failed;
+            }
             Gate.Wait();
             ImapClient client = null;
             try
@@ -290,6 +296,11 @@ namespace Tsuzuri.Mail
             var list = new List<MailAccountState>();
             foreach (var account in accounts)
             {
+                if (account.IsPst)
+                {
+                    list.Add(PstMail.Refresh(account, store, sync));
+                    continue;
+                }
                 var state = new MailAccountState { Account = account };
                 list.Add(state);
                 var secret = password(account);
@@ -347,6 +358,14 @@ namespace Tsuzuri.Mail
         /// </summary>
         public static int InboxUnread(MailAccount account, string password, out long observed, out bool authFailed, out string problem)
         {
+            if (account.IsPst)
+            {
+                // PST は届かない（見回りの数に入れない）
+                observed = 0;
+                authFailed = false;
+                problem = null;
+                return -1;
+            }
             long counted = 0;
             var unread = Session(account, password, client =>
             {
@@ -366,6 +385,12 @@ namespace Tsuzuri.Mail
         /// </summary>
         public static MailInboxCheck InboxCheck(MailAccount account, string password, Func<uint, uint> since, out bool authFailed, out string problem)
         {
+            if (account.IsPst)
+            {
+                authFailed = false;
+                problem = null;
+                return null;
+            }
             return Session(account, password, client =>
             {
                 var inbox = client.Inbox;
@@ -752,6 +777,11 @@ namespace Tsuzuri.Mail
         /// </summary>
         public static Dictionary<uint, string> Previews(MailAccount account, string password, string store, string fullName, uint validity, List<uint> uids, out bool authFailed, out string problem)
         {
+            if (account.IsPst)
+            {
+                authFailed = false;
+                return PstMail.Previews(account, store, fullName, validity, uids, out problem);
+            }
             var result = Session(account, password, client =>
             {
                 var found = new Dictionary<uint, string>();
@@ -880,6 +910,15 @@ namespace Tsuzuri.Mail
         /// </summary>
         public static MimeMessage Read(MailAccount account, string password, string store, string fullName, uint uid, uint validity, bool markSeen, out bool marked, out int unreadNow, out long observed, out bool authFailed, out string problem)
         {
+            if (account.IsPst)
+            {
+                // PST は既読にしない（ファイルに書かない）
+                marked = false;
+                unreadNow = -1;
+                observed = 0;
+                authFailed = false;
+                return PstMail.Read(account, store, fullName, uid, validity, out problem);
+            }
             var counted = -1;
             long when = 0;
             var dir = MailStore.FolderPath(store, account, fullName);
@@ -1017,7 +1056,7 @@ namespace Tsuzuri.Mail
             });
         }
 
-        private static string HtmlToText(string html)
+        internal static string HtmlToText(string html)
         {
             var text = Regex.Replace(html, @"<(script|style|head)[^>]*>.*?</\1>", string.Empty, RegexOptions.Singleline | RegexOptions.IgnoreCase);
             text = Regex.Replace(text, @"<br\s*/?>|</p>|</div>|</tr>|</li>|</h[1-6]>", "\n", RegexOptions.IgnoreCase);
@@ -1053,6 +1092,12 @@ namespace Tsuzuri.Mail
         /// <summary>旗を付ける・外す（サーバーと手元の一覧）。</summary>
         public static bool SetFlagged(MailAccount account, string password, string store, string fullName, List<uint> uids, uint validity, bool flagged, out bool authFailed, out string problem)
         {
+            if (account.IsPst)
+            {
+                // PST には書かず、Tsuzuri の手元に覚える（2026-12-10）
+                authFailed = false;
+                return PstMail.SetFlagged(account, store, fullName, uids, validity, flagged, out problem);
+            }
             var done = Session(account, password, client =>
             {
                 var folder = client.GetFolder(fullName);
@@ -1245,15 +1290,23 @@ namespace Tsuzuri.Mail
 
         /// <summary>
         /// 件名・差出人・宛先・本文に text を含むメールを、folders のフォルダで探す（サーバーの SEARCH。新しい順に、フォルダごとに 200 通まで）。
+        /// stop が true を返したら、次のフォルダ（PST はメール 1 通ごと）の前でやめる（画面で探し直した・やめた。結果は使わない）。progress は PST で見た通数（PstMail.Search）。
         /// </summary>
-        public static List<MailHit> Search(MailAccount account, string password, List<MailFolderInfo> folders, string text, out bool authFailed, out string problem)
+        public static List<MailHit> Search(MailAccount account, string password, List<MailFolderInfo> folders, string text, out bool authFailed, out string problem,
+                                           Func<bool> stop = null, Action<int> progress = null, string store = null)
         {
+            if (account.IsPst)
+            {
+                authFailed = false;
+                return PstMail.Search(account, folders, text, null, null, null, null, 200, out problem, stop, progress, store);
+            }
             return Session(account, password, client =>
             {
                 var hits = new List<MailHit>();
                 var query = SearchQuery.SubjectContains(text).Or(SearchQuery.FromContains(text)).Or(SearchQuery.ToContains(text)).Or(SearchQuery.BodyContains(text));
                 foreach (var info in folders.Where(item => item.Selectable))
                 {
+                    if (stop != null && stop()) break;
                     try
                     {
                         var folder = client.GetFolder(info.FullName);
@@ -1275,6 +1328,11 @@ namespace Tsuzuri.Mail
         /// <summary>フォルダの一覧（未読の数つき。手元の一覧は合わせない。AI の頼み（MailAi）のため）。読めなければ null（problem にわけ）。</summary>
         public static List<MailFolderInfo> FolderList(MailAccount account, string password, out bool authFailed, out string problem)
         {
+            if (account.IsPst)
+            {
+                authFailed = false;
+                return PstMail.FolderList(account, out problem);
+            }
             return Session(account, password, client => Folders(client, account), null, out authFailed, out problem);
         }
 
@@ -1282,8 +1340,14 @@ namespace Tsuzuri.Mail
         /// 条件で探す（AI の頼み。MailAi）。text は件名・差出人・宛先・本文のどれか、from は差出人、subject は件名に含む。since・until は日付（until の日も含む）。
         /// 付けた条件を全部満たすメールを、folders のフォルダで新しい順に、フォルダごとに limit 通まで。
         /// </summary>
-        public static List<MailHit> SearchFor(MailAccount account, string password, List<MailFolderInfo> folders, string text, string from, string subject, DateTime? since, DateTime? until, int limit, out bool authFailed, out string problem)
+        public static List<MailHit> SearchFor(MailAccount account, string password, List<MailFolderInfo> folders, string text, string from, string subject, DateTime? since, DateTime? until, int limit, out bool authFailed, out string problem,
+                                              string store = null)
         {
+            if (account.IsPst)
+            {
+                authFailed = false;
+                return PstMail.Search(account, folders, text, from, subject, since, until, limit, out problem, null, null, store);
+            }
             return Session(account, password, client =>
             {
                 SearchQuery query = SearchQuery.NotDeleted;
@@ -1327,6 +1391,11 @@ namespace Tsuzuri.Mail
             authFailed = false;
             unsure = false;
             problem = null;
+            if (account.IsPst)
+            {
+                problem = PstMail.ReadOnly;
+                return false;
+            }
             Gate.Wait();
             var sent = false;
             var authenticated = false;

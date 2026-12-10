@@ -41,7 +41,7 @@ namespace Tsuzuri.Mail
         private MimeMessage _bodyMessage;
         private int _bodyRequest;
         private MailSearchView _search;
-        private int _searchRequest;
+        private volatile int _searchRequest;   // 裏の検索が「探し直したか」を見る（MailLink.Search）
         private bool _busy;
         /// <summary>読んでいる途中に操作したので、終わったらもう一度読み直す。</summary>
         private bool _again;
@@ -73,6 +73,7 @@ namespace Tsuzuri.Mail
             View.RefreshRequested += () => Refresh(true);
             View.ComposeRequested += () => Compose(new MailDraft { Account = CurrentAccount() });
             View.SetupRequested += Setup;
+            View.AddressBookRequested += AddressBook;
             View.PasswordRequested += name =>
             {
                 var account = Account(name);
@@ -107,6 +108,20 @@ namespace Tsuzuri.Mail
         private MailAccount Account(string name)
         {
             return _accounts != null ? _accounts.FirstOrDefault(item => item.Name == name) : null;
+        }
+
+        /// <summary>PST を見るだけのアカウントなら、そう知らせて true（変える操作の入口で。2026-12-10）。</summary>
+        private bool ReadOnlyAccount(MailAccount account)
+        {
+            if (account == null || !account.IsPst) return false;
+            View.Notice(PstMail.ReadOnly);
+            return true;
+        }
+
+        /// <summary>送れるアカウント（PST は除く）。</summary>
+        private List<MailAccount> Sendable()
+        {
+            return _accounts != null ? _accounts.Where(account => !account.IsPst).ToList() : new List<MailAccount>();
         }
 
         private MailAccountState State(string name)
@@ -190,6 +205,8 @@ namespace Tsuzuri.Mail
                 _selected.Clear();
                 _body = null;
                 _search = null;
+                ++_searchRequest;   // 裏で探している途中なら止める（アカウントが変わったので、結果はもう出さない。2026-12-10 のレビュー）
+                if (_accounts != null && _accounts.Any(item => item.IsPst)) Task.Run(() => PstMail.CloseAll());   // 外した PST ファイルを握ったままにしない（使う PST は次に読むときに開き直す）
                 _states = accounts.Select(item => new MailAccountState { Account = item }).ToList();
                 _accounts = accounts;
                 _store = store;
@@ -197,7 +214,7 @@ namespace Tsuzuri.Mail
             }
             _accounts = accounts;
             _store = store;
-            MailBadge.Shared.Retain(accounts.Select(account => account.Name));   // mail.json から外したアカウントの数を、つまみのバッジから外す
+            MailBadge.Shared.RetainAccounts(accounts);   // mail.json から外したアカウントの数を、つまみのバッジから外す
             MailLog.File = Path.Combine(store, "imap-log.txt");   // サーバーとのやり取りの記録（パスワードは書かない）
             _loaded = true;
             foreach (var account in accounts) Password(account, true);
@@ -224,14 +241,20 @@ namespace Tsuzuri.Mail
                         if (_timer != null) _timer.Stop();
                         _timer = null;
                         MailBadge.Shared.Forget(this);   // つまみのバッジの数は、ほかの画面のメーラーか裏の見回りが持ってくる
-                        Task.Run(() => MailClient.CloseAll());   // 使い回しているつなぎを切る（画面を止めないように裏で）
+                        ++_searchRequest;   // 裏で探している途中なら止める
+                        // 使い回しているつなぎを切り、開いている PST ファイルを手放す（画面を止めないように裏で。PST は前は手放さず、Tsuzuri を閉じるまで握っていた。2026-12-10 のレビュー）
+                        Task.Run(() =>
+                        {
+                            MailClient.CloseAll();
+                            PstMail.CloseAll();
+                        });
                     };
             }
         }
 
         private static string Identity(MailAccount account)
         {
-            return account.Name + "\u0001" + account.Host + "\u0001" + account.User + "\u0001" + account.Root;
+            return account.Name + "\u0001" + account.Host + "\u0001" + account.User + "\u0001" + account.Root + "\u0001" + account.Pst;
         }
 
         /// <summary>開いているフォルダ（account を指せば、そのアカウントの分だけ）。</summary>
@@ -497,11 +520,7 @@ namespace Tsuzuri.Mail
         /// </summary>
         private void ReportBadge()
         {
-            foreach (var state in _states)
-            {
-                var inbox = state.Folders.FirstOrDefault(item => item.Role == "inbox");
-                if (inbox != null) MailBadge.Shared.Report(this, state.Account.Name, inbox.Unread, inbox.Observed, MailClient.Observe);
-            }
+            MailBadge.Shared.ReportStates(this, _states, MailClient.Observe);
         }
 
         /// <summary>フォルダをまだ選んでいなければ、初めのアカウントの受信トレイを選ぶ（読み直したあと）。</summary>
@@ -664,7 +683,7 @@ namespace Tsuzuri.Mail
                 return;
             }
             var info = FolderInfo(request.Account, request.Folder);
-            if (info != null && info.Role == "drafts")
+            if (info != null && info.Role == "drafts" && !account.IsPst)   // PST の下書きは直せないので、ほかのメールと同じく大きく見る
             {
                 Command(new MailRequest { Command = "edit", Account = request.Account, Folder = request.Folder, Uid = request.Uid, Validity = request.Validity });
                 return;
@@ -787,6 +806,7 @@ namespace Tsuzuri.Mail
                         _body.Cc = MailClient.AddressText(message.Cc);
                         _body.Date = message.Date == DateTimeOffset.MinValue ? string.Empty : message.Date.ToLocalTime().ToString("yyyy/M/d (ddd) HH:mm", CultureInfo.GetCultureInfo("ja-JP"));
                         _body.Text = text;
+                        if (problem != null && target.IsPst) View.Notice(problem);   // 読めたが、PST から読めなかった添付がある（2026-12-10 のレビュー。IMAP の既読にできなかったわけなどは出さない）
                         _body.Html = html;
                         _body.Inline = inline;
                         _body.Attachments = names;
@@ -945,6 +965,8 @@ namespace Tsuzuri.Mail
             var validity = request.Validity;
             var mailAccount = Account(account);
             if (mailAccount == null) return;
+            // PST は見るだけ: 返信・転送（送れるアカウントで書く）とカレンダーに入れる・スター（PST には書かず手元に覚える。2026-12-10）はよい。ほかの変える操作は断る
+            if (mailAccount.IsPst && command != "reply" && command != "replyAll" && command != "forward" && command != "calendar" && command != "flag" && command != "unflag" && ReadOnlyAccount(mailAccount)) return;
             if (validity == 0)
             {
                 View.Notice("このメールの番号が分かりません。フォルダを押して読み直してから、もう一度してください");
@@ -968,6 +990,21 @@ namespace Tsuzuri.Mail
                     {
                         // 返信・転送は、元のメールを先に大きく見る画面で出す（2026-12-07。利用者の判断: 元のメールを右、書く画面を左に並べる。もう出していれば、それを選び直すだけ）
                         if (command != "edit" && (ComposeBusy == null || !ComposeBusy())) ShowSource(account, folder, uid, validity, message);
+                        if (mailAccount.IsPst)
+                        {
+                            // PST のメール（2026-12-10 のレビュー）: 差出人（宛先から自分を除く・署名）は送れるアカウントで先に決め、元のアカウントは Origin に残す。
+                            // 返信済みの印は付けない（元のフォルダと番号を渡さない。渡すと、差出人のアカウントの同じ名前・番号のメールに印を付けかねない）
+                            var sender = ComposeStart.SenderFor(Sendable(), message, null);
+                            if (sender == null)
+                            {
+                                View.Notice("送れるアカウントがありません（PST は見るだけです。メーラーの「設定」で IMAP のアカウントを足してください）");
+                                return;
+                            }
+                            var draft = command == "forward" ? Forward(sender, message) : Reply(sender, message, command == "replyAll", null, 0, 0);
+                            draft.Origin = mailAccount.Name;
+                            Compose(draft);
+                            return;
+                        }
                         Compose(command == "forward" ? Forward(mailAccount, message)
                                 : command == "edit" ? EditDraft(mailAccount, message, folder, uid, validity)
                                 : Reply(mailAccount, message, command == "replyAll", folder, uid, validity));
@@ -981,7 +1018,7 @@ namespace Tsuzuri.Mail
                         {
                             var handler = CalendarRequested;
                             if (handler != null) handler(mailAccount.Name, message, date);
-                        });
+                        }, "カレンダーに入れるメールの写しには、読めた添付だけが入ります");
                         return;
                     }
                 case "seen":
@@ -1140,7 +1177,7 @@ namespace Tsuzuri.Mail
         private void CreateFolder(string accountName, string parent)
         {
             var account = Account(accountName);
-            if (account == null) return;
+            if (account == null || ReadOnlyAccount(account)) return;
             var name = AskFolderName("フォルダを作る", parent == null ? "アカウント「" + accountName + "」の一番上に作るフォルダの名前" : "「" + parent + "」の中に作るフォルダの名前", string.Empty);
             if (name == null) return;
             Background(account, (password, store) =>
@@ -1154,6 +1191,7 @@ namespace Tsuzuri.Mail
 
         private void RenameFolder(string accountName, string folder)
         {
+            if (ReadOnlyAccount(Account(accountName))) return;
             var info = FolderInfo(accountName, folder);
             var name = AskFolderName("フォルダの名前を変える", "「" + folder + "」の新しい名前", info != null ? info.ServerName ?? info.Name : string.Empty);
             if (name == null) return;
@@ -1165,7 +1203,7 @@ namespace Tsuzuri.Mail
         {
             var account = Account(accountName);
             var info = FolderInfo(accountName, folder);
-            if (account == null || info == null) return;
+            if (account == null || info == null || ReadOnlyAccount(account)) return;
             if (info.Role != null)
             {
                 View.Notice("受信トレイと役のあるフォルダは、名前を変える・移すことはできません");
@@ -1194,7 +1232,7 @@ namespace Tsuzuri.Mail
         {
             var account = Account(accountName);
             var info = FolderInfo(accountName, folder);
-            if (account == null || info == null) return;
+            if (account == null || info == null || ReadOnlyAccount(account)) return;
             if (info.Role != null)
             {
                 View.Notice("受信トレイと役のあるフォルダは消せません");
@@ -1361,7 +1399,7 @@ namespace Tsuzuri.Mail
         }
 
         /// <summary>1通のメールを（手元か、サーバーから）読んでから use を呼ぶ（既読にはしない）。</summary>
-        private void WithMessage(MailAccount account, string folder, uint uid, uint validity, Action<MimeMessage> use)
+        private void WithMessage(MailAccount account, string folder, uint uid, uint validity, Action<MimeMessage> use, string partialNote = "返信・転送には、読めた添付だけが入ります")
         {
             // 番号の振り直し（UIDVALIDITY）も比べる（同じ UID の古い本文を、新しい下書きの編集元にして、保存で新しい下書きを古い中身に置き換えた。2026-11-29 の別のスレッドのレビュー）
             if (_bodyMessage != null && _body != null && _body.Key == MailListView.Key(account.Name, folder, uid) && _body.Validity == validity)
@@ -1391,7 +1429,12 @@ namespace Tsuzuri.Mail
                 dispatcher.BeginInvoke(new Action(() =>
                 {
                     if (message == null) View.Notice("メールを読めませんでした: " + Problem(account, authFailed, problem));
-                    else use(message);
+                    else
+                    {
+                        // PST から読めなかった添付があれば、返信・転送（カレンダーの写し）には読めた添付だけが入ることを知らせる（2026-12-10 のレビュー）
+                        if (problem != null && account.IsPst) View.Notice(problem + "。" + partialNote);
+                        use(message);
+                    }
                 }));
             });
         }
@@ -1512,18 +1555,37 @@ namespace Tsuzuri.Mail
                 work.Add(Tuple.Create(account, password, state.Folders.Where(item => item.Role != "trash" && item.Role != "junk").ToList()));
             }
             var dispatcher = View.Dispatcher;
+            var search = _search;
+            var store = _store;   // PST のスター（手元に覚えている）を結果に付けるため
+            // 探し直した・やめた（Esc）ら、裏の検索も止める（2026-12-10。利用者の指摘: PST を探したら固まった。やめても裏で PST の本文を読み続け、ほかの PST の操作を待たせた）
+            Func<bool> stop = () => request != _searchRequest;
             Task.Run(() =>
             {
                 var hits = new List<MailHit>();
                 var problems = new List<string>();
+                var seenBefore = 0;
                 foreach (var entry in work)
                 {
+                    if (stop()) return;
                     var authFailed = false;
                     string problem;
                     List<MailHit> found;
+                    var seenHere = 0;
                     try
                     {
-                        found = MailClient.Search(entry.Item1, entry.Item2, entry.Item3, text, out authFailed, out problem);
+                        // PST は本文まで 1 通ずつ見るので、見た通数を「探しています…」に出す
+                        found = MailClient.Search(entry.Item1, entry.Item2, entry.Item3, text, out authFailed, out problem, stop, seen =>
+                        {
+                            seenHere = seen;
+                            var total = seenBefore + seen;
+                            dispatcher.BeginInvoke(new Action(() =>
+                            {
+                                if (request != _searchRequest || !search.Running) return;
+                                search.Seen = total;
+                                View.ShowSearchProgress(search);
+                            }));
+                        }, store);
+                        seenBefore += seenHere;
                     }
                     catch (Exception ex)
                     {
@@ -1561,10 +1623,18 @@ namespace Tsuzuri.Mail
                 Tsuzuri.Views.Dialog.Show(Owner(), "メールのアカウントがありません（メーラーの「設定」で足してください）", "メール", MessageBoxButton.OK, MessageBoxImage.Information);
                 return;
             }
-            var mine = message.To.Mailboxes.Concat(message.Cc.Mailboxes).Select(box => box.Address ?? string.Empty).ToList();
             // 登録したときのアカウントがあればそれ（2026-11-29 の別のスレッドのレビュー。無ければ宛先・CC から選ぶ）
-            var account = _accounts.FirstOrDefault(item => item.Name == preferred) ?? _accounts.FirstOrDefault(item => mine.Any(address => string.Equals(address, item.Address, StringComparison.OrdinalIgnoreCase))) ?? _accounts[0];
-            Compose(command == "forward" ? Forward(account, message) : Reply(account, message, command == "replyAll", null, 0, 0));
+            var sendable = Sendable();
+            if (sendable.Count == 0)
+            {
+                Tsuzuri.Views.Dialog.Show(Owner(), "送れるアカウントがありません（PST は見るだけです。メーラーの「設定」で IMAP のアカウントを足してください）", "メール", MessageBoxButton.OK, MessageBoxImage.Information);
+                return;
+            }
+            var account = ComposeStart.SenderFor(sendable, message, preferred);
+            var draft = command == "forward" ? Forward(account, message) : Reply(account, message, command == "replyAll", null, 0, 0);
+            // 写しの中身は登録したアカウントのもの（PST なら差出人は別のアカウントになるが、AI に渡すかは登録したアカウントで決める。2026-12-10 のレビュー）
+            if (!string.IsNullOrEmpty(preferred)) draft.Origin = preferred;
+            Compose(draft);
         }
 
         private void Compose(MailDraft draft)
@@ -1574,10 +1644,21 @@ namespace Tsuzuri.Mail
                 View.Notice("メールのアカウントがありません（設定）");
                 return;
             }
-            var window = ComposeHost != null ? ComposeHost(_accounts, draft) : null;
+            // 差出人に選べるのは送れるアカウントだけ（PST のメールへの返信・転送は、送れるアカウントで書く。2026-12-10）
+            var sendable = Sendable();
+            if (sendable.Count == 0)
+            {
+                View.Notice("送れるアカウントがありません（PST は見るだけです。メーラーの「設定」で IMAP のアカウントを足してください）");
+                return;
+            }
+            string sender, origin;
+            ComposeStart.Choose(sendable, draft.Account, draft.Origin, out sender, out origin);
+            draft.Account = sender;
+            draft.Origin = origin;
+            var window = ComposeHost != null ? ComposeHost(sendable, draft) : null;
             if (window == null) return;
             // 開いたときの各アカウントのつなぐ先・差出人を覚える（送るときに今の設定と比べ、違えば選び直させる。画面に出ている差出人と違う所から黙って送らないように）
-            _composeIdentities[window] = _accounts.ToDictionary(account => account.Name, SendIdentity);
+            _composeIdentities[window] = sendable.ToDictionary(account => account.Name, SendIdentity);
             window.Closed += delegate { _composeIdentities.Remove(window); };
             window.SendRequested += Send;
             window.SaveRequested += SaveDraft;
@@ -2162,7 +2243,7 @@ namespace Tsuzuri.Mail
             var key = Key(account, folder);
             if (_marking.Contains(key)) return;
             var target = Account(account);
-            if (target == null) return;
+            if (target == null || ReadOnlyAccount(target)) return;
             var password = Password(target, true);
             if (password == null) return;
             _marking.Add(key);
@@ -2202,6 +2283,21 @@ namespace Tsuzuri.Mail
             });
         }
 
+        /// <summary>アドレス帳の窓を開く（2026-12-10。次に開く書く画面の宛先の候補から使う）。</summary>
+        private void AddressBook()
+        {
+            var text = MailSettings.LoadAddressBook();
+            if (text == null)
+            {
+                View.Notice("アドレス帳（mail-addresses.txt）を読めません。ほかのアプリで開いていれば閉じてください");
+                return;
+            }
+            var window = new MailAddressBookWindow(text);
+            var owner = Owner();
+            if (owner != null) window.Owner = owner;
+            window.ShowDialog();
+        }
+
         /// <summary>設定の窓を開く（保存したら読み直す）。</summary>
         private void Setup()
         {
@@ -2234,7 +2330,7 @@ namespace Tsuzuri.Mail
         {
             var target = Account(account);
             var info = FolderInfo(account, folder);
-            if (target == null || info == null || info.Role != "trash") return;
+            if (target == null || info == null || info.Role != "trash" || ReadOnlyAccount(target)) return;
             var password = Password(target, true);
             if (password == null) return;
             // 先にサーバーで今のごみ箱のメールを数え（UID と UIDVALIDITY を控える）、その数で確かめ、控えたメールだけを消す

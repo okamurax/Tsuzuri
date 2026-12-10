@@ -92,7 +92,7 @@ namespace Tsuzuri.Office
         public OutlookListView View { get; private set; }
 
         /// <param name="aiFolder">結果のファイルを書く AI のフォルダ（台本を置いた所）。</param>
-        /// <param name="listName">今の状態で一覧を指す呼び名（Tsuzuri は「COM のエクスプローラの Outlook の一覧」、AiLink は「Outlook の一覧」）。</param>
+        /// <param name="listName">今の状態で一覧を指す呼び名（AiLink は「Outlook の一覧」。Tsuzuri は一覧を出さない）。</param>
         /// <param name="changed">選んだフォルダ・メールが変わった（下端の行を出し直す）。画面のスレッドで呼ぶ。</param>
         /// <param name="appFolder">%LOCALAPPDATA% の下のアプリのフォルダの名前（Tsuzuri・AiLink）。閉じたストアを覚えるファイルを置く。</param>
         public OutlookLink(string aiFolder, string listName, string appFolder, Action changed)
@@ -813,7 +813,7 @@ namespace Tsuzuri.Office
         }
 
         /// <summary>件名を今の状態に書く形にする: 制御文字・書く向きを変える文字は空白に、「」は『』に（段の区切りを偽れないように）、80 字まで（サロゲート対の間では切らない）。</summary>
-        private static string Clip(string subject)
+        internal static string Clip(string subject)
         {
             var text = new StringBuilder(subject.Length);
             foreach (var c in subject)

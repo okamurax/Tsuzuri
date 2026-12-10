@@ -62,6 +62,21 @@ namespace Tsuzuri.Mail
                             User = Text(entry, "user"),
                         };
                         if (account.Name.Length == 0) account.Name = account.User;
+                        object ai;
+                        account.Ai = entry.TryGetValue("ai", out ai) && ai is bool && (bool)ai;
+                        // PST ファイルを見るだけのアカウント（2026-12-10）: つなぐ先・ユーザー・送りの項目は使わない
+                        account.Pst = Text(entry, "pst");
+                        if (account.IsPst)
+                        {
+                            account.Pst = Environment.ExpandEnvironmentVariables(account.Pst);
+                            if (account.Name.Length == 0) account.Name = Path.GetFileNameWithoutExtension(account.Pst);
+                            account.Host = string.Empty;
+                            account.User = string.Empty;
+                            account.SaveSent = false;
+                            if (account.Name.Length == 0 || list.Any(other => string.Equals(other.Name, account.Name, StringComparison.OrdinalIgnoreCase))) continue;
+                            list.Add(account);
+                            continue;
+                        }
                         account.Root = Text(entry, "root").TrimEnd('/', '.', '\\');
                         account.Sent = Text(entry, "sent");
                         account.Drafts = Text(entry, "drafts");
@@ -75,8 +90,6 @@ namespace Tsuzuri.Mail
                         account.Signature = Text(entry, "signature");
                         object saveSent;
                         if (entry.TryGetValue("saveSent", out saveSent) && saveSent is bool) account.SaveSent = (bool)saveSent;
-                        object ai;
-                        account.Ai = entry.TryGetValue("ai", out ai) && ai is bool && (bool)ai;
                         if (account.SmtpHost.Length == 0) account.SmtpHost = account.Host;
                         if (account.SmtpSecurity != "ssl" && account.SmtpSecurity != "starttls") account.SmtpSecurity = account.SmtpPort == 587 || account.SmtpPort == 25 ? "starttls" : "ssl";
                         if (account.SmtpPort <= 0) account.SmtpPort = account.SmtpSecurity == "starttls" ? 587 : 465;
@@ -106,7 +119,7 @@ namespace Tsuzuri.Mail
         /// <summary>設定の画面で並べる項目（mail.json のキーの順）。</summary>
         public static readonly string[] Keys =
         {
-            "name", "host", "port", "security", "user", "root",
+            "name", "pst", "host", "port", "security", "user", "root",
             "smtpHost", "smtpPort", "smtpSecurity", "displayName", "address", "signature", "saveSent", "ai",
             "drafts", "sent", "trash", "junk",
         };
@@ -160,6 +173,33 @@ namespace Tsuzuri.Mail
             SafeFile.WriteAllText(StorePath, text.ToString(), new UTF8Encoding(false));
         }
 
+        /// <summary>
+        /// アドレス帳（2026-12-10。exe の隣の mail-addresses.txt。1 行 1 人で名前とアドレス。MailAddresses.ParseBook）。
+        /// 人の名前とアドレスなのでリポジトリに入れない（.gitignore）。
+        /// </summary>
+        public static string AddressBookPath
+        {
+            get { return Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "mail-addresses.txt"); }
+        }
+
+        /// <summary>アドレス帳の字（無ければ空。読めなければ null）。</summary>
+        public static string LoadAddressBook()
+        {
+            try
+            {
+                return File.Exists(AddressBookPath) ? MailAddresses.DecodeBook(File.ReadAllBytes(AddressBookPath)) : string.Empty;
+            }
+            catch (Exception)
+            {
+                return null;
+            }
+        }
+
+        public static void SaveAddressBook(string text)
+        {
+            SafeFile.WriteAllText(AddressBookPath, text ?? string.Empty, new UTF8Encoding(false));
+        }
+
         public static string DefaultStore
         {
             get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Tsuzuri", "mail"); }
@@ -179,6 +219,7 @@ namespace Tsuzuri.Mail
         /// <summary>覚えているパスワード（無い・読めなければ null）。</summary>
         public static string Password(MailAccount account)
         {
+            if (account.IsPst) return string.Empty;   // PST はパスワードを使わない（尋ねない）
             try
             {
                 var path = PasswordPath(account);

@@ -297,6 +297,105 @@ namespace Tsuzuri.Office
         }
 
         // ---------------------------------------------------------------
+        // Outlook で前に出ているメール（2026-12-10。Tsuzuri の今の状態に書く。利用者の考え: 扱ってほしいメールを Outlook で開いてから話しかける）
+        // ---------------------------------------------------------------
+
+        /// <summary>Outlook で前に出ているもの（読めた分だけ）。</summary>
+        public sealed class FrontView
+        {
+            /// <summary>前に出ている窓が、メールを開いた窓（Inspector）かメインの窓（Explorer）だと分かったか。偽なら、窓が無いか種類が分からない。</summary>
+            public bool Known;
+            /// <summary>前に出ている窓が、メールを開いた窓（Inspector）か。偽ならメインの窓（Explorer）。</summary>
+            public bool Inspector;
+            /// <summary>メールを開いた窓で、まだ保存していない書いている途中のメール（EntryID が無いので読めない）を開いている。</summary>
+            public bool Composing;
+            /// <summary>メールを開いた窓のメールが、送っていないメール（下書き。書いている途中かもしれない。Sent が偽）。</summary>
+            public bool Draft;
+            /// <summary>メインの窓で開いているフォルダのパス（Inspector なら null）。</summary>
+            public string Folder;
+            /// <summary>開いている・選んでいるメール（メールだけ。予定などは数えない。MaxFrontMails 通まで）。</summary>
+            public List<Mail> Mails = new List<Mail>();
+            /// <summary>選んでいるメールの数（MaxFrontMails を超えた分も）。</summary>
+            public int Selected;
+        }
+
+        public const int MaxFrontMails = 5;
+
+        /// <summary>Outlook で前に出ている窓の、フォルダと開いている・選んでいるメール。Outlook が開いていない・読めなければ null（problem にわけ）。</summary>
+        public static FrontView Front(int timeout, out string problem)
+        {
+            FrontView front = null;
+            string why = null;
+            var outcome = RunSta(() => front = FrontCore(out why), timeout, 1000);
+            problem = outcome == Outcome.Done ? why : outcome == Outcome.Previous ? StillBusy : NotAnswering;
+            return outcome == Outcome.Done ? front : null;
+        }
+
+        private static FrontView FrontCore(out string problem)
+        {
+            using (var scope = new Scope())
+            {
+                var app = Application(scope, out problem);
+                if (app == null) return null;
+                try
+                {
+                    var front = new FrontView();
+                    var window = scope.Call(app, "ActiveWindow");
+                    if (window == null) return front;
+                    var kind = ToInt(scope.Get(window, "Class"));
+                    if (kind == 35)   // olInspector: メールを開いた窓
+                    {
+                        front.Known = true;
+                        front.Inspector = true;
+                        var item = scope.Get(window, "CurrentItem");
+                        if (item != null && ToInt(scope.Get(item, "Class")) == 43 && string.IsNullOrEmpty(Text(scope.Get(item, "EntryID")))) front.Composing = true;
+                        else
+                        {
+                            AddFrontMail(scope, item, front);
+                            if (front.Mails.Count > 0 && scope.Get(item, "Sent") is bool sent && !sent) front.Draft = true;
+                        }
+                        front.Selected = front.Mails.Count;
+                        return front;
+                    }
+                    if (kind != 34) return front;   // olExplorer でもなければ、何も分からない
+                    front.Known = true;
+                    try
+                    {
+                        front.Folder = Text(scope.Get(scope.Get(window, "CurrentFolder"), "FolderPath"));
+                    }
+                    catch (Exception ex) when (!IsBusy(ex))
+                    {
+                        // フォルダが分からなくても、選んだメールは読む
+                    }
+                    var selection = scope.Get(window, "Selection");
+                    var count = ToInt(scope.Get(selection, "Count"));
+                    front.Selected = count;
+                    for (var i = 1; i <= count && front.Mails.Count < MaxFrontMails; i++) AddFrontMail(scope, scope.Call(selection, "Item", i), front);
+                    return front;
+                }
+                catch (Exception ex)
+                {
+                    problem = Failure(ex);
+                    return null;
+                }
+            }
+        }
+
+        /// <summary>メールなら（olMail = 43）、フォルダ・ID・件名・受け取った日時を足す（宛先・本文など守られたプロパティは読まない）。</summary>
+        private static void AddFrontMail(Scope scope, object item, FrontView front)
+        {
+            if (item == null || ToInt(scope.Get(item, "Class")) != 43) return;
+            var received = scope.Get(item, "ReceivedTime");
+            front.Mails.Add(new Mail
+            {
+                Folder = Text(scope.Get(scope.Get(item, "Parent"), "FolderPath")),
+                EntryId = Text(scope.Get(item, "EntryID")),
+                Subject = Line(Text(scope.Get(item, "Subject"))),
+                Received = received is DateTime && ((DateTime)received).Year < 4500 ? (DateTime)received : DateTime.MinValue,
+            });
+        }
+
+        // ---------------------------------------------------------------
         // ブックマークしたメールを、メッセージ ID で探し直す（2026-11-27）
         // ---------------------------------------------------------------
 

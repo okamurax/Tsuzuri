@@ -15,7 +15,7 @@ work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/tools/mail-check" "$work/Tsuzuri/Mail"
 cp "$root/tools/mail-check/"*.cs "$root/tools/mail-check/MailCheck.csproj" "$work/tools/mail-check/"
-cp "$root/Tsuzuri/Mail/MailAccount.cs" "$root/Tsuzuri/Mail/MailStore.cs" "$root/Tsuzuri/Mail/MailCounts.cs" "$root/Tsuzuri/Mail/MailBadge.cs" "$root/Tsuzuri/Mail/MailArrivals.cs" "$root/Tsuzuri/Mail/MailAddresses.cs" "$root/Tsuzuri/Mail/MailClient.cs" "$root/Tsuzuri/Mail/MailLog.cs" \
+cp "$root/Tsuzuri/Mail/MailAccount.cs" "$root/Tsuzuri/Mail/MailStore.cs" "$root/Tsuzuri/Mail/PstMail.cs" "$root/Tsuzuri/Mail/PstXst.cs" "$root/Tsuzuri/Mail/MailCounts.cs" "$root/Tsuzuri/Mail/MailFolderTree.cs" "$root/Tsuzuri/Mail/MailBadge.cs" "$root/Tsuzuri/Mail/MailArrivals.cs" "$root/Tsuzuri/Mail/MailAddresses.cs" "$root/Tsuzuri/Mail/MailClient.cs" "$root/Tsuzuri/Mail/MailLog.cs" \
    "$root/Tsuzuri/Mail/MailCompose.cs" "$root/Tsuzuri/Mail/MailComposeAi.cs" "$root/Tsuzuri/Mail/MailAi.cs" "$root/Tsuzuri/Mail/MailHtml.cs" "$root/Tsuzuri/Mail/MailMarkdown.cs" "$root/Tsuzuri/Mail/MailQuote.cs" "$work/Tsuzuri/Mail/"
 cp "$root/Tsuzuri/SafeFile.cs" "$work/Tsuzuri/"
 

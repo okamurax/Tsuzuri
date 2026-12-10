@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Tsuzuri の MCP の受け口（2026-12-10。試し。SPEC 19章「画面を見る」の MCP）。
+    Claude Code が会話ごとに起動し、標準入出力で MCP を話して、Tsuzuri へはパイプ（watch.ps1 と同じ）で頼む。
+    本体（Tsuzuri）が参照するので、本体の出力のフォルダに TsuzuriMcp.exe が並ぶ。画面は無い。
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net48</TargetFramework>
+    <LangVersion>7.3</LangVersion>
+    <RootNamespace>TsuzuriMcp</RootNamespace>
+    <AssemblyName>TsuzuriMcp</AssemblyName>
+  </PropertyGroup>
+
+</Project>

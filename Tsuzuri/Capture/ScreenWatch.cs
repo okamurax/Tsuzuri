@@ -148,10 +148,10 @@ namespace Tsuzuri.Capture
                 case "time": return "頼んだ長さになった";
                 case "frames": return "変わったコマが上限に達したので、早めに止まった（動き続ける画面は、間隔を長くして頼み直す）";
                 case "stopped": return "止められた";
-                case "gone": return "画面が無くなった・撮れなくなった（閉じた・Dock にしまった）";
+                case "gone": return "画面が無くなった・撮れなくなった（閉じた・しまった（Dock・最小化）・隠した・ほかの操作スペースへ行った）";
                 case "replaced": return "次の見張りが始まった";
-                case "disallowed": return "受け口に、許しの知らせが届かなくなった（Tsuzuri からの知らせが途切れた・利用者が止めた）";
-                case "lost": return "Mac の受け口が応えなくなった";
+                case "disallowed": return "許しが切れた・届かなくなった（利用者が止めた・選び直した・Tsuzuri から Mac の受け口への知らせが途切れた）";
+                case "lost": return "撮る仕組みが応えなくなった（Mac の受け口が止まったなど）";
                 default: return reason ?? string.Empty;
             }
         }
@@ -196,12 +196,21 @@ namespace Tsuzuri.Capture
         /// 見張りの記録を、Claude に渡す文にする（画像は渡さない。コマの番号で選ばせる）。
         /// label は撮った画面、seconds・intervalMs は頼んだ長さと間隔。
         /// </summary>
+        /// <summary>実際に撮った平均の間隔（ミリ秒。2 回より少なければ 0）。</summary>
+        public int ActualIntervalMs()
+        {
+            return Samples >= 2 ? Ms / (Samples - 1) : 0;
+        }
+
         public string Describe(string label, int seconds, int intervalMs)
         {
             var text = new StringBuilder();
             text.Append("見張り: ").Append(Done ? "済んだ（" + ReasonText(Reason) + "）" : "続いている（" + Seconds(Ms) + " たった。頼んだ長さは " + seconds + " 秒）").Append("\n");
             text.Append("撮った画面: ").Append(label).Append("\n");
             text.Append(Seconds(intervalMs)).Append("ごとに ").Append(Samples).Append(" 回撮って、残したコマは ").Append(Frames.Count).Append(" 枚（初めの画面と、その前のコマから変わったもの）。\n");
+            // 撮るのに時間がかかって、頼んだ間隔で撮れていなければ、実際の間隔も書く（2026-12-10。0.2 秒など短い間隔では、1 回撮るのに間隔より長くかかることがある）
+            var actual = ActualIntervalMs();
+            if (actual > intervalMs * 1.3) text.Append("（撮るのに時間がかかり、実際は平均 ").Append(Seconds(actual)).Append("ごとにしか撮れていない。それより短い変化は写っていないことがある）\n");
             WatchFrame before = null;
             foreach (var frame in Frames)
             {

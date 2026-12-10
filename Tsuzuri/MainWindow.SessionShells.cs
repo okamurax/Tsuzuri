@@ -58,6 +58,7 @@ namespace Tsuzuri
             var number = _nextShellNumber++;
             var made = new SharedTerminal("T" + number, () => Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
             SessionShells.Add(made);
+            PaintTabCounts();   // つまみの共通ターミナルの数
             var view = EnsureTerminals();
             made.StatusChanged += text => { if (_terminals != null) _terminals.SetShellStatus(made.View, text, made.QueueCount > 0); };
             view.AddShell(made.Name, made.View, () => CloseSessionShellByUser(made), made.StopByUser);
@@ -94,6 +95,7 @@ namespace Tsuzuri
         private static void CloseSessionShell(SharedTerminal shell)
         {
             if (!SessionShells.Remove(shell)) return;
+            PaintTabCounts();
             if (_terminals != null) _terminals.RemoveShell(shell.View);
             shell.Dispose();
             try

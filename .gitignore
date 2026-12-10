@@ -28,6 +28,9 @@ ssh/
 # 設定（exe の隣。開いたファイルのパスなどを含む）
 app.json
 ailink.json
+# MeshCentral の接続先（場所・ユーザー・証明書の指紋）と、DPAPI で暗号にしたパスワード（exe の隣。SPEC 19章）
+mesh.json
+mesh-password.dat
 # ブラウザのお気に入り（exe の隣。見ているサイトの場所を含む）
 browser-favorites.json
 

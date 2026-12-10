@@ -82,6 +82,7 @@
     <Content Include="Ai\terminal.ps1"><CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory></Content>
     <Content Include="Ai\watch.ps1"><CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory></Content>
     <Content Include="Ai\browser.ps1"><CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory></Content>
+    <Content Include="Ai\mesh.ps1"><CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory></Content>
     <Content Include="Ai\excel.ps1"><CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory></Content>
     <Content Include="Ai\outlook.ps1"><CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory></Content>
     <Content Include="Ai\mail.ps1"><CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory></Content>
@@ -115,6 +116,10 @@
     <ProjectReference Include="..\DrawingEditor\DrawingEditor.csproj">
       <Project>{2A2E23E0-EF7B-4FFD-A84F-AD0B66552B5A}</Project>
       <Name>DrawingEditor</Name>
+    </ProjectReference>
+    <ProjectReference Include="..\TsuzuriMcp\TsuzuriMcp.csproj">
+      <Project>{5B8E2D71-3C4A-4F9E-9D12-7A6B0E3C8F45}</Project>
+      <Name>TsuzuriMcp</Name>
     </ProjectReference>
   </ItemGroup>
   <ItemGroup>
@@ -215,7 +220,13 @@
     <Compile Include="MainWindow.Watch.cs">
       <DependentUpon>MainWindow.xaml</DependentUpon>
     </Compile>
+    <Compile Include="MainWindow.WatchShot.cs">
+      <DependentUpon>MainWindow.xaml</DependentUpon>
+    </Compile>
     <Compile Include="MainWindow.Outlook.cs">
+      <DependentUpon>MainWindow.xaml</DependentUpon>
+    </Compile>
+    <Compile Include="MainWindow.Mesh.cs">
       <DependentUpon>MainWindow.xaml</DependentUpon>
     </Compile>
     <Compile Include="MainWindow.Mail.cs">
@@ -293,6 +304,13 @@
     <Compile Include="Office\OutlookLink.cs" />
     <Compile Include="Capture\MacCapture.cs" />
     <Compile Include="Capture\ScreenWatch.cs" />
+    <Compile Include="Capture\ShotRegion.cs" />
+    <Compile Include="Capture\FrameDiff.cs" />
+    <Compile Include="Capture\LocalWatch.cs" />
+    <Compile Include="Capture\WindowSource.cs" />
+    <Compile Include="Remote\MeshClient.cs" />
+    <Compile Include="Remote\MeshSettings.cs" />
+    <Compile Include="Remote\MeshLedger.cs" />
     <Compile Include="Views\AppSideTabs.cs" />
     <Compile Include="Views\AppWindow.cs" />
     <Compile Include="Mail\MailAccount.cs" />

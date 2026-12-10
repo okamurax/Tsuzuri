@@ -407,7 +407,7 @@ namespace Tsuzuri.Views
                     .Append(' ').Append(Cut(MaskText(entry.Url), 300)).Append(many ? "（タブ" + entry.Tab.Id + "）" : string.Empty).Append('\n');
             }
             if (page.Count == 0) text.Append("（無い）\n");
-            if (from + page.Count < shown.Count) text.Append("（続きがある。-Net -From ").Append(from + page.Count).Append(" で続きを見る）\n");
+            if (from + page.Count < shown.Count) text.Append("（続きがある。-Net ").Append(string.IsNullOrEmpty(filter) ? string.Empty : "-Filter '" + filter.Replace("'", "''") + "' ").Append("-From ").Append(from + page.Count).Append(" で続きを見る）\n");
             return text.ToString();
         }
 

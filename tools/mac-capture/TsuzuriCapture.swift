@@ -1,51 +1,50 @@
-// Tsuzuri の「Claude が画面を見る・録画する」の Mac 側の受け口（2026-12-03。見張りは 2026-12-09。2026-12-10 から、見る・録画するだけ。SPEC 19章）。
+// Tsuzuri の「Claude が画面を見る・録画する」の Mac 側の受け口（2026-12-03。2026-12-10 から、撮って送るだけ。SPEC 19章）。
 //
-// Tsuzuri は Parallels の Windows で動くので、Mac の画面（と Coherence で Mac の画面として出ている Windows の画面）を撮れない。
-// これを Mac で常駐させ、Parallels の共有フォルダを通して頼みを受ける。ファイルだけでやり取りする（ネットワークは使わない）。
+// Tsuzuri は Parallels の Windows で動くので、Mac のアプリの画面を撮れない。これを Mac で常駐させ、Tsuzuri から頼まれたウィンドウを撮って、
+// 絵をそのまま（メモリのまま。ファイルに書かない）送り返す。比べる・変わった所を切り出す・見張る（録画）は、全部 Tsuzuri の C# でする
+// （Capture/FrameDiff.cs・LocalWatch.cs。利用者の考え: 撮って渡すエンジンは Tsuzuri の 1 つにして、そこを改善していく）。
 // マウスとキーボードの入力は送らない（2026-12-10。利用者の判断: Claude に操作させるのはやめる）。
 //
-//   受け口のフォルダ（引数1。無ければ ~/Library/Application Support/TsuzuriCapture）
-//     alive.txt            受け口が動いている印。2 秒ごとに書き直す（Tsuzuri はその新しさで、動いているかを見る）。2 行目は版（「v4」= 許し（screen.allow）を見て、見張る）
-//     screen.allow         Tsuzuri が書く、利用者の許し（下の「許し」）
-//     <番号>.list.req      画面の一覧の頼み（中身は空）。→ <番号>.list.txt に1行1つ「番号\tアプリ\t題\t幅\t高さ」
-//     <番号>.watch.req     見張りの頼み。中身は「番号\tアプリ\t題\t間隔(ミリ秒)\t長さ(秒)\tコマの上限\t小さな変化も拾うか(0/1)」の1行。長さ 0 は 1 枚撮るだけ。
-//                          → <番号>.watch.txt（1 行目は撮る画面、2 行目は「幅\t高さ」）と、フォルダ watch-<番号>/
-//                            frame-<N>.png        残したコマの全体（1 は初めの画面。あとは、最後に残したコマから変わったもの）
-//                            frame-<N>.part.png   変わった所だけ（半分より広く変わった・大きさが変わったときは無い）
-//                            frame-<N>.p<K>.png   変わった所が離れていくつかあるときは、固まりごとに分けた絵（part.png の代わり）
-//                            log.txt              1 行 1 コマ「N\tミリ秒\tx\ty\t幅\t高さ\t全体の幅\t全体の高さ\tpart があるか(0/1)\t分けた固まり（x,y,幅,高さ;…）」
-//                            state.txt            「running か done\tわけ\tミリ秒\t撮った回数\t残したコマの数」（撮るたびに書き直す）
-//                          わけ: time（長さになった）・frames（コマの上限）・stopped（止められた）・gone（画面が無くなった・撮れなくなった）・replaced（次の見張りが始まった）
-//                          見張りは一度に 1 つ。長さは 300 秒まで、間隔は 200 ミリ秒から（外れた値は寄せる）
-//                          撮れなければ <番号>.error.txt にわけ（日本語の1行）
-//     <番号>.stop.req      中身は見張りの番号。その見張りを止める。→ <番号>.stop.txt
-//   結果は .tmp に書いてから名前を替える（書きかけを Tsuzuri が読まない）。5 分より古い結果・頼み・済んだ見張りは消す。
+// つなぎ方: Parallels の VM とだけつながる網（bridge で始まる名前の、Mac の側のアドレス。共有ネットワークなら 10.211.55.2 など）で TCP を待ち受ける。
+//   受け口のフォルダ（引数1。無ければ ~/Library/Application Support/TsuzuriCapture）に link.txt を置く（Tsuzuri は Parallels の共有フォルダで読む）:
+//     1 行目「tsuzuri-capture 1」・2 行目 待ち受けの番号（ポート）・3 行目 合言葉（起動のたびに替わる）・4 行目 待ち受けのアドレス（タブで区切る）
+//   頼みは 1 行（UTF-8。欄はタブで区切る）、答えは 1 行と、そのあとに中身（バイト）:
+//     hello\t1\t<合言葉>       初めに必ず。→ ok（合言葉が違えば error のあと切る）
+//     list                     → list\t<バイト数> と、1 行 1 つ「番号\tアプリ\t題\t幅\t高さ\t画面に出ているか(0/1)」（前にあるものから）
+//     allow\t<番号>            「利用者がこの画面を見ることを許している」（Tsuzuri が許している間、5 秒ごとに送り直す）→ ok
+//     disallow                 許しを切る → ok
+//     shot\t<番号>\t<長い辺>    そのウィンドウだけを撮る → frame\t<幅>\t<高さ> と、幅×高さ×4 バイト（左上から、1 画素 B・G・R・A）
+//   断るときは error\t<わけの種類>\t<わけ（日本語の 1 行）>。種類: denied（許していない）・gone（ウィンドウが無い）・hidden（しまってある・ほかの操作スペース）・
+//   access（「画面収録」の許可が無い）・fail（撮れなかった）・badkey・bad（知らない頼み）
 //
-// 見張りは、利用者が許している画面（screen.allow の番号）だけ（Claude が始めるので、利用者が選んでいない画面を撮らない）。
-// 撮るのは macOS の screencapture -l（ほかの画面の裏にあっても撮れる。Dock にしまった画面は撮れない）。
+// 許しは、それを送ってきたつながりだけのもの。つながりが切れる・15 秒より長く送り直されない・disallow で切れる。撮るのは、許されている番号のウィンドウだけ
+// （Claude が始めるので、利用者が選んでいない画面を撮らない。アプリを起動し直して番号が替わったら撮らない。利用者に選び直してもらう）。
+// 許している間は、そのウィンドウの周りに赤い枠を出す（下の「枠」）。
+// 撮るのは ScreenCaptureKit（ほかの画面の裏にあっても、そのウィンドウだけ。カーソルと影は写さない。Dock にしまった・隠した・ほかの操作スペースの画面は撮れない）。
 // 初めて撮るとき、システム設定の「画面収録」でこのアプリを許可する。
 //
 // 試験（tools/capture-check）: 環境変数 TSUZURI_CAPTURE_FAKE にフォルダを渡すと、本物の画面の代わりに、その中の screen.png を
-// 「Fake — Screen」という 1 つの画面として撮る（見張るを、決まった絵で確かめるため。画面収録の許可も見ない）。
-//
-// 比べ方: 絵を 16 画素のマスに切り、マスの中に色の違う画素（どれかの色が 16 より大きく違う）があれば、そのマスは変わったとする。
-// 変わったマスを囲む四角に 16 画素の余白を付けたものが「変わった所」。見張りでは、変わったマスが 3 つより少なければ変わっていないとする
-// （カーソルの点滅など。頼みで小さな変化も拾える）。絵は長い辺を maxEdge に縮めてから比べる（置く絵も同じ大きさ）。
+// 「Fake — Screen」（番号 1）という 1 つの画面として撮る（画面収録の許可も見ない）。TSUZURI_CAPTURE_LISTEN で待ち受けのアドレス（127.0.0.1 など。カンマで区切る）、
+// TSUZURI_CAPTURE_PORT で番号（0 なら空いている番号）、TSUZURI_CAPTURE_ALLOW_LIFE で許しの長さ（秒）を替えられる。
 import AppKit
 import CoreGraphics
 import Foundation
 import ImageIO
 import QuartzCore
+import ScreenCaptureKit
+import Security
 
 let fm = FileManager.default
+let env = ProcessInfo.processInfo.environment
 let folder: URL = {
     if CommandLine.arguments.count > 1 { return URL(fileURLWithPath: (CommandLine.arguments[1] as NSString).expandingTildeInPath) }
     return fm.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/TsuzuriCapture")
 }()
 try? fm.createDirectory(at: folder, withIntermediateDirectories: true)
-let maxEdge = 1568   // 長い辺がこれより大きければ縮める（AI に渡す大きさ。絵のトークンは画素の数で決まる。2026-12-09 に 1920 から。利用者の希望: トークンを無駄にしない。1568 は、モデルに渡るときにもう一度縮められない大きさ: 縮められると、Claude が絵の上で言う位置がずれる。Tsuzuri の指示の {max-edge} と合わせる）
-let cell = 16        // 比べるマスの大きさ
-let margin = 16      // 変わった所に付ける余白
+
+let fake: URL? = env["TSUZURI_CAPTURE_FAKE"].flatMap { $0.isEmpty ? nil : URL(fileURLWithPath: $0) }
+let wantedPort: UInt16 = UInt16(env["TSUZURI_CAPTURE_PORT"] ?? "") ?? 47615
+let allowLife: TimeInterval = TimeInterval(env["TSUZURI_CAPTURE_ALLOW_LIFE"] ?? "") ?? 15
 
 struct Window {
     let id: Int
@@ -68,9 +67,19 @@ func clean(_ text: String) -> String {
     return kept.trimmingCharacters(in: .whitespaces)
 }
 
+/// 偽の画面の大きさ（screen.png が無ければ nil）。
+func fakeSize() -> (Int, Int)? {
+    guard let fake = fake, let source = CGImageSourceCreateWithURL(fake.appendingPathComponent("screen.png") as CFURL, nil),
+          let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else { return nil }
+    return (image.width, image.height)
+}
+
 /// 撮れる画面（ふつうの層で、小さすぎないもの。自分とメニューバーなどは除く）。前にあるものから。
 func windows() -> [Window] {
-    if fake != nil { return [Window(id: 1, owner: "Fake", title: "Screen", width: 800, height: 600, x: 100, y: 50, w: 800, h: 600)] }
+    if fake != nil {
+        guard let (width, height) = fakeSize() else { return [] }
+        return [Window(id: 1, owner: "Fake", title: "Screen", width: width, height: height, x: 100, y: 50, w: Double(width), h: Double(height))]
+    }
     guard let info = CGWindowListCopyWindowInfo([.optionAll, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else { return [] }
     let me = ProcessInfo.processInfo.processIdentifier
     var list: [Window] = []
@@ -90,478 +99,375 @@ func windows() -> [Window] {
         // 題が無く見えてもいない画面は、自動入力・保存のパネルなどの部品（出していない）。Coherence の Windows の机（Program Manager）も除く
         if title.isEmpty && !onscreen { continue }
         if title == "Program Manager" { continue }
-        // 題の無い画面は、メニュー・つまみ・タブの段などの部品のことが多い（題のある画面が同じアプリに1つも無いときだけ残す）
         list.append(Window(id: w[kCGWindowNumber as String] as? Int ?? 0, owner: owner, title: title, width: width, height: height,
                            x: (bounds["X"] as? NSNumber)?.doubleValue ?? 0, y: (bounds["Y"] as? NSNumber)?.doubleValue ?? 0,
                            w: (bounds["Width"] as? NSNumber)?.doubleValue ?? 0, h: (bounds["Height"] as? NSNumber)?.doubleValue ?? 0, onscreen: onscreen))
     }
+    // 題の無い画面は、メニュー・つまみ・タブの段などの部品のことが多い（題のある画面が同じアプリに1つも無いときだけ残す）
     let titled = Set(list.filter { !$0.title.isEmpty }.map { $0.owner })
     return list.filter { !$0.title.isEmpty || !titled.contains($0.owner) }
 }
 
-func write(_ text: String, _ name: String) {
-    let tmp = folder.appendingPathComponent(name + ".tmp")
-    let url = folder.appendingPathComponent(name)
-    try? text.data(using: .utf8)?.write(to: tmp)
-    try? fm.removeItem(at: url)
-    try? fm.moveItem(at: tmp, to: url)
+/// 番号のウィンドウの今の様子（無ければ nil）。一覧から外す小さな部品も含めて、番号だけで探す。
+/// 大きさは点（今の大きさ。ScreenCaptureKit の覚えている大きさは、動かす前のことがある）。
+func windowInfo(_ id: Int) -> (onscreen: Bool, owner: String, width: Double, height: Double)? {
+    if fake != nil { return fakeSize() != nil && id == 1 ? (true, "Fake", 0, 0) : nil }
+    // 全部の一覧から探す（.optionIncludingWindow で 1 つだけ聞くと、Coherence の画面などで何も返らないことがある。全部でも数ミリ秒）
+    guard let info = CGWindowListCopyWindowInfo([.optionAll, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]],
+          let w = info.first(where: { ($0[kCGWindowNumber as String] as? Int ?? 0) == id }) else { return nil }
+    let bounds = w[kCGWindowBounds as String] as? [String: Any] ?? [:]
+    return (w[kCGWindowIsOnscreen as String] as? Bool ?? false, clean(w[kCGWindowOwnerName as String] as? String ?? ""),
+            (bounds["Width"] as? NSNumber)?.doubleValue ?? 0, (bounds["Height"] as? NSNumber)?.doubleValue ?? 0)
 }
 
-func run(_ path: String, _ args: [String]) -> Int32 {
-    let p = Process()
-    p.executableURL = URL(fileURLWithPath: path)
-    p.arguments = args
-    p.standardOutput = FileHandle.nullDevice
-    p.standardError = FileHandle.nullDevice
-    do { try p.run() } catch { return -1 }
-    p.waitUntilExit()
-    return p.terminationStatus
-}
+// ---------------------------------------------------------------
+// 撮る
+// ---------------------------------------------------------------
 
-/// 撮った絵（左上から、1 画素 4 バイト RGBA）。
+/// 撮った絵（左上から、1 画素 4 バイト B・G・R・A）。
 struct Frame {
     let width: Int
     let height: Int
     let pixels: [UInt8]
 }
 
-struct Area {
-    let x: Int
-    let y: Int
-    let width: Int
-    let height: Int
+/// 長い辺が longest より大きければ縮めた大きさ（Tsuzuri の FrameDiff.FitSize と同じ丸め方）。
+func fit(_ width: Int, _ height: Int, _ longest: Int) -> (Int, Int) {
+    let long = max(width, height)
+    if longest < 1 || long <= longest { return (width, height) }
+    return (max(1, Int((Double(width) * Double(longest) / Double(long)).rounded())), max(1, Int((Double(height) * Double(longest) / Double(long)).rounded())))
 }
 
-let fake: URL? = ProcessInfo.processInfo.environment["TSUZURI_CAPTURE_FAKE"].flatMap { $0.isEmpty ? nil : URL(fileURLWithPath: $0) }
-
-let rgb = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
-
-/// 絵を読む（長い辺が maxEdge より大きければ縮める）。
-func loadFrame(_ url: URL) -> Frame? {
-    guard let source = CGImageSourceCreateWithURL(url as CFURL, nil), let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else { return nil }
-    var width = image.width
-    var height = image.height
-    let long = max(width, height)
-    if long > maxEdge {
-        width = max(1, Int((Double(width) * Double(maxEdge) / Double(long)).rounded()))
-        height = max(1, Int((Double(height) * Double(maxEdge) / Double(long)).rounded()))
-    }
-    if width < 1 || height < 1 { return nil }
-    var pixels = [UInt8](repeating: 0, count: width * height * 4)
-    let drawn = pixels.withUnsafeMutableBytes { buffer -> Bool in
-        guard let context = CGContext(data: buffer.baseAddress, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4, space: rgb, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
+/// 絵を、決まった大きさの B・G・R・A の画素にする（透けている所は無くす）。
+func pixels(_ image: CGImage, _ width: Int, _ height: Int) -> Frame? {
+    var bytes = [UInt8](repeating: 0, count: width * height * 4)
+    let space = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+    let drawn = bytes.withUnsafeMutableBytes { buffer -> Bool in
+        guard let context = CGContext(data: buffer.baseAddress, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4, space: space,
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) else { return false }
         context.interpolationQuality = .high
         context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
         return true
     }
-    return drawn ? Frame(width: width, height: height, pixels: pixels) : nil
+    if !drawn { return nil }
+    var index = 3
+    while index < bytes.count { bytes[index] = 255; index += 4 }
+    return Frame(width: width, height: height, pixels: bytes)
 }
 
-/// 絵（area があればその所だけ）を PNG で置く。.tmp に書いてから名前を替える。
-@discardableResult
-func saveFrame(_ frame: Frame, _ area: Area?, _ url: URL) -> Bool {
-    var pixels = frame.pixels
-    let made = pixels.withUnsafeMutableBytes { buffer -> CGImage? in
-        guard let context = CGContext(data: buffer.baseAddress, width: frame.width, height: frame.height, bitsPerComponent: 8, bytesPerRow: frame.width * 4, space: rgb, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
-        return context.makeImage()
-    }
-    guard var image = made else { return false }
-    if let area = area {
-        guard let cut = image.cropping(to: CGRect(x: area.x, y: area.y, width: area.width, height: area.height)) else { return false }
-        image = cut
-    }
-    let tmp = url.appendingPathExtension("tmp")
-    try? fm.removeItem(at: tmp)
-    guard let destination = CGImageDestinationCreateWithURL(tmp as CFURL, "public.png" as CFString, 1, nil) else { return false }
-    CGImageDestinationAddImage(destination, image, nil)
-    if !CGImageDestinationFinalize(destination) {
-        try? fm.removeItem(at: tmp)
-        return false
-    }
-    try? fm.removeItem(at: url)
-    do { try fm.moveItem(at: tmp, to: url) } catch { return false }
-    return true
+enum Shot {
+    case frame(Frame)
+    case failed(String, String)   // わけの種類・わけ
 }
 
-/// 2 枚を比べて、変わったマスの数と、変わった所（余白つき）を返す。同じ大きさのものだけ。変わったマスが minCells より少なければ nil。
-func changed(_ before: Frame, _ after: Frame, _ minCells: Int) -> Area? {
-    let width = after.width
-    let height = after.height
-    if before.width != width || before.height != height { return Area(x: 0, y: 0, width: width, height: height) }
-    if before.pixels == after.pixels { return nil }
-    let columns = (width + cell - 1) / cell
-    let rows = (height + cell - 1) / cell
-    var count = 0
-    var left = columns, right = -1, top = rows, bottom = -1
-    before.pixels.withUnsafeBufferPointer { a in
-        after.pixels.withUnsafeBufferPointer { b in
-            for row in 0..<rows {
-                let y0 = row * cell
-                let y1 = min(height, y0 + cell)
-                for column in 0..<columns {
-                    let x0 = column * cell
-                    let x1 = min(width, x0 + cell)
-                    var differs = false
-                    var y = y0
-                    while y < y1 && !differs {
-                        var i = (y * width + x0) * 4
-                        let end = (y * width + x1) * 4
-                        while i < end {
-                            if abs(Int(a[i]) - Int(b[i])) > 16 { differs = true; break }
-                            i += 1
-                        }
-                        y += 1
-                    }
-                    if differs {
-                        count += 1
-                        if column < left { left = column }
-                        if column > right { right = column }
-                        if row < top { top = row }
-                        if row > bottom { bottom = row }
-                    }
-                }
-            }
+/// 撮る（一度に 1 つ。つながりのスレッドから）。ScreenCaptureKit の画面の一覧は重いので、番号ごとに覚えておく（撮れなければ聞き直す）。
+final class Shooter {
+    private let lock = NSLock()
+    private var known: [Int: SCWindow] = [:]
+
+    private func lookup(_ id: Int) -> SCWindow? {
+        let done = DispatchSemaphore(value: 0)
+        var found: SCWindow? = nil
+        SCShareableContent.getExcludingDesktopWindows(false, onScreenWindowsOnly: false) { content, _ in
+            found = content?.windows.first { Int($0.windowID) == id }
+            done.signal()
         }
+        if done.wait(timeout: .now() + 5) == .timedOut { return nil }
+        known = [:]
+        if let found = found { known[id] = found }
+        return found
     }
-    if count < max(1, minCells) { return nil }
-    let x = max(0, left * cell - margin)
-    let y = max(0, top * cell - margin)
-    let x2 = min(width, (right + 1) * cell + margin)
-    let y2 = min(height, (bottom + 1) * cell + margin)
-    return Area(x: x, y: y, width: x2 - x, height: y2 - y)
-}
 
-// 変わった所を分けて渡すときの、まとめる・まとめないの境（マスの数）。数の上限は無い（利用者の考え。2026-12-09: いくつあっても、場所と画像を別々に渡す）。
-// ただし、画像を 1 枚増やすと、答えの行（場所とファイルの名前）と読む手間で 140 トークンほどかかる。2 つをまとめて増える広さがそれより小さければ（400 マス = 約 10 万画素 = 約 137 トークン）、まとめたほうが軽い。
-let joinGain = 400
-
-/// 2 枚を比べて、変わった所を、固まりごとの四角（余白つき）で返す（2026-12-09。利用者の考え: 離れた所が変わったとき、全部を囲む大きな四角 1 枚より、
-/// 小さく分けて渡すほうが、画素（トークン）が減り、関係のない所が入らない）。同じ大きさのものだけ。変わっていなければ空。
-/// マスは 16 画素。2 マスより離れていない変わったマスは、同じ固まり。四角どうしが重なる・触れるものと、まとめて増える広さが joinGain より小さい組は、まとめる（数の上限は無い）。
-func changedPieces(_ before: Frame, _ after: Frame) -> [Area] {
-    let width = after.width, height = after.height
-    if before.width != width || before.height != height { return [Area(x: 0, y: 0, width: width, height: height)] }
-    if before.pixels == after.pixels { return [] }
-    let columns = (width + cell - 1) / cell, rows = (height + cell - 1) / cell
-    var grid = [Bool](repeating: false, count: columns * rows)
-    var any = false
-    before.pixels.withUnsafeBufferPointer { a in
-        after.pixels.withUnsafeBufferPointer { b in
-            for row in 0..<rows {
-                let y0 = row * cell, y1 = min(height, y0 + cell)
-                for column in 0..<columns {
-                    let x0 = column * cell, x1 = min(width, x0 + cell)
-                    var differs = false
-                    var y = y0
-                    while y < y1 && !differs {
-                        var i = (y * width + x0) * 4
-                        let end = (y * width + x1) * 4
-                        while i < end {
-                            if abs(Int(a[i]) - Int(b[i])) > 16 { differs = true; break }
-                            i += 1
-                        }
-                        y += 1
-                    }
-                    if differs { grid[row * columns + column] = true; any = true }
-                }
-            }
+    /// points は、ウィンドウの今の大きさ（点）。
+    private func capture(_ window: SCWindow, _ points: CGSize, _ longest: Int) -> Frame? {
+        let filter = SCContentFilter(desktopIndependentWindow: window)
+        let scale = Double(filter.pointPixelScale)
+        let size = points.width > 0 && points.height > 0 ? points : filter.contentRect.size
+        let (width, height) = fit(max(1, Int((Double(size.width) * scale).rounded())), max(1, Int((Double(size.height) * scale).rounded())), longest)
+        let config = SCStreamConfiguration()
+        config.width = width
+        config.height = height
+        config.showsCursor = false
+        config.ignoreShadowsSingleWindow = true
+        let done = DispatchSemaphore(value: 0)
+        var made: CGImage? = nil
+        SCScreenshotManager.captureImage(contentFilter: filter, configuration: config) { image, _ in
+            made = image
+            done.signal()
         }
+        if done.wait(timeout: .now() + 5) == .timedOut { return nil }
+        guard let image = made else { return nil }
+        return pixels(image, width, height)
     }
-    if !any { return [] }
-    // 固まりに分ける（マスの四角: 左・上・右・下）
-    var boxes: [(l: Int, t: Int, r: Int, b: Int)] = []
-    var done = [Bool](repeating: false, count: grid.count)
-    for start in 0..<grid.count where grid[start] && !done[start] {
-        var box = (l: start % columns, t: start / columns, r: start % columns, b: start / columns)
-        var stack = [start]
-        done[start] = true
-        while let at = stack.popLast() {
-            let c = at % columns, r = at / columns
-            box = (min(box.l, c), min(box.t, r), max(box.r, c), max(box.b, r))
-            for dr in -2...2 {
-                for dc in -2...2 {
-                    let nc = c + dc, nr = r + dr
-                    if nc < 0 || nr < 0 || nc >= columns || nr >= rows { continue }
-                    let next = nr * columns + nc
-                    if grid[next] && !done[next] { done[next] = true; stack.append(next) }
-                }
-            }
+
+    func shoot(_ id: Int, _ longest: Int) -> Shot {
+        lock.lock()
+        defer { lock.unlock() }
+        if let fake = fake {
+            guard id == 1, let source = CGImageSourceCreateWithURL(fake.appendingPathComponent("screen.png") as CFURL, nil),
+                  let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else { return .failed("gone", "選んだウィンドウが見つからない（閉じた・アプリを終えた）。撮っていない") }
+            let (width, height) = fit(image.width, image.height, longest)
+            if let frame = pixels(image, width, height) { return .frame(frame) }
+            return .failed("fail", "撮れなかった")
         }
-        boxes.append(box)
-    }
-    // 固まりが多すぎる（文字の多い画面が細かく変わった）ときは、まとめる手間をかけずに全体にする
-    if boxes.count > 300 { return [Area(x: 0, y: 0, width: width, height: height)] }
-    func area(_ box: (l: Int, t: Int, r: Int, b: Int)) -> Int { return (box.r - box.l + 1) * (box.b - box.t + 1) }
-    func join(_ a: (l: Int, t: Int, r: Int, b: Int), _ b: (l: Int, t: Int, r: Int, b: Int)) -> (l: Int, t: Int, r: Int, b: Int) { return (min(a.l, b.l), min(a.t, b.t), max(a.r, b.r), max(a.b, b.b)) }
-    // 余白（1 マス）を付けると重なる・触れるものは、まとめる。そのあと、まとめたほうが軽い組（増える広さが小さい組）を、小さいものからまとめる
-    while boxes.count > 1 {
-        var best = (i: -1, j: -1, cost: Int.max)
-        for i in 0..<boxes.count {
-            for j in (i + 1)..<boxes.count {
-                let a = boxes[i], b = boxes[j]
-                let touches = a.l - 2 <= b.r && b.l - 2 <= a.r && a.t - 2 <= b.b && b.t - 2 <= a.b
-                let cost = touches ? -1 : area(join(a, b)) - area(a) - area(b)
-                if cost < best.cost { best = (i, j, cost) }
-            }
+        if !CGPreflightScreenCaptureAccess() {
+            _ = CGRequestScreenCaptureAccess()
+            needRestart = true
+            return .failed("access", "Mac の「画面収録」の許可が無い（撮っていない）。Mac の システム設定 → プライバシーとセキュリティ → 画面収録 で TsuzuriCapture を許可して、10 秒ほどおいてから、もう一度頼む")
         }
-        if best.cost >= joinGain { break }
-        let joined = join(boxes[best.i], boxes[best.j])
-        boxes.remove(at: best.j)
-        boxes[best.i] = joined
+        guard let info = windowInfo(id) else {
+            known[id] = nil
+            return .failed("gone", "選んだウィンドウが見つからない（閉じた・アプリを終えた。アプリを起動し直したなら、選び直す）。撮っていない")
+        }
+        // 画面に出ていないウィンドウは、撮っても真っ黒になる（ScreenCaptureKit。2026-12-10 に確かめた）ので、断る
+        if !info.onscreen { return .failed("hidden", "「" + info.owner + "」のウィンドウが今は画面に出ていない（Dock にしまった・隠した・ほかの操作スペースにある）。撮っていない。利用者に、そのウィンドウを画面に出してもらう") }
+        let points = CGSize(width: info.width, height: info.height)
+        if let window = known[id], let frame = capture(window, points, longest) { return .frame(frame) }
+        // 覚えていない・覚えたものでは撮れなかった: 聞き直して、もう一度
+        if let window = lookup(id), let frame = capture(window, points, longest) { return .frame(frame) }
+        return .failed("fail", "「" + info.owner + "」のウィンドウを撮れなかった（少し置いて、もう一度頼む）")
     }
-    return boxes.sorted { ($0.t, $0.l) < ($1.t, $1.l) }.map { box in
-        let x = max(0, box.l * cell - margin), y = max(0, box.t * cell - margin)
-        let x2 = min(width, (box.r + 1) * cell + margin), y2 = min(height, (box.b + 1) * cell + margin)
-        return Area(x: x, y: y, width: x2 - x, height: y2 - y)
-    }
 }
 
-/// 画面の番号の画面を撮る（撮れなければ nil）。
-func capture(_ id: Int, _ tmp: URL) -> Frame? {
-    if let fake = fake { return loadFrame(fake.appendingPathComponent("screen.png")) }
-    try? fm.removeItem(at: tmp)
-    // -x 音を出さない・-o 影を付けない・-l 画面の番号・-t png
-    let status = run("/usr/sbin/screencapture", ["-x", "-o", "-t", "png", "-l", String(id), tmp.path])
-    defer { try? fm.removeItem(at: tmp) }
-    let size = (try? fm.attributesOfItem(atPath: tmp.path)[.size] as? NSNumber)?.intValue ?? 0
-    if status != 0 || size == 0 { return nil }
-    return loadFrame(tmp)
-}
+let shooter = Shooter()
 
-/// 頼まれた画面を探す（番号 → 同じアプリで同じ題）。
-func find(_ parts: [String]) -> Window? {
-    let wantedId = Int(parts.first ?? "") ?? 0
-    let wantedOwner = parts.count > 1 ? parts[1] : ""
-    let wantedTitle = parts.count > 2 ? clean(parts[2]) : ""
-    let list = windows()
-    return list.first { $0.id == wantedId }
-        ?? list.first { $0.owner == wantedOwner && $0.title == wantedTitle }
-}
+/// 「画面収録」の許可を求めた（許可は、起動し直すまで効かない）。答えを送ったあとで終わり、launchd（KeepAlive）に起動し直させる。
+var needRestart = false
 
-/// 「画面収録」の許可が無ければ、わけを書いて終わる（許可はプロセスが起動したときのものが残り、許可したあとも起動し直すまで効かない。終われば launchd（KeepAlive）が起動し直す。2026-12-03）。
-func needAccess(_ token: String) {
-    if fake != nil || CGPreflightScreenCaptureAccess() { return }
-    _ = CGRequestScreenCaptureAccess()
-    write("Mac の「画面収録」の許可が無い（撮っていない）。Mac の システム設定 → プライバシーとセキュリティ → 画面収録 で TsuzuriCapture を許可して、10 秒ほどおいてから、もう一度頼む\n", token + ".error.txt")
-    exit(0)
-}
+// ---------------------------------------------------------------
+// 許し
+// ---------------------------------------------------------------
 
-func serveList(_ token: String) {
-    if fake == nil && !CGPreflightScreenCaptureAccess() {
-        _ = CGRequestScreenCaptureAccess()
-    }
-    let lines = windows().map { "\($0.id)\t\($0.owner)\t\($0.title)\t\($0.width)\t\($0.height)" }
-    write(lines.joined(separator: "\n") + "\n", token + ".list.txt")
-}
+final class Grant {
+    private let lock = NSLock()
+    private var window: Int? = nil
+    private var owner = 0
+    private var beat = Date.distantPast
 
-/// 見張り（一度に 1 つ）。
-final class Watch {
-    let token: String
-    let window: Window
-    let interval: TimeInterval
-    let seconds: TimeInterval
-    let maxFrames: Int
-    let minCells: Int
-    let directory: URL
-    let started = Date()
-    var next = Date()
-    var last: Frame
-    var frames = 1
-    var samples = 1
-    var misses = 0
-    var unallowed: Date? = nil   // 許しが見えなくなった時刻（Tsuzuri の書き直しの一瞬は無いことがあるので、少し続いてから止める）
-    var log = ""
-
-    init(token: String, window: Window, interval: TimeInterval, seconds: TimeInterval, maxFrames: Int, minCells: Int, directory: URL, first: Frame) {
-        self.token = token
-        self.window = window
-        self.interval = interval
-        self.seconds = seconds
-        self.maxFrames = maxFrames
-        self.minCells = minCells
-        self.directory = directory
-        self.last = first
-        self.next = started.addingTimeInterval(interval)
+    func allow(_ id: Int, _ by: Int) {
+        lock.lock(); defer { lock.unlock() }
+        window = id
+        owner = by
+        beat = Date()
     }
 
-    var elapsed: Int { return Int(Date().timeIntervalSince(started) * 1000) }
+    /// by が持っている許しを切る（by が 0 なら、誰のものでも）。
+    func drop(_ by: Int) {
+        lock.lock(); defer { lock.unlock() }
+        if by == 0 || owner == by { window = nil }
+    }
 
-    func put(_ text: String, _ name: String) {
-        let tmp = directory.appendingPathComponent(name + ".tmp")
-        let url = directory.appendingPathComponent(name)
-        try? text.data(using: .utf8)?.write(to: tmp)
+    /// 今生きている許しの番号（by が渡されたら、そのつながりのものだけ）。
+    func alive(_ by: Int = 0) -> Int? {
+        lock.lock(); defer { lock.unlock() }
+        guard let id = window, Date().timeIntervalSince(beat) < allowLife, by == 0 || owner == by else { return nil }
+        return id
+    }
+}
+
+let grant = Grant()
+
+// ---------------------------------------------------------------
+// 待ち受け
+// ---------------------------------------------------------------
+
+func randomKey() -> String {
+    var bytes = [UInt8](repeating: 0, count: 24)
+    if SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes) != errSecSuccess {
+        for index in 0..<bytes.count { bytes[index] = UInt8.random(in: 0...255) }
+    }
+    return bytes.map { String(format: "%02x", $0) }.joined()
+}
+
+let key = randomKey()
+
+/// 待ち受けるアドレス（Parallels の VM とだけつながる網。bridge で始まる名前の IPv4）。
+func listenAddresses() -> [String] {
+    if let wanted = env["TSUZURI_CAPTURE_LISTEN"], !wanted.isEmpty { return wanted.components(separatedBy: ",").map { $0.trimmingCharacters(in: .whitespaces) } }
+    var found: [String] = []
+    var list: UnsafeMutablePointer<ifaddrs>? = nil
+    guard getifaddrs(&list) == 0 else { return [] }
+    defer { freeifaddrs(list) }
+    var at = list
+    while let item = at {
+        let name = String(cString: item.pointee.ifa_name)
+        if name.hasPrefix("bridge"), let address = item.pointee.ifa_addr, address.pointee.sa_family == UInt8(AF_INET) {
+            var text = [CChar](repeating: 0, count: Int(INET_ADDRSTRLEN))
+            var inet = address.withMemoryRebound(to: sockaddr_in.self, capacity: 1) { $0.pointee.sin_addr }
+            if inet_ntop(AF_INET, &inet, &text, socklen_t(INET_ADDRSTRLEN)) != nil { found.append(String(cString: text)) }
+        }
+        at = item.pointee.ifa_next
+    }
+    return found.sorted()
+}
+
+var listening: [String: Int32] = [:]
+var port: UInt16 = wantedPort
+var linkText = ""
+
+/// 待ち受けを開く（まだ開いていないアドレスだけ）。開いたものが変われば link.txt を書き直す。
+func listenAll() {
+    for address in listenAddresses() where listening[address] == nil {
+        let fd = socket(AF_INET, SOCK_STREAM, 0)
+        if fd < 0 { continue }
+        var yes: Int32 = 1
+        setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &yes, socklen_t(MemoryLayout<Int32>.size))
+        var where_ = sockaddr_in()
+        where_.sin_family = sa_family_t(AF_INET)
+        where_.sin_port = port.bigEndian
+        inet_pton(AF_INET, address, &where_.sin_addr)
+        let bound = withUnsafePointer(to: &where_) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) } }
+        if bound != 0 || listen(fd, 8) != 0 { close(fd); continue }
+        if port == 0 {
+            // 空いている番号をもらった: ほかのアドレスも同じ番号で開く
+            var got = sockaddr_in()
+            var size = socklen_t(MemoryLayout<sockaddr_in>.size)
+            _ = withUnsafeMutablePointer(to: &got) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { getsockname(fd, $0, &size) } }
+            port = UInt16(bigEndian: got.sin_port)
+        }
+        listening[address] = fd
+        Thread { acceptLoop(fd) }.start()
+    }
+    let text = "tsuzuri-capture 1\n\(port)\n\(key)\n" + listening.keys.sorted().joined(separator: "\t") + "\n"
+    if text != linkText && !listening.isEmpty {
+        let tmp = folder.appendingPathComponent("link.txt.tmp")
+        let url = folder.appendingPathComponent("link.txt")
+        fm.createFile(atPath: tmp.path, contents: text.data(using: .utf8), attributes: [.posixPermissions: 0o600])
         try? fm.removeItem(at: url)
-        try? fm.moveItem(at: tmp, to: url)
-    }
-
-    func shoot() -> Frame? {
-        return capture(window.id, directory.appendingPathComponent("shot.tmp"))
-    }
-
-    func state(_ done: String?) {
-        put((done == nil ? "running\t" : "done\t" + done!) + "\t\(elapsed)\t\(samples)\t\(frames)\n", "state.txt")
+        if (try? fm.moveItem(at: tmp, to: url)) != nil { linkText = text }
     }
 }
 
-var watch: Watch? = nil
+var connections = 0
+let connectionsLock = NSLock()
 
-func endWatch(_ reason: String) {
-    guard let w = watch else { return }
-    w.state(reason)
-    watch = nil
+func acceptLoop(_ fd: Int32) {
+    while true {
+        let client = accept(fd, nil, nil)
+        if client < 0 { continue }
+        connectionsLock.lock()
+        connections += 1
+        let number = connections
+        connectionsLock.unlock()
+        Thread { serve(client, number) }.start()
+    }
 }
 
-func serveWatch(_ token: String, _ request: String) {
-    let parts = request.trimmingCharacters(in: .newlines).components(separatedBy: "\t")
-    let wantedOwner = parts.count > 1 ? parts[1] : ""
-    let interval = min(60000, max(200, parts.count > 3 ? Int(parts[3]) ?? 1000 : 1000))
-    let seconds = min(300, max(0, parts.count > 4 ? Int(parts[4]) ?? 30 : 30))
-    let maxFrames = min(200, max(1, parts.count > 5 ? Int(parts[5]) ?? 40 : 40))
-    let small = parts.count > 6 && parts[6] == "1"
-    needAccess(token)
-    guard let window = find(parts) else {
-        write("「" + wantedOwner + "」の画面が見つからない（閉じた・アプリを終えた・題が変わった）。撮っていない\n", token + ".error.txt")
-        return
-    }
-    // 許しのファイルを読み直してから見る（選んだ直後・止めた直後に、古い許しで撮らないように）。許されているのは、番号の同じ画面だけ
-    // （アプリを起動し直して番号が替わった、同じ題の別の画面は撮らない。利用者に選び直してもらう）
-    guard let allowed = allowedWindow(), allowed == window.id else {
-        write("Tsuzuri が今、この画面を見ることを許していない（受け口の側の確かめ。利用者が「停止」を押した・ほかの画面を選び直した・その画面のアプリを起動し直した・Tsuzuri が止まっている・選んだばかりでまだ届いていない）。撮っていない。許されているはずなら、数秒おいて 1 度だけ頼み直す。2 度断られたら、利用者に「画面」の行の「ウィンドウを選ぶ」で選び直してもらう（ブラウザの「AI に任せる」で付いた対象なら、ブラウザの「停止」→「AI に任せる」）\n", token + ".error.txt")
-        return
-    }
-    endWatch("replaced")
-    let directory = folder.appendingPathComponent("watch-" + token)
-    try? fm.createDirectory(at: directory, withIntermediateDirectories: true)
-    let shot = directory.appendingPathComponent("shot.tmp")
-    guard let first = capture(window.id, shot), saveFrame(first, nil, directory.appendingPathComponent("frame-1.png")) else {
-        try? fm.removeItem(at: directory)
-        write("「" + window.owner + "」の画面を撮れなかった（Dock にしまっている・画面収録の許可が無いなど）\n", token + ".error.txt")
-        return
-    }
-    let w = Watch(token: token, window: window, interval: Double(interval) / 1000, seconds: Double(seconds), maxFrames: maxFrames, minCells: small ? 1 : 3, directory: directory, first: first)
-    w.log = "1\t0\t0\t0\t\(first.width)\t\(first.height)\t\(first.width)\t\(first.height)\t0\n"
-    w.put(w.log, "log.txt")
-    watch = w
-    w.state(nil)
-    if seconds == 0 || maxFrames == 1 { endWatch(seconds == 0 ? "time" : "frames") }
-    write("\(window.id)\t\(window.owner)\t\(window.title)\n\(first.width)\t\(first.height)\n", token + ".watch.txt")
-}
+/// つながり 1 つ（1 行ずつ読んで答える）。
+final class Connection {
+    let fd: Int32
+    private var buffer = [UInt8]()
 
-/// 見張りの 1 回分（時間になっていれば撮って比べる）。
-func stepWatch() {
-    guard let w = watch else { return }
-    let now = Date()
-    if now < w.next { return }
-    w.next = max(w.next.addingTimeInterval(w.interval), now.addingTimeInterval(w.interval / 2))
-    // 見張りの途中でも、許しが切れた（利用者が「停止」を押した・ほかの画面を選び直した・Tsuzuri が止まった）なら、受け口の側でも止める
-    if allowAlive() == w.window.id {
-        w.unallowed = nil
-    } else if let since = w.unallowed {
-        if now.timeIntervalSince(since) >= 2 {
-            endWatch("disallowed")
-            return
-        }
-    } else {
-        w.unallowed = now
+    init(_ fd: Int32) {
+        self.fd = fd
+        var yes: Int32 = 1
+        setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &yes, socklen_t(MemoryLayout<Int32>.size))
+        setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &yes, socklen_t(MemoryLayout<Int32>.size))
+        // 許している間、Tsuzuri は 5 秒ごとに送ってくる。60 秒何も来なければ切る
+        var wait = timeval(tv_sec: 60, tv_usec: 0)
+        setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &wait, socklen_t(MemoryLayout<timeval>.size))
     }
-    let over = now.timeIntervalSince(w.started) >= w.seconds
-    if let frame = w.shoot() {
-        w.misses = 0
-        w.samples += 1
-        if let area = changed(w.last, frame, w.minCells) {
-            w.frames += 1
-            let resized = frame.width != w.last.width || frame.height != w.last.height
-            // 変わった所は、固まりごとに分けて置く（離れた所が変わっても、囲む大きな四角 1 枚にしない）。
-            // 分けた絵は frame-N.p1.png・p2…。記録の行の 10 個目に「x,y,幅,高さ;…」。1 つだけなら、今までどおり frame-N.part.png
-            let pieces = resized ? [] : changedPieces(w.last, frame)
-            let part = !resized && !pieces.isEmpty && pieces.reduce(0, { $0 + $1.width * $1.height }) * 2 <= frame.width * frame.height
-            saveFrame(frame, nil, w.directory.appendingPathComponent("frame-\(w.frames).png"))
-            var listed = ""
-            if part && pieces.count > 1 {
-                for (index, piece) in pieces.enumerated() { saveFrame(frame, piece, w.directory.appendingPathComponent("frame-\(w.frames).p\(index + 1).png")) }
-                listed = pieces.map { "\($0.x),\($0.y),\($0.width),\($0.height)" }.joined(separator: ";")
-            } else if part {
-                saveFrame(frame, pieces[0], w.directory.appendingPathComponent("frame-\(w.frames).part.png"))
+
+    /// 1 行（改行は除く）。切れた・長すぎれば nil。
+    func line() -> String? {
+        while true {
+            if let end = buffer.firstIndex(of: 10) {
+                let text = String(decoding: buffer[0..<end], as: UTF8.self)
+                buffer.removeSubrange(0...end)
+                return text.hasSuffix("\r") ? String(text.dropLast()) : text
             }
-            let box = part && pieces.count == 1 ? pieces[0] : area
-            w.log += "\(w.frames)\t\(w.elapsed)\t\(box.x)\t\(box.y)\t\(box.width)\t\(box.height)\t\(frame.width)\t\(frame.height)\t\(part ? 1 : 0)\t\(listed)\n"
-            w.put(w.log, "log.txt")
-            w.last = frame
-        }
-    } else {
-        // 一度撮れないだけでは止めない（画面を動かしている最中など）。続けて 3 回なら、画面が無くなった
-        w.misses += 1
-        if w.misses >= 3 {
-            endWatch("gone")
-            return
+            if buffer.count > 65536 { return nil }
+            var chunk = [UInt8](repeating: 0, count: 4096)
+            let got = recv(fd, &chunk, chunk.count, 0)
+            if got <= 0 { return nil }
+            buffer.append(contentsOf: chunk[0..<got])
         }
     }
-    if w.frames >= w.maxFrames {
-        endWatch("frames")
-    } else if over {
-        endWatch("time")
-    } else {
-        w.state(nil)
+
+    @discardableResult
+    func send(_ bytes: [UInt8]) -> Bool {
+        var sent = 0
+        while sent < bytes.count {
+            let wrote = bytes.withUnsafeBytes { Darwin.send(fd, $0.baseAddress! + sent, bytes.count - sent, 0) }
+            if wrote <= 0 { return false }
+            sent += wrote
+        }
+        return true
+    }
+
+    @discardableResult
+    func say(_ text: String) -> Bool {
+        return send(Array((text + "\n").utf8))
+    }
+
+    func refuse(_ kind: String, _ why: String) {
+        say("error\t" + kind + "\t" + clean(why))
     }
 }
 
-func serveStop(_ token: String, _ request: String) {
-    let wanted = request.trimmingCharacters(in: .whitespacesAndNewlines)
-    if let w = watch, w.token == wanted { endWatch("stopped") }
-    write("ok\n", token + ".stop.txt")
-}
-
-
-// ---------------------------------------------------------------
-// 許し（2026-12-09。2026-12-10 から、見る・録画するだけ。利用者の判断: Claude にマウスとキーボードを操作させるのはやめる）
-//
-//   screen.allow   Tsuzuri が利用者の許しを受けている間、数秒ごとに書き直す（1 行「選んだ画面の番号\t数\t許しの印」）。止めたら消す。
-//                  中身が変わるのを 15 秒より長く見ていなければ、許されていない（Tsuzuri が落ちた・止めたあとに、残った頼みで撮らない。時計の違いに頼らない）。
-//                  見張り（1 枚撮るだけも）は、許されている画面（番号が同じもの）だけ。
-// ---------------------------------------------------------------
-
-let allowLife: TimeInterval = 15    // screen.allow の中身が変わるのを、これより長く見ていなければ、許されていない
-
-/// screen.allow の今の中身と、それが変わるのを最後に見た時刻（時計の違いに頼らないよう、ファイルの日時は見ない）。
-var allowText: String? = nil
-var allowChanged = Date.distantPast
-let allowFile = folder.appendingPathComponent("screen.allow")
-var allowLast: String? = nil          // 最後に読めた、空でない中身（Tsuzuri は書くたびに数を替えるので、同じ中身は「変わっていない」）
-
-func pollAllow() {
-    let text = (try? String(contentsOf: allowFile, encoding: .utf8)) ?? ""
-    let first = allowText == nil
-    allowText = text
-    if !text.isEmpty {
-        // 起動して最初に読んだ中身は、前から残っていたものかもしれないので、数えない
-        if !first && text != allowLast { allowChanged = Date() }
-        allowLast = text
+func serve(_ fd: Int32, _ number: Int) {
+    let c = Connection(fd)
+    defer {
+        grant.drop(number)   // つながりが切れたら、そのつながりの許しも切る
+        close(fd)
+    }
+    // 初めに合言葉
+    guard let hello = c.line() else { return }
+    let parts = hello.components(separatedBy: "\t")
+    guard parts.count == 3, parts[0] == "hello", parts[1] == "1", same(parts[2], key) else {
+        c.refuse("badkey", "合言葉が違う（受け口が起動し直した。link.txt を読み直す）")
+        return
+    }
+    c.say("ok")
+    while let request = c.line() {
+        let fields = request.components(separatedBy: "\t")
+        switch fields[0] {
+        case "list":
+            let text = windows().map { "\($0.id)\t\($0.owner)\t\($0.title)\t\($0.width)\t\($0.height)\t\($0.onscreen ? 1 : 0)" }.joined(separator: "\n") + "\n"
+            let bytes = Array(text.utf8)
+            if !c.say("list\t\(bytes.count)") || !c.send(bytes) { return }
+        case "allow":
+            guard fields.count == 2, let id = Int(fields[1]) else { c.refuse("bad", "番号が無い"); continue }
+            grant.allow(id, number)
+            c.say("ok")
+        case "disallow":
+            grant.drop(number)
+            c.say("ok")
+        case "shot":
+            guard fields.count == 3, let id = Int(fields[1]), let longest = Int(fields[2]) else { c.refuse("bad", "番号か長い辺が無い"); continue }
+            // 許されているのは、このつながりが許した、その番号のウィンドウだけ
+            guard grant.alive(number) == id else {
+                c.refuse("denied", "Tsuzuri が今、この画面を見ることを許していない（受け口の側の確かめ。利用者が「停止」を押した・ほかの画面を選び直した・その画面のアプリを起動し直した・Tsuzuri が止まっている・選んだばかりでまだ届いていない）。撮っていない。許されているはずなら、数秒おいて 1 度だけ頼み直す。2 度断られたら、利用者に「画面」の行の「ウィンドウを選ぶ」で選び直してもらう")
+                continue
+            }
+            switch shooter.shoot(id, longest) {
+            case .frame(let frame):
+                if !c.say("frame\t\(frame.width)\t\(frame.height)") || !c.send(frame.pixels) { return }
+            case .failed(let kind, let why):
+                c.refuse(kind, why)
+                if needRestart { exit(0) }
+            }
+        default:
+            c.refuse("bad", "知らない頼み（" + fields[0] + "）")
+        }
     }
 }
 
-/// 許しが今生きていれば、選んだ画面の番号（待たない。主なループと枠から）。
-func allowAlive() -> Int? {
-    guard let text = allowText, !text.isEmpty, Date().timeIntervalSince(allowChanged) < allowLife else { return nil }
-    return Int((text.components(separatedBy: "\n").first ?? "").components(separatedBy: "\t").first?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "")
-}
-
-/// 読み直してから、許しが生きていれば選んだ画面の番号（Tsuzuri の書き直しの一瞬は無いことがあるので、無ければ少し置いて見直す）。
-func allowedWindow() -> Int? {
-    pollAllow()
-    if (allowText ?? "").isEmpty {
-        Thread.sleep(forTimeInterval: 0.2)
-        pollAllow()
-    }
-    return allowAlive()
+/// 合言葉を比べる（長さが同じなら、どこで違っても同じ時間で）。
+func same(_ a: String, _ b: String) -> Bool {
+    let x = Array(a.utf8), y = Array(b.utf8)
+    if x.count != y.count { return false }
+    var diff: UInt8 = 0
+    for index in 0..<x.count { diff |= x[index] ^ y[index] }
+    return diff == 0
 }
 
 // ---------------------------------------------------------------
 // 枠（2026-12-09。利用者の希望: Claude が見られる間、「今ここが対象」と分かる線を出しておく）
 //
-//   利用者が「ウィンドウを選ぶ」で選んでから「停止」を押すまで（許しが生きている間）、選んだウィンドウの今の場所の周りに赤い枠
-//   （動けば、ついていく。裏に隠れていても、一番上に出す）。名札は付けない（利用者の指示）。
-//   枠は、細い窓 4 本（上・下・左・右）。対象のすぐ外側に置く。外側がディスプレイの外になる辺（画面の端いっぱいのウィンドウ）だけ、内側に置く。マウスは素通し。画面を撮る仕組みには写さないよう頼む（sharingType。新しい macOS では写ることがある）。
-//   この受け口は、窓の出来事を回すループを持たない（ファイルを見に行くループだけ）ので、置いたあと、その場で描かせる。
+//   許しが生きている間、許されたウィンドウの今の場所の周りに赤い枠（動けば、ついていく。裏に隠れていても、一番上に出す）。名札は付けない（利用者の指示）。
+//   枠は、細い窓 4 本（上・下・左・右）。対象のすぐ外側に置く。外側がディスプレイの外になる辺（画面の端いっぱいのウィンドウ）だけ、内側に置く。マウスは素通し。
+//   画面を撮る仕組みには写さないよう頼む（sharingType。撮るのはウィンドウ 1 つだけなので、もともと写らない）。
 // ---------------------------------------------------------------
 
 let outlineWidth: CGFloat = 3
@@ -638,7 +544,7 @@ var outlineLooked = Date.distantPast
 /// 枠を、今の様子に合わせる（主なループから、回るたびに）。
 func syncOutlines() {
     if fake != nil { return }
-    guard let id = allowAlive() else { targetOutline.hide(); return }
+    guard let id = grant.alive() else { targetOutline.hide(); return }
     // 今の場所（動けば、ついていく。しまった・ほかの操作スペースへ行った間は消す）
     let now = Date()
     if now.timeIntervalSince(outlineLooked) < 0.1 { return }
@@ -650,52 +556,23 @@ func syncOutlines() {
     }
 }
 
-func sweep() {
-    guard let names = try? fm.contentsOfDirectory(atPath: folder.path) else { return }
-    for name in names where name != "alive.txt" && name != "screen.allow" {
-        if let w = watch, name == "watch-" + w.token { continue }
-        let old = Date().addingTimeInterval(-300)
-        let url = folder.appendingPathComponent(name)
-        if let date = (try? fm.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date, date < old {
-            try? fm.removeItem(at: url)
-        }
-    }
-}
+// ---------------------------------------------------------------
+// 主なループ: 枠を合わせ、10 秒ごとに待ち受けを見直す（VM を後から起動すると、網が後からできる）
+// ---------------------------------------------------------------
 
-var lastAlive = Date.distantPast
-var lastSweep = Date.distantPast
+signal(SIGPIPE, SIG_IGN)
 // 枠の窓を出せるようにする（Dock にもメニューバーにも出ない。前にも出ない）
 if fake == nil { NSApplication.shared.setActivationPolicy(.accessory) }
+var lastListen = Date.distantPast
 while true {
     autoreleasepool {
         let now = Date()
-        if now.timeIntervalSince(lastAlive) >= 2 {
-            // 3 行目は、Mac の許可の今の様子（許可したのに断られるとき、受け口の側からどう見えているかを確かめるため。Tsuzuri は読まない）
-            let granted = fake != nil ? "" : "screen=\(CGPreflightScreenCaptureAccess() ? 1 : 0)\n"
-            write(ISO8601DateFormatter().string(from: now) + "\nv4\n" + granted, "alive.txt")
-            lastAlive = now
+        if now.timeIntervalSince(lastListen) >= 10 {
+            listenAll()
+            lastListen = now
         }
-        pollAllow()
-        if now.timeIntervalSince(lastSweep) >= 60 {
-            sweep()
-            lastSweep = now
-        }
-        // 共有フォルダは Windows 側からの書き込みの知らせが届かないことがあるので、見に行く
-        let names = (try? fm.contentsOfDirectory(atPath: folder.path)) ?? []
-        for name in names.sorted() where name.hasSuffix(".req") {
-            let url = folder.appendingPathComponent(name)
-            let request = (try? String(contentsOf: url, encoding: .utf8)) ?? ""
-            try? fm.removeItem(at: url)
-            if name.hasSuffix(".list.req") {
-                serveList(String(name.dropLast(".list.req".count)))
-            } else if name.hasSuffix(".watch.req") {
-                serveWatch(String(name.dropLast(".watch.req".count)), request)
-            } else if name.hasSuffix(".stop.req") {
-                serveStop(String(name.dropLast(".stop.req".count)), request)
-            }
-        }
-        stepWatch()
         syncOutlines()
     }
-    Thread.sleep(forTimeInterval: watch != nil ? 0.05 : 0.2)
+    // 主のスレッドの頼み（ScreenCaptureKit の答えなど）も回す
+    RunLoop.current.run(until: Date().addingTimeInterval(0.05))
 }

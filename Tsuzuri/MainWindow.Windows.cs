@@ -106,6 +106,7 @@ namespace Tsuzuri
                 var wasPrimary = IsPrimary;
                 var index = OpenWindows.IndexOf(this);
                 OpenWindows.Remove(this);
+                PaintTabCounts();   // 保存せずに閉じた文書の分、つまみの印を合わせる
 
                 // 前に出ていた画面をタブの × で閉じたら、隣の画面（右、無ければ左）を出す。ほかは隠してあるので、出さないと何も見えなくなる。
                 if (ReferenceEquals(_frontWindow, this))

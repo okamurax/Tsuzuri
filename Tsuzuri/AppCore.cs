@@ -76,17 +76,42 @@ namespace Tsuzuri
         /// </summary>
         internal static void AddTabs(AppSideTabs tabs, Window owner)
         {
+            // 「別のウィンドウで開く」は、アプリのつまみだけの小さな板を出す。板で押したアプリを、別のウィンドウで開く（OpenApart）。
+            // マウスを載せると出し、外れたら消える（2026-12-10。利用者の希望）。押しても出す
+            Action apart = () => tabs.ShowApart(key => ApartTip(key, tabs.Owner), key => ShownWindowOf(key) != null, key => OpenApart(key, owner));
+            tabs.ApartHovered += apart;
             tabs.Clicked += target =>
             {
-                // 「別のウィンドウで開く」は、アプリのつまみだけの小さな板を出す。板で押したアプリを、別のウィンドウで開く（OpenApart）
-                if (target == "newframe") tabs.ShowApart(key => ApartTip(key, tabs.Owner), key => ShownWindowOf(key) != null, key => OpenApart(key, owner));
+                if (target == "newframe") apart();
                 else Summon(target, owner);
             };
             tabs.HoverChanged += PaintTabs;
             Tabs.Add(tabs);
             owner.Closed += delegate { Tabs.Remove(tabs); };
             tabs.SetBadge(Tsuzuri.Mail.MailBadge.Label(Tsuzuri.Mail.MailBadge.Shared.Total));
+            ApplyCounts(tabs);
             PaintTabs();
+        }
+
+        /// <summary>保存していない文書の数・AI の会話の数・共通ターミナルの数（つまみの印と数。MainWindow.PaintTabCounts が知らせる）。</summary>
+        private static int _unsaved, _sessionCount, _shellCount;
+
+        /// <summary>つまみの印と数を全部のウィンドウのつまみに出す（変わっていなければ何もしない）。</summary>
+        internal static void SetCounts(int unsaved, int sessions, int shells)
+        {
+            if (unsaved == _unsaved && sessions == _sessionCount && shells == _shellCount) return;
+            _unsaved = unsaved;
+            _sessionCount = sessions;
+            _shellCount = shells;
+            foreach (var tabs in Tabs) ApplyCounts(tabs);
+            PaintTabs();   // 説明にも数を出す
+        }
+
+        private static void ApplyCounts(AppSideTabs tabs)
+        {
+            tabs.SetUnsaved(_unsaved > 0);
+            tabs.SetCount("sessions", _sessionCount);
+            tabs.SetCount("terminals", _shellCount);
         }
 
         /// <summary>全部の画面のつまみに、未読の数を出す。</summary>
@@ -127,13 +152,17 @@ namespace Tsuzuri
         private static string TabTip(string key, string owner)
         {
             if (key == "exit") return "Tsuzuri を終了する（終了してよいか一度尋ねる。保存していない文書・考え中の AI の会話・書きかけのメールがあれば、それも尋ねる）";
-            if (key == "newframe") return "アプリを別のウィンドウで開く（アプリのつまみだけの小さな板が出る。そこで押したアプリが、このウィンドウとは別のウィンドウで開く。このウィンドウはそのまま）";
-            if (key == owner)
-                return "このウィンドウに出ている" + AppName(key) + "。もう一度押すと、" + AppName(key) + "を隠して、このウィンドウをつまみだけの空のウィンドウにする（" + AppName(key) + "は閉じない。つまみで出し直せば続きから。ウィンドウを閉じるのは ×）";
-            var tip = ShownWindowOf(key) != null
-                ? "ほかのウィンドウに出ている" + AppName(key) + "を、ここへ持ってくる（そちらはつまみだけの空のウィンドウになる。このウィンドウに出ていたものは隠れる。閉じずに、つまみで出し直せる）"
-                : AppName(key) + "をここに出す（このウィンドウに出ていたものは隠れる。閉じずに、つまみで出し直せる）";
-            return key == "mail" ? tip + MainWindow.MailBadgeTip() : tip;
+            if (key == "newframe") return null;   // マウスを載せると板が出るので、説明は板のつまみごとに出す（説明が板に重ならないように。2026-12-10）
+            var tip = key == owner
+                ? "このウィンドウに出ている" + AppName(key) + "。もう一度押すと、" + AppName(key) + "を隠して、このウィンドウをつまみだけの空のウィンドウにする（" + AppName(key) + "は閉じない。つまみで出し直せば続きから。ウィンドウを閉じるのは ×）"
+                : ShownWindowOf(key) != null
+                    ? "ほかのウィンドウに出ている" + AppName(key) + "を、ここへ持ってくる（そちらはつまみだけの空のウィンドウになる。このウィンドウに出ていたものは隠れる。閉じずに、つまみで出し直せる）"
+                    : AppName(key) + "をここに出す（このウィンドウに出ていたものは隠れる。閉じずに、つまみで出し直せる）";
+            // つまみの印と数（2026-12-10）も説明に出す
+            if (key == "editor" && _unsaved > 0) return tip + "。保存していない文書が " + _unsaved + " 件ある（右上の橙の点）";
+            if (key == "sessions" && _sessionCount > 0) return tip + "。AI の会話 " + _sessionCount + " 件";
+            if (key == "terminals" && _shellCount > 0) return tip + "。共通ターミナル " + _shellCount + " 個";
+            return key == "mail" && key != owner ? tip + MainWindow.MailBadgeTip() : tip;
         }
 
         /// <summary>

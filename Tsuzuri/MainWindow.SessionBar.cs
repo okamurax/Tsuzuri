@@ -11,7 +11,7 @@ namespace Tsuzuri
 {
     // MainWindow の一部: セッションの切り替えのウィンドウの、出した端末の下の段（2026-12-07。利用者の判断: AI の欄の下端の項目のうち、
     // エディタに結びつけない会話でも要るものを置く。カーソルの固定は文書を扱わないので置かない）。
-    // 上から、最後に渡した状態の一言（右に「ファイル ▾」: Claude が読むファイルの一覧）・プロジェクトフォルダ・画面（Claude が見るウィンドウ）。
+    // 上から、最後に渡した状態の一言（右に「ファイル ▾」: Claude が読むファイルの一覧）・プロジェクトフォルダ・画面（Claude が見るウィンドウ）・MeshCentral（Claude がコマンドを動かす端末）。
     // どれも、出している会話（_sessionBarId）のものに効く。ウィンドウはアプリに1つなので、段も1つ（static）。
     public partial class MainWindow
     {
@@ -62,7 +62,7 @@ namespace Tsuzuri
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            for (var i = 0; i < 4; i++) grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            for (var i = 0; i < 5; i++) grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
 
             _sessionBarSummary = new TextBlock { FontSize = 13, Foreground = muted, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(8, 4, 8, 2), VerticalAlignment = VerticalAlignment.Center };
             Grid.SetColumnSpan(_sessionBarSummary, 2);
@@ -136,6 +136,9 @@ namespace Tsuzuri
             _sessionBarStop.IsEnabled = false;
             _sessionBarStop.Click += delegate { StopScreenByUser(); };
 
+            // MeshCentral の端末（Claude がコマンドを動かす端末。許しは会話どうしで共有。2026-12-10。MainWindow.Mesh.cs）
+            BuildSessionBarMesh(grid, 4, label, button);
+
             _sessionBar = new Border
             {
                 BorderBrush = BarBrush("BorderBrushSoft", Brushes.Gray),
@@ -179,6 +182,7 @@ namespace Tsuzuri
             _sessionBarProjectClear.Visibility = project != null ? Visibility.Visible : Visibility.Collapsed;
 
             PaintSessionBarCapture();
+            PaintSessionBarMesh();
         }
 
         /// <summary>「画面」の行だけを出し直す（見張りの間は、秒が進むたびに呼ぶ）。</summary>

@@ -348,6 +348,29 @@ namespace Tsuzuri.Views
             return text.ToString();
         }
 
+        /// <summary>
+        /// 番号の部品の、画面の上の四角（物理の画素。見えている所に収めたもの）を返す（2026-12-10。撮って渡すエンジンで、部品の周りだけを切り出すため）。
+        /// ページは動かさない（スクロールもしない。見えている所の外なら断る）。無い・見えていないなら BrowserRefusal。
+        /// Item2 は、部品の一部がページの見えている所の外にあって、見えている所だけにしたか。
+        /// </summary>
+        public async Task<Tuple<Rect, bool>> PartScreenRectAsync(int reference)
+        {
+            if (ReadSerial == 0) throw new BrowserRefusal("このタブはまだ読んでいない（撮っていない）。browser_read（-Read）で読んで、その部品の番号で頼む。");
+            var found = Parse(await _core.ExecuteScriptAsync(PartRectScript.Replace("%REF%", ReadSerial + "-" + reference)));
+            if (found == null) throw new BrowserRefusal("ページが答えなかった（撮っていない。少しおいて頼み直す）。");
+            var problem = Str(found, "problem");
+            if (problem.Length > 0) throw new BrowserRefusal(problem);
+            var web = _web;
+            var viewport = Num(found, "vw");
+            if (web == null || web.ActualWidth <= 0 || viewport <= 0 || PresentationSource.FromVisual(web) == null)
+                throw new BrowserRefusal("ブラウザのページの場所が分からない（撮っていない。ブラウザのウィンドウが隠れている・しまってある）。");
+            // ページの CSS の画素 → この部品（WebView2）の中の論理の画素（拡大の分も、幅の比で合わせる）→ 画面の物理の画素
+            var scale = web.ActualWidth / viewport;
+            var topLeft = web.PointToScreen(new Point(Num(found, "l") * scale, Num(found, "t") * scale));
+            var bottomRight = web.PointToScreen(new Point(Num(found, "r") * scale, Num(found, "b") * scale));
+            return Tuple.Create(new Rect(topLeft, bottomRight), Str(found, "clipped") == "1");
+        }
+
         /// <summary>番号の部品を、真ん中が見える所へ動かし、真ん中の座標を返す（無い・隠れている・覆われているならわけを problem に）。</summary>
         private async Task<Point?> Locate(int reference, string kind, Func<Dictionary<string, object>, string> check)
         {
@@ -467,7 +490,7 @@ namespace Tsuzuri.Views
 
         /// <summary>
         /// ページの出ている所（タブ・アドレスバー・ボタンを除く）。ブラウザを任せたとき、画面の操作で押せるのをここだけにする（MainWindow.Browser.cs。
-        /// 画面を撮って Claude に渡すのは、ほかの画面と同じ仕組み（Mac の受け口・watch.ps1。見るだけ）。ブラウザで別に撮る道は持たない。利用者の指示 2026-12-09）。
+        /// 画面を撮って Claude に渡すのは、ほかの画面と同じ仕組み（watch.ps1・Capture/LocalWatch.cs。見るだけ）。ブラウザで別に撮る道は持たない。利用者の指示 2026-12-09）。
         /// </summary>
         public FrameworkElement PageArea
         {
@@ -579,6 +602,17 @@ namespace Tsuzuri.Views
   const tag = e.tagName.toLowerCase();
   const editable = e.isContentEditable || tag === 'textarea' || (tag === 'input' && !/^(submit|button|reset|image|file|range|color|checkbox|radio|hidden)$/.test(e.type));
   return { x: x, y: y, type: tag === 'input' ? (e.type || 'text') : tag, editable: editable ? '1' : '0' };
+})()";
+
+        // 部品の見えている所の四角（CSS の画素。見えている所に収める）。ページは動かさない
+        private const string PartRectScript = @"(() => {
+  const e = document.querySelector('[data-tsuzuri-ref=""%REF%""]');
+  if (!e) return { problem: 'その番号の部品が無い（撮っていない。読み直した後に前の番号を使った・ページが変わった・ほかの会話が読み直した・部品が描き直された。browser_read（-Read）で読み直して、新しい番号で頼む）' };
+  const r = e.getBoundingClientRect();
+  const l = Math.max(0, r.left), t = Math.max(0, r.top), rr = Math.min(innerWidth, r.right), b = Math.min(innerHeight, r.bottom);
+  if (r.width <= 0 || r.height <= 0) return { problem: 'その部品は今見えていない（大きさが無い。撮っていない）' };
+  if (rr <= l || b <= t) return { problem: 'その部品は、今見えている所の外（撮っていない。browser_scroll（-Scroll）で見える所へ動かし、browser_read で読み直してから頼む）' };
+  return { l: l, t: t, r: rr, b: b, vw: innerWidth, clipped: (l > r.left || t > r.top || rr < r.right || b < r.bottom) ? '1' : '0' };
 })()";
 
         private const string SelectAllScript = @"(() => {

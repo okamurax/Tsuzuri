@@ -109,7 +109,7 @@ namespace Tsuzuri.Views
         {
             var strip = new Border
             {
-                Width = 48,
+                Width = AppSideTabs.StripWidth,
                 BorderBrush = DarkUi.Res("BorderBrushSoft"),
                 BorderThickness = new Thickness(0, 0, 1, 0),
                 Child = tabs,

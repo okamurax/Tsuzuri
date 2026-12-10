@@ -14,7 +14,8 @@ namespace Tsuzuri
     // 対象は、そのウィンドウそのもの（動いても・裏に隠れても追う）。周りに赤い枠が出る（Mac の受け口が出す）。回数や時間の上限は無い（起動のたびに切）。
     // ブラウザの「AI に任せる」でも、Tsuzuri のブラウザのウィンドウを対象に許す（MainWindow.Browser.cs。ページの中身を読む・押すのは browser.ps1 で、ブラウザだけの働き）。
     //
-    // 撮るのは Mac の受け口（tools/mac-capture）。受け口は、Tsuzuri が screen.allow で「許している」と知らせ続けている間だけ、その番号の画面だけを撮る。
+    // Mac のアプリのウィンドウを撮るのは Mac の受け口（tools/mac-capture。MacLink）。受け口は、Tsuzuri がつながりの上で「許している」と知らせ続けている間だけ、その番号の画面だけを撮る。
+    // ブラウザのウィンドウは、Tsuzuri の中で撮る（2026-12-10。Capture/WindowSource.cs。受け口には許しを知らせないので、受け口の赤い枠は出ない。ページの赤い枠は BrowserView が出す）。
     public partial class MainWindow
     {
         /// <summary>利用者が許している（起動のたびに切。全部の会話で共有）。対象は AppCore.Settings.CaptureWindow。</summary>
@@ -27,9 +28,6 @@ namespace Tsuzuri
         /// 画面の「停止」を押すと、ブラウザを任せるのもやめる（許しは 1 つ）。ScreenGate の中で触る。
         /// </summary>
         private static bool _screenBrowser;
-
-        /// <summary>利用者が選ぶたびに替わる印（受け口は、許しごとに見分ける）。ScreenGate の中で触る。</summary>
-        private static long _screenGrant;
 
         private static Window _screenNotice;
         private static TextBlock _screenNoticeText;
@@ -54,33 +52,32 @@ namespace Tsuzuri
         }
 
         private static readonly object ScreenBeatGate = new object();
-        private static bool _screenBeatWritten;
-        private static long _screenBeat = DateTime.UtcNow.Ticks;
+
+        /// <summary>Mac の受け口に許しを送っている（ScreenBeatGate の中で触る）。</summary>
+        private static bool _screenBeatSent;
 
         /// <summary>
         /// 許している間、Mac の受け口に「許している」と知らせ続ける（許したときと、5 秒ごと。画面のスレッドは待たせない）。
-        /// 受け口は、この知らせが途絶えると撮らない（MacCapture.AllowScreen）。
+        /// 受け口は、この知らせが 15 秒途絶える・つながりが切れると撮らない（MacLink.Allow）。
+        /// Tsuzuri の中で撮る画面（ブラウザのウィンドウ）は、受け口に許さない（受け口の赤い枠を出さない）。前に許していた Mac の画面があれば切る。
         /// </summary>
         private static void BeatScreen()
         {
-            var folder = CaptureFolder;
             System.Threading.Tasks.Task.Run(delegate
             {
                 lock (ScreenBeatGate)
                 {
                     var target = AppCore.Settings.CaptureWindow;
-                    long grant;
-                    lock (ScreenGate) grant = _screenGrant;
                     if (!_screenAllowed || target == null) return;
-                    try
+                    if (target.Local)
                     {
-                        MacCapture.AllowScreen(folder, target.Id, ++_screenBeat, grant);
-                        _screenBeatWritten = true;
+                        if (_screenBeatSent) Link.Disallow();
+                        _screenBeatSent = false;
+                        return;
                     }
-                    catch (Exception)
-                    {
-                        // 共有フォルダに書けない: 受け口が撮るのを断る（その文に手順がある）
-                    }
+                    string problem;
+                    Link.Allow(target.Id, out problem);   // 届かなければ、受け口が撮るのを断る（その文に手順がある）
+                    _screenBeatSent = true;
                 }
             });
         }
@@ -88,14 +85,13 @@ namespace Tsuzuri
         /// <summary>許しを切ったと受け口に知らせる（wait なら、済むまで待つ。終えるとき）。</summary>
         private static void UnbeatScreen(bool wait)
         {
-            var folder = CaptureFolder;
             Action stop = delegate
             {
                 lock (ScreenBeatGate)
                 {
-                    if (!_screenBeatWritten || _screenAllowed) return;
-                    _screenBeatWritten = false;
-                    MacCapture.DisallowScreen(folder);
+                    if (!_screenBeatSent || _screenAllowed) return;
+                    _screenBeatSent = false;
+                    Link.Disallow();
                 }
             };
             if (wait) stop();
@@ -113,7 +109,6 @@ namespace Tsuzuri
             lock (ScreenGate)
             {
                 _screenBrowser = allowed && browser;
-                if (allowed) _screenGrant = DateTime.UtcNow.Ticks;
             }
             // 止めたら、選びも空にする（選んであるだけで許していない画面、という形は持たない）
             if (!allowed) AppCore.Settings.CaptureWindow = null;
@@ -139,7 +134,7 @@ namespace Tsuzuri
             SetScreenAllowed(false);
             _screenEnded = why;
             SessionStatus("Claude が画面を見る許しを切った（" + why + "）");
-            if (browser) SetBrowserHanded(false, "ブラウザのウィンドウが Mac の画面の一覧に見つからなくなったので、Claude に任せるのをやめました");
+            if (browser) SetBrowserHanded(false, "ブラウザのウィンドウが見つからなくなったので、Claude に任せるのをやめました");
         }
 
         /// <summary>利用者が「停止」を押した（右上の知らせ・セッションの切り替えの下の段）。ブラウザを任せて許した画面なら、ブラウザを任せるのもやめる（許しは 1 つ）。</summary>

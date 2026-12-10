@@ -93,39 +93,25 @@ namespace Tsuzuri
 
         /// <summary>
         /// ブラウザを任せたとき、ブラウザのウィンドウを、Claude が見る・録画する対象にもする（2026-12-09。利用者の考え: ページを読むのも、画面を見るのも自由に。
-        /// 撮って変わった所だけを渡す仕組みは、ほかの画面と同じもの（Mac の受け口・watch.ps1）を使う。2026-12-10 から、画面は見るだけ（マウスとキーボードの操作はさせない。
+        /// 撮って変わった所だけを渡す仕組みは、ほかの画面と同じもの（watch.ps1・見張りの決まり）を使う。画面は見るだけ（マウスとキーボードの操作はさせない。
         /// ページの中の要素を押す・打つのは、browser.ps1 で、ブラウザだけの働き）。
-        /// Mac の受け口に画面の一覧を聞き、題がブラウザのウィンドウと同じ画面を 1 つだけ見つけたら許す。見つからなければ、ページを読む・押すだけを任せる。
+        /// 2026-12-10 から、ブラウザのウィンドウは Tsuzuri の中で撮る（Capture/LocalWatch.cs・WindowSource.cs。利用者の判断: Mac の側から撮ると古い所やカーソルの跡が残る。
+        /// Mac の受け口に一覧を聞かないので、受け口が無くても見られる。Mac の受け口の赤い枠も出ない（ブラウザのページの赤い枠だけ）。
         /// </summary>
         private static void AllowBrowserScreen()
         {
-            if (_browserWindow == null) return;
-            var title = Capture.MacCapture.Clean(_browserWindow.Title);
-            var folder = CaptureFolder;
-            Task.Run(() =>
+            if (_browserWindow == null || !_browserHanded) return;
+            var handle = new System.Windows.Interop.WindowInteropHelper(_browserWindow).Handle;
+            if (handle == IntPtr.Zero)
             {
-                string problem;
-                var list = Capture.MacCapture.List(folder, CaptureTimeout, out problem);
-                AppDispatcher.BeginInvoke(new Action(delegate
-                {
-                    if (!_browserHanded || _browserWindow == null) return;
-                    var now = Capture.MacCapture.Clean(_browserWindow.Title);
-                    var found = list == null ? null : list.Where(window => window.Title == title || window.Title == now).ToList();
-                    if (found == null || found.Count != 1)
-                    {
-                        var why = list == null ? "Mac の受け口に画面の一覧を聞けなかった（" + problem + "）"
-                            : found.Count == 0 ? "Mac の画面の一覧に、ブラウザのウィンドウが見つからなかった"
-                            : "Mac の画面の一覧に、ブラウザのウィンドウと同じ題の画面が 2 つ以上あった";
-                        _browserWindow.Status("Claude に任せました（ページを読む・押すだけ。" + why + "ので、画面を見るのは付けていない。受け口を入れたら、「停止」を押して任せ直す）");
-                        return;
-                    }
-                    var other = ScreenAllowed && !ScreenIsBrowser();
-                    AppCore.Settings.CaptureWindow = found[0];   // app.json には覚えない
-                    SetScreenAllowed(true, true);
-                    _browserWindow.Status("Claude に任せました。ページを読む・押すのと、ブラウザのウィンドウを見ることも（やめるときは「停止」）"
-                                          + (other ? "。前に「ウィンドウを選ぶ」で許していた画面は、ブラウザに替えました" : string.Empty));
-                }));
-            });
+                _browserWindow.Status("Claude に任せました（ページを読む・押すだけ。ブラウザのウィンドウを撮る用意ができていなかったので、画面を見るのは付けていない。「停止」を押して任せ直す）");
+                return;
+            }
+            var other = ScreenAllowed && !ScreenIsBrowser();
+            AppCore.Settings.CaptureWindow = new Capture.CaptureWindow { Handle = handle.ToInt64(), Owner = "Tsuzuri", Title = "ブラウザ" };   // app.json には覚えない
+            SetScreenAllowed(true, true);
+            _browserWindow.Status("Claude に任せました。ページを読む・押すのと、ブラウザのウィンドウを見ることも（やめるときは「停止」）"
+                                  + (other ? "。前に「ウィンドウを選ぶ」で許していた画面は、ブラウザに替えました" : string.Empty));
         }
 
         private const string BrowserNotHanded = "ブラウザは、今、利用者が Claude に任せていない（何もしていない）。利用者に、つまみの「ブラウザ」のウィンドウで要るページを開いてから、アドレスバーの右の「AI に任せる」を押してもらい、頼み直す（押すのは利用者。こちらからはできない）。";

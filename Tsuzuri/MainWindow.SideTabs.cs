@@ -1,3 +1,4 @@
+using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -55,8 +56,19 @@ namespace Tsuzuri
         private void BuildSideTabs()
         {
             _sideTabs = new AppSideTabs("editor");
+            SideStrip.Width = AppSideTabs.StripWidth;
             SideStrip.Child = _sideTabs;
             AppCore.AddTabs(_sideTabs, this);   // 押す・未読の数は、どの画面のつまみも AppCore で
+        }
+
+        /// <summary>
+        /// つまみの印と数を今に合わせる（2026-12-10。利用者の希望: エディタに保存していない文書があれば分かるように。AI の会話・共通ターミナルは今の数を出す）。
+        /// 文書が変わった・保存した（UpdateChrome）、エディタの画面を閉じた、会話・共通ターミナルを足した・閉じたときに呼ぶ。変わっていなければ何もしない。
+        /// </summary>
+        internal static void PaintTabCounts()
+        {
+            var unsaved = OpenWindows.SelectMany(window => window._stack).Select(view => view.Owner).Where(owner => owner != null && owner.IsDirty).Distinct().Count();
+            AppCore.SetCounts(unsaved, AllAiTabs.Count(), SessionShells.Count);
         }
 
         /// <summary>つまみの色と説明を塗り直す（どのウィンドウのつまみも。出した・隠した・未読の数が変わった）。</summary>

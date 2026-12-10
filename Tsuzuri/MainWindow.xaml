@@ -92,7 +92,7 @@
         <!-- Mattermost と同じく、作業面全体を角の丸い1枚の板にして、紺の枠の中に少し浮かせる。
              Border の角丸は中身を切り抜かないので、中の Grid は大きさが変わるたびに角丸の形で切り抜く -->
         <!-- ============ 左端の帯と、その下のつまみ（2026-12-07。利用者の考え: エディタも機能の1つ。アプリのウィンドウと同じ部品・同じ場所。中身は MainWindow.SideTabs.cs が入れる） ============ -->
-        <Border x:Name="SideStrip" DockPanel.Dock="Left" Width="48" />
+        <Border x:Name="SideStrip" DockPanel.Dock="Left" />
 
         <Border Margin="0,0,4,0" CornerRadius="8"
                 BorderBrush="{StaticResource FrameBorder}" BorderThickness="1"

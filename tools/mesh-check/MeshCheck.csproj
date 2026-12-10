@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- MeshCentral の端末（Tsuzuri/Remote/MeshClient.cs）の確かめ（tools/mesh-check.sh から動かす。2026-12-10）。本体の MeshClient をそのままコンパイルし、偽の MeshCentral につなぐ -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../Tsuzuri/Remote/MeshClient.cs" />
+    <Compile Include="../../Tsuzuri/Remote/MeshLedger.cs" />
+    <Compile Include="../../TsuzuriMcp/Json.cs" />
+  </ItemGroup>
+</Project>

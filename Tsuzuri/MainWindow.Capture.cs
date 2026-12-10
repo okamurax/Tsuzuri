@@ -10,8 +10,8 @@ namespace Tsuzuri
 {
     // MainWindow の一部: Claude が見る画面を選ぶ（2026-12-03。SPEC 19章）。
     // 押すのはセッションの切り替えのウィンドウの、会話の端末の下の段の「画面」の行の「ウィンドウを選ぶ」（MainWindow.SessionBar.cs）。
-    // Mac の受け口（tools/mac-capture。Capture/MacCapture.cs）に画面の一覧を聞き、メニューで選ばせる。Coherence なら Windows のアプリの画面も Mac の画面として出ているので、
-    // Mac と Windows の画面を同じ一覧から選べ、ほかの画面の裏にあっても撮れる（Dock にしまった画面は撮れない）。
+    // Mac の受け口（tools/mac-capture。Capture/MacCapture.cs の MacLink）に画面の一覧を聞き、メニューで選ばせる。Coherence なら Windows のアプリの画面も Mac の画面として出ているので、
+    // Mac と Windows の画面を同じ一覧から選べ、ほかの画面の裏にあっても撮れる（Dock にしまった・隠した・ほかの操作スペースの画面は撮れない。一覧に印を付ける）。
     // 選んだ瞬間に、Claude が見る・録画するのを許す（MainWindow.ScreenGrant.cs）。Claude が撮る・見張るのは MainWindow.Watch.cs。
     // 2026-12-10 に、「ウィンドウ範囲を選ぶ」と「キャプチャ画像を添付」（撮って会話に付ける）をやめた（利用者の判断: 見るだけにする）。
     // 撮った画像は %LOCALAPPDATA%\Tsuzuri\ai\captures に置く（3 日で消す）。選んだ画面は会話どうしで共有し、app.json には覚えない。
@@ -20,13 +20,13 @@ namespace Tsuzuri
         /// <summary>撮っている・一覧を聞いている最中（アプリで1つ）。</summary>
         private static bool _captureBusy;
 
-        /// <summary>受け口に頼んで待つ時間（撮る・一覧）。</summary>
-        private static readonly TimeSpan CaptureTimeout = TimeSpan.FromSeconds(8);
-
         private static string CaptureFolder
         {
-            get { return string.IsNullOrWhiteSpace(AppCore.Settings.CaptureFolder) ? MacCapture.DefaultFolder : Environment.ExpandEnvironmentVariables(AppCore.Settings.CaptureFolder.Trim()); }
+            get { return string.IsNullOrWhiteSpace(AppCore.Settings.CaptureFolder) ? MacLink.DefaultFolder : Environment.ExpandEnvironmentVariables(AppCore.Settings.CaptureFolder.Trim()); }
         }
+
+        /// <summary>Mac の受け口とのつながり（1 本を使い回す。待ち受けの場所と合言葉は、受け口のフォルダの link.txt）。</summary>
+        private static readonly MacLink Link = new MacLink(() => CaptureFolder);
 
         private static string CaptureSaveFolder
         {
@@ -38,13 +38,12 @@ namespace Tsuzuri
         private static void PickCaptureWindow(UIElement placement, Action<string> status)
         {
             if (_captureBusy) return;
-            var folder = CaptureFolder;
             _captureBusy = true;
             status("画面の一覧を聞いています…");
             Task.Run(() =>
             {
                 string problem;
-                var list = MacCapture.List(folder, CaptureTimeout, out problem);
+                var list = Link.List(out problem);
                 AppDispatcher.BeginInvoke(new Action(delegate
                 {
                     _captureBusy = false;
@@ -77,8 +76,9 @@ namespace Tsuzuri
                     var chosen = window;
                     var label = window.Label;
                     if (label.Length > 90) label = label.Substring(0, 90) + "…";
+                    if (!window.Onscreen) label += "（今は画面に出ていない。出すまで撮れない）";
                     // 印は、今 Claude に許している画面にだけ付ける
-                    var item = new MenuItem { Header = label, IsCheckable = false, IsChecked = current != null && current.Id == window.Id };
+                    var item = new MenuItem { Header = label, IsCheckable = false, IsChecked = current != null && !current.Local && current.Id == window.Id };
                     item.Click += delegate
                     {
                         AppCore.Settings.CaptureWindow = chosen;   // app.json には覚えない（起動し直すと空）

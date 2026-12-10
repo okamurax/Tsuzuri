@@ -88,6 +88,7 @@ namespace Tsuzuri
                 fresh.Folder = folder;
                 fresh.LaunchFolder = target;   // 今の状態の「作業フォルダ」の行に、起動したフォルダを出す（claude の知らせが来る前から）
                 host.Tabs.Insert(Math.Max(0, Math.Min(at, host.Tabs.Count)), fresh);
+                PaintTabCounts();
                 host.Store();
                 var sessions = EnsureSessions();
                 sessions.Adopt(fresh.Id, fresh.View);

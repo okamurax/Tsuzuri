@@ -10,5 +10,8 @@
   <ItemGroup>
     <Compile Include="../../Tsuzuri/Capture/MacCapture.cs" />
     <Compile Include="../../Tsuzuri/Capture/ScreenWatch.cs" />
+    <Compile Include="../../Tsuzuri/Capture/ShotRegion.cs" />
+    <Compile Include="../../Tsuzuri/Capture/FrameDiff.cs" />
+    <Compile Include="../../Tsuzuri/Capture/LocalWatch.cs" />
   </ItemGroup>
 </Project>

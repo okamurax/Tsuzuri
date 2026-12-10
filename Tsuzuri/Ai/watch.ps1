@@ -2,10 +2,12 @@
 # of a conversation in the session switcher). Works from the moment the user chooses a target there until the user presses the stop button.
 # The pictures are taken locally; you get a text record of what changed and when, and you choose which frames to look at.
 #
-#   powershell -NoProfile -ExecutionPolicy Bypass -File watch.ps1 -Shot
-#       takes one picture of the screen now and prints the path of the image (read it with the Read tool)
+#   powershell -NoProfile -ExecutionPolicy Bypass -File watch.ps1 -Shot [-Ref n | -Area "x,y,w,h"]
+#       takes one picture of the screen now and prints the path of the image (read it with the Read tool).
+#       -Area cuts out that rectangle (pixels of the whole picture); -Ref cuts out the part with that number
+#       from browser.ps1 -Read (only when the screen is the window of the Tsuzuri browser)
 #   powershell -NoProfile -ExecutionPolicy Bypass -File watch.ps1 -Start [-Seconds 30] [-Interval 1] [-Small] [-NoWait]
-#       watches the screen for -Seconds (0.5 to 10 seconds between pictures), keeps only the frames that changed,
+#       watches the screen for -Seconds (0.2 to 10 seconds between pictures), keeps only the frames that changed,
 #       waits until the watch has ended and prints the record. -Small also keeps tiny changes (a blinking caret).
 #       -NoWait returns at once (needed when -Seconds is over 90; then use -Status)
 #   powershell -NoProfile -ExecutionPolicy Bypass -File watch.ps1 -Status
@@ -30,7 +32,9 @@ param(
     [double]$Interval,
     [switch]$Small,
     [switch]$NoWait,
-    [switch]$Whole
+    [switch]$Whole,
+    [int]$Ref,
+    [string]$Area
 )
 
 $ErrorActionPreference = 'Stop'
@@ -41,7 +45,7 @@ function Fail([string]$message) { [Console]::Error.WriteLine($message); exit 1 }
 $pipe = $env:TSUZURI_AI_PIPE
 if (-not $pipe) { Fail 'TSUZURI_AI_PIPE is not set. Run this from claude in a conversation of the session switcher of Tsuzuri.' }
 
-$usage = 'usage: -Shot | -Start [-Seconds N] [-Interval S] [-Small] [-NoWait] | -Status | -Frame N [-Whole] | -Stop'
+$usage = 'usage: -Shot [-Ref n | -Area "x,y,w,h"] | -Start [-Seconds N] [-Interval S] [-Small] [-NoWait] | -Status | -Frame N [-Whole] | -Stop'
 $hasFrame = $PSBoundParameters.ContainsKey('Frame')
 $hasSeconds = $PSBoundParameters.ContainsKey('Seconds')
 $hasInterval = $PSBoundParameters.ContainsKey('Interval')
@@ -54,13 +58,23 @@ if ($hasFrame) { $modes++ }
 if ($modes -ne 1) { Fail ('give exactly one of -Shot, -Start, -Status, -Frame, -Stop (nothing was sent). ' + $usage) }
 if (($hasSeconds -or $hasInterval -or $Small -or $NoWait) -and -not $Start) { Fail ('-Seconds, -Interval, -Small and -NoWait go with -Start only (nothing was sent). ' + $usage) }
 if ($Whole -and -not $hasFrame) { Fail ('-Whole goes with -Frame only (nothing was sent). ' + $usage) }
+$hasRef = $PSBoundParameters.ContainsKey('Ref')
+$hasArea = $PSBoundParameters.ContainsKey('Area')
+if (($hasRef -or $hasArea) -and -not $Shot) { Fail ('-Ref and -Area go with -Shot only (nothing was sent). ' + $usage) }
+if ($hasRef -and $hasArea) { Fail ('give -Ref or -Area, not both (nothing was sent). ' + $usage) }
+if ($hasRef -and $Ref -lt 1) { Fail ('-Ref must be 1 or more: the number of a part in browser.ps1 -Read (nothing was sent). ' + $usage) }
+if ($hasArea -and $Area -notmatch '^\s*[0-9]+\s*,\s*[0-9]+\s*,\s*[1-9][0-9]*\s*,\s*[1-9][0-9]*\s*$') { Fail ('-Area is "x,y,width,height" in pixels of the whole picture; x and y 0 or more, width and height 1 or more (nothing was sent). ' + $usage) }
 if (-not $hasSeconds) { $Seconds = 30 }
 if (-not $hasInterval) { $Interval = 1 }
 if ($Start -and $Seconds -lt 1) { Fail ('-Seconds must be 1 or more; for one picture use -Shot (nothing was sent). ' + $usage) }
 if ($Start -and -not $NoWait -and $Seconds -gt 90) { Fail ('-Seconds over 90 needs -NoWait (this call would wait longer than a command may run); then read the record with -Status (nothing was sent). ' + $usage) }
 
 $tab = [char]9
-if ($Shot) {
+if ($Shot -and $hasRef) {
+    $request = 'watch-shot' + $tab + 'ref:' + $Ref
+} elseif ($Shot -and $hasArea) {
+    $request = 'watch-shot' + $tab + 'area:' + ($Area -replace '\s', '')
+} elseif ($Shot) {
     $request = 'watch-start' + $tab + '0' + $tab + '1000' + $tab + '0'
 } elseif ($Start) {
     $ms = [int][Math]::Round($Interval * 1000)

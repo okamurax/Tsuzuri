@@ -16,15 +16,16 @@ namespace Tsuzuri
     // 動きを掴む。全部の絵を渡すとトークンが無駄なので、手元で撮って変わった所だけを掴み、Claude には記録の文を渡して、絵は選んだ分だけ見せる。
     // Claude が止め忘れても、こちらで止める）。
     //
-    // 撮る・比べるのは Mac の受け口（tools/mac-capture。細かい間隔で撮り、最後に残したコマから変わったものだけを残す）。
+    // 撮って比べるのは Tsuzuri の中（Capture/LocalWatch.cs。細かい間隔で撮り、最後に残したコマから変わったものだけを残す。2026-12-10 から。前は Mac の受け口がしていた）。
+    // 撮るのは、Windows のウィンドウ（今は Tsuzuri のブラウザのウィンドウ）なら Windows の中（Capture/WindowSource.cs）、Mac のアプリのウィンドウなら Mac の受け口（MacLink。1 枚ずつ絵をそのまま送ってもらう）。
     // Tsuzuri は歯止め: 利用者が許している間だけ（MainWindow.ScreenGrant.cs）・選んだ対象だけ・長さと間隔とコマの数の上限・
     // 見張っている間の知らせと「止める」。Claude は watch.ps1 → パイプ（watch-…）で頼む。記録を文にするのは Capture/ScreenWatch.cs（画面に頼らない）。
-    // コマの絵は %LOCALAPPDATA%\Tsuzuri\ai\captures\watch-日時 に写す（3 日で消す）。Claude には、選んだコマのファイルの場所を返す（Read で読む）。
+    // コマの絵は %LOCALAPPDATA%\Tsuzuri\ai\captures\watch-番号 に見張りが直に書く（3 日で消す）。Claude には、選んだコマのファイルの場所を返す（Read で読む）。
     public partial class MainWindow
     {
         internal const int WatchMaxSeconds = 180;
         private const int WatchDefaultSeconds = 30;
-        private const int WatchMinInterval = 500;
+        private const int WatchMinInterval = 200;   // 2026-12-10 に 0.5 秒から（利用者の判断: 一瞬の変化も捕まえられるように。Mac の受け口の下限と同じ）
         private const int WatchMaxInterval = 10000;
 
         /// <summary>1 回の見張りで残すコマの上限（達したら早めに止まる）。Claude に渡す絵の枚数には上限を付けない（2026-12-10。利用者の判断: 見る頻度と量は Claude の自由）。</summary>
@@ -50,17 +51,19 @@ namespace Tsuzuri
 
         private sealed class WatchRun
         {
-            public string Token;
-
             /// <summary>始めた会話（会話の印。記録を読む・コマを読む・止めるのは、この会話だけ）。</summary>
             public string Owner;
             public CaptureWindow Window;
-            public string Folder;
+
+            /// <summary>コマの絵のフォルダ（見張りが直に書く）。</summary>
             public string Local;
             public int Seconds;
             public int IntervalMs;
             public DateTime Started = DateTime.UtcNow;
             public WatchState State;
+
+            /// <summary>撮って比べている見張り（Tsuzuri の中。2026-12-10）。</summary>
+            public LocalWatch Engine;
 
             public bool Done
             {
@@ -76,7 +79,8 @@ namespace Tsuzuri
 
         /// <summary>
         /// Claude の頼み（watch.ps1。パイプのスレッドから。画面のスレッドは待たない）。頼みは watch-start→秒→間隔(ミリ秒)→小さな変化も拾うか(0/1)→会話の印、
-        /// watch-status→会話の印、watch-frame→コマの番号→whole か part→会話の印、watch-stop→会話の印。返すのは1行で、ok（済んだ・できた）・run（見張りが続いている）・error と、文の Base64。
+        /// watch-status→会話の印、watch-frame→コマの番号→whole か part→会話の印、watch-stop→会話の印、watch-shot→範囲→会話の印（範囲を指して 1 枚。2026-12-10）。返すのは1行で、ok（済んだ・できた）・run（見張りが続いている）・error と、文の Base64。
+        /// MCP の受け口（TsuzuriMcp。2026-12-10）からの頼みは、会話の印の後ろに「mcp」が付く。コマの絵を返す答え（watch-start の 1 枚・watch-frame）だけ、後ろに画像のパスの欄（Base64）を足す。
         /// 記録・コマ・止めるは、始めた会話だけ（ほかの会話が止めたり、記録を読んだりしない）。
         /// </summary>
         private static string ServeWatch(string request)
@@ -87,9 +91,10 @@ namespace Tsuzuri
                 Func<int, string> field = index => fields.Length > index ? fields[index].Trim() : string.Empty;
                 switch (fields[0])
                 {
-                    case "watch-start": return StartWatch(field(1), field(2), field(3) == "1", field(4));
+                    case "watch-start": return StartWatch(field(1), field(2), field(3) == "1", field(4), field(5) == "mcp");
+                    case "watch-shot": return ShotAnswer(field(1), field(2), field(3) == "mcp");   // 範囲を指して 1 枚（2026-12-10。MainWindow.WatchShot.cs）
                     case "watch-status": return WatchStatus(field(1));
-                    case "watch-frame": return WatchFrameAnswer(field(1), field(2) == "whole", field(3));
+                    case "watch-frame": return WatchFrameAnswer(field(1), field(2) == "whole", field(3), field(4) == "mcp");
                     case "watch-stop": return StopWatchByClaude(field(1));
                     default: return WatchAnswer("error", "知らない頼み（" + fields[0] + "）。watch.ps1 を使う。");
                 }
@@ -116,8 +121,16 @@ namespace Tsuzuri
             return run != null && !string.Equals(run.Owner ?? string.Empty, owner ?? string.Empty, StringComparison.Ordinal);
         }
 
-        private static string StartWatch(string secondsText, string intervalText, bool small, string owner)
+        private static string StartWatch(string secondsText, string intervalText, bool small, string owner, bool mcp)
         {
+            WatchRun started;
+            return StartWatch(secondsText, intervalText, small, owner, mcp, out started);
+        }
+
+        /// <param name="started">始めた見張り（断ったら null）。範囲を指して撮るとき（MainWindow.WatchShot.cs）に、撮った絵をこの run から直に取る（会話の最後の見張りを探し直すと、並べて頼んだ別の 1 枚を拾うことがある）。</param>
+        private static string StartWatch(string secondsText, string intervalText, bool small, string owner, bool mcp, out WatchRun started)
+        {
+            started = null;
             int seconds, interval;
             if (!int.TryParse(secondsText, out seconds)) seconds = WatchDefaultSeconds;
             if (!int.TryParse(intervalText, out interval)) interval = 1000;
@@ -142,11 +155,22 @@ namespace Tsuzuri
             WatchRun run = null;
             try
             {
-                var folder = CaptureFolder;
-                MacCapture.Sweep(CaptureSaveFolder);
-                string token, problem;
-                CaptureWindow shot;
-                if (!MacCapture.WatchStart(folder, target, interval, seconds, WatchMaxFrames, small, CaptureTimeout, out token, out shot, out problem))
+                var folder = CaptureSaveFolder;
+                MacCapture.Sweep(folder);
+                string problem;
+                LocalWatch engine;
+                IFrameSource source;
+                if (target.Local) source = new WindowSource(new IntPtr(target.Handle));
+                else
+                {
+                    // Mac のアプリのウィンドウ: 受け口に 1 枚ずつ撮ってもらう。許しは選んだときから送っているが、届く前に頼まれたときのために、ここでも送る
+                    string unsent;
+                    Link.Allow(target.Id, out unsent);
+                    source = new MacWindowSource(Link, target.Id);
+                }
+                // 許しは、撮るたびにここで聞く（利用者が「停止」を押した・ほかの画面を選び直したら止まる）
+                Func<bool> allowed = () => ScreenAllowed && ReferenceEquals(AppCore.Settings.CaptureWindow, target);
+                if (!LocalWatch.Start(folder, source, WindowSource.Save, allowed, target.Label, interval, seconds, WatchMaxFrames, small, out engine, out problem))
                 {
                     // 撮る画面を閉じていた: 許しを切る（閉じた画面が欄に残らないように）
                     if (problem != null && problem.Contains("画面が見つからない"))
@@ -165,19 +189,16 @@ namespace Tsuzuri
                 // 許しを、頼んでいる間に外していた: 始まったものを止める
                 if (!ScreenAllowed)
                 {
-                    MacCapture.WatchStop(folder, token, CaptureTimeout);
+                    engine.Stop();
                     return WatchAnswer("error", ScreenRefusal());
                 }
-                run = new WatchRun
-                {
-                    Token = token, Owner = owner, Window = shot ?? target, Folder = folder, Seconds = seconds, IntervalMs = interval,
-                    Local = Path.Combine(CaptureSaveFolder, "watch-" + DateTime.Now.ToString("yyyyMMdd-HHmmss-fff")),
-                };
+                run = new WatchRun { Owner = owner, Window = target, Seconds = seconds, IntervalMs = interval, Engine = engine, Local = engine.Directory };
                 lock (WatchGate)
                 {
                     _watch = run;
                     WatchRuns[owner ?? string.Empty] = run;
                 }
+                started = run;
             }
             finally
             {
@@ -191,7 +212,7 @@ namespace Tsuzuri
                 var until = DateTime.UtcNow.AddSeconds(4);
                 while (DateTime.UtcNow < until && !run.Done) Thread.Sleep(80);
                 if (!run.Done) return WatchAnswer("error", "撮ったが、絵を持ってこられなかった。少し置いて -Status で確かめる。");
-                return WatchFrameAnswer(run, 1, true);
+                return WatchFrameAnswer(run, 1, true, mcp);
             }
             return WatchAnswer("run", "見張りを始めた: 「" + run.Window.Label + "」を " + seconds + " 秒、" + WatchState.Seconds(interval) + "ごとに撮る。");
         }
@@ -206,7 +227,7 @@ namespace Tsuzuri
             catch (Exception ex)
             {
                 // 思わぬ失敗で追えなくなっても、「見張っている」のまま残さない
-                Task.Run(() => MacCapture.WatchStopNoWait(run.Folder, run.Token));
+                run.Engine.Stop();
                 EndWatchLocally(run, "lost");
                 AppDispatcher.BeginInvoke(new Action(delegate
                 {
@@ -235,27 +256,21 @@ namespace Tsuzuri
             var limit = run.Started.AddSeconds(run.Seconds + 20);
             while (true)
             {
-                var state = MacCapture.WatchRead(run.Folder, run.Token);
+                var state = run.Engine.Read();
                 if (state != null)
                 {
-                    // 絵を写してから、様子を見せる（Claude がコマを頼んだときに、絵がもうある）
-                    var copied = CopyWatchFrames(run, state);
-                    if (copied || ++failures > 5)
+                    lock (WatchGate)
                     {
-                        failures = 0;
-                        lock (WatchGate)
-                        {
-                            if (run.Done) return;   // こちらで先に済ませた（利用者が止めた・許しを外した）。あとから届いた様子で戻さない
-                            run.State = state;
-                        }
-                        AppDispatcher.BeginInvoke(new Action(RefreshWatchUi));
-                        if (state.Done) return;
+                        if (run.Done) return;   // こちらで先に済ませた（利用者が止めた・許しを外した）。あとから届いた様子で戻さない
+                        run.State = state;
                     }
+                    AppDispatcher.BeginInvoke(new Action(RefreshWatchUi));
+                    if (state.Done) return;
                 }
                 if (DateTime.UtcNow > limit)
                 {
-                    // 受け口が止まった・共有フォルダが切れた: こちらで済んだことにする（受け口が動いていれば、止めさせる）
-                    Task.Run(() => MacCapture.WatchStop(run.Folder, run.Token, TimeSpan.FromSeconds(2)));
+                    // 見張りが済まないまま長さを過ぎた（撮るのが返ってこないなど）: こちらで済んだことにする
+                    run.Engine.Stop();
                     EndWatchLocally(run, "lost");
                     AppDispatcher.BeginInvoke(new Action(RefreshWatchUi));
                     return;
@@ -265,31 +280,6 @@ namespace Tsuzuri
                 {
                     if (run.Done) return;
                 }
-            }
-        }
-
-        private static bool CopyWatchFrames(WatchRun run, WatchState state)
-        {
-            try
-            {
-                var source = MacCapture.WatchFolder(run.Folder, run.Token);
-                Directory.CreateDirectory(run.Local);
-                foreach (var frame in state.Frames)
-                {
-                    foreach (var name in frame.HasPart ? new[] { frame.WholeFile }.Concat(frame.PartFiles) : new[] { frame.WholeFile })
-                    {
-                        var to = Path.Combine(run.Local, name);
-                        if (File.Exists(to)) continue;
-                        // 写しかけを Claude に読ませないよう、別の名前で写してから替える
-                        File.Copy(Path.Combine(source, name), to + ".tmp", true);
-                        File.Move(to + ".tmp", to);
-                    }
-                }
-                return true;
-            }
-            catch (Exception)
-            {
-                return false;
             }
         }
 
@@ -316,17 +306,18 @@ namespace Tsuzuri
             return WatchAnswer(state.Done ? "ok" : "run", text);
         }
 
-        private static string WatchFrameAnswer(string numberText, bool whole, string owner)
+        private static string WatchFrameAnswer(string numberText, bool whole, string owner, bool mcp)
         {
             int number;
             if (!int.TryParse(numberText, out number)) return WatchAnswer("error", "コマの番号を -Frame に付ける。");
             WatchRun run;
             lock (WatchGate) run = MyWatch(owner);
             if (run == null) return WatchAnswer("error", "この会話の見張りの記録は無い（コマも無い。ほかの会話の見張りのコマは読めない）。-Start か -Shot で始める。");
-            return WatchFrameAnswer(run, number, whole);
+            return WatchFrameAnswer(run, number, whole, mcp);
         }
 
-        private static string WatchFrameAnswer(WatchRun run, int number, bool whole)
+        /// <param name="mcp">MCP の受け口（TsuzuriMcp）からの頼み。答えの終わりに、画像のパスを並べた欄を足す（受け口が画像を道具の答えに付ける。2026-12-10）。</param>
+        private static string WatchFrameAnswer(WatchRun run, int number, bool whole, bool mcp)
         {
             // 許しを外したあとは、前に撮った絵も渡さない
             if (!ScreenAllowed) return WatchAnswer("error", WatchRevoked);
@@ -340,7 +331,7 @@ namespace Tsuzuri
                 // 変わった所が離れていくつかあるコマは、固まりごとの小さな絵に分けてある（1 回の頼みで全部を返す）
                 var pieces = part && frame.Pieces.Count > 1 ? frame.PartFiles.Select(name => Path.Combine(run.Local, name)).ToList() : null;
                 var path = pieces != null ? pieces[0] : Path.Combine(run.Local, part ? frame.PartFile : frame.WholeFile);
-                if (!File.Exists(path) || (pieces != null && pieces.Any(each => !File.Exists(each)))) return WatchAnswer("error", "コマ " + number + " の絵を持ってこられなかった（Mac の受け口のフォルダから写せなかった）。");
+                if (!File.Exists(path) || (pieces != null && pieces.Any(each => !File.Exists(each)))) return WatchAnswer("error", "コマ " + number + " の絵が見つからない（撮った絵を書けなかった）。");
                 var text = new StringBuilder();
                 text.Append("コマ ").Append(frame.Number).Append("（").Append(WatchState.Seconds(frame.Ms)).Append("。「").Append(run.Window.Label).Append("」）の");
                 if (pieces != null)
@@ -357,7 +348,9 @@ namespace Tsuzuri
                 else if (part) text.Append("変わった所だけ: 全体 ").Append(frame.FullWidth).Append("×").Append(frame.FullHeight).Append(" のうち、左から ").Append(frame.X).Append("・上から ").Append(frame.Y).Append(" の ").Append(frame.Width).Append("×").Append(frame.Height).Append("（ほかは 1 つ前のコマ ").Append(frame.Number - 1).Append(" と同じ）");
                 else text.Append("全体（").Append(frame.FullWidth).Append("×").Append(frame.FullHeight).Append("）").Append(!whole && frame.Number > 1 ? "。このコマは、変わった所だけの絵が無い" : string.Empty);
                 if (pieces == null) text.Append("\n画像のファイル（Read で読む）: ").Append(path);
-                return WatchAnswer("ok", text.ToString());
+                var answer = WatchAnswer("ok", text.ToString());
+                if (mcp) answer += "\t" + Convert.ToBase64String(Encoding.UTF8.GetBytes(string.Join("\n", pieces ?? new List<string> { path })));
+                return answer;
             }
         }
 
@@ -370,10 +363,9 @@ namespace Tsuzuri
                 run = MyWatch(owner);
             }
             if (run == null || run.Done) return WatchAnswer("ok", "この会話の見張りは動いていない（止めるものが無い）。" + (run != null ? "この会話の最後の見張りの記録は -Status で読める。" : string.Empty));
-            var reached = MacCapture.WatchStop(run.Folder, run.Token, CaptureTimeout);
+            run.Engine.Stop();
             var until = DateTime.UtcNow.AddSeconds(3);
-            while (reached && DateTime.UtcNow < until && !run.Done) Thread.Sleep(80);
-            // 受け口が応えなくても、こちらでは済んだことにする（「続いている」のまま、ほかの会話まで待たせない。受け口は頼んだ長さで止まる）
+            while (DateTime.UtcNow < until && !run.Done) Thread.Sleep(80);
             EndWatchLocally(run, "stopped");
             AppDispatcher.BeginInvoke(new Action(RefreshWatchUi));
             return WatchStatus(owner);
@@ -385,15 +377,9 @@ namespace Tsuzuri
             WatchRun run;
             lock (WatchGate) run = _watch;
             if (run == null || run.Done) return;
-            // こちらでは今すぐ済んだことにする（受け口に届くのを待たない。Claude にも「止められた」と返る）。受け口には、届くまで何度か頼む
+            // 今すぐ済んだことにする（Claude にも「止められた」と返る）
             EndWatchLocally(run, "stopped");
-            Task.Run(() =>
-            {
-                for (var attempt = 0; attempt < 3; attempt++)
-                {
-                    if (MacCapture.WatchStop(run.Folder, run.Token, CaptureTimeout)) return;
-                }
-            });
+            run.Engine.Stop();
             RefreshWatchUi();
         }
 
@@ -404,13 +390,7 @@ namespace Tsuzuri
             lock (WatchGate) run = _watch;
             if (run == null || run.Done) return;
             EndWatchLocally(run, "stopped");
-            try
-            {
-                Task.Run(() => MacCapture.WatchStopNoWait(run.Folder, run.Token)).Wait(TimeSpan.FromMilliseconds(800));
-            }
-            catch (Exception)
-            {
-            }
+            run.Engine.Stop();
         }
 
         /// <summary>見張っている最中なら、下の段と知らせに出す一言。していなければ null（画面のスレッドで）。</summary>

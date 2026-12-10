@@ -18,6 +18,15 @@ namespace Tsuzuri.Views
     /// </summary>
     public sealed class AppSideTabs : Border
     {
+        /// <summary>つまみ 1 つの大きさ（2026-12-10。利用者の希望: もう少し大きく。前は 32）。</summary>
+        public const double TabSize = 36;
+
+        /// <summary>つまみの絵の字の大きさ（前は 16）。</summary>
+        private const double GlyphSize = 18;
+
+        /// <summary>つまみを置く、ウィンドウの左端の帯の幅（前は 48。エディタの画面の SideStrip・AppWindow.SetTabs）。</summary>
+        public const double StripWidth = 52;
+
         private sealed class Tab
         {
             public string Key;
@@ -30,6 +39,12 @@ namespace Tsuzuri.Views
         private readonly List<Tab> _tabs = new List<Tab>();
         private readonly Border _badge;
         private readonly TextBlock _badgeText;
+
+        /// <summary>エディタのつまみの右上の、保存していない文書がある印（2026-12-10）。</summary>
+        private readonly Border _unsaved;
+
+        /// <summary>セッションの切り替え・共通ターミナルのつまみの右下の、今の数（2026-12-10）。</summary>
+        private readonly Dictionary<string, Tuple<Border, TextBlock>> _counts = new Dictionary<string, Tuple<Border, TextBlock>>();
 
         /// <summary>このつまみを置いたウィンドウのアプリ（"editor"・"mail" など）。</summary>
         public readonly string Owner;
@@ -67,6 +82,11 @@ namespace Tsuzuri.Views
             // 線を挟んで「別のウィンドウで開く」（アプリのつまみだけの小さな板を出し、押したアプリを別のウィンドウで開く。ShowApart。2026-12-09。前は、つまみだけの空のウィンドウを開いた）と「終了」（アプリではなく、どのウィンドウにも共通の機能なので分ける）
             stack.Children.Add(new Border { Height = 1, Margin = new Thickness(4, 6, 4, 2), Background = DarkUi.Res("BorderBrushSoft") });
             Add(stack, "newframe", "");
+            _tabs.Find(tab => tab.Key == "newframe").Grid.MouseEnter += delegate
+            {
+                var hovered = ApartHovered;
+                if (hovered != null) hovered();
+            };
             Add(stack, "exit", "");
 
             // メーラーのつまみの右上の、受信トレイの未読の数（エディタのつまみと同じ）
@@ -86,17 +106,58 @@ namespace Tsuzuri.Views
                 Child = _badgeText,
             };
             _tabs.Find(tab => tab.Key == "mail").Grid.Children.Add(_badge);
+
+            // エディタのつまみの右上の、保存していない文書がある印（数ではなく点。メールの未読の赤と取り違えないよう、色を変える）
+            _unsaved = new Border
+            {
+                HorizontalAlignment = HorizontalAlignment.Right,
+                VerticalAlignment = VerticalAlignment.Top,
+                Margin = new Thickness(0, 1, 1, 0),
+                Width = 10,
+                Height = 10,
+                CornerRadius = new CornerRadius(5),
+                Background = new SolidColorBrush(Color.FromRgb(0xF0, 0xA5, 0x30)),
+                BorderBrush = DarkUi.Res("SidebarBackground"),
+                BorderThickness = new Thickness(1.5),
+                Visibility = Visibility.Collapsed,
+                IsHitTestVisible = false,
+            };
+            _tabs.Find(tab => tab.Key == "editor").Grid.Children.Add(_unsaved);
+
+            // セッションの切り替え（AI の会話）・共通ターミナルのつまみの右下の、今の数（知らせではないので、落ち着いた色）
+            foreach (var key in new[] { "sessions", "terminals" })
+            {
+                var text = new TextBlock { FontSize = 10, FontWeight = FontWeights.SemiBold, Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+                var count = new Border
+                {
+                    HorizontalAlignment = HorizontalAlignment.Right,
+                    VerticalAlignment = VerticalAlignment.Bottom,
+                    Margin = new Thickness(0, 0, -4, -3),
+                    MinWidth = 15,
+                    Height = 15,
+                    CornerRadius = new CornerRadius(7.5),
+                    Padding = new Thickness(3, 0, 3, 0),
+                    Background = new SolidColorBrush(Color.FromRgb(0x5B, 0x64, 0x70)),
+                    BorderBrush = DarkUi.Res("SidebarBackground"),
+                    BorderThickness = new Thickness(1),
+                    Visibility = Visibility.Collapsed,
+                    IsHitTestVisible = false,
+                    Child = text,
+                };
+                _tabs.Find(tab => tab.Key == key).Grid.Children.Add(count);
+                _counts[key] = Tuple.Create(count, text);
+            }
         }
 
         private void Add(StackPanel stack, string key, string glyph)
         {
             var tab = new Tab { Key = key };
-            tab.Grid = new Grid { Width = 32, Height = 32, Cursor = Cursors.Hand, Background = Brushes.Transparent, Margin = new Thickness(0, _tabs.Count == 0 ? 0 : 4, 0, 0) };
+            tab.Grid = new Grid { Width = TabSize, Height = TabSize, Cursor = Cursors.Hand, Background = Brushes.Transparent, Margin = new Thickness(0, _tabs.Count == 0 ? 0 : 4, 0, 0) };
             tab.Back = new Border { CornerRadius = new CornerRadius(8), Background = Brushes.Transparent };
             tab.Bar = new Border
             {
                 Width = 3,
-                Height = 16,
+                Height = 18,
                 CornerRadius = new CornerRadius(1.5),
                 HorizontalAlignment = HorizontalAlignment.Left,
                 Margin = new Thickness(-5, 0, 0, 0),
@@ -107,7 +168,7 @@ namespace Tsuzuri.Views
             {
                 Text = glyph,
                 FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"),
-                FontSize = 16,
+                FontSize = GlyphSize,
                 HorizontalAlignment = HorizontalAlignment.Center,
                 VerticalAlignment = VerticalAlignment.Center,
                 Foreground = DarkUi.Res("SidebarText"),
@@ -159,23 +220,20 @@ namespace Tsuzuri.Views
 
         private System.Windows.Controls.Primitives.Popup _apart;
 
-        /// <summary>板が消えた時刻（つまみをもう一度押すと、外を押したとして先に板が消えるので、その直後の押しでは出し直さない）。</summary>
-        private DateTime _apartClosed = DateTime.MinValue;
+        /// <summary>「別のウィンドウで開く」のつまみにマウスが載った（板を出す。2026-12-10）。</summary>
+        public event Action ApartHovered;
 
         /// <summary>
         /// 「別のウィンドウで開く」のつまみの右に、アプリのつまみだけの小さな板を出す（2026-12-09。利用者の考え: つまみのアプリの部分だけが別に出てきて、
-        /// それを押したら、別のウィンドウでアプリを開ける）。押すと pick。板の外を押す・Esc で消える。
+        /// それを押したら、別のウィンドウでアプリを開ける）。押すと pick。
+        /// 2026-12-10 から、つまみにマウスを載せると出し、つまみと板のどちらからもマウスが外れたら消す（利用者の希望: ホバーで出し、ホバーの領域から外れたら消える）。
+        /// つまみと板の間のすき間を渡る間は消さないよう、外れてから少し待って、どちらにも載っていなければ消す。押しても出す（出ていれば何もしない）。Esc・ウィンドウが前から退く・動くでも消す。
         /// </summary>
         /// <param name="tip">つまみの説明。</param>
         /// <param name="shown">そのアプリを、今どこかのウィンドウに出しているか（左の縁に棒を出す）。</param>
         public void ShowApart(Func<string, string> tip, Func<string, bool> shown, Action<string> pick)
         {
-            if (_apart != null && _apart.IsOpen)
-            {
-                _apart.IsOpen = false;
-                return;
-            }
-            if ((DateTime.UtcNow - _apartClosed).TotalMilliseconds < 300) return;
+            if (_apart != null && _apart.IsOpen) return;
             var anchor = _tabs.Find(tab => tab.Key == "newframe");
             if (anchor == null) return;
             var row = new StackPanel { Orientation = Orientation.Horizontal };
@@ -183,8 +241,8 @@ namespace Tsuzuri.Views
             {
                 PlacementTarget = anchor.Grid,
                 Placement = System.Windows.Controls.Primitives.PlacementMode.Right,
-                HorizontalOffset = 10,
-                StaysOpen = false,
+                HorizontalOffset = 6,
+                StaysOpen = true,   // 消すのはマウスが外れたとき（下の leave）。外を押しただけでは消さない
                 AllowsTransparency = true,
                 Child = new Border
                 {
@@ -204,7 +262,7 @@ namespace Tsuzuri.Views
                 if (source == null) continue;
                 var own = key == Owner;
                 var open = shown != null && shown(key);
-                var grid = new Grid { Width = 32, Height = 32, Cursor = Cursors.Hand, Background = Brushes.Transparent, Margin = new Thickness(row.Children.Count == 0 ? 0 : 4, 0, 0, 0), ToolTip = tip != null ? tip(key) : null };
+                var grid = new Grid { Width = TabSize, Height = TabSize, Cursor = Cursors.Hand, Background = Brushes.Transparent, Margin = new Thickness(row.Children.Count == 0 ? 0 : 4, 0, 0, 0), ToolTip = tip != null ? tip(key) : null };
                 var back = new Border { CornerRadius = new CornerRadius(8), Background = own ? DarkUi.Res("AccentFill") : Brushes.Transparent };
                 // このウィンドウのアプリは青・ほかのウィンドウに出ているアプリは灰色の棒（左のつまみと同じ見分け。板は横並びなので、棒は下の縁に）
                 var bar = new Border
@@ -214,7 +272,7 @@ namespace Tsuzuri.Views
                 };
                 var icon = new TextBlock
                 {
-                    Text = source.Icon.Text, FontFamily = source.Icon.FontFamily, FontSize = 16, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+                    Text = source.Icon.Text, FontFamily = source.Icon.FontFamily, FontSize = GlyphSize, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
                     Foreground = DarkUi.Res(own ? "AccentText" : open ? "SidebarTextActive" : "SidebarText"), IsHitTestVisible = false,
                 };
                 grid.Children.Add(back);
@@ -233,6 +291,20 @@ namespace Tsuzuri.Views
                 };
                 row.Children.Add(grid);
             }
+            // つまみと板のどちらからもマウスが外れたら、少し待って（すき間を渡る間）、どちらにも載っていなければ消す
+            var panel = (FrameworkElement)popup.Child;
+            var leave = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
+            leave.Tick += delegate
+            {
+                leave.Stop();
+                if (!anchor.Grid.IsMouseOver && !panel.IsMouseOver) popup.IsOpen = false;
+            };
+            MouseEventHandler left = delegate { leave.Stop(); leave.Start(); };
+            MouseEventHandler entered = delegate { leave.Stop(); };
+            anchor.Grid.MouseLeave += left;
+            panel.MouseLeave += left;
+            anchor.Grid.MouseEnter += entered;
+            panel.MouseEnter += entered;
             // Esc は、板ではなくこのウィンドウに届く（板はフォーカスを取らない）ので、出ている間だけウィンドウのキーで受ける
             var host = Window.GetWindow(this);
             KeyEventHandler escape = (sender, e) =>
@@ -241,14 +313,48 @@ namespace Tsuzuri.Views
                 e.Handled = true;
                 popup.IsOpen = false;
             };
+            // 外を押しても消さない作り（StaysOpen）なので、ウィンドウが前から退いた・動いた・隠れたときは消す（板だけが残らないように）
+            EventHandler away = delegate { popup.IsOpen = false; };
+            DependencyPropertyChangedEventHandler hidden = delegate { popup.IsOpen = false; };
             if (host != null)
             {
                 host.PreviewKeyDown += escape;
-                popup.Closed += delegate { host.PreviewKeyDown -= escape; };
+                host.Deactivated += away;
+                host.LocationChanged += away;
+                host.IsVisibleChanged += hidden;
             }
-            popup.Closed += delegate { _apartClosed = DateTime.UtcNow; };
+            popup.Closed += delegate
+            {
+                leave.Stop();
+                anchor.Grid.MouseLeave -= left;
+                anchor.Grid.MouseEnter -= entered;
+                if (host != null)
+                {
+                    host.PreviewKeyDown -= escape;
+                    host.Deactivated -= away;
+                    host.LocationChanged -= away;
+                    host.IsVisibleChanged -= hidden;
+                }
+            };
             _apart = popup;
             popup.IsOpen = true;
+            // 出したときにもう外れていたら（さっと通り過ぎた）、待ってから消す
+            if (!anchor.Grid.IsMouseOver) leave.Start();
+        }
+
+        /// <summary>エディタのつまみに、保存していない文書がある印を出すか。</summary>
+        public void SetUnsaved(bool unsaved)
+        {
+            _unsaved.Visibility = unsaved ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        /// <summary>セッションの切り替え（"sessions"）・共通ターミナル（"terminals"）のつまみの今の数（0 なら出さない。100 以上は「99+」）。</summary>
+        public void SetCount(string key, int count)
+        {
+            Tuple<Border, TextBlock> badge;
+            if (!_counts.TryGetValue(key, out badge)) return;
+            badge.Item1.Visibility = count > 0 ? Visibility.Visible : Visibility.Collapsed;
+            badge.Item2.Text = count > 99 ? "99+" : count.ToString(System.Globalization.CultureInfo.InvariantCulture);
         }
 
         /// <summary>メーラーのつまみの未読の数（null なら出さない）。</summary>

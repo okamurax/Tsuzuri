@@ -3,9 +3,10 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Net;
+using System.Net.Sockets;
 using System.Runtime.Serialization;
 using System.Text;
-using System.Threading;
 
 namespace Tsuzuri.Capture
 {
@@ -16,6 +17,21 @@ namespace Tsuzuri.Capture
         /// <summary>Mac の画面の番号（CGWindowID）。アプリを起動し直すと変わる。</summary>
         [DataMember(Name = "id")]
         public long Id { get; set; }
+
+        /// <summary>
+        /// Windows のウィンドウのハンドル（2026-12-10）。0 でなければ、Mac の受け口ではなく、Tsuzuri の中で撮る（Capture/LocalWatch.cs・WindowSource.cs）。
+        /// 今は Tsuzuri のブラウザのウィンドウだけ。Id は使わない。
+        /// </summary>
+        public long Handle { get; set; }
+
+        /// <summary>一覧を聞いたときに、画面に出ていたか（Dock にしまった・隠した・ほかの操作スペースなら false。そのままでは撮れない）。</summary>
+        public bool Onscreen { get; set; } = true;
+
+        /// <summary>Tsuzuri の中で撮る（Windows のウィンドウ）。</summary>
+        public bool Local
+        {
+            get { return Handle != 0; }
+        }
 
         /// <summary>アプリの名前（Coherence の Windows の画面は Windows のアプリの名前）。</summary>
         [DataMember(Name = "owner")]
@@ -39,178 +55,368 @@ namespace Tsuzuri.Capture
     }
 
     /// <summary>
-    /// Mac の画面を撮る（2026-12-03。SPEC 19章。2026-12-10 から、Claude が見る・録画するだけ）。
-    /// Tsuzuri は Parallels の Windows で動くので、Mac に常駐させた受け口（tools/mac-capture）に、共有フォルダのファイルで頼む。
-    /// Coherence なら Windows のアプリの画面も Mac の画面として出ているので、Mac と Windows の画面を同じ一覧から選べる。
-    /// 頼みと結果の形は tools/mac-capture/TsuzuriCapture.swift の頭を見る。画面にも Windows にも頼らない（tools/capture-check で確かめる）。
+    /// Mac の受け口（tools/mac-capture。2026-12-03。2026-12-10 から、撮って送るだけ。SPEC 19章）とのつながり。
+    /// Tsuzuri は Parallels の Windows で動くので、Mac のアプリの画面は、Mac に常駐させた受け口に撮ってもらう。受け口は、Parallels の VM とだけつながる網で待ち受け、
+    /// 頼まれたウィンドウを撮って、絵をそのまま（メモリのまま）送り返す。比べる・切り出す・見張るは Tsuzuri（FrameDiff・LocalWatch）。
+    /// 待ち受けの場所と合言葉は、受け口のフォルダの link.txt（Parallels の共有フォルダで読む）。頼みと答えの形は tools/mac-capture/TsuzuriCapture.swift の頭を見る。
+    /// つながりは 1 本を使い回し、切れたらつなぎ直す（つなぎ直したら、持っている許しを送り直す）。どのスレッドからでも（頼みは 1 つずつ）。
+    /// 画面にも Windows にも頼らない（tools/capture-check で、本物の受け口とつないで確かめる）。
     /// </summary>
-    public static class MacCapture
+    public sealed class MacLink : IDisposable
     {
         /// <summary>受け口のフォルダの標準（Parallels が Mac のホームを \\Mac\Home で見せるとき）。app.json の captureFolder で替えられる。</summary>
         public const string DefaultFolder = @"\\Mac\Home\Library\Application Support\TsuzuriCapture";
 
-        /// <summary>受け口が動いているとみなす alive.txt の古さ（受け口は 2 秒ごとに書く）。</summary>
-        private static readonly TimeSpan AliveLimit = TimeSpan.FromSeconds(15);
+        private readonly Func<string> _folder;
+        private readonly object _gate = new object();
+        private TcpClient _client;
+        private NetworkStream _stream;
+        private readonly byte[] _buffer = new byte[65536];
+        private int _start, _end;
 
-        /// <summary>受け口が動いているか。動いていなければ false と、利用者に見せるわけ。</summary>
-        public static bool Alive(string folder, out string problem)
+        /// <summary>今送っている許し（0 なら無し）。つなぎ直したら送り直す。</summary>
+        private long _allowed;
+
+        /// <summary>答えを待つ時間（撮るのに時間がかかることがある）。</summary>
+        public TimeSpan Timeout { get; set; } = TimeSpan.FromSeconds(10);
+
+        public MacLink(Func<string> folder)
+        {
+            _folder = folder;
+        }
+
+        /// <summary>画面の一覧（前にあるものから）。読めなければ null と、わけ。</summary>
+        public List<CaptureWindow> List(out string problem)
+        {
+            lock (_gate)
+            {
+                string head;
+                byte[] body;
+                if (!Ask("list", out head, out body, out problem)) return null;
+                if (body == null)
+                {
+                    problem = "Mac の受け口の答えが読めない（" + head + "）";
+                    return null;
+                }
+                return MacCapture.ParseList(Encoding.UTF8.GetString(body));
+            }
+        }
+
+        /// <summary>「利用者がこの画面を見ることを許している」と知らせる（許している間、数秒ごとに）。届かなければ false と、わけ。</summary>
+        public bool Allow(long windowId, out string problem)
+        {
+            lock (_gate)
+            {
+                _allowed = windowId;
+                string head;
+                byte[] body;
+                return Ask("allow\t" + windowId.ToString(CultureInfo.InvariantCulture), out head, out body, out problem);
+            }
+        }
+
+        /// <summary>許しを切ったと知らせる（届かなくても、受け口は 15 秒で切る。つながりも切る）。</summary>
+        public void Disallow()
+        {
+            lock (_gate)
+            {
+                if (_allowed == 0 && _client == null) return;
+                _allowed = 0;
+                if (_client != null)
+                {
+                    string head, problem;
+                    byte[] body;
+                    Ask("disallow", out head, out body, out problem, false);
+                }
+                Drop();
+            }
+        }
+
+        /// <summary>
+        /// ウィンドウを撮る（長い辺は longest まで）。撮れなければ null と、わけの種類（denied・gone・hidden・access・fail・lost = 受け口に届かない）と、わけ。
+        /// </summary>
+        public RawFrame Shoot(long windowId, int longest, out string kind, out string problem)
+        {
+            lock (_gate)
+            {
+                kind = null;
+                string head;
+                byte[] body;
+                if (!Ask("shot\t" + windowId.ToString(CultureInfo.InvariantCulture) + "\t" + longest.ToString(CultureInfo.InvariantCulture), out head, out body, out problem))
+                {
+                    kind = _lastKind ?? "lost";
+                    return null;
+                }
+                var parts = head.Split('\t');
+                int width, height;
+                if (parts.Length != 3 || parts[0] != "frame" || !int.TryParse(parts[1], out width) || !int.TryParse(parts[2], out height) || body == null || body.Length != width * height * 4 || width < 1 || height < 1)
+                {
+                    kind = "fail";
+                    problem = "Mac の受け口の答えが読めない（" + head + "）";
+                    Drop();
+                    return null;
+                }
+                return new RawFrame(width, height, body);
+            }
+        }
+
+        /// <summary>最後に断られたわけの種類（つながっていて、受け口が error で答えたとき）。</summary>
+        private string _lastKind;
+
+        /// <summary>
+        /// 頼んで答えを読む（_gate の中で）。答えが list・frame なら、その中身も読む。error なら false とそのわけ。
+        /// つながりが切れていたら、1 度だけつなぎ直して頼み直す（retry が true のとき）。
+        /// </summary>
+        private bool Ask(string request, out string head, out byte[] body, out string problem, bool retry = true)
+        {
+            head = null;
+            body = null;
+            problem = null;
+            _lastKind = null;
+            for (var attempt = 0; attempt < (retry ? 2 : 1); attempt++)
+            {
+                if (!Connect(out problem)) return false;
+                try
+                {
+                    Send(request);
+                    head = ReadLine();
+                    var parts = head.Split('\t');
+                    if (parts[0] == "error")
+                    {
+                        _lastKind = parts.Length > 1 ? parts[1] : "fail";
+                        problem = parts.Length > 2 ? parts[2] : "Mac の受け口が断った（わけは無し）";
+                        return false;
+                    }
+                    if (parts[0] == "list" && parts.Length == 2)
+                    {
+                        int count;
+                        if (!int.TryParse(parts[1], out count) || count < 0 || count > 16 * 1024 * 1024) throw new IOException("一覧の大きさが読めない");
+                        body = ReadExact(count);
+                    }
+                    else if (parts[0] == "frame" && parts.Length == 3)
+                    {
+                        int width, height;
+                        if (!int.TryParse(parts[1], out width) || !int.TryParse(parts[2], out height) || width < 1 || height < 1 || (long)width * height > 64L * 1024 * 1024) throw new IOException("絵の大きさが読めない");
+                        body = ReadExact(width * height * 4);
+                    }
+                    return true;
+                }
+                catch (Exception ex)
+                {
+                    // 切れた・応えない: つなぎ直して、もう一度（受け口が起動し直したなど）
+                    Drop();
+                    problem = "Mac の受け口とのつながりが切れた（" + ex.Message + "）";
+                }
+            }
+            return false;
+        }
+
+        /// <summary>つながっていなければ、link.txt を読んでつなぐ（_gate の中で）。</summary>
+        private bool Connect(out string problem)
         {
             problem = null;
+            if (_client != null && _client.Connected) return true;
+            Drop();
+            var folder = _folder();
+            int port;
+            string key;
+            List<string> addresses;
+            if (!ReadLink(folder, out port, out key, out addresses, out problem)) return false;
+            string why = null;
+            foreach (var address in addresses)
+            {
+                IPAddress ip;
+                if (!IPAddress.TryParse(address, out ip)) continue;
+                var client = new TcpClient(AddressFamily.InterNetwork) { NoDelay = true };
+                try
+                {
+                    var connecting = client.ConnectAsync(ip, port);
+                    if (!connecting.Wait(TimeSpan.FromSeconds(2)) || !client.Connected)
+                    {
+                        client.Close();
+                        continue;
+                    }
+                    _client = client;
+                    _stream = client.GetStream();
+                    _stream.ReadTimeout = (int)Timeout.TotalMilliseconds;
+                    _stream.WriteTimeout = (int)Timeout.TotalMilliseconds;
+                    _start = _end = 0;
+                    Send("hello\t1\t" + key);
+                    var answer = ReadLine();
+                    if (answer != "ok")
+                    {
+                        Drop();
+                        problem = "Mac の受け口に断られた（" + answer + "）";
+                        return false;
+                    }
+                    // つなぎ直した: 持っている許しを送り直す（許しは、つながりごとのもの）
+                    if (_allowed != 0)
+                    {
+                        Send("allow\t" + _allowed.ToString(CultureInfo.InvariantCulture));
+                        if (ReadLine() != "ok") throw new IOException("許しを送れなかった");
+                    }
+                    return true;
+                }
+                catch (Exception ex)
+                {
+                    Drop();
+                    client.Close();
+                    why = ex.GetBaseException().Message;
+                }
+            }
+            problem = "Mac の受け口が止まっている（" + string.Join("・", addresses) + " につなげなかった" + (why != null ? "。" + why : string.Empty) + "）。Mac にログインしているか、Mac のターミナルで bash tools/mac-capture/install.sh を動かし直す";
+            return false;
+        }
+
+        /// <summary>link.txt（待ち受けの番号・合言葉・アドレス）を読む。</summary>
+        public static bool ReadLink(string folder, out int port, out string key, out List<string> addresses, out string problem)
+        {
+            port = 0;
+            key = null;
+            addresses = new List<string>();
+            problem = null;
+            var path = Path.Combine(folder, "link.txt");
+            string[] lines;
             try
             {
-                var alive = Path.Combine(folder, "alive.txt");
-                if (!Directory.Exists(folder) || !File.Exists(alive))
+                if (!File.Exists(path))
                 {
-                    problem = "Mac の受け口が見つからない（" + folder + "）。Mac で tools/mac-capture/install.sh を一度動かす";
+                    problem = "Mac の受け口が見つからない（" + path + " が無い）。Mac のターミナルで bash tools/mac-capture/install.sh を一度動かす";
                     return false;
                 }
-                // 時計が Mac と少しずれていても、書き直されていれば新しい
-                var age = DateTime.UtcNow - File.GetLastWriteTimeUtc(alive);
-                if (age.Duration() > AliveLimit)
-                {
-                    problem = "Mac の受け口が止まっている（最後に動いたのは " + File.GetLastWriteTime(alive).ToString("M/d HH:mm") + "）。Mac にログインしているか、tools/mac-capture/install.sh を動かし直す";
-                    return false;
-                }
-                return true;
+                lines = File.ReadAllText(path, Encoding.UTF8).Replace("\r\n", "\n").Split('\n');
             }
             catch (Exception ex)
             {
                 problem = "Mac の受け口のフォルダを読めない（" + folder + "。" + ex.Message + "）";
                 return false;
             }
-        }
-
-        /// <summary>撮れる画面の一覧（前にあるものから）。読めなければ null と、わけ。</summary>
-        public static List<CaptureWindow> List(string folder, TimeSpan timeout, out string problem)
-        {
-            if (!Alive(folder, out problem)) return null;
-            var token = NewToken();
-            string result;
-            if (!Ask(folder, token, ".list.req", string.Empty, ".list.txt", timeout, out result, out problem)) return null;
-            return ParseList(result);
-        }
-
-        /// <summary>受け口が、今の許し（screen.allow）を見て見張るか（alive.txt の 2 行目が v4。古い受け口は、許しを知らない）。</summary>
-        public static bool CanWatch(string folder)
-        {
-            try
+            if (lines.Length < 4 || lines[0].Trim() != "tsuzuri-capture 1" || !int.TryParse(lines[1].Trim(), out port) || port < 1 || port > 65535 || lines[2].Trim().Length < 16)
             {
-                var lines = File.ReadAllText(Path.Combine(folder, "alive.txt"), Encoding.UTF8).Replace("\r\n", "\n").Split('\n');
-                return lines.Length > 1 && lines[1].Trim() == "v4";
-            }
-            catch (Exception)
-            {
+                problem = "Mac の受け口が古いか、link.txt が読めない。Mac のターミナルで bash tools/mac-capture/install.sh を動かし直す";
                 return false;
             }
-        }
-
-        /// <summary>
-        /// 「画面を見ることを許している」と受け口に知らせる（2026-12-09）。許している間、数秒ごとに beat を替えて書き直す。
-        /// 受け口は、中身が変わるのを 15 秒より長く見ていなければ撮らない（Tsuzuri が落ちた・止めたあとに、残った頼みで撮らない。時計の違いに頼らない）。
-        /// grant は、利用者が選ぶたびに替わる印。
-        /// </summary>
-        public static void AllowScreen(string folder, long windowId, long beat, long grant)
-        {
-            var path = Path.Combine(folder, "screen.allow");
-            var temp = path + ".tmp";
-            var text = windowId.ToString(CultureInfo.InvariantCulture) + "\t" + beat.ToString(CultureInfo.InvariantCulture) + "\t" + grant.ToString(CultureInfo.InvariantCulture) + "\n";
-            File.WriteAllText(temp, text, new UTF8Encoding(false));
-            if (File.Exists(path)) File.Delete(path);
-            File.Move(temp, path);
-        }
-
-        /// <summary>許しを切ったと受け口に知らせる。</summary>
-        public static void DisallowScreen(string folder)
-        {
-            TryDelete(Path.Combine(folder, "screen.allow"));
-        }
-
-        public const string OldHelper = "Mac の受け口が古い（今の許しの知らせ方を知らない）。Mac のターミナルで bash tools/mac-capture/install.sh を動かし直す";
-
-        /// <summary>
-        /// 見張りを始めさせる（2026-12-09）。始まれば true と、見張りの番号（WatchRead・WatchStop に渡す）・撮る画面。
-        /// seconds が 0 なら、今の画面を 1 枚撮って済む。
-        /// </summary>
-        public static bool WatchStart(string folder, CaptureWindow target, int intervalMs, int seconds, int maxFrames, bool small, TimeSpan timeout, out string token, out CaptureWindow shot, out string problem)
-        {
-            token = null;
-            shot = null;
-            if (target == null)
+            key = lines[2].Trim();
+            addresses.AddRange(lines[3].Split('\t').Select(each => each.Trim()).Where(each => each.Length > 0));
+            if (addresses.Count == 0)
             {
-                problem = "撮る画面を選んでいない";
+                problem = "Mac の受け口が待ち受けていない（Parallels の網が見つからない）。VM を起動してから 10 秒ほど待つ";
                 return false;
             }
-            if (!Alive(folder, out problem)) return false;
-            if (!CanWatch(folder))
-            {
-                problem = OldHelper;
-                return false;
-            }
-            var asked = NewToken();
-            var request = target.Id + "\t" + Clean(target.Owner) + "\t" + Clean(target.Title) + "\t" + intervalMs + "\t" + seconds + "\t" + maxFrames + "\t" + (small ? "1" : "0") + "\n";
-            string answer;
-            if (!Ask(folder, asked, ".watch.req", request, ".watch.txt", timeout, out answer, out problem))
-            {
-                // 応えを待ちきれなかっただけで、受け口は頼みを受けて始めているかもしれない。誰も知らない見張りを残さないよう、止めさせる
-                WatchStop(folder, asked, TimeSpan.FromSeconds(2));
-                return false;
-            }
-            var list = ParseList(answer);
-            shot = list.Count > 0 ? list[0] : target;
-            token = asked;
             return true;
         }
 
-        /// <summary>見張りのフォルダ（コマの絵がある）。</summary>
-        public static string WatchFolder(string folder, string token)
+        private void Send(string line)
         {
-            return Path.Combine(folder, "watch-" + token);
+            var bytes = Encoding.UTF8.GetBytes(line + "\n");
+            _stream.Write(bytes, 0, bytes.Length);
         }
 
-        /// <summary>見張りの今の様子を読む。まだ読めない・書き換えの最中なら null（次で読む）。</summary>
-        public static WatchState WatchRead(string folder, string token)
+        private string ReadLine()
+        {
+            var text = new List<byte>();
+            while (true)
+            {
+                if (_start == _end) Fill();
+                var at = Array.IndexOf(_buffer, (byte)10, _start, _end - _start);
+                if (at >= 0)
+                {
+                    for (var index = _start; index < at; index++) text.Add(_buffer[index]);
+                    _start = at + 1;
+                    return Encoding.UTF8.GetString(text.ToArray()).TrimEnd('\r');
+                }
+                for (var index = _start; index < _end; index++) text.Add(_buffer[index]);
+                _start = _end;
+                if (text.Count > 65536) throw new IOException("答えの行が長すぎる");
+            }
+        }
+
+        private byte[] ReadExact(int count)
+        {
+            var result = new byte[count];
+            var have = Math.Min(count, _end - _start);
+            Buffer.BlockCopy(_buffer, _start, result, 0, have);
+            _start += have;
+            while (have < count)
+            {
+                var got = _stream.Read(result, have, count - have);
+                if (got <= 0) throw new IOException("つながりが切れた");
+                have += got;
+            }
+            return result;
+        }
+
+        private void Fill()
+        {
+            _start = 0;
+            _end = _stream.Read(_buffer, 0, _buffer.Length);
+            if (_end <= 0)
+            {
+                _end = 0;
+                throw new IOException("つながりが切れた");
+            }
+        }
+
+        private void Drop()
         {
             try
             {
-                var directory = WatchFolder(folder, token);
-                var state = Path.Combine(directory, "state.txt");
-                var log = Path.Combine(directory, "log.txt");
-                if (!File.Exists(state) || !File.Exists(log)) return null;
-                return WatchState.Parse(File.ReadAllText(state, Encoding.UTF8), File.ReadAllText(log, Encoding.UTF8));
-            }
-            catch (IOException)
-            {
-                return null;
-            }
-            catch (UnauthorizedAccessException)
-            {
-                return null;
-            }
-        }
-
-        /// <summary>見張りを止める頼みを置くだけ（答えを待たない。終えるとき）。</summary>
-        public static void WatchStopNoWait(string folder, string token)
-        {
-            try
-            {
-                var path = Path.Combine(folder, NewToken() + ".stop.req");
-                File.WriteAllText(path + ".tmp", token + "\n", new UTF8Encoding(false));
-                File.Move(path + ".tmp", path);
+                if (_client != null) _client.Close();
             }
             catch (Exception)
             {
-                // 届かなくても、受け口が頼んだ長さで止める
+            }
+            _client = null;
+            _stream = null;
+            _start = _end = 0;
+        }
+
+        public void Dispose()
+        {
+            lock (_gate)
+            {
+                _allowed = 0;
+                Drop();
             }
         }
+    }
 
-        /// <summary>見張りを止めさせる。受け口が応えれば true。</summary>
-        public static bool WatchStop(string folder, string token, TimeSpan timeout)
+    /// <summary>Mac の受け口に撮ってもらうウィンドウ（LocalWatch に渡す）。</summary>
+    public sealed class MacWindowSource : IFrameSource
+    {
+        private readonly MacLink _link;
+        private readonly long _id;
+        private volatile bool _gone;
+
+        public MacWindowSource(MacLink link, long windowId)
         {
-            string answer, problem;
-            return Ask(folder, NewToken(), ".stop.req", token + "\n", ".stop.txt", timeout, out answer, out problem);
+            _link = link;
+            _id = windowId;
         }
 
-        /// <summary>一覧の行（「番号\tアプリ\t題\t…」）を読む。読めない行は飛ばす。</summary>
+        public string Problem { get; private set; }
+
+        public bool Refused { get; private set; }
+
+        public bool Exists()
+        {
+            return !_gone;
+        }
+
+        public RawFrame Shoot()
+        {
+            string kind, problem;
+            var frame = _link.Shoot(_id, FrameDiff.MaxEdge, out kind, out problem);
+            Problem = frame == null ? problem : null;
+            Refused = frame == null && kind == "denied";
+            if (kind == "gone") _gone = true;
+            return frame;
+        }
+    }
+
+    /// <summary>画面の一覧の読み方と、撮った画像を置く所の片づけ。</summary>
+    public static class MacCapture
+    {
+        /// <summary>一覧の行（「番号\tアプリ\t題\t幅\t高さ\t画面に出ているか」）を読む。読めない行は飛ばす。</summary>
         public static List<CaptureWindow> ParseList(string text)
         {
             var list = new List<CaptureWindow>();
@@ -219,88 +425,14 @@ namespace Tsuzuri.Capture
                 var parts = line.Split('\t');
                 long id;
                 if (parts.Length < 2 || !long.TryParse(parts[0], out id)) continue;
-                list.Add(new CaptureWindow { Id = id, Owner = parts[1].Trim(), Title = parts.Length > 2 ? parts[2].Trim() : string.Empty });
+                list.Add(new CaptureWindow { Id = id, Owner = parts[1].Trim(), Title = parts.Length > 2 ? parts[2].Trim() : string.Empty, Onscreen = parts.Length <= 5 || parts[5].Trim() != "0" });
             }
             return list;
-        }
-
-        /// <summary>
-        /// 頼みを書いて、結果（answer）か、わけ（.error.txt）を待つ。結果のファイルは読んだら消す。
-        /// 時間内に来なければ頼みを消して false（受け口が後から結果を書いても、5 分で受け口が消す）。
-        /// </summary>
-        private static bool Ask(string folder, string token, string requestSuffix, string request, string answerSuffix, TimeSpan timeout, out string answer, out string problem)
-        {
-            answer = null;
-            problem = null;
-            var requestPath = Path.Combine(folder, token + requestSuffix);
-            var answerPath = Path.Combine(folder, token + answerSuffix);
-            var errorPath = Path.Combine(folder, token + ".error.txt");
-            try
-            {
-                // 書きかけを受け口が読まないよう、別の名前で書いてから替える
-                var temp = requestPath + ".tmp";
-                File.WriteAllText(temp, request, new UTF8Encoding(false));
-                File.Move(temp, requestPath);
-            }
-            catch (Exception ex)
-            {
-                problem = "Mac の受け口に頼めなかった（" + ex.Message + "）";
-                return false;
-            }
-            var until = DateTime.UtcNow + timeout;
-            while (DateTime.UtcNow < until)
-            {
-                Thread.Sleep(100);
-                try
-                {
-                    if (File.Exists(errorPath))
-                    {
-                        problem = File.ReadAllText(errorPath, Encoding.UTF8).Trim();
-                        TryDelete(errorPath);
-                        if (problem.Length == 0) problem = "Mac の受け口が断った（わけは無し）";
-                        return false;
-                    }
-                    if (File.Exists(answerPath))
-                    {
-                        answer = File.ReadAllText(answerPath, Encoding.UTF8);
-                        TryDelete(answerPath);
-                        return true;
-                    }
-                }
-                catch (IOException)
-                {
-                    // 名前を替えている最中など。次で読む
-                }
-                catch (UnauthorizedAccessException)
-                {
-                    // 同じ
-                }
-            }
-            TryDelete(requestPath);
-            problem = "Mac の受け口が " + (int)timeout.TotalSeconds + " 秒のうちに応えなかった";
-            return false;
-        }
-
-        private static string NewToken()
-        {
-            return DateTime.Now.ToString("yyyyMMddHHmmssfff") + "-" + Guid.NewGuid().ToString("N").Substring(0, 8);
         }
 
         internal static string Clean(string text)
         {
             return (text ?? string.Empty).Replace('\t', ' ').Replace('\r', ' ').Replace('\n', ' ').Trim();
-        }
-
-        private static void TryDelete(string path)
-        {
-            try
-            {
-                if (File.Exists(path)) File.Delete(path);
-            }
-            catch (Exception)
-            {
-                // 受け口が 5 分で消す
-            }
         }
 
         /// <summary>撮った画像を置く所の古いもの（3 日より前）を消す。</summary>
@@ -311,7 +443,7 @@ namespace Tsuzuri.Capture
                 if (!Directory.Exists(captures)) return;
                 var old = DateTime.Now.AddDays(-3);
                 foreach (var file in Directory.GetFiles(captures, "browser-body-*").Where(file => File.GetLastWriteTime(file) < old)) TryDelete(file);
-                // 見張りのコマ（watch-日時 のフォルダ）
+                // 見張りのコマ（watch-番号 のフォルダ）
                 foreach (var directory in Directory.GetDirectories(captures, "watch-*").Where(directory => Directory.GetLastWriteTime(directory) < old))
                 {
                     try
@@ -326,6 +458,17 @@ namespace Tsuzuri.Capture
             catch (Exception)
             {
                 // 消せなくても続ける
+            }
+        }
+
+        private static void TryDelete(string path)
+        {
+            try
+            {
+                if (File.Exists(path)) File.Delete(path);
+            }
+            catch (Exception)
+            {
             }
         }
     }

@@ -9,6 +9,8 @@ Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "TableEditor", "TableEditor\
 EndProject
 Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "DrawingEditor", "DrawingEditor\DrawingEditor.csproj", "{2A2E23E0-EF7B-4FFD-A84F-AD0B66552B5A}"
 EndProject
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "TsuzuriMcp", "TsuzuriMcp\TsuzuriMcp.csproj", "{5B8E2D71-3C4A-4F9E-9D12-7A6B0E3C8F45}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -27,6 +29,10 @@ Global
 		{2A2E23E0-EF7B-4FFD-A84F-AD0B66552B5A}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{2A2E23E0-EF7B-4FFD-A84F-AD0B66552B5A}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{2A2E23E0-EF7B-4FFD-A84F-AD0B66552B5A}.Release|Any CPU.Build.0 = Release|Any CPU
+		{5B8E2D71-3C4A-4F9E-9D12-7A6B0E3C8F45}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{5B8E2D71-3C4A-4F9E-9D12-7A6B0E3C8F45}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{5B8E2D71-3C4A-4F9E-9D12-7A6B0E3C8F45}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{5B8E2D71-3C4A-4F9E-9D12-7A6B0E3C8F45}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE

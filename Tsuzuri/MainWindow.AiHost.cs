@@ -143,7 +143,7 @@ namespace Tsuzuri
                     return powershell + " -NoExit -EncodedCommand " + Convert.ToBase64String(Encoding.Unicode.GetBytes(missing));
                 }
 
-                string settings, instructions;
+                string settings, instructions, mcp = null;
                 try
                 {
                     Directory.CreateDirectory(AiFolder);
@@ -164,6 +164,7 @@ namespace Tsuzuri
                         if (File.Exists(source)) WriteIfChanged(Path.Combine(AiFolder, script), File.ReadAllText(source, Encoding.UTF8));
                     }
                     CopySshFolder(Status);
+                    Directory.CreateDirectory(Path.Combine(AiFolder, "mesh"));   // MeshCentral で動かすコマンドを Claude が書いておく所（rules-mesh.md の {mesh-folder}）
                     // 決まりのファイル（要るときだけ読ませる。2026-12-07）。利用者が書いた「Excel で AI にいつも伝えること」「Outlook で AI にいつも伝えること」（Office/OfficeNotes.cs）は、
                     // それぞれの決まりのファイルの終わりに付ける（メモの中の「上の「下書き」の決まり」などがそのファイルの中を指すように。メモは埋めた後に足す）
                     foreach (var rule in AiRules)
@@ -176,6 +177,7 @@ namespace Tsuzuri
                     // 動いているほかの会話の claude が読み直す瞬間と重なると、フック（AI に渡さない場所の確かめも）が外れるおそれがあった）
                     WriteIfChanged(settings, AiSettings(ContextPath, PipeName, StartHttp()));
                     WriteContext(null);
+                    mcp = WriteMcpConfig(tabId);
                     AppDispatcher.BeginInvoke(new Action(RefreshSessionBar));   // 今の状態・フックの設定を書いたので、下端のボタンに出す（2026-11-08）
                 }
                 catch (Exception ex)
@@ -195,6 +197,7 @@ namespace Tsuzuri
                              + (string.IsNullOrEmpty(name) ? string.Empty : "$env:TSUZURI_AI_NAME=" + Quote(AiExcelFileSuffix(name)) + ";")
                              + "function claude { & " + Quote(claude) + " --settings " + Quote(settings)
                              + " --append-system-prompt-file " + Quote(instructions)
+                             + (mcp == null ? string.Empty : " --mcp-config " + Quote(mcp))
                              + (string.IsNullOrEmpty(name) ? string.Empty : " --name " + Quote(name)) + " @args }";
                 if (start != null) command += ";claude " + start;
                 return powershell + " -NoExit -EncodedCommand " + Convert.ToBase64String(Encoding.Unicode.GetBytes(command));
@@ -228,7 +231,7 @@ namespace Tsuzuri
                     tab.View.Dispose();
                 }
 
-                var tabContexts = Tabs.Select(TabContextPath).Where(path => path != null).ToList();
+                var tabContexts = Tabs.Select(TabContextPath).Concat(Tabs.Select(tab => McpConfigPath(tab.Id))).Where(path => path != null).ToList();
                 foreach (var path in new[] { SettingsPath, ContextPath }.Concat(tabContexts))
                 {
                     if (path == null) continue;
@@ -461,6 +464,17 @@ namespace Tsuzuri
                             writer.WriteLine(answer);
                             writer.Flush();
                             server.WaitForPipeDrain();
+                        }
+                        else if (request != null && request.StartsWith("mesh-", StringComparison.Ordinal))
+                        {
+                            // MeshCentral の端末でコマンドを動かす（2026-12-10。mesh.ps1。MainWindow.Mesh.cs）。答えは「ok・run・error」と Base64 で包んだ文の1行。済むまで待つ（540 秒まで）
+                            Action delivered;
+                            var answer = ServeMesh(request, out delivered);
+                            var writer = new StreamWriter(server, new UTF8Encoding(false), 256, true);
+                            writer.WriteLine(answer);
+                            writer.Flush();
+                            server.WaitForPipeDrain();
+                            if (delivered != null) delivered();   // 相手が読んでから「渡した」にする（台本が先に切れていれば、次の -Status で渡す）
                         }
                         else if (request != null && request.StartsWith("watch-", StringComparison.Ordinal))
                         {
@@ -696,6 +710,35 @@ namespace Tsuzuri
                     Status("AI に今の状態を渡せませんでした: " + ex.Message);
                     return null;
                 }
+            }
+
+            /// <summary>
+            /// 会話ごとの MCP の設定（2026-12-10。試し: 画面を見るを MCP の道具にする。TsuzuriMcp）。claude が --mcp-config で読み、TsuzuriMcp.exe を起動する。
+            /// 会話の印とパイプの名前は引数で渡す（MCP の受け口に環境変数が受け継がれるかに頼らない）。exe が無ければ書かない（watch.ps1 だけで動く）。
+            /// </summary>
+            private string WriteMcpConfig(string tabId)
+            {
+                var exe = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "TsuzuriMcp.exe");
+                var path = McpConfigPath(tabId);
+                if (!File.Exists(exe) || path == null) return null;
+                Func<string, string> json = text => "\"" + text.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\"";
+                try
+                {
+                    WriteIfChanged(path, "{\"mcpServers\":{\"tsuzuri\":{\"type\":\"stdio\",\"command\":" + json(exe)
+                                         + ",\"args\":[\"--pipe\"," + json(PipeName) + ",\"--tab\"," + json(tabId) + "]}}}");
+                    return path;
+                }
+                catch (Exception ex)
+                {
+                    Status("MCP の設定を書けませんでした（画面を見る・ブラウザは watch.ps1・browser.ps1 で続けられます）: " + ex.Message);
+                    return null;
+                }
+            }
+
+            internal string McpConfigPath(string tabId)
+            {
+                if (ContextPath == null || string.IsNullOrEmpty(tabId)) return null;
+                return Path.Combine(AiFolder, "mcp-" + Key + "-" + tabId + ".json");
             }
 
             /// <summary>タブごとの今の状態のファイル（パイプのフックが読む。2026-11-22）。claude を起動する前は null。</summary>

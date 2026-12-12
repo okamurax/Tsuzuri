@@ -13,7 +13,7 @@ namespace Tsuzuri.Office
     /// 開いているブックのどのシートにも書ける（AI に渡さない場所・URL の場所・隠れたブックは除く。書く前に AI が利用者の許可を取る）。保存はしない。
     /// AI の COM の台本（excel.ps1 -Script）は、別のプロセスで動かす。ここでは、Excel を呼ぶほかの処理と重ならないように順番を守る（RunExclusive）。
     ///
-    /// Office のアプリとのやり取りは、この Office フォルダの中だけで行う（アプリの中で COM を使うのはここだけ。AI の台本は別のプロセス）（Tsuzuri と AiLink で同じファイルを使う。AiLink はリンクしてコンパイルする。2026-11-26）。
+    /// Office のアプリとのやり取りは、この Office フォルダの中だけで行う（アプリの中で COM を使うのはここだけ。AI の台本は別のプロセス）（2026-11-26）。
     /// いつか COM が使えなくなっても、ここを差し替えれば、AI に渡す今の状態の形はそのまま残せるように。
     /// 型の参照（Interop）は使わず、名前で呼ぶ（Excel の版に縛られない）。
     /// 呼ぶたびに自分の STA のスレッドで読み、時間を切る（Excel が応答しない・セルを編集中でも、こちらを止めない）。
@@ -310,7 +310,7 @@ namespace Tsuzuri.Office
             }
         }
 
-        /// <summary>開いているブック（Tsuzuri は今の状態の「Excel」の段、AiLink は Excel の一覧）。</summary>
+        /// <summary>開いているブック（今の状態の「Excel」の段）。</summary>
         public sealed class Book
         {
             /// <summary>フルパス。まだ保存していなければ null。</summary>
@@ -548,7 +548,7 @@ namespace Tsuzuri.Office
         /// <summary>保存していない新しいブック（フルパスでなく名前だけ）か。</summary>
         /// <summary>
         /// ネットワークの場所のブック（\\server\…）のパスの頭が \ 1つになっていれば、\\ に戻す（2026-11-26）。Tsuzuri の Claude は Git Bash でコマンドを動かし、
-        /// 二重引用符の中の \\ が \ になって届く（AiLink の Codex は PowerShell なので起きない）。ドライブの付いたパス・名前だけのブックはそのまま。
+        /// 二重引用符の中の \\ が \ になって届く。ドライブの付いたパス・名前だけのブックはそのまま。
         /// </summary>
         internal static string UncPath(string book)
         {

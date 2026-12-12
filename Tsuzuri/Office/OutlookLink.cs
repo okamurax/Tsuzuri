@@ -13,7 +13,7 @@ using Tsuzuri.Views;
 namespace Tsuzuri.Office
 {
     /// <summary>
-    /// Outlook（classic）を AI に扱わせるつなぎ（2026-11-26。利用者の考え。Tsuzuri と AiLink で同じファイルを使う。AiLink はリンクしてコンパイルする）。
+    /// Outlook（classic）を AI に扱わせるつなぎ（2026-11-26。利用者の考え）。一覧の画面（View・OutlookListView）と、そこで選ぶ・ブックマーク・既読・本文の所は、AI連携ツール（2026-12-12 に削除）のためのもので、Tsuzuri では出さない（TODO）。
     /// ・一覧（OutlookListView）で選んだフォルダ（パスだけ）を覚え、今の状態の「Outlook」の段に書く（AppendContext）
     /// ・AI の台本 outlook.ps1 の頼み（outlook-folders・outlook-search・outlook-read・outlook-draft・outlook-attachment）に、パイプのスレッドで答える（Serve）
     /// できるのは、フォルダの一覧・探す・1通を読む・添付を AI のフォルダに保存する（ZIP は展開する）・下書きに保存する、だけ。送信・削除・移動・既読にするなどの道は作らない（利用者の判断）。
@@ -88,13 +88,13 @@ namespace Tsuzuri.Office
         private long _storesAt;
         private bool _reading;
 
-        /// <summary>一覧の表示。アプリが Excel の一覧とタブで切り替える（OfficeTabs）。</summary>
+        /// <summary>一覧の表示（AI連携ツールのためのもの。Tsuzuri では出さない）。</summary>
         public OutlookListView View { get; private set; }
 
         /// <param name="aiFolder">結果のファイルを書く AI のフォルダ（台本を置いた所）。</param>
-        /// <param name="listName">今の状態で一覧を指す呼び名（AiLink は「Outlook の一覧」。Tsuzuri は一覧を出さない）。</param>
+        /// <param name="listName">今の状態で一覧を指す呼び名（Tsuzuri は一覧を出さない）。</param>
         /// <param name="changed">選んだフォルダ・メールが変わった（下端の行を出し直す）。画面のスレッドで呼ぶ。</param>
-        /// <param name="appFolder">%LOCALAPPDATA% の下のアプリのフォルダの名前（Tsuzuri・AiLink）。閉じたストアを覚えるファイルを置く。</param>
+        /// <param name="appFolder">%LOCALAPPDATA% の下のアプリのフォルダの名前（Tsuzuri）。閉じたストアを覚えるファイルを置く。</param>
         public OutlookLink(string aiFolder, string listName, string appFolder, Action changed)
         {
             _closedStoresFile = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), appFolder, "outlook-closed-stores.txt");
@@ -1039,7 +1039,7 @@ namespace Tsuzuri.Office
 
         /// <summary>
         /// 古い結果のファイル（半日より古いもの）と、送ったあと消せずに残った下書きの作業ファイルを消す（起動したとき・会話を始めるとき）。
-        /// workFolders は、AI が下書きの作業ファイルを書くフォルダ（Tsuzuri は AI のフォルダ、AiLink は会話のフォルダも）。
+        /// workFolders は、AI が下書きの作業ファイルを書くフォルダ（AI のフォルダ）。
         /// </summary>
         public static void DeleteOld(string aiFolder, params string[] workFolders)
         {

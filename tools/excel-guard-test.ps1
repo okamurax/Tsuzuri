@@ -1,4 +1,4 @@
-# Tests Tsuzuri/Ai/excel-guard.ps1 (the check of the AI's Excel COM scripts, used by Tsuzuri and AiLink) without Excel.
+# Tests Tsuzuri/Ai/excel-guard.ps1 (the check of the AI's Excel COM scripts) without Excel.
 # Run on Windows (Windows PowerShell 5.1):
 #   powershell -NoProfile -ExecutionPolicy Bypass -File <repository>\tools\excel-guard-test.ps1
 # Scripts that an AI writes for ordinary Excel work must pass; scripts that reach files, programs, the network,

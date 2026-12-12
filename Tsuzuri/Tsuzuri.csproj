@@ -357,12 +357,9 @@
     <Compile Include="Views\MailAddressBookWindow.cs" />
     <Compile Include="Views\DarkUi.cs" />
     <Compile Include="Views\OutlookListView.cs" />
-    <Compile Include="Views\OfficeTabs.cs" />
-    <Compile Include="Office\OfficeNotes.cs" />
     <Compile Include="Office\ExcelBridge.Overview.cs">
       <DependentUpon>ExcelBridge.cs</DependentUpon>
     </Compile>
-    <Compile Include="Views\ExcelListView.cs" />
     <Compile Include="Views\IndentGuideRenderer.cs" />
     <Compile Include="Views\MarkdownColorizer.cs" />
     <Compile Include="Views\CodeHighlighter.cs" />

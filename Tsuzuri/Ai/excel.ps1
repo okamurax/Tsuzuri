@@ -1,11 +1,10 @@
-# Tsuzuri and AiLink: read and write the Excel workbooks the user has open (SPEC 19, AiLink SPEC).
-# One file for both apps (AiLink links this file). The environment tells which app runs it:
-#   Tsuzuri: TSUZURI_AI_PIPE, TSUZURI_AI_NAME; the AI writes its files next to this script. Messages call it 'the editor'.
-#   AiLink: AILINK_PIPE, AILINK_NAME, AILINK_WORK; the AI writes its files in AILINK_WORK. Messages call it 'AiLink'.
+# Tsuzuri: read and write the Excel workbooks the user has open (SPEC 19).
+# It runs in a conversation of Tsuzuri, which sets TSUZURI_AI_PIPE and TSUZURI_AI_NAME; the AI writes its files next to this script.
+# Messages call the app 'the editor'.
 #
 #   powershell -NoProfile -ExecutionPolicy Bypass -File excel.ps1 -Book "<name or full path>" -Sheet "<sheet>" -Range "B3:F20"
 #       any sheet of any open workbook (not the ones the user keeps from the AI, on the web, or hidden)
-#   When reading, -Book and -Sheet may be left out only when the user chose exactly one sheet in the Excel list.
+#   When reading, -Book may be left out only when one workbook is open, and -Sheet only when that workbook has one sheet.
 #   When writing, both are required.
 #   Without -Range: the used range of the sheet. The workbook and sheet in front in Excel are never used.
 #
@@ -34,7 +33,7 @@
 #
 # Reading: the app reads Excel and writes the cells to a file (tab separated); this prints the path of that file.
 # Writing: this prints what was written.
-# It goes through the pipe of the window (TSUZURI_AI_PIPE or AILINK_PIPE, set for the AI conversations). Exit code 1 when it could not read or write.
+# It goes through the pipe of the window (TSUZURI_AI_PIPE, set for the AI conversations). Exit code 1 when it could not read or write.
 # A wrong call (two modes, an unknown parameter, -Write without -Book/-Sheet/-Range, a -Timeout over 540) fails before sending anything.
 # Keep this file ASCII only: PowerShell 5.1 reads a script without BOM as the ANSI code page.
 
@@ -72,23 +71,15 @@ if ($Script) {
 if ($Overview -and $Range) { Fail '-Overview does not take -Range (it reads the whole sheet). Nothing was sent' }
 if ($Write -and (-not $Book -or -not $Sheet -or -not $Range)) { Fail '-Write needs -Book, -Sheet and -Range (the top left cell, such as B3). Nothing was sent' }
 
-# which app: AiLink sets AILINK_PIPE, Tsuzuri sets TSUZURI_AI_PIPE (the words below are the ones the instructions of each app quote)
-if ($env:AILINK_PIPE) {
-    $pipe = $env:AILINK_PIPE
-    $app = 'AiLink'
-    $name = $env:AILINK_NAME
-    $noName = 'AILINK_NAME is not set: open a new conversation tab in AiLink'
-    # the files the AI writes are in the working folder of the conversation (AILINK_WORK), where the AI may write; next to this script otherwise
-    $work = if ($env:AILINK_WORK) { $env:AILINK_WORK } else { $PSScriptRoot }
-} elseif ($env:TSUZURI_AI_PIPE) {
-    $pipe = $env:TSUZURI_AI_PIPE
-    $app = 'the editor'
-    $name = $env:TSUZURI_AI_NAME
-    $noName = 'TSUZURI_AI_NAME is not set: in the session switcher of Tsuzuri, close this conversation and make a new one (a conversation started before this feature needs a restart)'
-    $work = $PSScriptRoot
-} else {
-    Fail 'TSUZURI_AI_PIPE is not set and AILINK_PIPE is not set. Run this from a conversation in the session switcher of Tsuzuri, or from the AI pane of AiLink (a conversation started before this feature needs a restart).'
+# the pipe of the conversation (the words below are the ones the instructions quote)
+if (-not $env:TSUZURI_AI_PIPE) {
+    Fail 'TSUZURI_AI_PIPE is not set. Run this from a conversation in the session switcher of Tsuzuri (a conversation started before this feature needs a restart).'
 }
+$pipe = $env:TSUZURI_AI_PIPE
+$app = 'the editor'
+$name = $env:TSUZURI_AI_NAME
+$noName = 'TSUZURI_AI_NAME is not set: in the session switcher of Tsuzuri, close this conversation and make a new one (a conversation started before this feature needs a restart)'
+$work = $PSScriptRoot
 # one file per conversation (e.g. tab1): two conversations writing at once never swap their cells or scripts
 $suffix = if ($name) { '-' + $name } else { $null }
 

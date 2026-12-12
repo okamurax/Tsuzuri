@@ -406,7 +406,7 @@ namespace Tsuzuri
         // 動かしている間は、Excel を呼ぶほかの処理（一覧・読む・書く）を待たせる（ExcelBridge.RunExclusive）。
         // ---------------------------------------------------------------
 
-        // 台本に含んではいけない語は Office/ExcelScriptWords.cs（Tsuzuri と AiLink で同じもの。試験は tools/excel-words.sh）
+        // 台本に含んではいけない語は Office/ExcelScriptWords.cs（試験は tools/excel-words.sh）
 
         /// <summary>台本の出力として返す字数の上限。</summary>
         private const int ExcelScriptOutput = 20000;
@@ -425,7 +425,7 @@ namespace Tsuzuri
 
         /// <summary>
         /// 台本の書き方の確かめ（2026-11-26。利用者の判断）。台本は利用者の権限で囲いの外で動くので、語で見るだけでは足りない（'Sa'+'ve'・[IO.File]::Delete・&amp; cmd など）。
-        /// PowerShell の構文解析で、許した形（変数・制御文・$excel からたどる COM・決まった名前のメソッド・一部のコマンドと型）だけを通す。中身は Ai/excel-guard.ps1（Tsuzuri と AiLink で同じファイル）。
+        /// PowerShell の構文解析で、許した形（変数・制御文・$excel からたどる COM・決まった名前のメソッド・一部のコマンドと型）だけを通す。中身は Ai/excel-guard.ps1。
         /// </summary>
         private static readonly string ExcelGuardFile = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Ai", "excel-guard.ps1");
 

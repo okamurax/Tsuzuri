@@ -17,7 +17,7 @@
 # not code, and are not checked here (the instructions tell the AI not to write them).
 #
 # Used by the app: the wrapper that runs a script includes this file, calls Test-ExcelScript on the text,
-# and runs the same text only when it returns nothing. Shared by Tsuzuri and AiLink (AiLink links this file).
+# and runs the same text only when it returns nothing.
 # tools/excel-guard-test.ps1 checks it with scripts that must pass and scripts that must be refused.
 # Keep this file ASCII only.
 

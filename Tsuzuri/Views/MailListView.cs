@@ -433,7 +433,7 @@ namespace Tsuzuri.Views
             return splitter;
         }
 
-        /// <summary>「新規作成」「設定」の並び（と、読んでいる間の「読んでいます…」）を返す（OfficeTabs がタブの段に置く）。</summary>
+        /// <summary>「新規作成」「設定」の並び（と、読んでいる間の「読んでいます…」）を返す（メールのウィンドウが上の段に置く）。</summary>
         public FrameworkElement DetachHead()
         {
             DockPanel.SetDock(_head, Dock.Right);

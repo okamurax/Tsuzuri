@@ -1,5 +1,5 @@
 @echo off
-rem Windows の VM の中で Tsuzuri と AiLink をビルドする（tools/win-build.sh が Mac から呼ぶ。Windows でそのまま動かしてもよい）
+rem Windows の VM の中で Tsuzuri をビルドする（tools/win-build.sh が Mac から呼ぶ。Windows でそのまま動かしてもよい）
 chcp 65001 >nul
 setlocal
 set "ROOT=%~dp0.."

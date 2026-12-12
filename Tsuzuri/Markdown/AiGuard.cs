@@ -15,7 +15,6 @@ namespace Tsuzuri.Markdown
     /// ・その下では会話を始めない
     /// 文書の先頭の印は使わない（フォルダの目印なら、添付フォルダと履歴の git も一緒に守れる）。
     /// Bash で場所を書かずに読む道（cd を重ねる・* で広く読む）は防げない。場所を渡さないので、Claude がそこへ向かうきっかけはまず無い。
-    /// AiLink の Agents/AiGuard.cs に写しがある（目印の名前と断るときの名前だけが違う）。決まりを変えたら両方を合わせる。
     /// </summary>
     public static class AiGuard
     {

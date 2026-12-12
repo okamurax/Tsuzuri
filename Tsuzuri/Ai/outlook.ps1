@@ -1,14 +1,13 @@
-# Tsuzuri and AiLink: search and read mail in the Outlook (classic) the user has open, and save drafts (SPEC 19, AiLink SPEC).
-# One file for both apps (AiLink links this file). The environment tells which app runs it, as for excel.ps1:
-#   Tsuzuri: TSUZURI_AI_PIPE, TSUZURI_AI_NAME; the AI writes its draft file next to this script. Messages call it 'the editor'.
-#   AiLink: AILINK_PIPE, AILINK_NAME, AILINK_WORK; the AI writes its draft file in AILINK_WORK. Messages call it 'AiLink'.
+# Tsuzuri: search and read mail in the Outlook (classic) the user has open, and save drafts (SPEC 19).
+# It runs in a conversation of Tsuzuri, which sets TSUZURI_AI_PIPE and TSUZURI_AI_NAME; the AI writes its draft file next to this script.
+# Messages call the app 'the editor'.
 #
 #   powershell -NoProfile -ExecutionPolicy Bypass -File outlook.ps1 -Folders
 #       the paths of the mail folders of every store (no mail). The app writes them to a file and this prints its path.
 #   powershell -NoProfile -ExecutionPolicy Bypass -File outlook.ps1 -Search -Folder "<folder path>" [-From "<text>"] [-Subject "<text>"] [-Text "<text>"]
 #                                                                  [-Since 2026-11-01] [-Until 2026-11-30] [-Subfolders] [-Limit 50]
 #       lists the mail in the folder (newest first): received time, sender, subject, ID. The app writes the list to a file and this prints its path.
-#       -Folder is the folder path as the Outlook list shows it (\\mailbox\Inbox\sub). -Limit: up to 200 (50 when left out).
+#       -Folder is the folder path as -Folders prints it (\\mailbox\Inbox\sub). -Limit: up to 200 (50 when left out).
 #   powershell -NoProfile -ExecutionPolicy Bypass -File outlook.ps1 -Read -Folder "<folder path>" -Id "<ID from the list>"
 #       one mail: headers, the numbered attachment names and the text of the body. The app writes it to a file and this prints its path.
 #   powershell -NoProfile -ExecutionPolicy Bypass -File outlook.ps1 -Attachment -Folder "<folder path>" -Id "<ID>" -Index <number from -Read>
@@ -22,7 +21,7 @@
 #       saves a reply (-All: reply to all) to that mail as a draft, with the whole file as the text put above the quoted mail.
 #   Drafts are only saved in the Drafts folder. Nothing here sends, deletes or moves mail.
 #
-# It goes through the pipe of the window (TSUZURI_AI_PIPE or AILINK_PIPE). Exit code 1 when it failed.
+# It goes through the pipe of the window (TSUZURI_AI_PIPE). Exit code 1 when it failed.
 # A wrong call (two modes, an unknown parameter, a missing -Folder or -Id, a bad date) fails before sending anything.
 # Keep this file ASCII only: PowerShell 5.1 reads a script without BOM as the ANSI code page.
 
@@ -70,7 +69,7 @@ if (-not $Draft) {
     foreach ($name in 'ReplyTo', 'All') { if ($given.ContainsKey($name)) { Fail ('-' + $name + ' is only for -Draft. Nothing was sent') } }
 }
 if ($Search -or $Read -or $Attachment) {
-    if (-not $Folder) { Fail ('-Folder is needed (the folder path as the Outlook list shows it). Nothing was sent') }
+    if (-not $Folder) { Fail ('-Folder is needed (the folder path as -Folders prints it). Nothing was sent') }
 }
 if ($Read -and -not $Id) { Fail '-Read needs -Id (from a -Search list). Nothing was sent' }
 if ($Attachment) {
@@ -94,22 +93,15 @@ if ($Search) {
     }
 }
 
-# which app: AiLink sets AILINK_PIPE, Tsuzuri sets TSUZURI_AI_PIPE (each app removes the other's variables when it opens a conversation)
-if ($env:AILINK_PIPE) {
-    $pipe = $env:AILINK_PIPE
-    $app = 'AiLink'
-    $name = $env:AILINK_NAME
-    $noName = 'AILINK_NAME is not set: open a new conversation tab in AiLink'
-    $work = if ($env:AILINK_WORK) { $env:AILINK_WORK } else { $PSScriptRoot }
-} elseif ($env:TSUZURI_AI_PIPE) {
-    $pipe = $env:TSUZURI_AI_PIPE
-    $app = 'the editor'
-    $name = $env:TSUZURI_AI_NAME
-    $noName = 'TSUZURI_AI_NAME is not set: in the session switcher of Tsuzuri, close this conversation and make a new one (a conversation started before this feature needs a restart)'
-    $work = $PSScriptRoot
-} else {
-    Fail 'TSUZURI_AI_PIPE is not set and AILINK_PIPE is not set. Run this from a conversation in the session switcher of Tsuzuri, or from the AI pane of AiLink (a conversation started before this feature needs a restart).'
+# the pipe of the conversation (the words below are the ones the instructions quote)
+if (-not $env:TSUZURI_AI_PIPE) {
+    Fail 'TSUZURI_AI_PIPE is not set. Run this from a conversation in the session switcher of Tsuzuri (a conversation started before this feature needs a restart).'
 }
+$pipe = $env:TSUZURI_AI_PIPE
+$app = 'the editor'
+$name = $env:TSUZURI_AI_NAME
+$noName = 'TSUZURI_AI_NAME is not set: in the session switcher of Tsuzuri, close this conversation and make a new one (a conversation started before this feature needs a restart)'
+$work = $PSScriptRoot
 
 $tab = [char]9
 $utf8 = New-Object System.Text.UTF8Encoding($false, $true)

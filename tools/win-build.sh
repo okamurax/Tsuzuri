@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
-# Mac から Parallels の Windows の VM の中で Visual Studio の MSBuild を動かし、Tsuzuri（と AiLink）を Release でビルドする（XAML も含めて確かめる）。
-# 使い方: bash tools/win-build.sh            … Tsuzuri
-#         bash tools/win-build.sh ailink     … AiLink
-#         bash tools/win-build.sh all        … 両方
+# Mac から Parallels の Windows の VM の中で Visual Studio の MSBuild を動かし、Tsuzuri を Release でビルドする（XAML も含めて確かめる）。
+# 使い方: bash tools/win-build.sh
 #         --no-run を付けると、ビルドしたあとに起動しない（付けなければ、ビルドできたアプリを VM の画面で起動する。2026-12-05。利用者の希望）
 #         Tsuzuri は、起動用のアプリ（tools/launcher。Tsuzuri のアイコン）を VM の %LOCALAPPDATA%\Programs\Tsuzuri に作り、それを経由して起動する（tools/win-launcher.ps1。
 #         Parallels がローカルの exe だけを Mac のアプリにするので。Tsuzuri そのものと設定は bin\Release のまま。スタートメニューの「Tsuzuri」も起動用のアプリ）
@@ -30,12 +28,8 @@ for arg in "$@"; do
 done
 set -- "${args[@]+"${args[@]}"}"
 
-case "${1:-tsuzuri}" in
-    tsuzuri) targets=("Tsuzuri.sln") ;;
-    ailink) targets=('AiLink\AiLink.sln') ;;
-    all) targets=("Tsuzuri.sln" 'AiLink\AiLink.sln') ;;
-    *) echo "使い方: bash tools/win-build.sh [tsuzuri|ailink|all]" >&2; exit 2 ;;
-esac
+[ $# = 0 ] || { echo "使い方: bash tools/win-build.sh [--no-run]" >&2; exit 2; }
+targets=("Tsuzuri.sln")
 
 status=0
 for target in "${targets[@]}"; do
@@ -61,18 +55,14 @@ for target in "${targets[@]}"; do
     fi
     if [ "$run" = 1 ]; then
         # 起動は Start-Process で（cmd の start だと、prlctl が起動したアプリの終わりまで待ってしまう）。ログインしている利用者の画面に出る
-        case "$target" in
-            *AiLink*) dir="$win\\AiLink\\bin\\Release"; app="AiLink.exe" ;;
-            *) dir="$win\\Tsuzuri\\bin\\Release"; app="Tsuzuri.exe" ;;
-        esac
-        if [ "$app" = "Tsuzuri.exe" ]; then
-            # Tsuzuri は起動用のアプリ（VM の %LOCALAPPDATA%\Programs\Tsuzuri\Tsuzuri.exe）を作り直して、それを経由して起動する
-            # （2026-12-06。利用者の案。Dock に Parallels でなく Tsuzuri のアイコンで出るように。tools/win-launcher.ps1）
-            if prlctl exec "$vm" --current-user cmd /c "chcp 65001 >nul & powershell -NoProfile -ExecutionPolicy Bypass -File \"$win\\tools\\win-launcher.ps1\" -Root \"$win\""; then
-                continue
-            fi
-            echo "起動用のアプリで起動できなかったので、bin\\Release から起動します" >&2
+        dir="$win\\Tsuzuri\\bin\\Release"
+        app="Tsuzuri.exe"
+        # 起動用のアプリ（VM の %LOCALAPPDATA%\Programs\Tsuzuri\Tsuzuri.exe）を作り直して、それを経由して起動する
+        # （2026-12-06。利用者の案。Dock に Parallels でなく Tsuzuri のアイコンで出るように。tools/win-launcher.ps1）
+        if prlctl exec "$vm" --current-user cmd /c "chcp 65001 >nul & powershell -NoProfile -ExecutionPolicy Bypass -File \"$win\\tools\\win-launcher.ps1\" -Root \"$win\""; then
+            continue
         fi
+        echo "起動用のアプリで起動できなかったので、bin\\Release から起動します" >&2
         if prlctl exec "$vm" --current-user powershell -NoProfile -Command "Start-Process -FilePath '$dir\\$app' -WorkingDirectory '$dir'"; then
             echo "$app を起動しました"
         else

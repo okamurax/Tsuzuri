@@ -48,8 +48,6 @@ Windows 用のデスクトップアプリ（WPF / .NET Framework 4.8）です。
 | MeshCentral の端末 | 「MeshCentral」の「端末を選ぶ」〜「停止」 | 選んだ端末でコマンドを 1 回ずつ動かして出力を読む・止める・画面を撮る・ファイルを受け取る／送る（全部記録に残る） |
 | SSH のサーバー・ネットワーク機器 | exe の隣の `ssh` フォルダに接続先を置く | 名前でつなぐ。変える前には確かめる |
 
-Excel だけを AI（Codex CLI）に扱わせる単独のツール **AiLink** も同じリポジトリにあります（[AiLink/README.md](AiLink/README.md)）。
-
 ## ウィンドウとつまみ
 
 どのウィンドウ（エディタも）にも、左端の帯の下に同じつまみがある（上からエディタ・メール・カレンダー・ランチャー・図エディタ・表エディタ・セッションの切り替え・共通ターミナル・ブラウザ、線を挟んで「別のウィンドウで開く」と「終了」）。どのウィンドウも、アプリ1つを出しているか、つまみだけの空のウィンドウ。そのウィンドウに出ているアプリのつまみは青く光り、ほかのウィンドウに出ているアプリのつまみは左の縁に灰色の棒が付く（押すと、そちらからこのウィンドウへ持ってくる）。つまみを押すと、そのウィンドウにそのアプリが出て、そこに出ていたアプリはしまわれる（閉じない。書きかけのメールや開いている文書はそのまま）。そのアプリをほかのウィンドウに出していたら、そちらはつまみだけの空のウィンドウになる。左のディスプレイにカレンダー、右にメールのように置いておき、そこでつまみを押して入れ替える。エディタもほかのアプリと同じで、しまう・閉じることができる（つまみで出せば戻り、窓が無ければ前回のファイルで開く）。つまみは、そのウィンドウに出ているアプリのものだけが光り、**光っているつまみをもう一度押すと、そのアプリが隠れて、ウィンドウはつまみだけの空のウィンドウになる**（ウィンドウを閉じるのは ×）。「別のウィンドウで開く」のつまみにマウスを載せると、アプリのつまみだけの小さな板が出て（つまみと板からマウスが外れると消える）、そこで押したアプリが、今のウィンドウを残したまま別のウィンドウで開く（もうどこかに出しているアプリなら、そのウィンドウを前に出す）。出ているウィンドウ（空のも）が1つも無くなると Tsuzuri が終わり、保存していない文書・考え中の AI の会話・書きかけのメールがあれば先に尋ねる。次の起動では、終えたときのウィンドウの並び（エディタをしまっていればエディタは出さない）を戻す。起動が落ち着くと、つまみのアプリを全部裏で作っておくので（エディタをしまって終えていれば、エディタも見えないまま前回の文書を開いておく）、初めてつまみで出すときも待たされにくい。それが済むまでの数秒は、真ん中に「Tsuzuri を準備しています…」を出して、キーやクリックを受け付けない（起動の最中の操作で動きが不安定にならないように。尋ねられたことには答えられる）
@@ -347,11 +345,9 @@ Markdown の表を、Excel のようなマス目で直す。左下のつまみ�
 2. NuGet パッケージを復元する（PackageReference 方式）
 3. ビルドする（`Tsuzuri\bin\Release\Tsuzuri.exe` ができる）
 
-AI連携ツール（`AiLink/`。説明は [AiLink/README.md](AiLink/README.md)）は別のソリューション `AiLink\AiLink.sln` で開いてビルドします（`AiLink\bin\Release\AiLink.exe`。Tsuzuri と更新の時期がずれるため、別の Visual Studio で扱う）。Excel と Outlook を扱う部分（COM・一覧・`excel.ps1`・`outlook.ps1`・台本の確かめ・AI への指示の Excel と Outlook の段）は、AiLink も Tsuzuri と同じファイルをリンクして使います（`Tsuzuri/Office/`・`Tsuzuri/Views/ExcelListView.cs`・`OutlookListView.cs`・`FileIcon.cs`・`Tsuzuri/Ai/excel*.ps1`・`outlook.ps1`）。直したら両方をビルドしてください。
+Mac では、XAML を除いた C# のコンパイルだけを `bash tools/check-build.sh` で確かめられます（.NET SDK が要ります）。
 
-Mac では、XAML を除いた C# のコンパイルだけを `bash tools/check-build.sh` で確かめられます（.NET SDK が要ります。AiLink は `bash tools/check-build-ailink.sh`）。
-
-Parallels Desktop の Windows の VM に Visual Studio を入れてあれば、Mac から `bash tools/win-build.sh` で、VM の中の MSBuild で XAML も含めて本当にビルドできます（`ailink` で AiLink、`all` で両方。出力は `Tsuzuri\bin\Release`。リポジトリを Mac のホームの下に置き、Windows から `\\Mac\Home` で見えること。VM は動いているものの初め、環境変数 `TSUZURI_VM` で選べる。Tsuzuri が動いていると exe を上書きできないので断る。ビルドできたら VM の画面でそのアプリを起動する。起動しないなら `--no-run`）。Tsuzuri は、起動用のアプリ（`tools/launcher`。Tsuzuri のアイコン）を VM の `%LOCALAPPDATA%\Programs\Tsuzuri\Tsuzuri.exe` に作り、それを経由して起動します。起動用のアプリが自分のプロセスの中で `bin\Release` の Tsuzuri.exe を動かすので、Parallels が Mac のアプリにして、Dock に Tsuzuri のアイコンで出ます（`\\Mac\Home` の exe を直に起動すると Parallels のアイコンになる。Tsuzuri そのものと設定は `bin\Release` のまま。スタートメニューの「Tsuzuri」も起動用のアプリ。`tools/win-launcher.ps1`）。Windows では `tools\win-build.cmd` をそのまま動かしてもよい。
+Parallels Desktop の Windows の VM に Visual Studio を入れてあれば、Mac から `bash tools/win-build.sh` で、VM の中の MSBuild で XAML も含めて本当にビルドできます（出力は `Tsuzuri\bin\Release`。リポジトリを Mac のホームの下に置き、Windows から `\\Mac\Home` で見えること。VM は動いているものの初め、環境変数 `TSUZURI_VM` で選べる。Tsuzuri が動いていると exe を上書きできないので断る。ビルドできたら VM の画面でそのアプリを起動する。起動しないなら `--no-run`）。Tsuzuri は、起動用のアプリ（`tools/launcher`。Tsuzuri のアイコン）を VM の `%LOCALAPPDATA%\Programs\Tsuzuri\Tsuzuri.exe` に作り、それを経由して起動します。起動用のアプリが自分のプロセスの中で `bin\Release` の Tsuzuri.exe を動かすので、Parallels が Mac のアプリにして、Dock に Tsuzuri のアイコンで出ます（`\\Mac\Home` の exe を直に起動すると Parallels のアイコンになる。Tsuzuri そのものと設定は `bin\Release` のまま。スタートメニューの「Tsuzuri」も起動用のアプリ。`tools/win-launcher.ps1`）。Windows では `tools\win-build.cmd` をそのまま動かしてもよい。
 
 ### WordPress の変換を変えるとき
 
@@ -397,9 +393,9 @@ Parallels Desktop の Windows の VM に Visual Studio を入れてあれば、M
 
 `bash tools/replace-fuzz.sh [でたらめの数] [種]` で、検索の置換が、別に書いた素直な置換と1文字も違わないか、改行を変えないか、置き換えた本文を保存して読み直してもページが変わらないか（閉じていないコードブロックで保存を断るときはファイルを変えないか）を確かめます。`Tsuzuri/Markdown/SearchReplace.cs` や `MarkdownView` の置換を変えたら回してください。
 
-Windows で `powershell -NoProfile -ExecutionPolicy Bypass -File tools\excel-client-test.ps1` を回すと、Excel の読み書きの `excel.ps1`（Tsuzuri と AiLink で同じファイル）を、両方のアプリとして、偽のパイプを相手に確かめます（呼び方を間違えたら何も送らずファイルを残すか、既定のファイルを一度だけ送って消すか、壊れた答えを失敗にするか）。`excel.ps1` を変えたら回してください。
+Windows で `powershell -NoProfile -ExecutionPolicy Bypass -File tools\excel-client-test.ps1` を回すと、Excel の読み書きの `excel.ps1` を、偽のパイプを相手に確かめます（呼び方を間違えたら何も送らずファイルを残すか、既定のファイルを一度だけ送って消すか、壊れた答えを失敗にするか）。`excel.ps1` を変えたら回してください。
 
-Windows で `powershell -NoProfile -ExecutionPolicy Bypass -File tools\excel-guard-test.ps1` を回すと、AI の Excel の台本の書き方の確かめ（`Tsuzuri/Ai/excel-guard.ps1`。Tsuzuri と AiLink で同じ）が、ふつうの台本を通し、ファイル・ほかのプログラム・ネット・保存や閉じる・マクロに触る台本を断るかを確かめます。`excel-guard.ps1` を変えたら回してください。
+Windows で `powershell -NoProfile -ExecutionPolicy Bypass -File tools\excel-guard-test.ps1` を回すと、AI の Excel の台本の書き方の確かめ（`Tsuzuri/Ai/excel-guard.ps1`）が、ふつうの台本を通し、ファイル・ほかのプログラム・ネット・保存や閉じる・マクロに触る台本を断るかを確かめます。`excel-guard.ps1` を変えたら回してください。
 
 `bash tools/safe-file.sh` で、保存の共通部分（`SafeFile.cs`）と保存できないときの別名の書き出しを確かめます。新しく作るときに届いた同じ名前のファイルを上書きしないか、入れ替えも名前替えもできないときの上書きが途中で切れても元の中身が残るか、次の起動で消す場所（WordPress の記事）の別名が、消えない場所に添付ごと残るかを見ます。`SafeFile.cs` や `PageDocument.cs` の別名の書き出しを変えたら回してください。
 
@@ -432,10 +428,10 @@ Tsuzuri/
 ├ MainWindow.xaml(.cs)   画面の骨格。受け持ちごとに MainWindow.*.cs に分けている
 │                        （Stack: ページの並び／Outline: アウトライン／Overlays: ランチャー／Ai: AI に渡す指示と今の状態／AiHost: AI の会話の受け持ち／Sessions・SessionBar: セッションの切り替えの会話と下の段／SessionShells: 共通ターミナル／Excel: 開いている Excel を読み書きする／WordPress など）
 ├ ScheduleNotifier.cs    カレンダーの予定の通知（Windows の通知）
-├ SafeFile.cs           ファイルを書くときはここを通す（一時ファイルから置き換える・中身が同じなら書かない・握られていたら待つ。Dropbox の中でも競合しにくく。AiLink も同じファイルを使う）
+├ SafeFile.cs           ファイルを書くときはここを通す（一時ファイルから置き換える・中身が同じなら書かない・握られていたら待つ。Dropbox の中でも競合しにくく）
 ├ Markdown/              ページの読み書き（PageDocument）、Markdig による解析、変更の記録（DocumentHistory）、置換（SearchReplace）、カレンダーの予定（Schedule*）
-├ Views/                 編集面（AvalonEdit の拡張）、ランチャー、ファイラー（git の印）、カレンダー、端末、Excel・Outlook の一覧（AiLink が使う）
-├ Office/                開いている Excel を読み書きする・Outlook のメールを探す・読む・下書きに保存する（COM を使うのはここだけ。AiLink も同じファイルを使う）
+├ Views/                 編集面（AvalonEdit の拡張）、ランチャー、ファイラー（git の印）、カレンダー、端末
+├ Office/                開いている Excel を読み書きする・Outlook のメールを探す・読む・下書きに保存する（COM を使うのはここだけ）
 ├ Export/                Word への書き出し
 ├ WordPress/             WordPress の REST API、HTML → Markdown の変換、送る HTML（WordPressHtml）
 ├ Sync/                  Google カレンダーへ送る（ログイン・カレンダーの API・送る形）
@@ -448,7 +444,7 @@ Tsuzuri/
 TableEditor/             表エディタ（WPF。本体から DLL として読み込む）
 DrawingEditor/           図エディタ（WPF。本体から DLL として読み込む）
 TsuzuriMcp/              MCP の受け口（試し。Claude Code が会話ごとに起動し、「画面を見る」・ブラウザ・MeshCentral の端末を MCP の道具にする。本体の出力に TsuzuriMcp.exe として並ぶ）
-tools/                   Mac でのコンパイル確認、WordPress の変換の確かめ（wp-check）、部分解析の確かめ（parse-fuzz）、アウトラインの操作の確かめ（struct-fuzz）、崩れた文書での読み書きの確かめ（page-fuzz）、AI に渡さない場所の確かめ（ai-guard）、共通ターミナルの判定の確かめ（terminal-text）、保存の共通部分の確かめ（safe-file）、カレンダーの予定の保存先と Google へ送る形の確かめ（schedule-file・schedule-fuzz）、テキストファイルの読み書きの確かめ（text-file）、自前のメーラーの確かめ（mail-check。偽の IMAP・SMTP のサーバー）、検索の置換の確かめ（replace-fuzz）、AI の会話の「画面」の Mac の受け口（mac-capture。Swift）とその確かめ（capture-check）、MCP の受け口の確かめ（mcp-check）、MeshCentral の端末の確かめ（mesh-check。偽の MeshCentral。本物の端末で確かめる mesh-live も）、表エディタの確かめ（table-check）、Excel の読み書きの excel.ps1 の確かめ（excel-client-test）と台本の書き方の確かめ（excel-guard-test）、コミット前のフック、アイコンの生成
+tools/                   Mac でのコンパイル確認、WordPress の変換の確かめ（wp-check）、部分解析の確かめ（parse-fuzz）、アウトラインの操作の確かめ（struct-fuzz）、崩れた文書での読み書きの確かめ（page-fuzz）、AI に渡さない場所の確かめ（ai-guard）、Excel の台本の断る語の確かめ（excel-words）、共通ターミナルの判定の確かめ（terminal-text）、保存の共通部分の確かめ（safe-file）、カレンダーの予定の保存先と Google へ送る形の確かめ（schedule-file・schedule-fuzz）、テキストファイルの読み書きの確かめ（text-file）、自前のメーラーの確かめ（mail-check。偽の IMAP・SMTP のサーバー）、検索の置換の確かめ（replace-fuzz）、AI の会話の「画面」の Mac の受け口（mac-capture。Swift）とその確かめ（capture-check）、MCP の受け口の確かめ（mcp-check）、MeshCentral の端末の確かめ（mesh-check。偽の MeshCentral。本物の端末で確かめる mesh-live も）、表エディタの確かめ（table-check）、Excel の読み書きの excel.ps1 の確かめ（excel-client-test）と台本の書き方の確かめ（excel-guard-test）、コミット前のフック、アイコンの生成
 sample/                  動作確認用の文書
 ```
 

@@ -13,7 +13,7 @@ using System.Threading;
 namespace Tsuzuri.Office
 {
     /// <summary>
-    /// 開いている Outlook（classic）を COM で読む・下書きに保存する（2026-11-26。利用者の考え。Tsuzuri と AiLink で同じファイルを使う。AiLink はリンクしてコンパイルする）。
+    /// 開いている Outlook（classic）を COM で読む・下書きに保存する（2026-11-26。利用者の考え）。
     /// できるのは、メールのフォルダの一覧・探す・1通を読む・下書きに保存する、だけ。Send・Delete・Move（下書きのほか）・既読にするなどは呼ばない（利用者の判断）。
     ///
     /// COM の扱いは、調べた決まりに沿う（2026-11-26。Microsoft Learn・KB・Slipstick などの説明を調べてまとめた。SPEC 19章）:

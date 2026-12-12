@@ -187,8 +187,7 @@ namespace Tsuzuri
                 // 起動したときに出していた claude の使い方の1行は外した（2026-10-30。タブが戻るので「続き」の案内は要らず、履歴は claude --resume）。
                 // TSUZURI_AI_PIPE は、Claude が共通ターミナルに文字を置く・画面を読む台本（terminal.ps1）が使う（2026-11-08）。
                 // TSUZURI_AI_NAME（tab1 など）: excel.ps1 が、この会話の作業ファイル（excel-write-tab1.tsv など）を選ぶのに使う（2026-11-25。MainWindow.Excel.cs の AiExcelFileSuffix）
-                // AiLink の環境変数は消す（AiLink のタブから Tsuzuri を起動すると受け継ぎ、同じ excel.ps1 が AiLink のほうへ頼んでしまう。excel.ps1 は AILINK_PIPE を先に見る。2026-11-26）
-                var command = "Remove-Item Env:AILINK_PIPE,Env:AILINK_NAME,Env:AILINK_WORK,Env:AILINK_TAB -ErrorAction SilentlyContinue;$env:MDEDITOR_AI_TAB=" + Quote(tabId) + ";$env:TSUZURI_AI_PIPE=" + Quote(PipeName) + ";"
+                var command = "$env:MDEDITOR_AI_TAB=" + Quote(tabId) + ";$env:TSUZURI_AI_PIPE=" + Quote(PipeName) + ";"
                              + (string.IsNullOrEmpty(name) ? string.Empty : "$env:TSUZURI_AI_NAME=" + Quote(AiExcelFileSuffix(name)) + ";")
                              + "function claude { & " + Quote(claude) + " --settings " + Quote(settings)
                              + " --append-system-prompt-file " + Quote(instructions)
@@ -333,7 +332,7 @@ namespace Tsuzuri
                 }
                 catch (Exception)
                 {
-                    // 確かめられなければ断る（通さない。AiLink と同じ。2026-11-26。前は何も返さず、Claude Code が通していた）
+                    // 確かめられなければ断る（通さない。2026-11-26。前は何も返さず、Claude Code が通していた）
                     AppDispatcher.BeginInvoke(new Action(() => Status("AI に渡さない場所かを確かめられなかったので、断りました（" + tool + "）。")));
                     return "Tsuzuri が AI に渡さない場所かを確かめられなかったので、この操作は断った。少し待ってからやり直す。続くなら利用者に伝える。";
                 }

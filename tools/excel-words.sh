@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Excel の台本の断る語（Tsuzuri/Office/ExcelScriptWords.cs。Tsuzuri と AiLink で同じもの）の確かめ（2026-12-12）。
+# Excel の台本の断る語（Tsuzuri/Office/ExcelScriptWords.cs）の確かめ（2026-12-12）。
 # 保存・閉じる・開く・マクロなどの呼び出しは断り、文字・コメント・変数の名前の中の語（Saved・Unsaved のようなシート名・見出し）は通すかを見る。
 # NG が1つでもあれば終了コード 1。ExcelScriptWords.cs を変えたら回す。
 #

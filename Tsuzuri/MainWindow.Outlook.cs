@@ -10,7 +10,7 @@ using Tsuzuri.Office;
 namespace Tsuzuri
 {
     // MainWindow の一部: Outlook（classic）を AI に扱わせるつなぎ（2026-11-26。利用者の考え）。
-    // 中身（outlook.ps1 の頼みに答える所）は Office/OutlookLink.cs（AiLink と共通）。ここは Tsuzuri に置く所だけ。
+    // 中身（outlook.ps1 の頼みに答える所）は Office/OutlookLink.cs。ここは Tsuzuri に置く所だけ。
     // 2026-12-10 から、Tsuzuri には Outlook の一覧（COM のエクスプローラ）を出さない（利用者の判断）。COM がオンの間だけ答える（MainWindow.Com.cs）。
     // フォルダやメールを一覧で選ぶ仕組みは無い。代わりに、Outlook で前に出ている窓のフォルダと、開いている・選んでいるメールを、オンの間は裏で読んで今の状態に書く
     // （利用者の考え: 扱ってほしいメールを Outlook で開いてから話しかける）。

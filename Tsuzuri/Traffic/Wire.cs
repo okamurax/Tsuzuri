@@ -671,6 +671,59 @@ namespace Tsuzuri.Traffic
         }
 
         /// <summary>外から届いた字を 1 行に（制御文字・改行を空白に。長ければ切る）。</summary>
+        /// <summary>
+        /// つないだときに機器が先に送ってくる文字（SSH・Telnet・FTP・SMTP のあいさつ）を 1 行に。Telnet の取り決め（IAC で始まる並び）は飛ばす。
+        /// 初めの 2 行まで、160 字まで。読める字が無ければ空。
+        /// </summary>
+        public static string Banner(byte[] data, int length)
+        {
+            if (data == null) return string.Empty;
+            length = Math.Min(length, data.Length);
+            var bytes = new List<byte>(length);
+            for (var i = 0; i < length; i++)
+            {
+                var b = data[i];
+                if (b != 255)
+                {
+                    bytes.Add(b);
+                    continue;
+                }
+                if (i + 1 >= length) break;
+                var command = data[i + 1];
+                if (command == 255)
+                {
+                    i++;
+                    continue;
+                }
+                if (command >= 251 && command <= 254)
+                {
+                    i += 2;
+                    continue;
+                }
+                if (command == 250)
+                {
+                    // SB … IAC SE まで
+                    var j = i + 2;
+                    while (j + 1 < length && !(data[j] == 255 && data[j + 1] == 240)) j++;
+                    i = j + 1;
+                    continue;
+                }
+                i++;
+            }
+            var text = Encoding.UTF8.GetString(bytes.ToArray());
+            var lines = text.Replace("\r\n", "\n").Split('\n').Select(l => Clean(l, 160)).Where(l => l.Length > 0 && l.Any(char.IsLetterOrDigit)).Take(2).ToList();
+            return Clean(string.Join(" / ", lines), 160);
+        }
+
+        /// <summary>
+        /// 外から届いた文（機器の名乗り・あいさつ・題・取り込んだ表のポートの名前など）の【】を [] に替える。
+        /// 答えの中で【】は Tsuzuri の印（【利用者・Claude のメモ: …】【このパソコン】など）にだけ使い、機器がそれを真似できないように。
+        /// </summary>
+        public static string Outside(string text)
+        {
+            return string.IsNullOrEmpty(text) ? string.Empty : text.Replace('【', '[').Replace('】', ']');
+        }
+
         public static string Clean(string text, int max)
         {
             if (string.IsNullOrEmpty(text)) return string.Empty;

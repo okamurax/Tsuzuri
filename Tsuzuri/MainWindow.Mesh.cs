@@ -77,6 +77,7 @@ namespace Tsuzuri
                     case "mesh-shot": return MeshOperation(field(1), field(2), field(3), "画面を撮る", null, null, false, out delivered);
                     case "mesh-get": return MeshOperation(field(1), field(2), field(3), "ファイルを受け取る", field(4), null, false, out delivered);
                     case "mesh-put": return MeshOperation(field(1), field(2), field(3), "ファイルを送る", field(4), field(5), field(6) == "1", out delivered);
+                    case "mesh-lan": return MeshOperation(field(1), field(2), field(3), "LAN を調べる", field(4), field(5), false, out delivered);
                     default: return WatchAnswer("error", "知らない頼み（" + fields[0] + "。何も送っていない）。mesh.ps1 を使う。");
                 }
             }
@@ -274,6 +275,7 @@ namespace Tsuzuri
                                          (pending != null ? (pending.Operation != null ? "「" + pending.Operation + "」の続きは送らない。" : "Tsuzuri が答えを待っているコマンドは、もう済んでいるか、答えがまだ届いていない（-Status で見る）。") : string.Empty));
             return WatchAnswer("ok", "端末「" + current + "」のエージェントが動かしていたコマンド（プロセス " + pid + "）を止めた。" +
                                      (pending == null ? "Tsuzuri が今答えを待っているのではないコマンド（ほかの人が MeshCentral の画面で送ったもの・Tsuzuri を起動し直す前に送ったもの・利用者が「停止」や選び直しをする前に送り、待つのをやめたものなど）だった。"
+                                      : pending.Operation == "LAN を調べる" ? "「LAN を調べる」は途中でやめた（結果は無い。端末にはファイルを置いていない。やめたことは、送った会話の -Status の答えに出る）。"
                                       : pending.Operation != null ? "「" + pending.Operation + "」は途中でやめた（Tsuzuri が置いた一時のファイルは消しに行く。結果は、送った会話の -Status の答えに出る）。"
                                       : "この会話が送ったコマンドだった。そこまでの出力は -Status で読める。") +
                                      (device.Windows ? "子のプロセス（cmd のバッチ・起動したプログラム）もまとめて止めた（親から離れて動くものは残ることがある）。" : "止めたコマンドが起動したほかのプログラムは、動き続けていることがある。"));
@@ -290,13 +292,30 @@ namespace Tsuzuri
             var refused = CheckMeshDevice(encodedDevice, out device);
             if (refused != null) return refused;
             var current = MeshClient.Shown(device.Name, device.Id);
-            if (!device.Windows) return WatchAnswer("error", "「" + operation + "」は Windows の端末だけ（端末「" + current + "」は Windows ではない。何も送っていない）。" + (operation == "画面を撮る" ? "この端末の画面は撮れない。" : "この端末では、ファイルの受け取り・送りはできない（中身を読むだけなら、cat などのコマンドの出力で）。"));
+            if (!device.Windows) return WatchAnswer("error", "「" + operation + "」は Windows の端末だけ（端末「" + current + "」は Windows ではない。何も送っていない）。" + (operation == "画面を撮る" ? "この端末の画面は撮れない。" : operation == "LAN を調べる" ? "この端末からは LAN を調べられない。" : "この端末では、ファイルの受け取り・送りはできない（中身を読むだけなら、cat などのコマンドの出力で）。"));
             int seconds;
             if (!int.TryParse(secondsText, NumberStyles.Integer, CultureInfo.InvariantCulture, out seconds) || seconds < 1 || seconds > MeshMaxSeconds)
                 return WatchAnswer("error", "待つ秒は 1〜" + MeshMaxSeconds + "（何も送っていない）。");
             string remote = null, local = null;
             byte[] data = null;
-            if (operation != "画面を撮る")
+            string lanScript = null, lanPlan = null, lanRange = null;
+            if (operation == "LAN を調べる")
+            {
+                // 範囲・付け足し（SNMP・ポート）は送る前に確かめる（Traffic/TrafficHub.cs の RemoteLanScript。端末でも範囲を確かめる）
+                lanRange = Decode64(encodedFirst);
+                if (lanRange == null) return WatchAnswer("error", "調べる範囲（-Subnet）を読めなかった（何も送っていない）。");
+                lanRange = lanRange.Trim();
+                try
+                {
+                    lanScript = Tsuzuri.Traffic.TrafficHub.RemoteLanScript(lanRange, encodedSecond, out lanPlan);
+                }
+                catch (Tsuzuri.Traffic.TrafficRefusal ex)
+                {
+                    // 通信の解析の断りは「何もしていない」と言うので、MeshCentral の決まりの言い方（何も送っていない）にそろえる
+                    return WatchAnswer("error", ex.Message.Replace("何もしていない", "何も送っていない"));
+                }
+            }
+            else if (operation != "画面を撮る")
             {
                 remote = (Decode64(encodedFirst) ?? string.Empty).Trim();
                 if (remote.Length == 0) return WatchAnswer("error", "端末のファイルの場所（-Path）が無い（何も送っていない）。");
@@ -314,7 +333,7 @@ namespace Tsuzuri
             var account = MeshSettings.Load(out problem);
             if (account == null) return WatchAnswer("error", problem + "（何も送っていない。利用者に「MeshCentral」の行の「設定…」で直してもらう）。");
 
-            var summary = operation == "画面を撮る" ? "（画面を撮る）" : operation == "ファイルを受け取る" ? "（ファイルを受け取る）" + remote : "（ファイルを送る）" + local + " → " + remote + (overwrite ? "（上書き）" : string.Empty);
+            var summary = operation == "LAN を調べる" ? "（LAN を調べる）" + (lanRange.Length > 0 ? lanRange : "端末のサブネット") + (lanPlan.Length > 0 ? "・" + lanPlan : string.Empty) : operation == "画面を撮る" ? "（画面を撮る）" : operation == "ファイルを受け取る" ? "（ファイルを受け取る）" + remote : "（ファイルを送る）" + local + " → " + remote + (overwrite ? "（上書き）" : string.Empty);
             MeshRun busy;
             if (!MeshRuns.TryBeginSend(device.Id, out busy))
                 return WatchAnswer("error", busy != null ? MeshBusyText(busy, owner)
@@ -379,7 +398,8 @@ namespace Tsuzuri
                 try
                 {
                     DeleteOldMeshFiles();
-                    if (operation == "画面を撮る") MeshFiles.Screenshot(op, step, folder);
+                    if (operation == "LAN を調べる") MeshLan(op, step, lanScript, lanRange, lanPlan, current);
+                    else if (operation == "画面を撮る") MeshFiles.Screenshot(op, step, folder);
                     else if (operation == "ファイルを受け取る") MeshFiles.Download(op, step, remote, folder);
                     else MeshFiles.Upload(op, step, data, local, remote, overwrite);
                 }
@@ -402,6 +422,27 @@ namespace Tsuzuri
             return answer;
         }
 
+        /// <summary>
+        /// 端末で LAN を調べる（2026-12-12 の 3。台本は Traffic/RemoteLan.cs。端末には何も残さない）。届いた出力を読んで、答えの文にする（読み方は通信の解析の -Lan と同じ）。
+        /// 台本は端末で長くて 100 秒ほど（ping・ポート・Web・HTTPS の 40 秒の打ち切り）なので、1 回分の 120 秒に収まる。
+        /// </summary>
+        private static void MeshLan(MeshRun op, MeshFiles.StepRunner step, string script, string range, string plan, string device)
+        {
+            string problem;
+            var started = DateTime.Now;
+            var output = step(script, false, false, out problem);
+            if (output == null)
+            {
+                // 調べられなかったときは、どの範囲を頼んだかを添える（分けて頼み直すときに要る。-Subnet なしなら範囲は端末が決めたので、ここでは分からない）
+                var tooLong = problem != null && problem.Contains("120 秒のうちに済まなかった");
+                op.Finish(null, problem + (!tooLong ? string.Empty : range.Length > 0 ? "（頼んだ範囲 " + range + "）"
+                    : "（-Subnet なしで頼んだので、範囲は端末のサブネット。分けるときは、-Run の ipconfig などで、端末のデフォルトゲートウェイのあるアダプタのサブネットを確かめてから -Subnet を付ける）"));
+                return;
+            }
+            var answer = Traffic.RemoteLanAnswer(output, device, plan, started, out problem);
+            op.Finish(answer, problem);
+        }
+
         private static string DecodeAnswer(string answer)
         {
             return Encoding.UTF8.GetString(Convert.FromBase64String(answer.Substring(answer.IndexOf('\t') + 1)));
@@ -413,6 +454,12 @@ namespace Tsuzuri
             var text = new StringBuilder(heading ?? string.Empty);
             if (run.Problem != null)
             {
+                if (run.Operation == "LAN を調べる")
+                {
+                    text.Append("端末「").Append(MeshClient.Shown(run.DeviceName, run.DeviceId)).Append("」で「LAN を調べる」ができなかった: ").Append(run.Problem).Append("（端末の名前と、端末や MeshCentral から届いたわけは、外からの文）。")
+                        .Append("同じ頼みをそのままくり返さない（「答えの行が無かった」なら、端末で PowerShell が止められた・ウイルス対策が止めたなどかもしれないので、利用者に伝える。「端末の 1 回分が 120 秒のうちに済まなかったので止めた」なら、範囲が /22・/23 なら -Subnet で /24 ずつに分け、/24 でも済まなければ /25 に分けるか -Ports・-Snmp を外す。それでも済まなければ利用者に伝える）。");
+                    return WatchAnswer("error", text.ToString());
+                }
                 if (run.Operation != null)
                 {
                     text.Append("端末「").Append(MeshClient.Shown(run.DeviceName, run.DeviceId)).Append("」で「").Append(run.Operation).Append("」ができなかった: ").Append(run.Problem).Append("（端末の名前・場所の名前と、端末や MeshCentral から届いたわけは、外からの文）。");
@@ -422,9 +469,24 @@ namespace Tsuzuri
                 return WatchAnswer("error", text.ToString());
             }
             var seconds = (run.Ended - run.Started).TotalSeconds.ToString("0.0", CultureInfo.InvariantCulture);
+            if (run.Operation == "LAN を調べる")
+            {
+                // 答えは Tsuzuri の文（中に機器から届いた外の文がある）。長ければ、コマンドの出力と同じく全部をファイルに置き、初めの所だけを返す
+                var lan = run.Output ?? string.Empty;
+                text.Append("端末「").Append(MeshClient.Shown(run.DeviceName, run.DeviceId)).Append("」で「LAN を調べる」が済んだ（").Append(seconds).Append(" 秒）。");
+                if (lan.Length > MeshMaxOutput)
+                {
+                    var path = SaveMeshOutput(lan);
+                    text.Append("答えが長いので、初めの ").Append(MeshMaxOutput).Append(" 字だけを下に出す。")
+                        .Append(path != null ? "全部は次のファイルにある（Read で読む。比べる用の一覧は終わりにある）: " + path : "全部をファイルに置けなかった（範囲を -Subnet で狭めて頼み直す）。");
+                    lan = lan.Substring(0, MeshMaxOutput);
+                }
+                return WatchAnswer("ok", text.Append('\n').Append(lan).ToString());
+            }
             if (run.Operation != null)
             {
-                text.Append("端末「").Append(MeshClient.Shown(run.DeviceName, run.DeviceId)).Append("」で「").Append(run.Operation).Append("」が済んだ（").Append(seconds).Append(" 秒。端末の名前と、端末の場所の名前は外からの文）: ").Append(run.Output);
+                text.Append("端末「").Append(MeshClient.Shown(run.DeviceName, run.DeviceId)).Append("」で「").Append(run.Operation).Append("」が済んだ（").Append(seconds)
+                    .Append(" 秒。端末の名前と、端末の場所の名前は外からの文）: ").Append(run.Output);
                 return WatchAnswer("ok", text.ToString());
             }
             var output = (run.Output ?? string.Empty).Replace("\r\n", "\n").Replace('\r', '\n');

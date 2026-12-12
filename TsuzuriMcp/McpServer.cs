@@ -84,11 +84,12 @@ namespace TsuzuriMcp
             "-Select -Ref n -Choice は browser_select の ref と choice、-Key は browser_key、-Scroll -Pages は browser_scroll の pages、-Go は browser_go、-Back は browser_back、" +
             "-Tabs は browser_tabs、-Tab n は browser_tab の number、-Net は browser_net（-Filter は filter）、-Net -Request n は browser_net_request の number、-Net -Save n は browser_net_save、" +
             "-Net -Clear は browser_net_clear、-Console は browser_console、-Dom は browser_dom（-Selector は selector、-Depth は depth）、-Html -Selector は browser_html の selector。-From n は、どの道具でも from（-Net -Filter … -From n なら filter も同じに付ける）。" +
-            "\nTsuzuri の MeshCentral の端末の道具（mesh_run・mesh_cancel・mesh_screenshot・mesh_download・mesh_upload・mesh_status）。決まりは Tsuzuri の決まりのファイル rules-mesh.md（mesh.ps1 と同じ働き）。1 回に 1 つ呼び、答えを見てから次を呼ぶ。決まりのファイル・今の状態・答えの文の中の mesh.ps1 の書き方は、この道具のことと読み替える: " +
+            "\nTsuzuri の MeshCentral の端末の道具（mesh_run・mesh_cancel・mesh_screenshot・mesh_download・mesh_upload・mesh_lan・mesh_status）。決まりは Tsuzuri の決まりのファイル rules-mesh.md（mesh.ps1 と同じ働き）。1 回に 1 つ呼び、答えを見てから次を呼ぶ。決まりのファイル・今の状態・答えの文の中の mesh.ps1 の書き方は、この道具のことと読み替える: " +
             "-Run は mesh_run（-Device は device、-Command と -CommandFile の中身は command、-Shell は shell、-Seconds は seconds、-AsUser は as_user）、-Cancel は mesh_cancel、-Screenshot は mesh_screenshot、" +
-            "-Download は mesh_download（-Path は path）、-Upload は mesh_upload（-File は file、-Path は path、-Overwrite は overwrite）、-Status は mesh_status。-Screenshot・-Download・-Upload の -Seconds も seconds。" +
-            "\nTsuzuri の通信の解析の道具（net_lan・net_listen・net_terminal・net_browser・net_who・net_ledger・net_read・net_stop・net_list）。決まりは Tsuzuri の決まりのファイル rules-net.md（net.ps1 と同じ働き）。決まりのファイル・答えの文の中の net.ps1 の書き方は、この道具のことと読み替える: " +
-            "-Lan は net_lan（-Subnet は subnet、-Snmp は snmp）、-Listen は net_listen（-Seconds は seconds、-After は after）、-Terminal は net_terminal（同じ）、-Browser は net_browser（-After は after）、-Who は net_who の target、-Ledger は net_ledger、-Read -Id n は net_read の id（-From は from）、-Stop -Id n は net_stop の id、-List は net_list。" +
+            "-Download は mesh_download（-Path は path）、-Upload は mesh_upload（-File は file、-Path は path、-Overwrite は overwrite）、-Lan は mesh_lan（-Subnet は subnet、-Snmp は snmp、-Ports は ports）、-Status は mesh_status。-Screenshot・-Download・-Upload・-Lan の -Seconds も seconds。" +
+            "\nTsuzuri の通信の解析の道具（net_lan・net_listen・net_terminal・net_browser・net_who・net_read・net_stop・net_list）。決まりは Tsuzuri の決まりのファイル rules-net.md（net.ps1 と同じ働き）。決まりのファイル・答えの文の中の net.ps1 の書き方は、この道具のことと読み替える: " +
+            "-Lan は net_lan（-Subnet は subnet、-Snmp は snmp、-Ports は ports）、-Listen は net_listen（-Seconds は seconds、-After は after）、-Terminal は net_terminal（同じ）、-Browser は net_browser（-After は after）、-Who は net_who の target、" +
+            "-Read -Id n は net_read の id（-From は from）、-Stop -Id n は net_stop の id、-List は net_list。" +
             "\nどれも、答えが「Tsuzuri の MCP の受け口で失敗した」のときに書いてある「台本の browser.ps1」「台本の watch.ps1」「台本の mesh.ps1」「台本の net.ps1」だけは読み替えない（道具ではなく台本そのもの。Bash で powershell -File で動かす）。";
 
         /// <summary>道具の一覧（tools/list）。</summary>

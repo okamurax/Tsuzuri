@@ -20,6 +20,12 @@
 #       copies a file of the device (Windows) to this PC and prints where it was put.
 #   powershell -NoProfile -ExecutionPolicy Bypass -File mesh.ps1 -Upload -Device "name #mark" -File "C:\on\this\pc" -Path "C:\on\device\file" [-Overwrite] [-Seconds 300]
 #       copies a file of this PC to the device (Windows). Without -Overwrite it refuses when the file exists there.
+#   powershell -NoProfile -ExecutionPolicy Bypass -File mesh.ps1 -Lan -Device "name #mark" [-Subnet 192.168.1.0/24] [-Snmp] [-Ports "8014,10443"] [-Seconds 150]
+#       finds the devices of the LAN of the device (Windows) the same way as net.ps1 -Lan does on this PC (ping, ARP, names,
+#       common ports, banners, web pages), from the device itself. Without -Subnet, the subnet of the device (its /24 when wider than /22).
+#       Private and link-local addresses only, up to /22; at most 120 seconds on the device (when it says it stopped after
+#       120 seconds, split the range with -Subnet: /24 pieces, then /25, or drop -Ports and -Snmp). Leaves nothing on the device.
+#       The answer ends with the same short list "IP MAC name" as net.ps1 -Lan (Tsuzuri itself does not compare scans).
 #   powershell -NoProfile -ExecutionPolicy Bypass -File mesh.ps1 -Status
 #       prints the chosen device (and whether it is connected now), the command the device is still running (sent by
 #       this or another conversation), and every answer of this conversation not delivered yet (also after the
@@ -38,6 +44,7 @@ param(
     [switch]$Screenshot,
     [switch]$Download,
     [switch]$Upload,
+    [switch]$Lan,
     [string]$Device,
     [string]$Command,
     [string]$CommandFile,
@@ -46,7 +53,10 @@ param(
     [switch]$AsUser,
     [string]$Path,
     [string]$File,
-    [switch]$Overwrite
+    [switch]$Overwrite,
+    [string]$Subnet,
+    [switch]$Snmp,
+    [string]$Ports
 )
 
 $ErrorActionPreference = 'Stop'
@@ -57,7 +67,7 @@ function Fail([string]$message) { [Console]::Error.WriteLine($message); exit 1 }
 $pipe = $env:TSUZURI_AI_PIPE
 if (-not $pipe) { Fail 'TSUZURI_AI_PIPE is not set. Run this from claude in a conversation of the session switcher of Tsuzuri.' }
 
-$usage = 'usage: -Run -Device "name #mark" (-Command "..." | -CommandFile path) [-Shell cmd|powershell|sh] [-Seconds N] [-AsUser] | -Cancel -Device "name #mark" | -Screenshot -Device "name #mark" [-Seconds N] | -Download -Device "name #mark" -Path "C:\on\device" [-Seconds N] | -Upload -Device "name #mark" -File "C:\on\this\pc" -Path "C:\on\device" [-Overwrite] [-Seconds N] | -Status'
+$usage = 'usage: -Run -Device "name #mark" (-Command "..." | -CommandFile path) [-Shell cmd|powershell|sh] [-Seconds N] [-AsUser] | -Cancel -Device "name #mark" | -Screenshot -Device "name #mark" [-Seconds N] | -Download -Device "name #mark" -Path "C:\on\device" [-Seconds N] | -Upload -Device "name #mark" -File "C:\on\this\pc" -Path "C:\on\device" [-Overwrite] [-Seconds N] | -Lan -Device "name #mark" [-Subnet "192.168.1.0/24"] [-Snmp] [-Ports "8014,10443"] [-Seconds N] | -Status'
 $hasCommand = $PSBoundParameters.ContainsKey('Command')
 $hasFile = $PSBoundParameters.ContainsKey('CommandFile')
 $hasShell = $PSBoundParameters.ContainsKey('Shell')
@@ -65,9 +75,11 @@ $hasSeconds = $PSBoundParameters.ContainsKey('Seconds')
 $hasDevice = $PSBoundParameters.ContainsKey('Device')
 $hasPath = $PSBoundParameters.ContainsKey('Path')
 $hasLocal = $PSBoundParameters.ContainsKey('File')
-$modes = @($Run, $Status, $Cancel, $Screenshot, $Download, $Upload) | Where-Object { $_ }
-if ($modes.Count -ne 1) { Fail ('give exactly one of -Run, -Cancel, -Screenshot, -Download, -Upload, -Status (nothing was sent). ' + $usage) }
-if ($Status -and ($hasCommand -or $hasFile -or $hasShell -or $hasSeconds -or $hasDevice -or $hasPath -or $hasLocal -or $AsUser -or $Overwrite)) { Fail ('-Status takes nothing else (nothing was sent). ' + $usage) }
+$hasLanPart = $PSBoundParameters.ContainsKey('Subnet') -or $PSBoundParameters.ContainsKey('Ports') -or $Snmp
+$modes = @($Run, $Status, $Cancel, $Screenshot, $Download, $Upload, $Lan) | Where-Object { $_ }
+if ($modes.Count -ne 1) { Fail ('give exactly one of -Run, -Cancel, -Screenshot, -Download, -Upload, -Lan, -Status (nothing was sent). ' + $usage) }
+if ($Status -and ($hasCommand -or $hasFile -or $hasShell -or $hasSeconds -or $hasDevice -or $hasPath -or $hasLocal -or $AsUser -or $Overwrite -or $hasLanPart)) { Fail ('-Status takes nothing else (nothing was sent). ' + $usage) }
+if ($hasLanPart -and -not $Lan) { Fail ('-Subnet, -Snmp and -Ports go with -Lan only (nothing was sent). ' + $usage) }
 if (-not $Status -and (-not $Device -or $Device.Trim().Length -eq 0)) { Fail ('-Device is needed: the whole text inside the corner brackets of the device in the MeshCentral block of the context that allows commands and names a device (not from a -Status answer, and not the block that says it is not allowed), that is its name, a space and its # mark. If there is no such block, the user does not allow it: do not send anything (nothing was sent). ' + $usage) }
 if (-not $Run -and ($hasCommand -or $hasFile -or $hasShell -or $AsUser)) { Fail ('-Command, -CommandFile, -Shell and -AsUser go with -Run only (nothing was sent). ' + $usage) }
 if ($Run -and ($hasCommand -eq $hasFile)) { Fail ('-Run needs -Command or -CommandFile, not both (nothing was sent). ' + $usage) }
@@ -76,7 +88,7 @@ if (($Download -or $Upload) -ne $hasPath -or ($hasPath -and -not $Path)) { Fail 
 if ($Upload -ne $hasLocal -or ($hasLocal -and -not $File)) { Fail ('-File (the file on this PC) goes with -Upload, and -Upload needs it (nothing was sent). ' + $usage) }
 if ($Overwrite -and -not $Upload) { Fail ('-Overwrite goes with -Upload only (nothing was sent). ' + $usage) }
 if ($Cancel -and $hasSeconds) { Fail ('-Cancel takes no -Seconds (nothing was sent). ' + $usage) }
-if (-not $hasSeconds) { if ($Download -or $Upload) { $Seconds = 300 } else { $Seconds = 60 } }
+if (-not $hasSeconds) { if ($Download -or $Upload) { $Seconds = 300 } elseif ($Lan) { $Seconds = 150 } else { $Seconds = 60 } }
 if ($Seconds -lt 1 -or $Seconds -gt 540) { Fail ('-Seconds is 1 to 540 (nothing was sent). ' + $usage) }
 
 function B64([string]$text) { return [Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes($text)) }
@@ -90,6 +102,12 @@ if ($Status) {
     $request = 'mesh-cancel' + $tab + $me + $tab + (B64 $Device.Trim())
 } elseif ($Screenshot) {
     $request = 'mesh-shot' + $tab + $me + $tab + (B64 $Device.Trim()) + $tab + $Seconds
+} elseif ($Lan) {
+    $parts = @()
+    if ($Snmp) { $parts += 'snmp' }
+    if ($PSBoundParameters.ContainsKey('Ports')) { $parts += ('ports=' + ($Ports -replace '\s', '')) }
+    $range = ([string]$Subnet).Trim()
+    $request = 'mesh-lan' + $tab + $me + $tab + (B64 $Device.Trim()) + $tab + $Seconds + $tab + (B64 $range) + $tab + ($parts -join ';')
 } elseif ($Download) {
     $request = 'mesh-get' + $tab + $me + $tab + (B64 $Device.Trim()) + $tab + $Seconds + $tab + (B64 $Path)
 } elseif ($Upload) {
@@ -123,7 +141,7 @@ try {
     # Give up a little after the editor itself would have answered (connecting and sending take up to 40 seconds before
     # the wait starts), so that the caller hears "unknown" instead of being cut off without an answer.
     $limit = 70
-    if ($Run -or $Screenshot -or $Download -or $Upload) { $limit = $Seconds + 50 }
+    if ($Run -or $Screenshot -or $Download -or $Upload -or $Lan) { $limit = $Seconds + 50 }
     $pending = $reader.ReadLineAsync()
     if (-not $pending.Wait($limit * 1000)) {
         if ($sends) { Fail ('no answer from the editor within ' + $limit + ' seconds (whether it was sent is unknown; check with -Status before sending it again)') }

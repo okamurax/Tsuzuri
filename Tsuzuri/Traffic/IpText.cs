@@ -33,6 +33,25 @@ namespace Tsuzuri.Traffic
             return new IPAddress(new[] { (byte)(number >> 24), (byte)(number >> 16), (byte)(number >> 8), (byte)number });
         }
 
+        /// <summary>
+        /// 点で 4 つに分けた 10 進の数（0〜255）だけを IPv4 として読む。0 を前に付けた欄も 10 進で読む
+        /// （IPAddress.TryParse は「192.168.001.010」を 8 進として 192.168.1.8 と読む。機器の表には 0 で埋めて出すものがある。2026-12-12 の見直し）。
+        /// </summary>
+        public static bool Strict(string text, out uint number)
+        {
+            number = 0;
+            var parts = (text ?? string.Empty).Trim().Split('.');
+            if (parts.Length != 4) return false;
+            foreach (var part in parts)
+            {
+                int value;
+                if (part.Length == 0 || part.Length > 3 || !part.All(c => c >= '0' && c <= '9')
+                    || !int.TryParse(part, NumberStyles.None, CultureInfo.InvariantCulture, out value) || value > 255) return false;
+                number = (number << 8) | (uint)value;
+            }
+            return true;
+        }
+
         /// <summary>「192.168.1.0/24」（か 1 つのアドレス）を読む。読めなければ false。</summary>
         public static bool ParseRange(string text, out uint first, out int prefix)
         {
@@ -41,9 +60,8 @@ namespace Tsuzuri.Traffic
             if (string.IsNullOrWhiteSpace(text)) return false;
             var parts = text.Trim().Split('/');
             if (parts.Length > 2) return false;
-            IPAddress address;
-            if (!IPAddress.TryParse(parts[0], out address) || !ToNumber(address, out first)) return false;
-            if (parts[0].Count(c => c == '.') != 3) return false;   // 「10」「10.1」のような短い書き方は受けない（取り違えやすい）
+            // 「10」「10.1」のような短い書き方と、8 進の読み方は受けない（取り違えやすい）
+            if (!Strict(parts[0], out first)) return false;
             if (parts.Length == 2 && (!int.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out prefix) || prefix < 0 || prefix > 32)) return false;
             first &= Mask(prefix);
             return true;

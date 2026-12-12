@@ -47,7 +47,7 @@ namespace Tsuzuri.Traffic
                 if (cells.Count < 3 || cells[1].Length != 6) continue;
                 var key = cells[1].ToUpperInvariant();
                 if (!key.All(Uri.IsHexDigit)) continue;
-                if (!_vendors.ContainsKey(key)) _vendors[key] = Wire.Clean(cells[2], 80);
+                if (!_vendors.ContainsKey(key)) _vendors[key] = Wire.Outside(Wire.Clean(cells[2], 80));
             }
         }
 

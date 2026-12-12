@@ -162,8 +162,12 @@ namespace Tsuzuri
         private static async Task<string> BrowserAct(string kind, string owner, string argument, string option)
         {
             // 頼みは 1 つずつ（入力欄を選んでから打つまでの間に、ほかの頼みがフォーカスを動かすと、別の欄に入る。2026-12-09 のレビュー）。
-            // 待たせずに断る（40 秒で諦めた頼みが、まだ動いていることもある）
-            if (_browserBusy) throw new BrowserRefusal("ブラウザは、前の頼み（ほかの会話のものかもしれない）をまだ扱っている（何もしていない）。少しおいて -Read で今のページを見てから、頼み直す。");
+            // 待たせずに断る（40 秒で諦めた頼みが、まだ動いていることもある）。
+            // ページに触らず Tsuzuri が持っている記録を読むだけの頼みは、前の頼みが残っていても通す（2026-12-12 の他スレッドのレビュー:
+            // ページが答えなくなると、前の頼みがいつまでも残り、40 秒の答えが勧める -Changes まで断っていた）
+            if (QuietKinds.Contains(kind)) return await BrowserActOne(kind, owner, argument, option);
+            if (_browserBusy) throw new BrowserRefusal("ブラウザは、前の頼み（ほかの会話のものかもしれない）をまだ扱っている（何もしていない）。少しおいて -Read で今のページを見てから、頼み直す。"
+                                                       + "Tsuzuri の記録を読むだけの頼み（-Changes・-Record -Id n（読むだけ。-Stop は除く）・-Tabs・-Net（一覧だけ。-Request・-Save・-Clear は除く）・-Console）は今も使える。何度頼み直しても同じなら、ページが答えなくなっているので、利用者にブラウザのページを読み込み直してもらう。");
             _browserBusy = true;
             try
             {
@@ -176,6 +180,9 @@ namespace Tsuzuri
         }
 
         /// <summary>ページの変化の道具の頼み（ページを変えない。BrowserView.Changes.cs）。</summary>
+        /// <summary>ページに触らず、Tsuzuri が持っている記録を読むだけの頼み（前の頼みが残っていても通す。WebView2 を待たない）。</summary>
+        private static readonly HashSet<string> QuietKinds = new HashSet<string> { "changes", "recordread", "tabs", "net", "console" };
+
         private static readonly HashSet<string> ChangeKinds = new HashSet<string> { "snap", "diff", "record", "recordread", "recordstop", "changes" };
 
         /// <summary>扱っている頼みがあるか（画面のスレッドだけで触る）。</summary>

@@ -25,6 +25,8 @@ namespace Tsuzuri.Traffic
         public uint Gateway;
         public List<string> Dns = new List<string>();
         public bool Snmp;
+        /// <summary>決まったポートのほかに見るポート（-Ports。32 個まで）。</summary>
+        public List<int> ExtraPorts = new List<int>();
     }
 
     /// <summary>洗い出しの結果。</summary>
@@ -46,13 +48,24 @@ namespace Tsuzuri.Traffic
     /// </summary>
     public static class Scanner
     {
+        /// <summary>SNMP の頼みの番号（答えを見分ける）。</summary>
+        public const int SnmpId = 0x5453;
+
         /// <summary>開いているかを見るポート（決まった少数だけ。全部のポートは見ない）。</summary>
-        public static readonly int[] Ports = { 21, 22, 23, 53, 80, 135, 139, 443, 445, 515, 554, 631, 1883, 3389, 5900, 8080, 8443, 9100 };
+        /// 2026-12-12 の 2（実際の調べからの提案）: データベース・WinRM・AD・SMTP・FortiGate の SSL-VPN でよく使うものを足した。ほかは -Ports で。
+        public static readonly int[] Ports = { 21, 22, 23, 25, 53, 80, 88, 135, 139, 389, 443, 445, 515, 554, 631, 1433, 1883, 3306, 3389, 5432, 5900, 5985, 5986, 8080, 8443, 9100, 10443 };
+
+        /// <summary>つないだら機器が先に文字を送ってくるポート（読んで見分けに使う）。</summary>
+        public static readonly int[] BannerPorts = { 21, 22, 23, 25 };
+
+        /// <summary>Web の画面を見るポート（https か）。</summary>
+        public static readonly Dictionary<int, bool> WebPorts = new Dictionary<int, bool> { { 80, false }, { 443, true }, { 8080, false }, { 8443, true }, { 10443, true } };
 
         private static readonly Dictionary<int, string> PortNames = new Dictionary<int, string>
         {
-            { 21, "FTP" }, { 22, "SSH" }, { 23, "Telnet" }, { 53, "DNS" }, { 80, "HTTP" }, { 135, "RPC" }, { 139, "NetBIOS" }, { 443, "HTTPS" }, { 445, "SMB" },
-            { 515, "LPD" }, { 554, "RTSP" }, { 631, "IPP" }, { 1883, "MQTT" }, { 3389, "RDP" }, { 5900, "VNC" }, { 8080, "HTTP" }, { 8443, "HTTPS" }, { 9100, "印刷" },
+            { 21, "FTP" }, { 22, "SSH" }, { 23, "Telnet" }, { 25, "SMTP" }, { 53, "DNS" }, { 80, "HTTP" }, { 88, "Kerberos" }, { 135, "RPC" }, { 139, "NetBIOS" }, { 389, "LDAP" },
+            { 443, "HTTPS" }, { 445, "SMB" }, { 515, "LPD" }, { 554, "RTSP" }, { 631, "IPP" }, { 1433, "SQL Server" }, { 1883, "MQTT" }, { 3306, "MySQL" }, { 3389, "RDP" },
+            { 5432, "PostgreSQL" }, { 5900, "VNC" }, { 5985, "WinRM" }, { 5986, "WinRM-HTTPS" }, { 8080, "HTTP" }, { 8443, "HTTPS" }, { 9100, "印刷" }, { 10443, "HTTPS" },
         };
 
         public static string PortName(int port)
@@ -62,7 +75,7 @@ namespace Tsuzuri.Traffic
         }
 
         /// <summary>mDNS で尋ねるサービス（一覧を尋ねるのに答えない機器もあるので、よくあるものは名指しで）。</summary>
-        private static readonly string[] MdnsServices =
+        public static readonly string[] MdnsServices =
         {
             "_services._dns-sd._udp.local", "_http._tcp.local", "_ipp._tcp.local", "_ipps._tcp.local", "_printer._tcp.local", "_pdl-datastream._tcp.local",
             "_scanner._tcp.local", "_uscan._tcp.local", "_smb._tcp.local", "_afpovertcp._tcp.local", "_airplay._tcp.local", "_raop._tcp.local",
@@ -105,7 +118,15 @@ namespace Tsuzuri.Traffic
                     using (var ping = new Ping())
                     {
                         var reply = await ping.SendPingAsync(IpText.FromNumber(h), 800);
-                        if (reply.Status == IPStatus.Success) lock (device(h)) device(h).Found.Add("ping");
+                        if (reply.Status == IPStatus.Success)
+                        {
+                            var found = device(h);
+                            lock (found)
+                            {
+                                found.Found.Add("ping");
+                                if (reply.Options != null) found.Ttl = reply.Options.Ttl;
+                            }
+                        }
                     }
                 }
                 catch (PingException)
@@ -161,26 +182,59 @@ namespace Tsuzuri.Traffic
 
             // 3. ポートと Web の画面（名乗りで見つかった機器も含める）
             var targets = devices.Keys.Where(k => k != local).ToList();
-            await ForEach(targets.SelectMany(h => Ports.Select(p => new KeyValuePair<uint, int>(h, p))).ToList(), 96, cancel, async pair =>
+            var ports = Ports.Concat(plan.ExtraPorts).Distinct().ToList();
+            await ForEach(targets.SelectMany(h => ports.Select(p => new KeyValuePair<uint, int>(h, p))).ToList(), 128, cancel, async pair =>
             {
                 if (await OpenAsync(IpText.FromNumber(pair.Key), pair.Value, 700)) lock (device(pair.Key)) device(pair.Key).OpenPorts.Add(pair.Value);
             });
-            await ForEach(targets.SelectMany(h => device(h).OpenPorts.Where(p => p == 80 || p == 443 || p == 8080 || p == 8443).Select(p => new KeyValuePair<uint, int>(h, p))).ToList(), 8, cancel, async pair =>
+            cancel.ThrowIfCancellationRequested();
+            // あいさつ（SSH・Telnet などと、-Ports で足したポート）
+            var extra = new HashSet<int>(plan.ExtraPorts.Where(p => !Ports.Contains(p)));
+            await ForEach(targets.SelectMany(h => device(h).OpenPorts.Where(p => BannerPorts.Contains(p) || extra.Contains(p)).Select(p => new KeyValuePair<uint, int>(h, p))).ToList(), 16, cancel, async pair =>
             {
-                var text = await WebAsync(IpText.FromNumber(pair.Key), pair.Value, pair.Value == 443 || pair.Value == 8443, 3000);
-                if (text.Length > 0) lock (device(pair.Key)) device(pair.Key).Web.Add(text);
+                var text = await BannerAsync(IpText.FromNumber(pair.Key), pair.Value, 2000);
+                if (text.Length > 0) lock (device(pair.Key)) device(pair.Key).Banners.Add(pair.Value.ToString(CultureInfo.InvariantCulture) + ": " + Wire.Outside(text));
+            });
+            // Web の画面（決まったポートと、-Ports で足したポートのうち、あいさつの無かったもの）
+            var webTargets = targets.SelectMany(h => device(h).OpenPorts.Where(p => WebPorts.ContainsKey(p) || (extra.Contains(p) && !device(h).Banners.Any(b => b.StartsWith(p.ToString(CultureInfo.InvariantCulture) + ": ", StringComparison.Ordinal))))
+                .Select(p => new KeyValuePair<uint, int>(h, p))).ToList();
+            await ForEach(webTargets, 8, cancel, async pair =>
+            {
+                bool secure;
+                string text;
+                if (WebPorts.TryGetValue(pair.Value, out secure)) text = await WebAsync(IpText.FromNumber(pair.Key), pair.Value, secure, 3000);
+                else
+                {
+                    // 何のポートか分からないので、http で読めなければ https で
+                    text = await WebAsync(IpText.FromNumber(pair.Key), pair.Value, false, 3000);
+                    if (text.Length == 0 || text == pair.Value.ToString(CultureInfo.InvariantCulture) + "(HTTP)")
+                    {
+                        text = await WebAsync(IpText.FromNumber(pair.Key), pair.Value, true, 3000);
+                        // 何のポートか分からないので、TLS でつなげなかったことは「古い TLS の機器」の見当にしない（Web でないサービスのことが多い）
+                        if (text.Contains(" TLS でつなげなかった")) text = string.Empty;
+                    }
+                }
+                if (text.Length > 0) lock (device(pair.Key)) device(pair.Key).Web.Add(Wire.Outside(text));
             });
 
-            foreach (var item in devices.Values)
+            result.Devices = Finish(devices.Values, lookup);
+            result.Ended = DateTime.Now;
+            return result;
+        }
+
+        /// <summary>見つけた機器の仕上げ（メーカーを引く・並べる・見当を付ける）。端末（MeshCentral）での調べ（RemoteLan）も同じものを使う。</summary>
+        public static List<Device> Finish(IEnumerable<Device> devices, Lookup lookup)
+        {
+            foreach (var item in devices)
             {
                 if (item.Mac.Length > 0 && lookup != null) item.Vendor = lookup.Vendor(item.Mac);
                 if (item.Mac.Length > 0 && item.Vendor.Length == 0 && IpText.IsLocalMac(item.Mac)) item.Vendor = "（自分で決めた MAC。スマホ・パソコンのプライベートアドレスか仮想マシンのことが多い）";
                 item.Names.Sort(StringComparer.Ordinal);
                 item.Web.Sort(StringComparer.Ordinal);
+                item.Banners.Sort(StringComparer.Ordinal);
+                item.Guess = GuessOf(item);
             }
-            result.Devices = devices.Values.OrderBy(d => IpText.SortKey(d.Ip)).ToList();
-            result.Ended = DateTime.Now;
-            return result;
+            return devices.OrderBy(d => IpText.SortKey(d.Ip)).ToList();
         }
 
         /// <summary>並べて動かす（同時に count まで）。</summary>
@@ -247,9 +301,25 @@ namespace Tsuzuri.Traffic
             }
         }
 
-        /// <summary>Web の画面を 1 回だけ GET して、状態・題・サーバ名・行き先・（https なら）証明書の名前と期限を 1 行に。読めなければ空。</summary>
+        /// <summary>
+        /// Web の画面を 1 回だけ GET して、状態・題・サーバ名・行き先・（https なら）証明書の名前と期限を 1 行に。読めなければ空。
+        /// https で Windows の決まりのつなぎ方が断られたら、TLS 1.0〜1.2 を名指しでもう一度（古い複合機・NAS など。2026-12-12 の 2）。それでもだめなら、そう書いた 1 行。
+        /// </summary>
         public static async Task<string> WebAsync(IPAddress address, int port, bool secure, int milliseconds)
         {
+            if (!secure) return await WebOnceAsync(address, port, false, null, milliseconds).ConfigureAwait(false);
+            var failure = new string[1];
+            var text = await WebOnceAsync(address, port, true, null, milliseconds, failure).ConfigureAwait(false);
+            if (text.Length > 0 || failure[0] == null) return text;
+            var older = await WebOnceAsync(address, port, true, System.Security.Authentication.SslProtocols.Tls | System.Security.Authentication.SslProtocols.Tls11 | System.Security.Authentication.SslProtocols.Tls12, milliseconds, failure).ConfigureAwait(false);
+            if (older.Length > 0) return older + "（古い TLS でつないだ）";
+            return port.ToString(CultureInfo.InvariantCulture) + "(HTTPS) TLS でつなげなかった（古い TLS か、Windows が受け付けない暗号の機器かもしれない。" + Wire.Clean(failure[0] ?? string.Empty, 80) + "）";
+        }
+
+        /// <summary>1 回つないで読む。TLS のつなぎで失敗したら、わけを failure[0] に入れて空を返す。</summary>
+        private static async Task<string> WebOnceAsync(IPAddress address, int port, bool secure, System.Security.Authentication.SslProtocols? protocols, int milliseconds, string[] failure = null)
+        {
+            if (failure != null) failure[0] = null;
             var deadline = Task.Delay(milliseconds);
             using (var client = new TcpClient(address.AddressFamily))
             {
@@ -269,9 +339,17 @@ namespace Tsuzuri.Traffic
                             if (certificate != null) seen = new System.Security.Cryptography.X509Certificates.X509Certificate2(certificate);
                             return true;
                         });
-                        var hello = ssl.AuthenticateAsClientAsync(address.ToString());
+                        var hello = protocols.HasValue ? ssl.AuthenticateAsClientAsync(address.ToString(), null, protocols.Value, false) : ssl.AuthenticateAsClientAsync(address.ToString());
                         if (await Task.WhenAny(hello, deadline).ConfigureAwait(false) != hello) return string.Empty;
-                        await hello.ConfigureAwait(false);
+                        try
+                        {
+                            await hello.ConfigureAwait(false);
+                        }
+                        catch (Exception ex)
+                        {
+                            if (failure != null) failure[0] = (ex.InnerException ?? ex).Message;
+                            return string.Empty;
+                        }
                         stream = ssl;
                         if (seen != null) cert = CertText(seen);
                     }
@@ -287,19 +365,7 @@ namespace Tsuzuri.Traffic
                         if (count <= 0) break;
                         length += count;
                     }
-                    var head = Wire.HttpHead(buffer, length);
-                    var parts = new List<string> { port.ToString(CultureInfo.InvariantCulture) + (secure ? "(HTTPS)" : "(HTTP)") };
-                    if (head != null)
-                    {
-                        parts.Add(head["status"]);
-                        if (head["title"].Length > 0) parts.Add("題「" + head["title"] + "」");
-                        if (head["Server"].Length > 0) parts.Add("サーバ " + head["Server"]);
-                        if (head["WWW-Authenticate"].Length > 0) parts.Add("認証 " + Wire.Clean(head["WWW-Authenticate"].Split(' ')[0], 30));
-                        if (head["Location"].Length > 0) parts.Add("行き先 " + head["Location"]);
-                    }
-                    else if (length == 0 && cert.Length == 0) return string.Empty;
-                    if (cert.Length > 0) parts.Add(cert);
-                    return string.Join(" ", parts.Where(p => p.Length > 0));
+                    return WebLine(port, secure, buffer, length, cert);
                 }
                 catch (Exception)
                 {
@@ -308,12 +374,109 @@ namespace Tsuzuri.Traffic
             }
         }
 
+        /// <summary>
+        /// Web の画面の答え（頭と、題までの中身）を 1 行に（状態・題・サーバ名・認証・行き先・証明書）。答えも証明書も無ければ空。
+        /// 端末（MeshCentral）での調べ（RemoteLan）も、届いた生の答えをこれで読む。
+        /// </summary>
+        public static string WebLine(int port, bool secure, byte[] buffer, int length, string cert)
+        {
+            cert = cert ?? string.Empty;
+            var head = Wire.HttpHead(buffer, length);
+            var parts = new List<string> { port.ToString(CultureInfo.InvariantCulture) + (secure ? "(HTTPS)" : "(HTTP)") };
+            if (head != null)
+            {
+                parts.Add(head["status"]);
+                if (head["title"].Length > 0) parts.Add("題「" + head["title"] + "」");
+                if (head["Server"].Length > 0) parts.Add("サーバ " + head["Server"]);
+                if (head["WWW-Authenticate"].Length > 0) parts.Add("認証 " + Wire.Clean(head["WWW-Authenticate"].Split(' ')[0], 30));
+                if (head["Location"].Length > 0) parts.Add("行き先 " + head["Location"]);
+            }
+            else if (length == 0 && cert.Length == 0) return string.Empty;
+            if (cert.Length > 0) parts.Add(cert);
+            return string.Join(" ", parts.Where(p => p.Length > 0));
+        }
+
         public static string CertText(System.Security.Cryptography.X509Certificates.X509Certificate2 cert)
         {
             var subject = cert.GetNameInfo(System.Security.Cryptography.X509Certificates.X509NameType.SimpleName, false) ?? string.Empty;
             var issuer = cert.GetNameInfo(System.Security.Cryptography.X509Certificates.X509NameType.SimpleName, true) ?? string.Empty;
             var self = cert.Subject == cert.Issuer;
             return "証明書 " + Wire.Clean(subject, 80) + (self ? "（自己署名）" : " 発行 " + Wire.Clean(issuer, 60)) + " 期限 " + cert.NotAfter.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) + (cert.NotAfter < DateTime.Now ? "（切れている）" : string.Empty);
+        }
+
+        /// <summary>つないで、機器が先に送ってくる文字を milliseconds まで待って読む（こちらからは何も送らない）。無ければ空。</summary>
+        public static async Task<string> BannerAsync(IPAddress address, int port, int milliseconds)
+        {
+            var deadline = Task.Delay(milliseconds);
+            using (var client = new TcpClient(address.AddressFamily))
+            {
+                try
+                {
+                    var connect = client.ConnectAsync(address, port);
+                    if (await Task.WhenAny(connect, deadline).ConfigureAwait(false) != connect) return string.Empty;
+                    await connect.ConfigureAwait(false);
+                    var stream = client.GetStream();
+                    var buffer = new byte[2048];
+                    var length = 0;
+                    while (length < buffer.Length)
+                    {
+                        var read = stream.ReadAsync(buffer, length, buffer.Length - length);
+                        if (await Task.WhenAny(read, deadline).ConfigureAwait(false) != read) break;
+                        var count = await read.ConfigureAwait(false);
+                        if (count <= 0) break;
+                        length += count;
+                        // 1 行目が届いたら、少しだけ続きを待つ
+                        if (Array.IndexOf(buffer, (byte)'\n', 0, length) >= 0) deadline = Task.Delay(Math.Min(300, milliseconds));
+                    }
+                    return Wire.Banner(buffer, length);
+                }
+                catch (Exception)
+                {
+                    return string.Empty;
+                }
+            }
+        }
+
+        /// <summary>TTL からの見当（経路の分だけ減るので、近い初めの値に寄せる）。</summary>
+        public static string TtlHint(int ttl)
+        {
+            if (ttl <= 0) return string.Empty;
+            if (ttl <= 64) return "64 から（Linux・UNIX・組み込みの機器に多い）";
+            if (ttl <= 128) return "128 から（Windows に多い）";
+            return "255 から（ネットワーク機器に多い）";
+        }
+
+        /// <summary>
+        /// 種類の見当（2026-12-12 の 2。利用者のほかのスレッドの提案: TTL・MAC のメーカー・あいさつ・ポートから、スイッチ・プリンター・NAS・Windows などの見当を付ける）。
+        /// 名乗り・メーカー・あいさつ・ポート・TTL の決まった手がかりだけで決め、根拠を括弧に書く。当てはまらなければ空。見当なので、確かめるのは名乗りや Web の画面で。
+        /// </summary>
+        public static string GuessOf(Device device)
+        {
+            var blob = string.Join(" ", new[] { device.Vendor }.Concat(device.Names).Concat(device.Models).Concat(device.Web).Concat(device.Banners).Concat(device.Services)).ToLowerInvariant();
+            var ports = device.OpenPorts;
+            Func<string, bool> has = word => blob.Contains(word);
+            var ssh = device.Banners.FirstOrDefault(b => b.StartsWith("22: ", StringComparison.Ordinal)) ?? string.Empty;
+            if (has("fortigate") || has("fortinet")) return "Fortinet の機器（FortiGate など）（名乗り・証明書・メーカーに Fortinet）";
+            if (ssh.IndexOf("cisco", StringComparison.OrdinalIgnoreCase) >= 0) return "Cisco の機器（スイッチ・ルーターなど）（SSH のあいさつ）";
+            if (ssh.IndexOf("mpssh", StringComparison.OrdinalIgnoreCase) >= 0) return "HPE の iLO（サーバーの管理口）（SSH のあいさつ mpSSH）";
+            if (has("idrac")) return "Dell の iDRAC（サーバーの管理口）（名乗り・題）";
+            if (ports.Contains(9100) || ports.Contains(515) || ports.Contains(631) || has("_ipp._tcp") || has("_printer._tcp") || has("_pdl-datastream") || has("printer") || has("multifunction"))
+                return "プリンター・複合機（" + Because(ports, new[] { 9100, 515, 631 }, "印刷のポート・名乗り") + "）";
+            if (ports.Contains(554) || has("onvif") || has("networkvideotransmitter")) return "カメラ・録画機（" + (ports.Contains(554) ? "RTSP（554）" : "ONVIF の名乗り") + "）";
+            if (has("synology") || has("qnap") || has("buffalo") || has("i-o data") || has("terastation") || has("linkstation") || has("readynas")) return "NAS（メーカー・名乗り）";
+            if (ports.Contains(88) && ports.Contains(389) && ports.Contains(445)) return "Windows の AD のドメインコントローラーかも（88・389・445）";
+            if (ports.Contains(445) && (ports.Contains(135) || (device.Ttl > 64 && device.Ttl <= 128)))
+                return "Windows" + (ports.Contains(3389) ? "（リモートデスクトップが開いている）" : string.Empty) + "（" + (ports.Contains(135) ? "135・445" : "445・TTL") + "）";
+            if (has("apple")) return "Apple の機器（メーカー・名乗り）";
+            if (device.Ttl > 128 && !ports.Contains(445)) return "ネットワーク機器（スイッチ・ルーター・AP など）かも（TTL " + device.Ttl + "）";
+            if (device.Ttl > 0 && device.Ttl <= 64 && ports.Contains(22)) return "Linux・UNIX 系か、組み込みの機器（TTL " + device.Ttl + "・SSH）";
+            return string.Empty;
+        }
+
+        private static string Because(SortedSet<int> ports, int[] wanted, string otherwise)
+        {
+            var hit = wanted.Where(ports.Contains).ToList();
+            return hit.Count > 0 ? string.Join("・", hit) + " 番が開いている" : otherwise;
         }
 
         /// <summary>UDP の口を作る（local に結ぶ。マルチキャストを送るなら、そのアダプタから）。</summary>
@@ -381,26 +544,103 @@ namespace Tsuzuri.Traffic
                         {
                         }
                     }
-                    Collect(socket, TimeSpan.FromSeconds(2), cancel, (data, count, from) =>
-                    {
-                        uint number;
-                        if (!IpText.ToNumber(from.Address, out number)) return;
-                        string mac;
-                        var names = Wire.NetBiosStatus(data, count, out mac);
-                        var summary = Wire.NetBiosSummary(names);
-                        if (summary.Length == 0) return;
-                        var found = device(number);
-                        lock (found)
-                        {
-                            found.AddName("NetBIOS " + summary);
-                            found.Found.Add("NetBIOS");
-                        }
-                    });
+                    Collect(socket, TimeSpan.FromSeconds(2), cancel, (data, count, from) => ReadNetBios(data, count, from, device));
                 }
             }
             catch (SocketException ex)
             {
                 lock (notes) notes.Add("NetBIOS を尋ねられなかった（" + ex.Message + "）");
+            }
+        }
+
+        /// <summary>NetBIOS の名前の一覧の答えを 1 つ読んで、送り手の機器に足す。</summary>
+        public static void ReadNetBios(byte[] data, int count, IPEndPoint from, Func<uint, Device> device)
+        {
+            uint number;
+            if (!IpText.ToNumber(from.Address, out number)) return;
+            string mac;
+            var names = Wire.NetBiosStatus(data, count, out mac);
+            var summary = Wire.NetBiosSummary(names);
+            if (summary.Length == 0) return;
+            var found = device(number);
+            lock (found)
+            {
+                found.AddName("NetBIOS " + summary);
+                found.Found.Add("NetBIOS");
+            }
+        }
+
+        /// <summary>mDNS の答えを読んで機器に足す（名前.local のアドレスは、全部読んでから Finish で名前に）。</summary>
+        public sealed class MdnsReader
+        {
+            private readonly Func<IPAddress, bool> _inRange;
+            private readonly Func<uint, Device> _device;
+            private readonly ConcurrentDictionary<string, uint> _names = new ConcurrentDictionary<string, uint>(StringComparer.OrdinalIgnoreCase);   // 名前.local → アドレス
+            private readonly ConcurrentDictionary<string, string> _instances = new ConcurrentDictionary<string, string>(StringComparer.OrdinalIgnoreCase);   // サービスの実体 → ホスト名
+            /// <summary>「_services._dns-sd._udp.local」の答えで分かったサービスの種類。</summary>
+            public readonly ConcurrentDictionary<string, bool> Types = new ConcurrentDictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+
+            public MdnsReader(Func<IPAddress, bool> inRange, Func<uint, Device> device)
+            {
+                _inRange = inRange;
+                _device = device;
+            }
+
+            public void Read(byte[] data, int count, IPEndPoint from)
+            {
+                uint sender;
+                if (!IpText.ToNumber(from.Address, out sender) || !_inRange(from.Address)) return;
+                var records = Wire.DnsAnswers(data, count);
+                if (records.Count == 0) return;
+                var found = _device(sender);
+                lock (found) found.Found.Add("mDNS");
+                foreach (var record in records)
+                {
+                    switch (record.Type)
+                    {
+                        case Wire.TypeA:
+                            IPAddress address;
+                            uint number;
+                            if (IPAddress.TryParse(record.Data, out address) && IpText.ToNumber(address, out number) && _inRange(address)) _names[record.Name] = number;
+                            break;
+                        case Wire.TypePtr:
+                            var reverse = Wire.FromReverseName(record.Name);
+                            if (reverse != 0)
+                            {
+                                var host = _device(reverse);
+                                lock (host) host.AddName("mDNS " + Wire.Clean(record.Data, 100));
+                            }
+                            else if (record.Name.Equals("_services._dns-sd._udp.local", StringComparison.OrdinalIgnoreCase)) Types[record.Data] = true;
+                            else if (record.Name.StartsWith("_", StringComparison.Ordinal))
+                            {
+                                _instances.TryAdd(record.Data, string.Empty);
+                                lock (found) found.Services.Add(ServiceOf(record.Name));
+                            }
+                            break;
+                        case Wire.TypeSrv:
+                            _instances[record.Name] = record.Data;
+                            lock (found)
+                            {
+                                found.Services.Add(ServiceOf(record.Name));
+                                found.AddName("mDNS " + Wire.Clean(record.Data, 100));
+                            }
+                            break;
+                        case Wire.TypeTxt:
+                            var model = ModelOf(record.Data);
+                            if (model.Length > 0) lock (found) found.AddModel("mDNS " + model);
+                            break;
+                    }
+                }
+            }
+
+            /// <summary>名前.local のアドレスが分かったものを、その機器の名前に。</summary>
+            public void Finish()
+            {
+                foreach (var pair in _names)
+                {
+                    var host = _device(pair.Value);
+                    lock (host) host.AddName("mDNS " + Wire.Clean(pair.Key, 100));
+                }
             }
         }
 
@@ -411,55 +651,9 @@ namespace Tsuzuri.Traffic
                 using (var socket = Udp(plan.Local, true))
                 {
                     var target = new IPEndPoint(IPAddress.Parse("224.0.0.251"), 5353);
-                    var names = new ConcurrentDictionary<string, uint>(StringComparer.OrdinalIgnoreCase);   // 名前.local → アドレス
-                    var instances = new ConcurrentDictionary<string, string>(StringComparer.OrdinalIgnoreCase);   // サービスの実体 → ホスト名
-                    var types = new ConcurrentDictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
-                    Action<byte[], int, IPEndPoint> handle = (data, count, from) =>
-                    {
-                        uint sender;
-                        if (!IpText.ToNumber(from.Address, out sender) || !inRange(from.Address)) return;
-                        var records = Wire.DnsAnswers(data, count);
-                        if (records.Count == 0) return;
-                        var found = device(sender);
-                        lock (found) found.Found.Add("mDNS");
-                        foreach (var record in records)
-                        {
-                            switch (record.Type)
-                            {
-                                case Wire.TypeA:
-                                    IPAddress address;
-                                    uint number;
-                                    if (IPAddress.TryParse(record.Data, out address) && IpText.ToNumber(address, out number) && inRange(address)) names[record.Name] = number;
-                                    break;
-                                case Wire.TypePtr:
-                                    var reverse = Wire.FromReverseName(record.Name);
-                                    if (reverse != 0)
-                                    {
-                                        var host = device(reverse);
-                                        lock (host) host.AddName("mDNS " + Wire.Clean(record.Data, 100));
-                                    }
-                                    else if (record.Name.Equals("_services._dns-sd._udp.local", StringComparison.OrdinalIgnoreCase)) types[record.Data] = true;
-                                    else if (record.Name.StartsWith("_", StringComparison.Ordinal))
-                                    {
-                                        instances.TryAdd(record.Data, string.Empty);
-                                        lock (found) found.Services.Add(ServiceOf(record.Name));
-                                    }
-                                    break;
-                                case Wire.TypeSrv:
-                                    instances[record.Name] = record.Data;
-                                    lock (found)
-                                    {
-                                        found.Services.Add(ServiceOf(record.Name));
-                                        found.AddName("mDNS " + Wire.Clean(record.Data, 100));
-                                    }
-                                    break;
-                                case Wire.TypeTxt:
-                                    var model = ModelOf(record.Data);
-                                    if (model.Length > 0) lock (found) found.AddModel("mDNS " + model);
-                                    break;
-                            }
-                        }
-                    };
+                    var reader = new MdnsReader(inRange, device);
+                    Action<byte[], int, IPEndPoint> handle = reader.Read;
+                    var types = reader.Types;
                     // 逆引き（30 ずつ）とサービス
                     var reverseQuestions = hosts.Select(h => new KeyValuePair<string, int>(Wire.ReverseName(h), Wire.TypePtr)).ToList();
                     for (var i = 0; i < reverseQuestions.Count; i += 30) Send(socket, Wire.DnsQuery(0, reverseQuestions.Skip(i).Take(30)), target);
@@ -473,11 +667,7 @@ namespace Tsuzuri.Traffic
                         Collect(socket, TimeSpan.FromSeconds(1.5), cancel, handle);
                     }
                     // 名前.local のアドレスが分かったものは、その機器の名前に
-                    foreach (var pair in names)
-                    {
-                        var host = device(pair.Value);
-                        lock (host) host.AddName("mDNS " + Wire.Clean(pair.Key, 100));
-                    }
+                    reader.Finish();
                 }
             }
             catch (SocketException ex)
@@ -532,21 +722,7 @@ namespace Tsuzuri.Traffic
                     Send(socket, search, target);
                     Thread.Sleep(300);
                     Send(socket, search, target);
-                    Collect(socket, TimeSpan.FromSeconds(3), cancel, (data, count, from) =>
-                    {
-                        uint sender;
-                        if (!IpText.ToNumber(from.Address, out sender) || !inRange(from.Address)) return;
-                        var found = Wire.Ssdp(data, count);
-                        if (found == null || found.Kind != "答え") return;
-                        var host = device(sender);
-                        lock (host)
-                        {
-                            host.Found.Add("SSDP");
-                            if (found["SERVER"].Length > 0) host.AddModel("SSDP サーバ " + found["SERVER"]);
-                        }
-                        var location = found["LOCATION"];
-                        if (LocationOf(location, from.Address)) locations.TryAdd(location, sender);
-                    });
+                    Collect(socket, TimeSpan.FromSeconds(3), cancel, (data, count, from) => ReadSsdp(data, count, from, inRange, device, locations));
                 }
             }
             catch (SocketException ex)
@@ -564,6 +740,23 @@ namespace Tsuzuri.Traffic
                     var host = device(pair.Value);
                     lock (host) host.AddModel("UPnP " + text);
                 }
+        }
+
+        /// <summary>SSDP の答えを 1 つ読んで、送り手の機器に足す（機器の説明の場所は locations に）。</summary>
+        public static void ReadSsdp(byte[] data, int count, IPEndPoint from, Func<IPAddress, bool> inRange, Func<uint, Device> device, ConcurrentDictionary<string, uint> locations)
+        {
+            uint sender;
+            if (!IpText.ToNumber(from.Address, out sender) || !inRange(from.Address)) return;
+            var found = Wire.Ssdp(data, count);
+            if (found == null || found.Kind != "答え") return;
+            var host = device(sender);
+            lock (host)
+            {
+                host.Found.Add("SSDP");
+                if (found["SERVER"].Length > 0) host.AddModel("SSDP サーバ " + found["SERVER"]);
+            }
+            var location = found["LOCATION"];
+            if (locations != null && LocationOf(location, from.Address)) locations.TryAdd(location, sender);
         }
 
         /// <summary>LOCATION が、答えた機器そのものの http の場所か（ほかの所へ取りに行かない）。</summary>
@@ -602,21 +795,65 @@ namespace Tsuzuri.Traffic
                         if (count <= 0) break;
                         length += count;
                     }
-                    var text = Encoding.UTF8.GetString(buffer, 0, length);
-                    var split = text.IndexOf("\r\n\r\n", StringComparison.Ordinal);
-                    var found = Wire.UpnpDescription(split < 0 ? text : text.Substring(split + 4));
-                    if (found == null) return string.Empty;
-                    var parts = new List<string>();
-                    if (found["friendlyName"].Length > 0) parts.Add("「" + found["friendlyName"] + "」");
-                    var model = string.Join(" ", new[] { found["manufacturer"], found["modelName"], found["modelNumber"] }.Where(s => s.Length > 0).Distinct());
-                    if (model.Length > 0) parts.Add(model);
-                    if (found["deviceType"].Length > 0) parts.Add("種類 " + found["deviceType"].Replace("urn:schemas-upnp-org:device:", string.Empty));
-                    return string.Join(" ", parts);
+                    return UpnpText(buffer, length);
                 }
             }
             catch (Exception)
             {
                 return string.Empty;
+            }
+        }
+
+        /// <summary>UPnP の機器の説明の答え（HTTP の頭と XML）を一言に。読めなければ空。</summary>
+        public static string UpnpText(byte[] buffer, int length)
+        {
+            var text = Encoding.UTF8.GetString(buffer, 0, length);
+            var split = text.IndexOf("\r\n\r\n", StringComparison.Ordinal);
+            var found = Wire.UpnpDescription(split < 0 ? text : text.Substring(split + 4));
+            if (found == null) return string.Empty;
+            var parts = new List<string>();
+            if (found["friendlyName"].Length > 0) parts.Add("「" + found["friendlyName"] + "」");
+            var model = string.Join(" ", new[] { found["manufacturer"], found["modelName"], found["modelNumber"] }.Where(s => s.Length > 0).Distinct());
+            if (model.Length > 0) parts.Add(model);
+            if (found["deviceType"].Length > 0) parts.Add("種類 " + found["deviceType"].Replace("urn:schemas-upnp-org:device:", string.Empty));
+            return string.Join(" ", parts);
+        }
+
+        /// <summary>WS-Discovery の答えを 1 つ読んで、送り手の機器に足す。</summary>
+        public static void ReadWsd(byte[] data, int count, IPEndPoint from, Func<IPAddress, bool> inRange, Func<uint, Device> device)
+        {
+            uint sender;
+            if (!IpText.ToNumber(from.Address, out sender) || !inRange(from.Address)) return;
+            var found = Wire.Wsd(data, count);
+            if (found == null || found.Kind != "答え") return;
+            var host = device(sender);
+            lock (host)
+            {
+                host.Found.Add("WS-Discovery");
+                var summary = Wire.WsdSummary(found);
+                if (summary.Length > 0) host.AddModel("WS-Discovery " + summary);
+            }
+        }
+
+        /// <summary>SNMP の答えを 1 つ読んで、送り手の機器に足す（id は送った頼みの番号）。</summary>
+        public static void ReadSnmp(byte[] data, int count, IPEndPoint from, int id, Func<uint, Device> device)
+        {
+            uint sender;
+            if (!IpText.ToNumber(from.Address, out sender)) return;
+            var values = Wire.SnmpValues(data, count, id);
+            if (values.Count == 0) return;
+            var parts = new List<string>();
+            for (var i = 0; i < Wire.SnmpOids.Length; i++)
+            {
+                string value;
+                if (values.TryGetValue(Wire.SnmpOids[i], out value) && value.Length > 0) parts.Add(Wire.SnmpNames[i] + "「" + value + "」");
+            }
+            if (parts.Count == 0) return;
+            var host = device(sender);
+            lock (host)
+            {
+                host.Found.Add("SNMP");
+                host.AddModel("SNMP " + string.Join(" ", parts));
             }
         }
 
@@ -627,20 +864,7 @@ namespace Tsuzuri.Traffic
                 using (var socket = Udp(plan.Local, true))
                 {
                     Send(socket, Wire.WsdProbe(Guid.NewGuid()), new IPEndPoint(IPAddress.Parse("239.255.255.250"), 3702));
-                    Collect(socket, TimeSpan.FromSeconds(3), cancel, (data, count, from) =>
-                    {
-                        uint sender;
-                        if (!IpText.ToNumber(from.Address, out sender) || !inRange(from.Address)) return;
-                        var found = Wire.Wsd(data, count);
-                        if (found == null || found.Kind != "答え") return;
-                        var host = device(sender);
-                        lock (host)
-                        {
-                            host.Found.Add("WS-Discovery");
-                            var summary = Wire.WsdSummary(found);
-                            if (summary.Length > 0) host.AddModel("WS-Discovery " + summary);
-                        }
-                    });
+                    Collect(socket, TimeSpan.FromSeconds(3), cancel, (data, count, from) => ReadWsd(data, count, from, inRange, device));
                 }
             }
             catch (SocketException ex)
@@ -656,29 +880,9 @@ namespace Tsuzuri.Traffic
             {
                 using (var socket = Udp(local, false))
                 {
-                    const int id = 0x5453;
-                    var query = Wire.SnmpGet(id, "public", Wire.SnmpOids);
+                    var query = Wire.SnmpGet(SnmpId, "public", Wire.SnmpOids);
                     foreach (var host in hosts) Send(socket, query, new IPEndPoint(IpText.FromNumber(host), 161));
-                    Collect(socket, TimeSpan.FromSeconds(2.5), cancel, (data, count, from) =>
-                    {
-                        uint sender;
-                        if (!IpText.ToNumber(from.Address, out sender)) return;
-                        var values = Wire.SnmpValues(data, count, id);
-                        if (values.Count == 0) return;
-                        var parts = new List<string>();
-                        for (var i = 0; i < Wire.SnmpOids.Length; i++)
-                        {
-                            string value;
-                            if (values.TryGetValue(Wire.SnmpOids[i], out value) && value.Length > 0) parts.Add(Wire.SnmpNames[i] + "「" + value + "」");
-                        }
-                        if (parts.Count == 0) return;
-                        var host = device(sender);
-                        lock (host)
-                        {
-                            host.Found.Add("SNMP");
-                            host.AddModel("SNMP " + string.Join(" ", parts));
-                        }
-                    });
+                    Collect(socket, TimeSpan.FromSeconds(2.5), cancel, (data, count, from) => ReadSnmp(data, count, from, SnmpId, device));
                 }
             }
             catch (SocketException ex)

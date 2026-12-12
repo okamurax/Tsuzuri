@@ -206,7 +206,8 @@ namespace Tsuzuri
                 || !seen.Add(tile.Cell));
 
             // 会話の番号は Guid の形のものだけ（コマンドに書き込むので、ほかのものは捨てる）。
-            if (SessionTabs != null) SessionTabs.RemoveAll(tab => tab == null || !Guid.TryParse(tab.Session, out _));
+            // 会話の無いものは、付箋の印があるときだけ残す（付箋のあるターミナルを新しい会話で戻す。2026-12-12）
+            if (SessionTabs != null) SessionTabs.RemoveAll(tab => tab == null || (string.IsNullOrEmpty(tab.Session) ? !NoteRules.IsKey(tab.Notes) : !Guid.TryParse(tab.Session, out _)));
 
             if (Windows == null) Windows = new List<WindowSession>();
             Windows.RemoveAll(window => window == null);
@@ -396,6 +397,10 @@ namespace Tsuzuri
         /// <summary>この会話の題（カードの見出しに「#1  題」と出す。2026-11-22）。無ければ null。</summary>
         [DataMember(Name = "topic", EmitDefaultValue = false)]
         public string Topic { get; set; }
+
+        /// <summary>このターミナルの付箋のフォルダの印（exe の隣の notes\印。2026-12-12。MainWindow.Notes.cs）。次の起動でも同じフォルダを使う。</summary>
+        [DataMember(Name = "notes", EmitDefaultValue = false)]
+        public string Notes { get; set; }
     }
 
 }

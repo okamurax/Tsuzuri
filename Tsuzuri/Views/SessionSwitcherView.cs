@@ -51,10 +51,10 @@ namespace Tsuzuri.Views
         /// <summary>このウィンドウに新しい会話を作る。作った会話の番号（作らなかったら null）。</summary>
         public Func<string> NewSession;
 
-        /// <summary>「要約保存」を押した（出している会話の番号。作るのは MainWindow.Summaries.cs）。</summary>
+        /// <summary>「要約保存」を押した（出している会話の番号。作るのは MainWindow.Notes.cs）。</summary>
         public Action<string> SaveSummary;
 
-        /// <summary>右の列（会話の要約の一覧。2026-12-09。中身は MainWindow.Summaries.cs が作る。前はここに共通ターミナルを並べていた）。</summary>
+        /// <summary>右の列（選んでいるターミナルの付箋の一覧。2026-12-12。中身は MainWindow.Notes.cs が作る。前は全部の会話の要約、その前は共通ターミナルを並べていた）。</summary>
         public UIElement Side
         {
             set
@@ -69,6 +69,29 @@ namespace Tsuzuri.Views
         }
 
         private UIElement _side;
+
+        /// <summary>選んでいる（正面の）会話の番号。無ければ null。</summary>
+        public string SelectedId
+        {
+            get
+            {
+                var card = Current;
+                return card != null ? card.Info.Id : null;
+            }
+        }
+
+        /// <summary>選んでいる会話が替わった（新しい番号。無くなったら null）。右の列（ターミナルごとの付箋）を替えるため。</summary>
+        public event Action<string> SelectedChanged;
+        private string _announcedId;
+
+        private void AnnounceSelected()
+        {
+            var id = SelectedId;
+            if (id == _announcedId) return;
+            _announcedId = id;
+            var handler = SelectedChanged;
+            if (handler != null) handler(id);
+        }
 
         /// <summary>作った会話を正面に出して、端末を出す（「復元してスレッド作成」で作ったとき）。</summary>
         public void OpenSession(string id)
@@ -790,6 +813,7 @@ namespace Tsuzuri.Views
         private void ShowHeading()
         {
             var card = Current;
+            AnnounceSelected();
             if (card == null)
             {
                 _heading.Text = "会話がありません";

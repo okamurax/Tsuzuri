@@ -223,6 +223,7 @@ namespace Tsuzuri
                 {
                     if (_sessions != null) _sessions.Remove(tab.View);   // セッションの切り替えのウィンドウから外す
                     tab.View.Dispose();
+                    if (tab.SessionId == null) DeleteEmptyNotesFolder(tab.Notes);   // 覚えに書かないターミナル（会話も付箋も無い）の空のフォルダだけ片付ける。付箋があれば覚えに書いてある（Store）
                 }
 
                 var tabContexts = Tabs.Select(TabContextPath).Concat(Tabs.Select(tab => McpConfigPath(tab.Id))).Where(path => path != null).ToList();
@@ -369,6 +370,7 @@ namespace Tsuzuri
             internal string HandleChanged(string file, string folder)
             {
                 var written = WrittenPath(file, folder);
+                NoteWritten(written);   // 付箋なら右の列をすぐ並べ直す（2026-12-12）
                 string problem = null;
                 try
                 {
@@ -782,7 +784,7 @@ namespace Tsuzuri
             }
 
             /// <summary>
-            /// claude の会話のある会話を、並びのまま app.json に書く（次の起動で戻す）。PowerShell だけのタブは書かない。
+            /// claude の会話のある会話と、付箋のあるターミナル（会話が無くても。次の起動で新しい会話として戻す）を、並びのまま app.json に書く（次の起動で戻す）。
             /// 落ちても残るように、変わるたびに書く。閉じている最中（claude を終わらせている）は書かない。
             /// 覚えは app.json の sessionTabs（2026-12-08）。
             /// </summary>
@@ -790,8 +792,8 @@ namespace Tsuzuri
             {
                 if (Stopping) return;
 
-                var tabs = Tabs.Where(tab => tab.SessionId != null)
-                               .Select(tab => new AiTabState { Session = tab.SessionId, Folder = tab.Folder, Name = tab.Name, Project = tab.Project, Topic = tab.Topic })
+                var tabs = Tabs.Where(tab => tab.SessionId != null || NotesFolderHasAny(tab.Notes))
+                               .Select(tab => new AiTabState { Session = tab.SessionId, Folder = tab.Folder, Name = tab.Name, Project = tab.Project, Topic = tab.Topic, Notes = tab.Notes })
                                .ToList();
                 AppCore.Settings.SessionTabs = tabs.Count > 0 ? tabs : null;
                 AppCore.Settings.Save();

@@ -9,7 +9,8 @@ namespace TsuzuriMcp
     /// MeshCentral の端末でコマンドを動かすことを MCP の道具にする（2026-12-10。mesh.ps1 と同じ働き。2026-12-11 に止める・画面・ファイル・ログインしている人のセッションを足した）。
     /// 道具の呼び出しを、mesh.ps1 と同じパイプの頼み（mesh-run\t会話の印\tシェル\t秒\tBase64(コマンド)\tBase64(端末の「名前 #印」)\t1（ログインしている人のセッション）か 0・
     /// mesh-cancel\t会話の印\tBase64(端末)・mesh-shot\t会話の印\tBase64(端末)\t秒・mesh-get\t会話の印\tBase64(端末)\t秒\tBase64(端末の場所)・
-    /// mesh-put\t会話の印\tBase64(端末)\t秒\tBase64(端末の場所)\tBase64(このパソコンのファイル)\t1（上書き）か 0・mesh-status\t会話の印）に置き換える。
+    /// mesh-put\t会話の印\tBase64(端末)\t秒\tBase64(端末の場所)\tBase64(このパソコンのファイル)\t1（上書き）か 0・
+    /// mesh-lan\t会話の印\tBase64(端末)\t秒\tBase64(範囲)\t付け足し（net.ps1 の -Lan と同じ「snmp;ports=…」）・mesh-status\t会話の印）に置き換える。
     /// コマンドは文字列のまま渡せる（台本のように、引数の書き方やファイルに気をつけなくてよい）。
     /// </summary>
     public sealed partial class McpServer
@@ -45,6 +46,12 @@ namespace TsuzuriMcp
                         Prop("path", "string", "端末に置く場所（C:\\… のようにドライブから。ファイルの名前まで）"),
                         Prop("overwrite", "boolean", "端末にもうあれば上書きする（上書きしてよいと頼まれているときだけ）"),
                         Prop("seconds", "integer", "待つ秒（1〜" + MeshMaxSeconds + "。付けなければ 300）"))),
+                Tool("mesh_lan", "端末（Windows）から、その端末のいる LAN の機器を洗い出す（net_lan と同じ調べを端末で。Tsuzuri が決まった読むだけの台本を送り、端末には何も残さない）。答えの終わりに、比べる用の短い一覧（IP MAC 名前。毎回同じ形）が付く（Tsuzuri は前の調べと比べない。比べ方は rules-mesh.md）。プライベートアドレスとリンクローカルの中で /22 まで。端末での調べは 1 回 120 秒まで（超えれば「端末の 1 回分が 120 秒のうちに済まなかったので止めた」と答え、結果は無い。範囲が /22・/23 なら subnet で /24 ずつに、/24 でも済まなければ /25 に分けるか ports・snmp を外す。それでも済まなければ利用者に伝える。subnet なしで止まれば、mesh_run の ipconfig などで、端末のデフォルトゲートウェイのあるアダプタのサブネットを確かめてから分ける。「（Tsuzuri が続けている）」とあれば待つ秒が切れただけなので、mesh_status で読む）。" + MeshCommon,
+                    Schema(new[] { "device" }, Prop("device", "string", MeshDevice),
+                        Prop("subnet", "string", "調べる範囲（「192.168.1.0/24」。付けなければ端末のサブネット。/22 より広ければ端末のいる /24）"),
+                        Prop("snmp", "boolean", "SNMP（v2c。community は public だけ）でも機種を尋ねる（ほかで機種が分からないときだけ）"),
+                        Prop("ports", "string", "決まったポートのほかに見るポート（「8014,10443」。32 個まで）"),
+                        Prop("seconds", "integer", "待つ秒（1〜" + MeshMaxSeconds + "。付けなければ 150）"))),
                 Tool("mesh_status", "選んである端末と、それが今 MeshCentral につながっているか、答えを待っているコマンド・操作と、端末のエージェントが今コマンドを動かしているかと、この会話が送ったコマンドのまだ渡していない答え（待つ秒のうちに済まなかったもの・「結果は分かったが、出力は届いていない」もの（待つのをやめた・つながりが切れた・断られたなど）も）を返す。許していなくても、まだ渡していない答えは返す。" + MeshCommon, Schema()),
             };
         }
@@ -133,6 +140,17 @@ namespace TsuzuriMcp
                         return Refuse("file（このパソコンのファイルの場所）を読めない（何も送っていない）。");
                     }
                     return MeshSend("mesh-put\t" + me + "\t" + B64(device) + "\t" + seconds.ToString(CultureInfo.InvariantCulture) + "\t" + B64(path.Trim()) + "\t" + B64(full) + "\t" + (overwrite ? "1" : "0"), "頼み");
+                case "mesh_lan":
+                    string subnet, ports;
+                    if (!OptionalWords(arguments, "subnet", out subnet)) return Refuse("subnet は文字列（「192.168.1.0/24」。何も送っていない）。");
+                    bool snmp;
+                    if (!Flag(arguments, "snmp", out snmp)) return Refuse("snmp は true か false（何も送っていない）。");
+                    if (!OptionalWords(arguments, "ports", out ports)) return Refuse("ports は文字列（「8014,10443」。何も送っていない）。");
+                    if (!MeshSeconds(arguments, 150, out seconds, out refusal)) return refusal;
+                    var parts = new List<string>();
+                    if (snmp) parts.Add("snmp");
+                    if (ports.Trim().Length > 0) parts.Add("ports=" + System.Text.RegularExpressions.Regex.Replace(ports, @"\s", string.Empty));
+                    return MeshSend("mesh-lan\t" + me + "\t" + B64(device) + "\t" + seconds.ToString(CultureInfo.InvariantCulture) + "\t" + B64(subnet.Trim()) + "\t" + string.Join(";", parts), "頼み");
                 case "mesh_run":
                     string command;
                     if (!Words(arguments, "command", out command) || command.Trim().Length == 0) return Refuse("command（動かすコマンド）を付ける（何も送っていない）。");

@@ -97,7 +97,7 @@ internal static class Program
         var tools = List(Map(Map(Json.Parse(server.Handle("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\"}")))["result"])["tools"]);
         var names = tools.Select(tool => Map(tool)["name"] as string).ToList();
         Expect("画面を見る道具は 5 つ", names.Take(5).SequenceEqual(new[] { "watch_shot", "watch_start", "watch_status", "watch_frame", "watch_stop" }), string.Join(",", names));
-        Expect("ブラウザの道具は 23 個・MeshCentral の道具は 6 つ・通信の解析の道具は 9 つ", names.Count(n => n.StartsWith("browser_")) == 23 && names.Count(n => n.StartsWith("mesh_")) == 6 && names.Count(n => n.StartsWith("net_")) == 9 && names.Count == 43, string.Join(",", names));
+        Expect("ブラウザの道具は 23 個・MeshCentral の道具は 7 つ・通信の解析の道具は 8", names.Count(n => n.StartsWith("browser_")) == 23 && names.Count(n => n.StartsWith("mesh_")) == 7 && names.Count(n => n.StartsWith("net_")) == 8 && names.Count == 43, string.Join(",", names));
         Expect("道具の名前は重ならない", names.Distinct().Count() == names.Count);
         var frameTool = Map(tools.First(tool => Map(tool)["name"] as string == "watch_frame"));
         Expect("watch_frame は number が要る", List(Map(frameTool["inputSchema"])["required"]).Contains("number"));
@@ -303,7 +303,7 @@ internal static class Program
         Expect("画面: 受け口が失敗したら、watch.ps1 で頼み直してよい", failedWatch.Contains("台本の watch.ps1（道具ではない"), failedWatch);
     }
 
-    /// <summary>MeshCentral の道具（mesh_run・mesh_status・mesh_cancel・mesh_screenshot・mesh_download・mesh_upload）が、mesh.ps1 と同じ頼みを送るか・引数を確かめてから送るか。</summary>
+    /// <summary>MeshCentral の道具（mesh_run・mesh_status・mesh_cancel・mesh_screenshot・mesh_download・mesh_upload・mesh_lan）が、mesh.ps1 と同じ頼みを送るか・引数を確かめてから送るか。</summary>
     private static void Mesh()
     {
         var requests = new List<string>();
@@ -324,6 +324,9 @@ internal static class Program
             ("mesh_download", "{\"device\":\"d\",\"path\":\"C:\\\\a.txt\"}", "mesh-get\ttab-3\t" + b64("d") + "\t300\t" + b64("C:\\a.txt")),
             ("mesh_upload", "{\"device\":\"d\",\"file\":\"" + upload.Replace("\\", "\\\\") + "\",\"path\":\"C:\\\\x.txt\",\"overwrite\":true}", "mesh-put\ttab-3\t" + b64("d") + "\t300\t" + b64("C:\\x.txt") + "\t" + b64(upload) + "\t1"),
             ("mesh_upload", "{\"device\":\"d\",\"file\":\"" + upload.Replace("\\", "\\\\") + "\",\"path\":\"C:\\\\x.txt\"}", "mesh-put\ttab-3\t" + b64("d") + "\t300\t" + b64("C:\\x.txt") + "\t" + b64(upload) + "\t0"),
+            ("mesh_lan", "{\"device\":\"d\"}", "mesh-lan\ttab-3\t" + b64("d") + "\t150\t" + b64("") + "\t"),
+            ("mesh_lan", "{\"device\":\"d\",\"subnet\":\" 192.168.20.0/24 \",\"snmp\":true,\"ports\":\"8014, 10443\",\"seconds\":300}",
+             "mesh-lan\ttab-3\t" + b64("d") + "\t300\t" + b64("192.168.20.0/24") + "\tsnmp;ports=8014,10443"),
         };
         foreach (var item in cases)
         {
@@ -340,6 +343,8 @@ internal static class Program
             ("mesh_cancel", "{}"), ("mesh_screenshot", "{}"), ("mesh_screenshot", "{\"device\":\"d\",\"seconds\":0}"),
             ("mesh_download", "{\"device\":\"d\"}"), ("mesh_download", "{\"device\":\"d\",\"path\":\" \"}"), ("mesh_download", "{\"path\":\"C:\\\\a\"}"),
             ("mesh_upload", "{\"device\":\"d\",\"path\":\"C:\\\\a\"}"), ("mesh_upload", "{\"device\":\"d\",\"file\":\"a.txt\"}"), ("mesh_upload", "{\"device\":\"d\",\"file\":\"a.txt\",\"path\":\"C:\\\\a\",\"overwrite\":1}"),
+            ("mesh_lan", "{}"), ("mesh_lan", "{\"device\":\"d\",\"snmp\":\"yes\"}"), ("mesh_lan", "{\"device\":\"d\",\"subnet\":1}"), ("mesh_lan", "{\"device\":\"d\",\"ports\":8014}"),
+            ("mesh_lan", "{\"device\":\"d\",\"seconds\":541}"),
         };
         foreach (var item in refusals)
         {
@@ -357,7 +362,7 @@ internal static class Program
         var failedRun = broken.Handle("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"mesh_run\",\"arguments\":{\"device\":\"d\",\"command\":\"x\"}}}");
         Expect("MeshCentral: 受け口が失敗したら、送り直す前に mesh.ps1 -Status で確かめると言う", failedRun.Contains("mesh.ps1 -Status") && !failedRun.Contains("watch.ps1"), failedRun);
         var tools = McpServer.Tools().Select(tool => Map(tool)["name"] as string).ToList();
-        Expect("MeshCentral: 道具の一覧に mesh_run・mesh_status・mesh_cancel・mesh_screenshot・mesh_download・mesh_upload がある", new[] { "mesh_run", "mesh_status", "mesh_cancel", "mesh_screenshot", "mesh_download", "mesh_upload" }.All(tools.Contains));
+        Expect("MeshCentral: 道具の一覧に mesh_run・mesh_status・mesh_cancel・mesh_screenshot・mesh_download・mesh_upload・mesh_lan がある", new[] { "mesh_run", "mesh_status", "mesh_cancel", "mesh_screenshot", "mesh_download", "mesh_upload", "mesh_lan" }.All(tools.Contains));
     }
 
     /// <summary>通信の解析の道具（net_*。2026-12-12）が、net.ps1 と同じ頼みを送るか・引数を確かめてから送るか。</summary>
@@ -371,12 +376,13 @@ internal static class Program
         {
             ("net_lan", "{}", "net\tlan\ttab-3\t" + empty + "\t"),
             ("net_lan", "{\"subnet\":\" 192.168.1.0/24 \",\"snmp\":true}", "net\tlan\ttab-3\t" + b64("192.168.1.0/24") + "\tsnmp"),
+            ("net_lan", "{\"ports\":\"8014, 10443\"}", "net\tlan\ttab-3\t" + empty + "\tports=8014,10443"),
+            ("net_lan", "{\"ports\":\"8014,\\t10443\\n\"}", "net\tlan\ttab-3\t" + empty + "\tports=8014,10443"),
             ("net_listen", "{\"seconds\":300}", "net\tlisten\ttab-3\t" + empty + "\t300,0"),
             ("net_terminal", "{\"seconds\":120,\"after\":30}", "net\tterminal\ttab-3\t" + empty + "\t120,30"),
             ("net_browser", "{}", "net\tbrowser\ttab-3\t" + empty + "\t0"),
             ("net_browser", "{\"after\":57}", "net\tbrowser\ttab-3\t" + empty + "\t57"),
             ("net_who", "{\"target\":\" example.com \"}", "net\twho\ttab-3\t" + b64("example.com") + "\t"),
-            ("net_ledger", "{}", "net\tledger\ttab-3\t" + empty + "\t"),
             ("net_read", "{\"id\":2}", "net\tread\ttab-3\t" + empty + "\t2,0"),
             ("net_read", "{\"id\":2,\"from\":20000}", "net\tread\ttab-3\t" + empty + "\t2,20000"),
             ("net_stop", "{\"id\":4}", "net\tstop\ttab-3\t" + empty + "\t4"),
@@ -393,6 +399,7 @@ internal static class Program
         {
             ("net_lan", "{\"subnet\":1}"), ("net_lan", "{\"snmp\":\"yes\"}"), ("net_listen", "{}"), ("net_listen", "{\"seconds\":1.5}"), ("net_terminal", "{\"seconds\":60,\"after\":\"x\"}"),
             ("net_browser", "{\"after\":\"x\"}"), ("net_who", "{}"), ("net_who", "{\"target\":\" \"}"), ("net_read", "{}"), ("net_read", "{\"id\":1,\"from\":\"x\"}"), ("net_stop", "{}"),
+            ("net_lan", "{\"ports\":8014}"),
         };
         foreach (var item in refusals)
         {
@@ -414,7 +421,7 @@ internal static class Program
         var source = File.ReadAllText(aiFile);
         var match = System.Text.RegularExpressions.Regex.Match(source, @"McpAllowed =\s*\{([^}]*)\}");
         var listed = System.Text.RegularExpressions.Regex.Matches(match.Groups[1].Value, "\"([a-z_]+)\"").Select(m => m.Groups[1].Value).OrderBy(n => n).ToList();
-        var expected = new[] { "watch_shot", "watch_start", "watch_status", "watch_frame", "watch_stop", "mesh_run", "mesh_status", "mesh_cancel", "mesh_screenshot", "mesh_download", "mesh_upload" }.Concat(McpServer.BrowserReadTools).Concat(McpServer.NetToolNames).OrderBy(n => n).ToList();
+        var expected = new[] { "watch_shot", "watch_start", "watch_status", "watch_frame", "watch_stop", "mesh_run", "mesh_status", "mesh_cancel", "mesh_screenshot", "mesh_download", "mesh_upload", "mesh_lan" }.Concat(McpServer.BrowserReadTools).Concat(McpServer.NetToolNames).OrderBy(n => n).ToList();
         Expect("尋ねない道具は、画面を見る道具・ブラウザの読むだけの道具・MeshCentral の道具（利用者の判断: 許している間は確かめずに）・通信の解析の道具（利用者の考え: AI が自由に使う）だけ（MainWindow.Ai.cs の McpAllowed）", match.Success && listed.SequenceEqual(expected), string.Join(",", listed));
         var tools = McpServer.Tools().Select(tool => Map(tool)["name"] as string).ToList();
         Expect("尋ねない道具は、どれも本当にある道具", listed.All(tools.Contains));

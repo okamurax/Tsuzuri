@@ -46,8 +46,9 @@ namespace Tsuzuri
                     CloseSession = CloseSession,
                     NewSession = NewSessionIn,
                 };
-                _sessions.SaveSummary = SaveSessionSummary;   // 「要約保存」と右の列の要約（2026-12-09。MainWindow.Summaries.cs）
-                _sessions.Side = BuildSummaryPanel();
+                _sessions.SaveSummary = SaveSessionSummary;   // 「要約保存」と右の列のターミナルごとの付箋（2026-12-12。MainWindow.Notes.cs）
+                _sessions.Side = BuildNotesPanel();
+                _sessions.SelectedChanged += OnSessionSelected;   // 選ぶターミナルが替わったら、右の列もそのターミナルの付箋に
                 _sessions.Footer = BuildSessionBar();   // 端末の下の段（渡した状態・ファイル・プロジェクトフォルダ・画面。MainWindow.SessionBar.cs）
                 _sessions.LiveChanged += OnSessionLiveChanged;
                 _sessionsWindow = AppCore.CreateAppWindow("セッション — Tsuzuri", _sessions, "sessions", false);
@@ -119,6 +120,8 @@ namespace Tsuzuri
         /// 起動したとき、セッションの切り替えの会話を戻す（app.json の sessionTabs。アプリで1回）。画面が前に出るのを待たない。
         /// 端末はセッションの切り替えのウィンドウに置き、claude はカードを押して初めて端末を出したときに続きから起動する。
         /// 話しかける前に閉じた会話は、claude がディスクに残していないので戻さない。
+        /// ただし付箋のあるターミナルは、戻せない会話（ほかのパソコンの会話・話しかける前に終えた会話）や /exit した会話でも、新しい会話のターミナルとして戻す
+        /// （2026-12-12 の 2 回目の見直し。付箋が消えるのは、利用者がターミナルを閉じたときだけ）。
         /// </summary>
         private static void RestoreSessionTabs()
         {
@@ -126,8 +129,24 @@ namespace Tsuzuri
             if (saved == null || _appAi != null) return;
             foreach (var state in saved.ToList())
             {
-                if (!ClaudeConversationExists(state.Session)) continue;
-                AddSwitcherTab(null, state);
+                if (!string.IsNullOrEmpty(state.Session) && ClaudeConversationExists(state.Session))
+                {
+                    AddSwitcherTab(null, state);
+                    continue;
+                }
+                if (!NotesFolderHasAny(state.Notes))
+                {
+                    DeleteEmptyNotesFolder(state.Notes);
+                    continue;
+                }
+                // 新しい会話なので、前の会話のフォルダでは起動しない（今の状態が「続きから起動した」と言わないように）。プロジェクトフォルダがあればそこ、無ければ Tsuzuri のフォルダ
+                string stamp = null;
+                var retired = RetireClaudeSummary(state.Notes, ref stamp);
+                var carried = AddSwitcherTab(string.Empty, new AiTabState { Session = null, Folder = state.Project, Name = state.Name, Project = state.Project, Topic = state.Topic, Notes = state.Notes });
+                carried.NotesCarried = true;
+                carried.NotesCarriedWhy = "前の会話を戻せなかった（記録がこのパソコンに無い・claude を終えていた・話しかける前に終えた）ので、Tsuzuri を起動したときに";
+                carried.NotesCarriedRetired = retired;
+                carried.NotesCarriedStamp = stamp;
             }
             AppAi.Store();   // 戻せなかった会話を覚えから外す
         }
@@ -156,15 +175,34 @@ namespace Tsuzuri
                     }
                 }
                 var state = SessionSwitcherView.StateOf(lines);
+                // 消すのはフォルダごとなので、付箋の決まりに合わないファイル（画像など）も数える（2026-12-12 の他スレッドのレビュー: 画像だけのフォルダが確かめずに消えた）
+                var notes = NoteCount(found);
+                var others = Math.Max(0, NotesFolderFileCount(found) - notes);
+                var notesNote = notes > 0 || others > 0
+                    ? "この会話の" + (notes > 0 ? "付箋 " + notes + " 件" : string.Empty) + (notes > 0 && others > 0 ? "と、" : string.Empty)
+                      + (others > 0 ? "付箋のフォルダのほかのファイル " + others + " 件（画像など）" : string.Empty) + "も消えます（残したいものは、カードのコピーでエディタへ）。"
+                    : string.Empty;
                 if (state == "考え中" || state == "許可待ち")
                 {
                     var answer = Tsuzuri.Views.Dialog.Show(DialogOwnerFor(_sessionsWindow),
-                        "会話 " + (found.Name ?? string.Empty) + " は作業中です（" + state + "）。閉じると止まり、次の起動でも戻しません。" + Environment.NewLine + "この会話を閉じますか？",
+                        "会話 " + (found.Name ?? string.Empty) + " は作業中です（" + state + "）。閉じると止まり、次の起動でも戻しません。" + notesNote + Environment.NewLine + "この会話を閉じますか？",
                         "この会話を閉じる", MessageBoxButton.OKCancel, MessageBoxImage.Question, MessageBoxResult.Cancel);
                     if (answer != MessageBoxResult.OK) return;
                 }
+                else
+                {
+                    // 付箋があれば、消えることを確かめる（2026-12-12 の見直し: 要約を作った直後に 1 回押すだけで消えていた）
+                    if (notesNote.Length > 0)
+                    {
+                        var answer = Tsuzuri.Views.Dialog.Show(DialogOwnerFor(_sessionsWindow),
+                            "会話 " + (found.Name ?? string.Empty) + " を閉じると、" + notesNote + Environment.NewLine + "この会話を閉じますか？",
+                            "この会話を閉じる", MessageBoxButton.OKCancel, MessageBoxImage.Question, MessageBoxResult.Cancel);
+                        if (answer != MessageBoxResult.OK) return;
+                    }
+                }
                 if (FindAiTab(id) != found) return;   // 尋ねている間に閉じた・終えた
                 DisposeAiTab(found);
+                DeleteNotesOf(found);   // 閉じたターミナルの付箋はフォルダごと消す（2026-12-12。利用者の判断）
                 if (_sessions != null) _sessions.Reload();
             }
             finally

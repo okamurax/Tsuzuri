@@ -84,6 +84,14 @@ namespace Tsuzuri
                 DisposeAiTab(tab);
                 var fresh = NewAiTab(host, string.Empty, null, () => target);
                 fresh.Name = name;
+                fresh.Notes = tab.Notes;   // 同じターミナルの起動し直しなので、付箋はそのまま（2026-12-12）
+                // 新しい会話なので、前の会話の Claude の要約は引き継ぎの要約に名前を替える（2026-12-12 の他スレッドのレビュー: 新しい会話が前の要約を書き換えうる）。
+                // 付箋だけで戻したターミナルと同じ扱い（替えられなければ、今の状態を書くたびにやり直す）
+                string stamp = null;
+                fresh.NotesCarried = NotesFolderHasAny(fresh.Notes);   // 付箋が無ければ、今の状態に何も足さない
+                fresh.NotesCarriedWhy = "利用者がプロジェクトフォルダで起動し直したので";
+                fresh.NotesCarriedRetired = RetireClaudeSummary(fresh.Notes, ref stamp);
+                fresh.NotesCarriedStamp = stamp;
                 fresh.Project = folder;
                 fresh.Folder = folder;
                 fresh.LaunchFolder = target;   // 今の状態の「作業フォルダ」の行に、起動したフォルダを出す（claude の知らせが来る前から）

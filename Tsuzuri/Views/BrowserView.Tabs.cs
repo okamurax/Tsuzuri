@@ -78,7 +78,16 @@ namespace Tsuzuri.Views
             _newTab.Click += delegate { OpenTab(null); };
             var row = new DockPanel { LastChildFill = true, Margin = new Thickness(8, 6, 8, 0) };
             var holder = new StackPanel { Orientation = Orientation.Horizontal };
-            holder.Children.Add(_tabStrip);
+            // タブが一番狭くしても入りきらないときは、タブの並びだけを横に送る（ホイールで動かし、前に出たタブは見える所へ）。
+            // 新しいタブのボタンは並びの外に置き、いつも見える（2026-12-12 の他スレッドのレビュー: 右端のタブと新しいタブのボタンが見切れて押せなかった）
+            _tabScroll = new ScrollViewer { Content = _tabStrip, HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled, Focusable = false, VerticalAlignment = VerticalAlignment.Bottom };
+            _tabScroll.PreviewMouseWheel += (sender, e) =>
+            {
+                if (_tabScroll.ScrollableWidth <= 0) return;
+                _tabScroll.ScrollToHorizontalOffset(_tabScroll.HorizontalOffset - e.Delta);
+                e.Handled = true;
+            };
+            holder.Children.Add(_tabScroll);
             holder.Children.Add(_newTab);
             row.Children.Add(holder);
             row.SizeChanged += delegate { FitTabs(); };
@@ -88,6 +97,7 @@ namespace Tsuzuri.Views
         }
 
         private DockPanel _stripRow;
+        private ScrollViewer _tabScroll;
 
         /// <summary>タブの幅を、入りきるように縮める（Chrome と同じく、広いときは 240 まで、狭いときは 48 まで）。</summary>
         private void FitTabs()
@@ -95,6 +105,7 @@ namespace Tsuzuri.Views
             if (_stripRow == null || _tabs.Count == 0) return;
             var room = Math.Max(0, _stripRow.ActualWidth - 40);
             var width = Math.Max(48, Math.Min(240, Math.Floor(room / _tabs.Count)));
+            if (_tabScroll != null) _tabScroll.MaxWidth = room;   // これより多いタブは送って見る
             foreach (var tab in _tabs)
             {
                 tab.Header.Width = width;
@@ -102,6 +113,10 @@ namespace Tsuzuri.Views
                 tab.Title.Visibility = width < 72 ? Visibility.Collapsed : Visibility.Visible;
                 tab.Close.Visibility = width < 72 && tab != _tab ? Visibility.Collapsed : Visibility.Visible;
             }
+            // 前に出ているタブを、見える所へ（並べ直したあとで）
+            var shown = _tab;
+            if (shown != null && _tabScroll != null)
+                Dispatcher.BeginInvoke(new Action(delegate { if (shown.Header.IsLoaded) shown.Header.BringIntoView(); }), System.Windows.Threading.DispatcherPriority.Loaded);
         }
 
         private Task<CoreWebView2Environment> Environment2()

@@ -80,7 +80,7 @@ namespace Tsuzuri.Traffic
         public static string Short(string url)
         {
             Uri uri;
-            if (!Uri.TryCreate(url ?? string.Empty, UriKind.Absolute, out uri)) return Wire.Clean(url, 80);
+            if (!Uri.TryCreate(url ?? string.Empty, UriKind.Absolute, out uri)) return Wire.Outside(Wire.Clean(url, 80));
             var text = uri.Scheme + "://" + uri.Authority + uri.AbsolutePath + (uri.Query.Length > 1 ? "?…" : string.Empty);
             return text.Length > 140 ? text.Substring(0, 90) + "…" + text.Substring(text.Length - 40) : text;
         }
@@ -143,7 +143,7 @@ namespace Tsuzuri.Traffic
                 if (frames.Count > 0) line.Append(" iframe か Worker（").Append(string.Join("・", frames.Take(3))).Append("）の中から ").Append(group.Hits.Count(h => h.Frame.Length > 0)).Append(" 件");
                 var cert = group.Hits.LastOrDefault(h => h.CertSubject.Length > 0);
                 if (cert != null)
-                    line.Append(" 証明書 ").Append(Wire.Clean(cert.CertSubject, 60)).Append(" 発行 ").Append(Wire.Clean(cert.CertIssuer, 50))
+                    line.Append(" 証明書 ").Append(Wire.Outside(Wire.Clean(cert.CertSubject, 60))).Append(" 発行 ").Append(Wire.Outside(Wire.Clean(cert.CertIssuer, 50)))
                         .Append(cert.CertValidTo != default(DateTime) ? " 期限 " + cert.CertValidTo.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) : string.Empty);
                 text.Append(line).Append('\n');
             }

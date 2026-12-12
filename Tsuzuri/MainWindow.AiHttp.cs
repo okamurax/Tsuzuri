@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
@@ -213,7 +214,10 @@ namespace Tsuzuri
                 }
             }
 
-            /// <summary>読み書きの前。AI に渡さない場所なら断る（permissionDecision: deny と理由）。</summary>
+            /// <summary>
+            /// 読み書きの前。AI に渡さない場所なら断る（permissionDecision: deny と理由）。
+            /// その会話のターミナルの付箋のフォルダの直下の .md への Write・Edit なら、尋ねずに通す（permissionDecision: allow。2026-12-12。MainWindow.Notes.cs）。
+            /// </summary>
             private object AiHttpPreToolUse(Dictionary<string, object> input)
             {
                 var tool = Text(input, "tool_name");
@@ -230,7 +234,22 @@ namespace Tsuzuri
                 }
 
                 var refusal = CheckGuard(tool, cwd, items);
-                if (refusal == null) return null;
+                if (refusal == null)
+                {
+                    var file = items.Where(item => item.Key == "file_path").Select(item => item.Value).FirstOrDefault();
+                    if (!NoteWriteAllowed(this, tool, Text(input, "session_id"), file)) return null;
+                    return new Dictionary<string, object>
+                    {
+                        {
+                            "hookSpecificOutput", new Dictionary<string, object>
+                            {
+                                { "hookEventName", "PreToolUse" },
+                                { "permissionDecision", "allow" },
+                                { "permissionDecisionReason", "この会話のターミナルの付箋（Tsuzuri）" },
+                            }
+                        },
+                    };
+                }
 
                 return new Dictionary<string, object>
                 {

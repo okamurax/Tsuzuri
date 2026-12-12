@@ -77,3 +77,31 @@
 - `outlook.ps1` の試験が無い（`excel-client-test.ps1` に当たるもの。呼び方の誤りで何も送らないか・下書きのファイルを一度だけ送って消すか・壊れた答えを失敗にするか）
 - 読んだメールの本文を書いた結果のファイル（`outlook-read-*.txt`）が、AI のフォルダに最長 12 時間残る。アプリを閉じるときにも消すかを決める
 - Windows の実機で確かめること: Outlook の確認の画面の出方と拒んだときのコード、DASL の日時の書き方が日本語の地域の設定で通るか、Table の条件で本文（textdescription）・差出人のアドレス（fromemail）が使えるか、fromname の列で確認の画面が出るか、返信の下書きがどのストアにできるか、添付の保存（SaveAsFile で確認の画面が出るか・保存したファイルと ZIP から展開したファイルに Zone.Identifier が付くか。`Get-Item <ファイル> -Stream *` で見る・日本語の名前の ZIP が化けないか）、AI の欄の端末へ大きな文（数万字）を貼り付けても画面が止まらず、順に届くか
+
+## 8. exe のフォルダの外に残すファイル（2026-12-12 に全体を調べた）
+
+**利用者の気がかり: exe のフォルダは Dropbox に入っているので、パソコンを替えても残る。その外に置くものは、替えた先では無くなる。** 無くなって困るものを、exe の隣に置くか・場所を選べるようにするかを決める。
+
+移すと無くなって困るもの:
+- （済み）「要約保存」の要約は、ターミナルごとの付箋として exe の隣の `notes\` に移した（2026-12-12）。前の `%LOCALAPPDATA%\Tsuzuri\ai\summaries\` は読まない（利用者は使っていなかった）
+- `%LOCALAPPDATA%\Tsuzuri\WebView2-browser\`: 内蔵ブラウザの Cookie・ログイン・履歴・保存したパスワード（お気に入りは exe の隣で残る）。ログインし直せば済むので、移さない（秘密を Dropbox に置かない）でもよいかを決める
+- `%LOCALAPPDATA%\Tsuzuri\mail\`（mail.json の `store` で変えられる）: メールはサーバーから取り直せる。送り先の記録 `sent-addresses.json`・開いたフォルダ `open-folders.txt`・PST の星 `pst-stars.json`・送れなかった控え `sent-local\` は作り直せない
+- `%LOCALAPPDATA%\Tsuzuri\outlook-closed-stores.txt`・`outlook-store-order.txt`・`outlook-bookmarks.json`: Outlook の一覧の開け閉め・並び・ブックマーク
+- `%LOCALAPPDATA%\Tsuzuri\mesh-log\`: Claude が MeshCentral で動かしたコマンドと出力の記録
+- `%LOCALAPPDATA%\Tsuzuri\ssh\known_hosts`: SSH の相手の指紋（鍵と config は exe の隣の `ssh\` から写すので残る）。替えた先では、初めての相手として指紋を確かめ直す
+- `%LOCALAPPDATA%\Tsuzuri\ai\ai-app\`: 切り替えの会話の作業フォルダ（Claude が書いたファイル）
+- `%USERPROFILE%\.claude\projects\`: Claude Code の会話の記録（Tsuzuri の外。前の会話を続けるのに要る）
+- `calendar-unsaved\`・`recovered\`・`Documents\Tsuzuri Recovered\`（保存できなかったときの退避）、`mail-compose\`・`drawings\`（書きかけ）: ふだんは空のはずだが、残っていれば消える
+- ブラウザのダウンロード（既定の `Downloads`）
+
+移しても困らないもの（作り直す・一時のもの）: `net\tables\`、`ai\` の指示・台本・設定・今の状態（会話のたびに exe の隣から書き直す）、`ai\` の Excel・メールの結果と `captures\`（12 時間か 3 日で消す）、`%TEMP%\Tsuzuri-WordPress`、端末とメールの WebView2、`ui-log.txt`、`write-temp\`、使わなくなった `net\ledgers\`。
+文書の隣に作るもの（添付フォルダ・git の履歴・退避）は文書と一緒に動く。
+
+ついでに見つかった、中身に気をつけたいもの（急がない）:
+- `mail\...\imap-log.txt`（`MailLog.cs`）に、送ったメールの本文と添付が平文で最大 2MB 残るおそれ（こちらの送った行 `C:` を切り詰めていない。MailKit が APPEND の中身を LogClient に渡すかを確かめてから決める）
+- `ui-log.txt`（`MainWindow.MailHost.cs`）を設定に関係なくいつも書いている（調べもの用の記録の残り）
+- `mesh-log` は消さない。パスワードを打った出力も残りうる
+- `%LOCALAPPDATA%\Tsuzuri\ssh\` の写しは、元の `ssh\` をフォルダごと消すと残り続ける（秘密鍵とパスワードの列が平文の config.txt）
+- `ai\` の古い結果（メールの本文・添付）を消すのは、会話を始めたときか Excel を頼まれたときだけ（7 の outlook-read と同じ話）
+- 付箋（`notes\`）は、利用者がターミナルを閉じたときだけ消す。ただし app.json の会話の覚え（sessionTabs）はパソコンで分けていないので、2 台で交互に起動すると、片方の覚えがもう片方で上書きされ、どのターミナルにも属さない付箋のフォルダが `notes\` に残りうる（消さない側に倒した。見回して消す仕組みは無い。覚えをパソコンごとに分けるかを決める）
+- 文書の添付フォルダの `git\` は黙って作る。docx の書き出しで隣に `<名前>_添付\` を黙って作る

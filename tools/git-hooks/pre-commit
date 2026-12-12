@@ -12,10 +12,20 @@
 # 表エディタ（TableEditor/TableData.cs・TableGrid.cs・tools/table-check/）を変えたコミットなら、その試験（tools/table-check.sh）を回し、NG なら止める（2026-12-10）。
 # ブラウザのページの変化の解析（Tsuzuri/Web/PageTree.cs・tools/page-diff/）を変えたコミットなら、その試験（tools/page-diff.sh）を回し、NG なら止める（2026-12-12）。
 # 通信の解析（Tsuzuri/Traffic/・TsuzuriMcp/Json.cs・tools/traffic-check/）を変えたコミットなら、その試験（tools/traffic-check.sh）を回し、NG なら止める（2026-12-12）。
+# ターミナルごとの付箋の決まり（Tsuzuri/NoteRules.cs・tools/note-check/）を変えたコミットなら、その試験（tools/note-check.sh）を回し、NG なら止める（2026-12-12）。
 # Excel の台本の断る語と -Write で書く式の確かめ（Tsuzuri/Office/ExcelScriptWords.cs・ExcelFormulaCheck.cs・tools/excel-words/）を変えたコミットなら、その試験（tools/excel-words.sh）を回し、NG なら止める（2026-12-12）。
 set -uo pipefail
 
 root="$(git rev-parse --show-toplevel)"
+
+if git diff --cached --name-only | grep -qE '^(Tsuzuri/NoteRules.cs|tools/note-check)'; then
+    echo "付箋の決まりが変わったので、確かめます（tools/note-check.sh）…"
+    if ! bash "$root/tools/note-check.sh" > /dev/null; then
+        echo
+        echo "付箋の決まりの確かめが通らなかったので、コミットを止めました（bash tools/note-check.sh で中身を見る）。" >&2
+        exit 1
+    fi
+fi
 
 if git diff --cached --name-only | grep -qE '^(Tsuzuri/Mail/|Tsuzuri/SafeFile.cs|tools/mail-check)'; then
     echo "メーラーが変わったので、偽のサーバーで確かめます（tools/mail-check.sh）…"

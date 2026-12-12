@@ -220,7 +220,7 @@
     <Compile Include="MainWindow.Browser.cs">
       <DependentUpon>MainWindow.xaml</DependentUpon>
     </Compile>
-    <Compile Include="MainWindow.Summaries.cs">
+    <Compile Include="MainWindow.Notes.cs">
       <DependentUpon>MainWindow.xaml</DependentUpon>
     </Compile>
     <Compile Include="MainWindow.ScreenGrant.cs">
@@ -316,8 +316,9 @@
     <Compile Include="Traffic\IpText.cs" />
     <Compile Include="Traffic\Wire.cs" />
     <Compile Include="Traffic\Lookup.cs" />
-    <Compile Include="Traffic\Ledger.cs" />
+    <Compile Include="Traffic\Device.cs" />
     <Compile Include="Traffic\Scanner.cs" />
+    <Compile Include="Traffic\RemoteLan.cs" />
     <Compile Include="Traffic\Listener.cs" />
     <Compile Include="Traffic\Connections.cs" />
     <Compile Include="Traffic\WebTraffic.cs" />
@@ -384,6 +385,7 @@
     <Compile Include="Views\RuleRenderer.cs" />
     <Compile Include="Views\HeadingRuleRenderer.cs" />
     <Compile Include="PerfLog.cs" />
+    <Compile Include="NoteRules.cs" />
     <Compile Include="SafeFile.cs" />
     <Compile Include="ScheduleNotifier.cs" />
     <Compile Include="Views\ScrollThumbLength.cs" />

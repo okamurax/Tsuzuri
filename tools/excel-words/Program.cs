@@ -96,6 +96,8 @@ internal static class Program
         Whole("CR だけの改行", "$x = 'Saved'\r$y = 1", -1);
         Whole("ふつうに断る", "$ws.Range('A1').Value2 = 'x'\n$wb.Save()", 0);
 
+        _failed += Formulas.Run();
+
         Console.WriteLine(_failed == 0 ? "OK" : "NG: " + _failed);
         return _failed == 0 ? 0 : 1;
     }

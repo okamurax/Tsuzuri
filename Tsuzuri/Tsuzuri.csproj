@@ -88,6 +88,7 @@
     <Content Include="Ai\watch.ps1"><CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory></Content>
     <Content Include="Ai\browser.ps1"><CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory></Content>
     <Content Include="Ai\mesh.ps1"><CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory></Content>
+    <Content Include="Ai\net.ps1"><CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory></Content>
     <Content Include="Ai\excel.ps1"><CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory></Content>
     <Content Include="Ai\outlook.ps1"><CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory></Content>
     <Content Include="Ai\mail.ps1"><CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory></Content>
@@ -310,6 +311,21 @@
     <Compile Include="Office\ExcelBridge.cs" />
     <Compile Include="Office\ExcelInstructions.cs" />
     <Compile Include="Office\ExcelScriptWords.cs" />
+    <Compile Include="Office\ExcelFormulaCheck.cs" />
+    <Compile Include="Web\PageTree.cs" />
+    <Compile Include="Traffic\IpText.cs" />
+    <Compile Include="Traffic\Wire.cs" />
+    <Compile Include="Traffic\Lookup.cs" />
+    <Compile Include="Traffic\Ledger.cs" />
+    <Compile Include="Traffic\Scanner.cs" />
+    <Compile Include="Traffic\Listener.cs" />
+    <Compile Include="Traffic\Connections.cs" />
+    <Compile Include="Traffic\WebTraffic.cs" />
+    <Compile Include="Traffic\TrafficData.cs" />
+    <Compile Include="Traffic\TrafficHub.cs" />
+    <Compile Include="Traffic\WinNet.cs" />
+    <Compile Include="MainWindow.Traffic.cs" />
+    <Compile Include="Views\BrowserView.Traffic.cs" />
     <Compile Include="Office\OutlookBridge.cs" />
     <Compile Include="Office\ZipUnpacker.cs" />
     <Compile Include="Office\OutlookInstructions.cs" />
@@ -386,6 +402,9 @@
       <DependentUpon>BrowserView.cs</DependentUpon>
     </Compile>
     <Compile Include="Views\BrowserView.Downloads.cs">
+      <DependentUpon>BrowserView.cs</DependentUpon>
+    </Compile>
+    <Compile Include="Views\BrowserView.Changes.cs">
       <DependentUpon>BrowserView.cs</DependentUpon>
     </Compile>
     <Compile Include="Views\CalendarView.cs" />

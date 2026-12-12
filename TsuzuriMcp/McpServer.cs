@@ -87,7 +87,9 @@ namespace TsuzuriMcp
             "\nTsuzuri の MeshCentral の端末の道具（mesh_run・mesh_cancel・mesh_screenshot・mesh_download・mesh_upload・mesh_status）。決まりは Tsuzuri の決まりのファイル rules-mesh.md（mesh.ps1 と同じ働き）。1 回に 1 つ呼び、答えを見てから次を呼ぶ。決まりのファイル・今の状態・答えの文の中の mesh.ps1 の書き方は、この道具のことと読み替える: " +
             "-Run は mesh_run（-Device は device、-Command と -CommandFile の中身は command、-Shell は shell、-Seconds は seconds、-AsUser は as_user）、-Cancel は mesh_cancel、-Screenshot は mesh_screenshot、" +
             "-Download は mesh_download（-Path は path）、-Upload は mesh_upload（-File は file、-Path は path、-Overwrite は overwrite）、-Status は mesh_status。-Screenshot・-Download・-Upload の -Seconds も seconds。" +
-            "\nどれも、答えが「Tsuzuri の MCP の受け口で失敗した」のときに書いてある「台本の browser.ps1」「台本の watch.ps1」「台本の mesh.ps1」だけは読み替えない（道具ではなく台本そのもの。Bash で powershell -File で動かす）。";
+            "\nTsuzuri の通信の解析の道具（net_lan・net_listen・net_terminal・net_browser・net_who・net_ledger・net_read・net_stop・net_list）。決まりは Tsuzuri の決まりのファイル rules-net.md（net.ps1 と同じ働き）。決まりのファイル・答えの文の中の net.ps1 の書き方は、この道具のことと読み替える: " +
+            "-Lan は net_lan（-Subnet は subnet、-Snmp は snmp）、-Listen は net_listen（-Seconds は seconds、-After は after）、-Terminal は net_terminal（同じ）、-Browser は net_browser（-After は after）、-Who は net_who の target、-Ledger は net_ledger、-Read -Id n は net_read の id（-From は from）、-Stop -Id n は net_stop の id、-List は net_list。" +
+            "\nどれも、答えが「Tsuzuri の MCP の受け口で失敗した」のときに書いてある「台本の browser.ps1」「台本の watch.ps1」「台本の mesh.ps1」「台本の net.ps1」だけは読み替えない（道具ではなく台本そのもの。Bash で powershell -File で動かす）。";
 
         /// <summary>道具の一覧（tools/list）。</summary>
         public static List<object> Tools()
@@ -115,7 +117,7 @@ namespace TsuzuriMcp
                         Prop("number", "integer", "コマの番号（記録の文にあるもの）"),
                         Prop("whole", "boolean", "変わった所だけでなく、全体の画像にする"))),
                 Tool("watch_stop", "この会話が始めた、動いている見張りを止めて、記録を返す。" + Common, Schema()),
-            }.Concat(BrowserTools()).Concat(MeshTools()).ToList();
+            }.Concat(BrowserTools()).Concat(MeshTools()).Concat(NetTools()).ToList();
         }
 
         private static Dictionary<string, object> Tool(string name, string description, Dictionary<string, object> schema)
@@ -219,6 +221,10 @@ namespace TsuzuriMcp
                 return name == "mesh_status"
                     ? "台本の mesh.ps1（道具ではない。Bash で powershell -File で動かす）の -Status で頼み直してよい。"
                     : "台本の mesh.ps1（道具ではない。Bash で powershell -File で動かす）を使う。送ったか分からないので、同じコマンドを送る前に、台本の mesh.ps1 -Status で、答えを待っているコマンド・まだ渡していない答えがあるかを確かめる。";
+            if (name != null && name.StartsWith("net_", StringComparison.Ordinal))
+                return name == "net_lan" || name == "net_listen" || name == "net_terminal" || name == "net_stop"
+                    ? "台本の net.ps1（道具ではない。Bash で powershell -File で動かす）を使う。始まったか・止まったか分からないので、同じ頼みの前に、台本の net.ps1 -List で確かめる。"
+                    : "台本の net.ps1（道具ではない。Bash で powershell -File で動かす）で頼み直してよい。";
             return "台本の watch.ps1（道具ではない。Bash で powershell -File で動かす）で頼み直してよい。";
         }
 
@@ -240,7 +246,7 @@ namespace TsuzuriMcp
                 case "watch_stop":
                     return Reply(_ask(Request("watch-stop")));
                 default:
-                    return CallBrowser(name, arguments) ?? CallMesh(name, arguments) ?? Refuse("知らない道具: " + name);
+                    return CallBrowser(name, arguments) ?? CallMesh(name, arguments) ?? CallNet(name, arguments) ?? Refuse("知らない道具: " + name);
             }
         }
 

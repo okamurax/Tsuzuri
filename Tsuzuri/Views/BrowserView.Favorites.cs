@@ -252,7 +252,9 @@ namespace Tsuzuri.Views
 
         private void ShowOverflow()
         {
-            var menu = new ContextMenu { PlacementTarget = _favoriteMore, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
+            var menu = ChromeMenu();   // Chrome の形のメニュー（BrowserView.Chrome.cs）
+            menu.PlacementTarget = _favoriteMore;
+            menu.Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom;
             foreach (UIElement child in _favoriteStrip.Children)
             {
                 var button = child as Button;
@@ -264,7 +266,9 @@ namespace Tsuzuri.Views
 
         private void OpenFolder(Button button, FavoriteItem folder)
         {
-            var menu = new ContextMenu { PlacementTarget = button, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
+            var menu = ChromeMenu();
+            menu.PlacementTarget = button;
+            menu.Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom;
             FillFolderMenu(menu.Items, folder);
             ShowFavoriteMenu(menu);
         }
@@ -282,20 +286,20 @@ namespace Tsuzuri.Views
                 if (Math.Abs(now.X - _dragFrom.X) < 6 && Math.Abs(now.Y - _dragFrom.Y) < 6) return;
                 _menuPress = null;
                 _dragItem = item;
-                // メニューを閉じてから（バーが見えるように）、ボタンを押したままなら運ぶ
-                menu.IsOpen = false;
-                Dispatcher.BeginInvoke(new Action(() =>
+                e.Handled = true;
+                // ボタンを押している今、その場で運び始める。メニューは運んでいる間に閉じる（運ぶ間も知らせは回るので、BeginInvoke の閉じるが先に効く）。
+                // 前はメニューを閉じてから、あとでボタンを押したままかを確かめて運んでいたが、メニューの窓が消えたあとはボタンが離れたと見えることがあり、
+                // 運び始めなかった（2026-12-12。利用者の指摘: お気に入りのフォルダからバーにドラッグできない）
+                Dispatcher.BeginInvoke(new Action(() => menu.IsOpen = false));
+                try
                 {
-                    try
-                    {
-                        if (Mouse.LeftButton == MouseButtonState.Pressed)
-                            DragDrop.DoDragDrop(this, new DataObject(typeof(FavoriteItem), item), DragDropEffects.Move);
-                    }
-                    finally
-                    {
-                        _dragItem = null;
-                    }
-                }));
+                    DragDrop.DoDragDrop(this, new DataObject(typeof(FavoriteItem), item), DragDropEffects.Move);
+                }
+                finally
+                {
+                    _dragItem = null;
+                    menu.IsOpen = false;
+                }
             };
             menu.PreviewMouseLeftButtonUp += delegate { _menuPress = null; };
             menu.IsOpen = true;
@@ -314,7 +318,8 @@ namespace Tsuzuri.Views
         private MenuItem MenuOf(FavoriteItem item, List<FavoriteItem> owner)
         {
             var name = (item.Name ?? string.Empty).Trim();
-            var entry = new MenuItem { Header = name.Length > 0 ? name : item.Url ?? "フォルダ", Icon = IconOf(item), ToolTip = item.Url };
+            // 名前の無いものはアイコンだけ（2026-12-12。利用者の希望: Chrome と同じく、フォルダの中でもアイコンだけで出せるように。前は場所を出していた）
+            var entry = new MenuItem { Header = name, Icon = IconOf(item), ToolTip = item.Items != null ? (name.Length > 0 ? name : "フォルダ") + "（" + item.Items.Count + " 件）" : (name.Length > 0 ? name + "\n" : string.Empty) + item.Url };
             if (item.Items != null)
             {
                 // サブメニューは開くときに作る（深いフォルダでも、開くまで中を作らない）
@@ -364,7 +369,7 @@ namespace Tsuzuri.Views
 
         private ContextMenu ItemMenu(FavoriteItem item, List<FavoriteItem> owner)
         {
-            var menu = new ContextMenu();
+            var menu = ChromeMenu();
             var rename = new MenuItem { Header = "名前を変える…" };
             rename.Click += delegate
             {
@@ -427,7 +432,7 @@ namespace Tsuzuri.Views
 
         private ContextMenu BarMenu()
         {
-            var menu = new ContextMenu();
+            var menu = ChromeMenu();
             var add = new MenuItem { Header = "このページを追加" };
             add.Click += delegate { AddCurrentTo(_favorites); };
             var folder = new MenuItem { Header = "新しいフォルダ…" };

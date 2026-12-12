@@ -134,15 +134,25 @@ namespace Tsuzuri.Views
             DockPanel.SetDock(_reload, Dock.Left);
             DockPanel.SetDock(_stop, Dock.Right);
             DockPanel.SetDock(_hand, Dock.Right);
-            var more = BuildMoreButton();
-            DockPanel.SetDock(more, Dock.Right);
+            // 右上は Chrome の拡張のボタンのようなアイコンだけのボタン（2026-12-12。利用者の希望: 前の ⋮ のメニューの 新しいタブ・ダウンロード・閲覧履歴とキャッシュを消す を、右上のボタンに）
+            var clear = IconButton(GlyphDelete, "閲覧履歴・キャッシュなどを消す…");
+            clear.Click += delegate { ClearBrowsingData(); };   // BrowserView.Downloads.cs
+            DockPanel.SetDock(clear, Dock.Right);
             var downloads = BuildDownloadButton();   // BrowserView.Downloads.cs
             DockPanel.SetDock(downloads, Dock.Right);
+            var newTab = IconButton(GlyphAdd, "新しいタブ（Ctrl+T）");
+            newTab.Click += delegate { OpenTab(null); };
+            DockPanel.SetDock(newTab, Dock.Right);
+            // 「AI に任せる」「停止」とアイコンのボタンの間の縦の線（Chrome の拡張のボタンとプロフィールの間の線と同じ）
+            var divider = new Border { Width = 1, Height = 20, Background = DarkUi.Res("BorderBrushSoft"), Margin = new Thickness(10, 0, 4, 0), VerticalAlignment = VerticalAlignment.Center };
+            DockPanel.SetDock(divider, Dock.Right);
             top.Children.Add(_back);
             top.Children.Add(_forward);
             top.Children.Add(_reload);
-            top.Children.Add(more);
+            top.Children.Add(clear);
             top.Children.Add(downloads);
+            top.Children.Add(newTab);
+            top.Children.Add(divider);
             top.Children.Add(_stop);
             top.Children.Add(_hand);
             top.Children.Add(addressFrame);
@@ -181,28 +191,6 @@ namespace Tsuzuri.Views
             _siteIcon.ToolTip = url.StartsWith("https://", StringComparison.OrdinalIgnoreCase) ? "暗号でつながっている（https）" : url.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ? "暗号を使っていない（http）" : null;
         }
 
-        /// <summary>右端の「⋮」（新しいタブ・ダウンロード・閲覧データを消す。保存したパスワード・入力の候補も、閲覧データを消すダイアログで消す）。</summary>
-        private Button BuildMoreButton()
-        {
-            var button = IconButton(string.Empty, "そのほか");
-            button.Margin = new Thickness(4, 0, 0, 0);
-            button.Content = new TextBlock { Text = "⋮", FontSize = 18, FontWeight = FontWeights.Bold, Foreground = DarkUi.Res("TextPrimary"), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, -2, 0, 0) };
-            var menu = new ContextMenu { PlacementTarget = button, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
-            var newTab = new MenuItem { Header = "新しいタブ", InputGestureText = "Ctrl+T" };
-            newTab.Click += delegate { OpenTab(null); };
-            var downloads = new MenuItem { Header = "ダウンロード" };
-            downloads.Click += delegate { ShowDownloads(); };
-            var clear = new MenuItem { Header = "閲覧履歴・キャッシュなどを消す…" };
-            clear.Click += delegate { ClearBrowsingData(); };   // BrowserView.Downloads.cs
-            menu.Items.Add(newTab);
-            menu.Items.Add(downloads);
-            menu.Items.Add(new Separator());
-            menu.Items.Add(clear);
-            button.ContextMenu = menu;
-            button.Click += delegate { menu.IsOpen = true; };
-            return button;
-        }
-
         private static Button ToolButton(string text, string tip)
         {
             var button = new Button { Content = text, FontSize = 12, Padding = new Thickness(10, 3, 10, 3), Margin = new Thickness(8, 0, 0, 0), Focusable = false, VerticalAlignment = VerticalAlignment.Center, ToolTip = tip };
@@ -218,6 +206,7 @@ namespace Tsuzuri.Views
             _hand.IsEnabled = !handed;
             _stop.IsEnabled = handed;
             SetRecording(handed);   // 開発者ツールの記録は、任せている間だけ（BrowserView.DevTools.cs）
+            ClearChanges();   // ページの変化のスナップと記録も、任せている間だけ。任せ直したら前のものは捨てる（BrowserView.Changes.cs）
         }
 
         /// <summary>WebView2 を使えるか（用意ができたか）。</summary>

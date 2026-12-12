@@ -651,6 +651,14 @@ namespace Tsuzuri.Views
             }
         }
 
+        /// <summary>アカウントを畳む・広げる（見出しを押した）。フォルダの列だけを作り直す。</summary>
+        private void ToggleAccount(string account)
+        {
+            MailFolderTree.ToggleAccount(account, _openFolders, _closedFolders);
+            TellFolderTree();
+            RedrawFolders();
+        }
+
         /// <summary>フォルダを開く・閉じる（左の印を押した・行をダブルクリックした）。フォルダの列だけを作り直す。</summary>
         private void ToggleFolder(string account, string fullName)
         {
@@ -658,6 +666,11 @@ namespace Tsuzuri.Views
             if (state == null) return;
             MailFolderTree.Toggle(account, state.Folders, fullName, _openFolders, _closedFolders);
             TellFolderTree();
+            RedrawFolders();
+        }
+
+        private void RedrawFolders()
+        {
             // 押して色だけ移したフォルダがあれば、その色のまま作り直す（読み終えて全部を作り直すまでの間）
             var chosen = _folderRows.FirstOrDefault(parts => parts.Chosen);
             var scroll = _folders.Parent as ScrollViewer;
@@ -777,7 +790,7 @@ namespace Tsuzuri.Views
 
         private UIElement AccountHead(MailAccountState state)
         {
-            var panel = new StackPanel { Margin = new Thickness(14, 14, 10, 4), Background = Brushes.Transparent };
+            var panel = new StackPanel { Margin = new Thickness(6, 10, 6, 2), Background = Brushes.Transparent };
             if (!state.AuthFailed && state.Folders.Count > 0 && !state.Account.IsPst)
             {
                 // アカウントの見出しの右クリックで、一番上にフォルダを作る（2026-11-30）
@@ -792,18 +805,50 @@ namespace Tsuzuri.Views
                 headMenu.Items.Add(make);
                 panel.ContextMenu = headMenu;
             }
-            panel.Children.Add(new TextBlock
+            // アカウントごと畳める（2026-12-12。利用者の希望: PST や IMAP を足していくと、全部広がっていると邪魔）。見出しを押すと畳む・広げる。
+            // 印はフォルダの開く・閉じると同じ形・同じ位置。畳んでいる間は、未読の数（迷惑メールとごみ箱のほか）を右に出す
+            var accountName = state.Account.Name;
+            var open = MailFolderTree.AccountOpen(accountName, _closedFolders);
+            var line = new DockPanel();
+            var chevron = new TextBlock { Text = open ? "\uE70D" : "\uE76C", FontFamily = Icons, FontSize = 10, Width = 16, Foreground = Brush("TextMuted"), VerticalAlignment = VerticalAlignment.Center };
+            DockPanel.SetDock(chevron, Dock.Left);
+            line.Children.Add(chevron);
+            var hidden = open || state.Account.IsPst ? 0 : state.Folders.Where(folder => folder.Role != "junk" && folder.Role != "trash").Sum(folder => Math.Max(0, folder.Unread));
+            if (hidden > 0)
             {
-                Text = state.Account.Name,
+                var count = new TextBlock { Text = hidden.ToString(CultureInfo.InvariantCulture), FontSize = 12, FontWeight = FontWeights.SemiBold, Foreground = Brush("AccentText"), Margin = new Thickness(6, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+                DockPanel.SetDock(count, Dock.Right);
+                line.Children.Add(count);
+            }
+            line.Children.Add(new TextBlock
+            {
+                Text = accountName,
                 FontSize = 13,   // フォルダと同じ大きさ（2026-12-10。利用者の判断。前は 12 で小さかった）。見出しとは太字と上の空きで分ける
                 FontWeight = FontWeights.SemiBold,
                 Foreground = Brush("SidebarHeaderText"),
                 TextTrimming = TextTrimming.CharacterEllipsis,
-                ToolTip = state.Account.IsPst ? "PST ファイル（見るだけ）: " + state.Account.Pst : state.Account.User + " @ " + state.Account.Host,
+                VerticalAlignment = VerticalAlignment.Center,
             });
+            var head = new Border
+            {
+                Child = line,
+                Padding = new Thickness(2, 5, 8, 5),
+                CornerRadius = new CornerRadius(4),
+                Background = Brushes.Transparent,
+                Cursor = Cursors.Hand,
+                ToolTip = (state.Account.IsPst ? "PST ファイル（見るだけ）: " + state.Account.Pst : state.Account.User + " @ " + state.Account.Host) + "\n押すと" + (open ? "畳む" : "広げる"),
+            };
+            head.MouseEnter += delegate { head.Background = Brush("HoverFill"); };
+            head.MouseLeave += delegate { head.Background = Brushes.Transparent; };
+            head.MouseLeftButtonDown += (sender, e) =>
+            {
+                e.Handled = true;
+                ToggleAccount(accountName);
+            };
+            panel.Children.Add(head);
             if (state.Problem != null)
             {
-                panel.Children.Add(new TextBlock { Text = state.Problem, FontSize = 12, Foreground = Brush("TextMuted"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 3, 0, 0) });
+                panel.Children.Add(new TextBlock { Text = state.Problem, FontSize = 12, Foreground = Brush("TextMuted"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(18, 3, 8, 0) });
                 if (state.AuthFailed || state.Folders.Count == 0)
                 {
                     var account = state.Account.Name;
@@ -813,7 +858,7 @@ namespace Tsuzuri.Views
                         if (requested != null) requested(account);
                     });
                     link.FontSize = 12;
-                    link.Margin = new Thickness(0, 3, 0, 0);
+                    link.Margin = new Thickness(18, 3, 0, 0);
                     panel.Children.Add(link);
                 }
             }

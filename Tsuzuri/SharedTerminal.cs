@@ -136,6 +136,12 @@ namespace Tsuzuri
             get { return View.IsRunning; }
         }
 
+        /// <summary>中の PowerShell と、そこから動いたもののプロセスの番号（通信の解析。どのスレッドから呼んでもよい）。</summary>
+        internal int[] ProcessIds()
+        {
+            return View.ProcessIds();
+        }
+
         /// <summary>中の PowerShell が動いたあとで終わったか（exit など。タイル・欄は閉じるまで残る）。まだ起動していないものは false。</summary>
         internal bool Ended
         {

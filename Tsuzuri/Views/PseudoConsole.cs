@@ -67,6 +67,54 @@ namespace Tsuzuri.Views
             get { return _exited; }
         }
 
+        private readonly object _jobGate = new object();
+
+        /// <summary>
+        /// 中のプログラムと、そこから起動したもの（ジョブに入っているもの）のプロセスの番号（2026-12-12。通信の解析で、共通ターミナルのコマンドのつながりを見るため）。
+        /// ジョブが無ければ、中のプログラムだけ。終わっていれば空。
+        /// </summary>
+        public int[] ProcessIds()
+        {
+            if (_exited) return new int[0];
+            lock (_jobGate)
+            {
+                if (_job != IntPtr.Zero)
+                {
+                    var size = 8 + IntPtr.Size * 1024;
+                    var buffer = Marshal.AllocHGlobal(size);
+                    try
+                    {
+                        int returned;
+                        if (QueryInformationJobObject(_job, JobObjectBasicProcessIdList, buffer, size, out returned))
+                        {
+                            var count = Marshal.ReadInt32(buffer, 4);
+                            var ids = new int[Math.Min(count, 1024)];
+                            for (var i = 0; i < ids.Length; i++) ids[i] = (int)Marshal.ReadIntPtr(buffer, 8 + i * IntPtr.Size).ToInt64();
+                            return ids;
+                        }
+                    }
+                    finally
+                    {
+                        Marshal.FreeHGlobal(buffer);
+                    }
+                }
+            }
+            lock (_gate)
+            {
+                if (_exited || _processHandle == IntPtr.Zero) return new int[0];
+                var id = GetProcessId(_processHandle);
+                return id == 0 ? new int[0] : new[] { id };
+            }
+        }
+
+        private const int JobObjectBasicProcessIdList = 3;
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern bool QueryInformationJobObject(IntPtr job, int infoClass, IntPtr info, int length, out int returned);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern int GetProcessId(IntPtr process);
+
         /// <summary>終わったときの終了コード。終わっていなければ null。</summary>
         public int? ExitCode { get; private set; }
 
@@ -202,9 +250,12 @@ namespace Tsuzuri.Views
                 if (!_exited && _processHandle != IntPtr.Zero) TerminateProcess(_processHandle, 1);
             }
 
-            // ジョブを閉じると、孫まで終わる（KILL_ON_JOB_CLOSE）。
-            var job = Interlocked.Exchange(ref _job, IntPtr.Zero);
-            if (job != IntPtr.Zero) CloseHandle(job);
+            // ジョブを閉じると、孫まで終わる（KILL_ON_JOB_CLOSE）。中のプロセスの番号を読んでいる最中には閉じない（ProcessIds）
+            lock (_jobGate)
+            {
+                var job = Interlocked.Exchange(ref _job, IntPtr.Zero);
+                if (job != IntPtr.Zero) CloseHandle(job);
+            }
 
             _pending.CompleteAdding();   // 送るスレッドは、残りを送るか書けなくなったら終わる
             var input = _inputStream;

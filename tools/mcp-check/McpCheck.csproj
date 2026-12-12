@@ -12,5 +12,6 @@
     <Compile Include="../../TsuzuriMcp/Json.cs" />
     <Compile Include="../../TsuzuriMcp/BrowserTools.cs" />
     <Compile Include="../../TsuzuriMcp/MeshTools.cs" />
+    <Compile Include="../../TsuzuriMcp/NetTools.cs" />
   </ItemGroup>
 </Project>

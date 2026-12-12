@@ -459,6 +459,15 @@ namespace Tsuzuri
                             writer.Flush();
                             server.WaitForPipeDrain();
                         }
+                        else if (request != null && request.StartsWith("net\t", StringComparison.Ordinal))
+                        {
+                            // 通信の解析（2026-12-12。net.ps1・MCP の net_*。MainWindow.Traffic.cs）。答えは「ok・error」と Base64 で包んだ文の1行。-Lan は 50 秒まで待つ
+                            var answer = ServeTraffic(request);
+                            var writer = new StreamWriter(server, new UTF8Encoding(false), 256, true);
+                            writer.WriteLine(answer);
+                            writer.Flush();
+                            server.WaitForPipeDrain();
+                        }
                         else if (request != null && request.StartsWith("mesh-", StringComparison.Ordinal))
                         {
                             // MeshCentral の端末でコマンドを動かす（2026-12-10。mesh.ps1。MainWindow.Mesh.cs）。答えは「ok・run・error」と Base64 で包んだ文の1行。済むまで待つ（540 秒まで）

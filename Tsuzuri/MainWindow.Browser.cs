@@ -140,14 +140,17 @@ namespace Tsuzuri
                 AppDispatcher.Invoke(new Action(delegate { task = BrowserAct(kind, owner, text(3), field(4)); }));
                 if (task == null) return WatchAnswer("error", "頼みを扱えなかった（何もしていない）。");
                 if (!task.Wait(TimeSpan.FromSeconds(40)))
-                    return WatchAnswer("error", "40 秒のうちに済まなかった（済んだかどうか分からない。-Read で今のページを見て確かめてから続ける）。");
+                    return WatchAnswer("error", ChangeKinds.Contains(kind)
+                        ? "40 秒のうちに済まなかった（済んだかどうか分からない。ページは変えていない。スナップや記録が取れていたかは -Changes で見る）。"
+                        : "40 秒のうちに済まなかった（済んだかどうか分からない。-Read で今のページを見て確かめてから続ける）。");
                 return WatchAnswer("ok", task.Result);
             }
             catch (AggregateException ex)
             {
                 var inner = ex.InnerException;
                 if (inner is BrowserRefusal) return WatchAnswer("error", inner.Message);
-                return WatchAnswer("error", "ページへの働きかけに失敗した（" + (inner != null ? inner.GetType().Name + " " + inner.Message : ex.Message) + "）。済んだかどうか分からないので、-Read で確かめてから続ける。");
+                return WatchAnswer("error", "ページへの働きかけに失敗した（" + (inner != null ? inner.GetType().Name + " " + inner.Message : ex.Message) + "）。"
+                    + (ChangeKinds.Contains(kind) ? "ページは変えていない。スナップや変化の記録が取れていたかは -Changes で見る。" : "済んだかどうか分からないので、-Read で確かめてから続ける。"));
             }
             catch (Exception ex)
             {
@@ -172,6 +175,9 @@ namespace Tsuzuri
             }
         }
 
+        /// <summary>ページの変化の道具の頼み（ページを変えない。BrowserView.Changes.cs）。</summary>
+        private static readonly HashSet<string> ChangeKinds = new HashSet<string> { "snap", "diff", "record", "recordread", "recordstop", "changes" };
+
         /// <summary>扱っている頼みがあるか（画面のスレッドだけで触る）。</summary>
         private static bool _browserBusy;
 
@@ -179,7 +185,8 @@ namespace Tsuzuri
         {
             if (!_browserHanded || !BrowserShown || _browserView == null) throw new BrowserRefusal(BrowserNotHanded);
             var view = _browserView;
-            if (!view.Ready && kind != "tabs" && kind != "tab" && kind != "net" && kind != "netshow" && kind != "netclear" && kind != "console")
+            if (!view.Ready && kind != "tabs" && kind != "tab" && kind != "net" && kind != "netshow" && kind != "netclear" && kind != "console"
+                && kind != "diff" && kind != "recordread" && kind != "recordstop" && kind != "changes")
                 throw new BrowserRefusal("前に出ているタブが、まだ用意の途中（何もしていない。任せるのは続いている。少しおいて -Tabs で確かめてから頼み直す）。");
             if (kind == "read")
             {
@@ -217,6 +224,34 @@ namespace Tsuzuri
                     return await view.HtmlAsync(argument, start);
                 case "tabs":
                     return view.TabList();
+                // ページの変化を Tsuzuri で解析する道具（2026-12-12。BrowserView.Changes.cs・Web/PageTree.cs）。ページは変えない
+                case "snap":
+                    return await view.SnapCommand(owner, argument);
+                case "diff":
+                {
+                    var numbers = Numbers(option, 2);
+                    if (numbers[0] <= 0) throw new BrowserRefusal("-Base にスナップの番号を渡す（何もしていない。-Changes で一覧を見る）。");
+                    return await view.DiffCommand(owner, numbers[0], numbers[1]);
+                }
+                case "record":
+                {
+                    var numbers = Numbers(option, 3);
+                    return await view.RecordCommand(owner, argument, numbers[0], numbers[1], numbers[2]);
+                }
+                case "recordread":
+                {
+                    var numbers = Numbers(option, 2);
+                    if (numbers[0] <= 0) throw new BrowserRefusal("-Id に記録の番号を渡す（何もしていない。-Changes で一覧を見る）。");
+                    return view.RecordRead(owner, numbers[0], Math.Max(0, numbers[1]));
+                }
+                case "recordstop":
+                {
+                    var numbers = Numbers(option, 1);
+                    if (numbers[0] <= 0) throw new BrowserRefusal("-Id に記録の番号を渡す（何もしていない。-Changes で一覧を見る）。");
+                    return view.RecordStop(owner, numbers[0]);
+                }
+                case "changes":
+                    return view.ChangesList(owner);
                 case "tab":
                     int tab;
                     if (!int.TryParse(argument ?? string.Empty, NumberStyles.Integer, CultureInfo.InvariantCulture, out tab) || tab <= 0) throw new BrowserRefusal("-Tab にタブの番号を渡す（何もしていない。-Tabs で一覧を見る）。");
@@ -284,6 +319,16 @@ namespace Tsuzuri
             var switched = view.TabSwitched(before);
             return done + "。" + since + (switched ? string.Empty : moved ? "ページが移った" : "ページは移っていない") + "（今: タブ " + view.TabId + " 題「" + view.PageTitle + "」 場所 " + view.Url + "。題は外から届いた文）。部品の番号は、" +
                    (moved || switched ? "もう使えない" : "ページの中身が変わっていれば使えないことがある") + "。続けるなら -Read で読み直す。";
+        }
+
+        /// <summary>「1,2,3」の形の数（足りない・読めないものは 0）。</summary>
+        private static int[] Numbers(string text, int count)
+        {
+            var parts = (text ?? string.Empty).Split(',');
+            var numbers = new int[count];
+            for (var i = 0; i < count && i < parts.Length; i++)
+                int.TryParse(parts[i].Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out numbers[i]);
+            return numbers;
         }
 
         /// <summary>今の状態の「ブラウザ」の段（ウィンドウを出しているときだけ。任せていなければ、場所も題も書かない）。</summary>

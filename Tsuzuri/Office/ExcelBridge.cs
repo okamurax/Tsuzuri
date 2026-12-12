@@ -102,7 +102,7 @@ namespace Tsuzuri.Office
 
         /// <summary>
         /// 指定したブックのシートに書く。at は書き始めの左上のセル（B3）か、中身と同じ大きさの範囲（B3:D5）。cells は行ごと・列ごとの文字で、
-        /// セルに手で打ったときと同じに入る（「=」で始まれば式。式は英語の関数名と「,」の区切り）。書けなければ problem にわけを入れて null。
+        /// ほぼセルに手で打ったときと同じに入る（「=」で始まれば式。式は英語の関数名と「,」の区切り。手で打つのと違い、+ - @ で始まる値は式にならず文字か数になる）。書けなければ problem にわけを入れて null。
         /// 書く途中で失敗したときは、problem にわけを入れ、Failed を立てて返す（途中まで書けているかもしれない）。
         /// instance は選んだときの Excel のプロセスの番号（0 なら見ない）。保存していない新しいブックは、これが違えば書かない。
         /// 時間切れのときは null。そのあと、書き始める前なら書かない。書き始めていて遅れて書けたら、それを late に渡す（裏のスレッドから）。
@@ -122,7 +122,7 @@ namespace Tsuzuri.Office
         }
 
         /// <summary>
-        /// セルに手で打ったときと同じに入れる。Formula2 は、今の Excel で FILTER・UNIQUE などの式がそのまま広がる（Formula だと「@」が付いて1つの値になる）。
+        /// ほぼセルに手で打ったときと同じに入れる（+ - @ で始まる値は式にならない。2026-12-12 に VM の Excel で確かめた）。Formula2 は、今の Excel で FILTER・UNIQUE などの式がそのまま広がる（Formula だと「@」が付いて1つの値になる）。
         /// Formula2 の無い古い Excel だけ Formula に入れる。
         /// </summary>
         private static void SetFormula(object target, object value)
@@ -220,6 +220,15 @@ namespace Tsuzuri.Office
                 {
                     var sheet = FindSheet(scope, app, bookName, sheetName, instance, guarded, out problem);
                     if (sheet == null) return null;
+
+                    // INDIRECT は文字で、同じ Excel で開いているブック（隠れたものも）を指せる。AI に渡さない場所のブックが開いている間は、INDIRECT を使う式を書かない
+                    // （書いたセルを読めば、そのブックの中身が AI に渡る。文字の組み立て方では見分けきれない。Office/ExcelFormulaCheck.cs。2026-12-12）
+                    if (guarded != null && UsesIndirect(cells) && GuardedBookOpen(scope, app, guarded))
+                    {
+                        problem = "INDIRECT を使う式は、AI に渡さないブック（利用者が決めた AI に渡さない場所か、OneDrive など https:// などの URL の場所にあるか、つながらない場所で確かめられなかったブック）が同じ Excel で開いている間は書かない（文字でそのブックのセルを指せるため）。"
+                                  + "INDIRECT を使わない式（INDEX・CHOOSE・XLOOKUP など）で書くか、書けなければ利用者に伝える。何も書いていない";
+                        return null;
+                    }
 
                     // 記録には、Excel の本当のブック（保存していればフルパス、まだなら名前）とシートの名前を残す（一覧の選択・ステータスバーの知らせと突き合わせるため）
                     var foundBook = scope.Get(sheet, "Parent");
@@ -739,6 +748,27 @@ namespace Tsuzuri.Office
         /// AI に渡さない場所かを、時間を区切って確かめる（2026-11-26 のレビュー）。確かめはファイルを見に行くので、つながらない共有フォルダでは長く待たされ、
         /// その間 Excel の参照と Gate を持ち続けてしまう。5 秒で確かめられなければ、渡さない側にする（読まない・書かない）。
         /// </summary>
+        private static bool UsesIndirect(List<string[]> cells)
+        {
+            foreach (var row in cells)
+                foreach (var cell in row)
+                    if (ExcelFormulaCheck.UsesIndirect(cell)) return true;
+            return false;
+        }
+
+        /// <summary>その Excel に、AI に渡さない場所のブック（隠れたものも。保存していないブックは場所が無いので除く）が開いているか。</summary>
+        private static bool GuardedBookOpen(Scope scope, object app, Func<string, bool> guarded)
+        {
+            var books = scope.Get(app, "Workbooks");
+            var count = Convert.ToInt32(scope.Get(books, "Count"), CultureInfo.InvariantCulture);
+            for (var i = 1; i <= count; i++)
+            {
+                var book = scope.Get(books, "Item", i);
+                if (Text(scope.Get(book, "Path")).Length > 0 && Guarded(guarded, Text(scope.Get(book, "FullName")))) return true;
+            }
+            return false;
+        }
+
         private static bool Guarded(Func<string, bool> guarded, string path)
         {
             var check = System.Threading.Tasks.Task.Run(() => guarded(path));

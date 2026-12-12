@@ -17,7 +17,7 @@ namespace Tsuzuri.Views
     // ・ダウンロード: WebView2 の小さな一覧は出さず（e.Handled）、ツールバーの ⬇ を押すと出る一覧に並べる（名前・進み具合・開く・フォルダで表示・取り消し）。
     //   置き場所は WebView2 の決まり（利用者のダウンロードのフォルダ）。一覧はこの起動の間だけ（ファイルは消さない）。動くファイル（.exe など）を開く前は尋ねる。
     //   Claude には開かせない（開く口を作らない）。Claude の操作でダウンロードが始まったら、その答えで知らせる
-    // ・閲覧データを消す: ⋮ から。期間と種類（閲覧履歴・ダウンロードの履歴・キャッシュ・Cookie とサイトのデータ・パスワード・入力の候補）を選んで消す
+    // ・閲覧データを消す: 右上のゴミ箱のボタンから（2026-12-12 までは ⋮ のメニュー）。期間と種類（閲覧履歴・ダウンロードの履歴・キャッシュ・Cookie とサイトのデータ・パスワード・入力の候補）を選んで消す
     public sealed partial class BrowserView
     {
         private sealed class DownloadEntry
@@ -40,8 +40,6 @@ namespace Tsuzuri.Views
         private UIElement BuildDownloadButton()
         {
             _downloadButton = IconButton("", "ダウンロード");
-            _downloadButton.Margin = new Thickness(4, 0, 0, 0);
-            _downloadButton.Visibility = Visibility.Collapsed;   // 初めてダウンロードしたら出す（Chrome と同じ）
             _downloadList = new StackPanel();
             var scroll = new ScrollViewer { Content = _downloadList, MaxHeight = 440, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
             var folder = new Button { Content = "ダウンロードのフォルダを開く", FontSize = 12, Padding = new Thickness(10, 4, 10, 4), Margin = new Thickness(12, 8, 12, 10), HorizontalAlignment = HorizontalAlignment.Left, Focusable = false };
@@ -69,7 +67,6 @@ namespace Tsuzuri.Views
 
         private void ShowDownloads()
         {
-            _downloadButton.Visibility = Visibility.Visible;
             RebuildDownloads();
             _downloadPopup.IsOpen = true;
         }
@@ -316,10 +313,7 @@ namespace Tsuzuri.Views
                 if (span == TimeSpan.Zero) await profile.ClearBrowsingDataAsync(kinds);
                 else await profile.ClearBrowsingDataAsync(kinds, DateTime.Now - span, DateTime.Now);
                 if ((kinds & CoreWebView2BrowsingDataKinds.DownloadHistory) != 0)
-                {
                     _downloads.RemoveAll(item => State(item) != CoreWebView2DownloadState.InProgress);
-                    if (_downloads.Count == 0) _downloadButton.Visibility = Visibility.Collapsed;
-                }
                 Dialog.Show(owner, "消しました。", "ブラウザ");
             }
             catch (Exception ex)

@@ -56,6 +56,22 @@ public static class TreeCheck
         var other = MailFolderTree.Rows("b", folders, open, closed);
         check("フォルダの木: 開き方はアカウントごと", Shown(other) == "INBOX[+] 仕事[+] [Gmail][-] [Gmail]/Sent [Gmail]/All 趣味", Shown(other));
 
+        // アカウント（一番上の段）ごと畳む（2026-12-12。利用者の希望: PST や IMAP を足していくと、全部広がっていると邪魔）
+        check("アカウントの畳み: 初めは開いている", MailFolderTree.AccountOpen("a", closed));
+        MailFolderTree.ToggleAccount("a", open, closed);
+        rows = MailFolderTree.Rows("a", folders, open, closed);
+        check("アカウントの畳み: 畳むとフォルダを1つも出さない", !MailFolderTree.AccountOpen("a", closed) && rows.Count == 0, Shown(rows));
+        other = MailFolderTree.Rows("b", folders, open, closed);
+        check("アカウントの畳み: ほかのアカウントは畳まない", other.Count > 0 && MailFolderTree.AccountOpen("b", closed), Shown(other));
+        MailFolderTree.ToggleAccount("a", open, closed);
+        rows = MailFolderTree.Rows("a", folders, open, closed);
+        check("アカウントの畳み: 広げると、中のフォルダの開き方は畳む前のまま", Shown(rows) == "INBOX[+] 仕事[-] 仕事/2024[-] 仕事/2024/1月 仕事/2025 [Gmail][+] 趣味", Shown(rows));
+        MailFolderTree.ToggleAccount("a", open, closed);
+        changed = MailFolderTree.Reveal("a", folders, "趣味", open, closed);
+        rows = MailFolderTree.Rows("a", folders, open, closed);
+        check("アカウントの畳み: 畳んだアカウントのフォルダを選んだら（AI・探した結果から）、広げる", changed && MailFolderTree.AccountOpen("a", closed) && rows.Count > 0, Shown(rows));
+        check("アカウントの畳み: アカウントの印はフォルダの印と重ならない（名前の空のフォルダは無い）", !open.Contains(MailFolderTree.Key("a", "")) && MailFolderTree.Key("a", "") != MailFolderTree.Key("a", "INBOX"));
+
         var single = MailFolderTree.Rows("a", new List<MailFolderInfo> { F("x", 0), F("y", 0) }, open, closed);
         check("フォルダの木: 子が無ければ印を出さない", Shown(single) == "x y", Shown(single));
     }

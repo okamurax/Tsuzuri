@@ -18,8 +18,12 @@ namespace TsuzuriMcp
         /// <summary>押せるキー（browser.ps1 の -Key と同じ）。</summary>
         public static readonly string[] BrowserKeys = { "enter", "tab", "escape", "backspace", "delete", "space", "up", "down", "left", "right", "pageup", "pagedown", "home", "end" };
 
-        /// <summary>読むだけの道具（ページも記録も変えない）。Tsuzuri はこれだけを許可を尋ねずに使わせる（MainWindow.Ai.cs の AiSettings）。</summary>
-        public static readonly string[] BrowserReadTools = { "browser_read", "browser_tabs", "browser_net", "browser_net_request", "browser_console", "browser_dom", "browser_html" };
+        /// <summary>
+        /// ページを変えない道具（読むだけのものと、ページの変化を取って解析する道具（2026-12-12。利用者の考え: AI が自由に始め・止め・読む））。
+        /// Tsuzuri はこれだけを許可を尋ねずに使わせる（MainWindow.Ai.cs の AiSettings）。
+        /// </summary>
+        public static readonly string[] BrowserReadTools = { "browser_read", "browser_tabs", "browser_net", "browser_net_request", "browser_console", "browser_dom", "browser_html",
+                                                             "browser_snap", "browser_diff", "browser_record", "browser_record_read", "browser_record_stop", "browser_changes" };
 
         private static List<object> BrowserTools()
         {
@@ -56,6 +60,18 @@ namespace TsuzuriMcp
                     Schema(Prop("selector", "string", "CSS のセレクタ（main・#id など）"), Prop("depth", "integer", "たどる深さ（1〜30。無ければ 6）"))),
                 Tool("browser_html", "開発者ツール: セレクタに最初に当たった要素の HTML（外側から）。" + BrowserCommon,
                     Schema(new[] { "selector" }, Prop("selector", "string", "CSS のセレクタ（main・#id など）"), Prop("from", "integer", "HTML の何字目から（0 から数える）" + FromNote))),
+                Tool("browser_snap", "ページの変化の解析: 前に出ているタブのページの木を、今の時点で Tsuzuri に取っておかせる（スナップ。番号を返す）。あとで browser_diff で、同じタブ・同じ範囲のその時点からの変化を Tsuzuri がまとめて返す。スナップは全部の会話で 10 個まで（超えると古いものから捨てる）。" + BrowserCommon,
+                    Schema(Prop("selector", "string", "CSS のセレクタ（無ければページ全体。あれば最初に当たった部品の中だけ）"))),
+                Tool("browser_diff", "ページの変化の解析: スナップ base から、スナップ target（無ければ base と同じタブ・同じ範囲の今）までの変化を、Tsuzuri が部品の見分けの印で合わせてまとめて返す（増えた・消えた・字・属性・見える見えない・その間の通信）。target は base と同じタブ・同じ範囲のスナップだけ。" + BrowserCommon,
+                    Schema(new[] { "base" }, Prop("base", "integer", "比べる元のスナップの番号（browser_snap のもの）"), Prop("target", "integer", "比べる先のスナップの番号（無ければ今のページを取って比べる）"))),
+                Tool("browser_record", "ページの変化の解析: 前に出ているタブのページの木を、every 秒ごとに duration 秒の間、Tsuzuri が裏で取り続ける（変化の記録。番号を返す。開発者ツールの通信の記録とは別）。Claude が動いていない間も続き、あとで browser_record_read で区切りごとの変化を受け取る。全部の会話で同時に 3 つまで。" + BrowserCommon,
+                    Schema(new[] { "every", "duration" }, Prop("every", "integer", "区切りの間隔の秒（10〜3600）"), Prop("duration", "integer", "続ける長さの秒（every 以上、3600 まで）"),
+                        Prop("after", "integer", "何秒後に始めるか（0〜3600。無ければすぐ）"), Prop("selector", "string", "CSS のセレクタ（無ければページ全体）"))),
+                Tool("browser_record_read", "ページの変化の解析: 変化の記録の区切りごとの変化（Tsuzuri がまとめたもの。動き続ける所は別にまとめる）を返す。記録の途中でも読める。" + BrowserCommon,
+                    Schema(new[] { "id" }, Prop("id", "integer", "変化の記録の番号（browser_record のもの）"), Prop("from", "integer", "何番目の区切りから（0 から数える）" + FromNote))),
+                Tool("browser_record_stop", "ページの変化の解析: この会話が始めた変化の記録を止める（それまでの区切りは browser_record_read で読める。ほかの会話のものは止められない）。" + BrowserCommon,
+                    Schema(new[] { "id" }, Prop("id", "integer", "変化の記録の番号"))),
+                Tool("browser_changes", "ページの変化の解析: 持っているスナップと変化の記録の一覧（全部の会話のもの。この会話のものか・番号・時刻・範囲・状態）。" + BrowserCommon, Schema()),
             };
         }
 
@@ -132,6 +148,37 @@ namespace TsuzuriMcp
                     if (!Words(arguments, "selector", out text) || text.Length == 0) return Refuse("selector（CSS のセレクタ。main・#id など）を付ける（何もしていない）。");
                     if (!Optional(arguments, "from", out number)) return Refuse("from は整数（何もしていない）。");
                     return BrowserReply(Browser("html", text, Plain(number)));
+                case "browser_snap":
+                    if (!OptionalWords(arguments, "selector", out text)) return Refuse("selector は文字列（何もしていない）。");
+                    return BrowserReply(Browser("snap", text, string.Empty));
+                case "browser_diff":
+                {
+                    int target;
+                    if (!Integer(arguments, "base", out number)) return Refuse("base（browser_snap のスナップの番号）を付ける（何もしていない）。");
+                    if (!Optional(arguments, "target", out target)) return Refuse("target は整数（何もしていない）。");
+                    return BrowserReply(Browser("diff", string.Empty, Plain(number) + "," + Plain(target)));
+                }
+                case "browser_record":
+                {
+                    int duration, after;
+                    if (!Integer(arguments, "every", out number)) return Refuse("every（区切りの間隔の秒）を付ける（何もしていない）。");
+                    if (!Integer(arguments, "duration", out duration)) return Refuse("duration（続ける長さの秒）を付ける（何もしていない）。");
+                    if (!Optional(arguments, "after", out after)) return Refuse("after は整数（何もしていない）。");
+                    if (!OptionalWords(arguments, "selector", out text)) return Refuse("selector は文字列（何もしていない）。");
+                    return BrowserReply(Browser("record", text, Plain(number) + "," + Plain(duration) + "," + Plain(after)));
+                }
+                case "browser_record_read":
+                {
+                    int start;
+                    if (!Integer(arguments, "id", out number)) return Refuse("id（browser_record の記録の番号）を付ける（何もしていない）。");
+                    if (!Optional(arguments, "from", out start)) return Refuse("from は整数（何もしていない）。");
+                    return BrowserReply(Browser("recordread", string.Empty, Plain(number) + "," + Plain(start)));
+                }
+                case "browser_record_stop":
+                    if (!Integer(arguments, "id", out number)) return Refuse("id（記録の番号）を付ける（何もしていない）。");
+                    return BrowserReply(Browser("recordstop", string.Empty, Plain(number)));
+                case "browser_changes":
+                    return BrowserReply(Browser("changes", string.Empty, string.Empty));
                 default:
                     return null;
             }

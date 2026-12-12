@@ -33,6 +33,8 @@ namespace Tsuzuri.Views
             public string FaviconUrl;
             /// <summary>開発者ツールの記録を、このタブで有効にしてあるか（BrowserView.DevTools.cs）。</summary>
             public bool Recording;
+            /// <summary>記録の間につないだ iframe・Worker の DevTools のセッション → その場所（BrowserView.DevTools.cs。2026-12-12）。</summary>
+            public readonly Dictionary<string, string> Sessions = new Dictionary<string, string>(StringComparer.Ordinal);
             public Border Header;
             public Image Icon;
             public TextBlock Title;

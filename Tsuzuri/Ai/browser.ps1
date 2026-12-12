@@ -24,6 +24,15 @@
 #   ... -Dom [-Selector "css"] [-Depth 6]   the element tree (from body, or from the first match)
 #   ... -Html -Selector "css" [-From n]     the outer HTML of the first match
 #
+# Page changes analysed by Tsuzuri (the parts are matched by number, not guessed; kept while the page is handed over):
+#   ... -Snap [-Selector "css"]             keep the tree of the front tab now (snapshot n)
+#   ... -Diff -Base n [-Target m]           what changed from snapshot n to snapshot m (or to now)
+#   ... -Record -Every 60 -Duration 600 [-After 0] [-Selector "css"]
+#                                           keep taking the tree every 60 seconds for 600 seconds (record n)
+#   ... -Record -Id n [-From k]             the changes of record n, interval by interval (also while it runs)
+#   ... -Record -Id n -Stop                 stop record n
+#   ... -Changes                            list the snapshots and records
+#
 # It sends one line to the editor through the pipe (TSUZURI_AI_PIPE, set for the claude of each conversation)
 # and prints the answer. Exit code 1 when refused. Texts and answers travel as Base64 of UTF-8.
 # A call that mixes modes or gives an option that the mode does not take fails before sending anything.
@@ -56,7 +65,18 @@ param(
     [int]$Depth,
     [switch]$Html,
     [switch]$Tabs,
-    [int]$Tab
+    [int]$Tab,
+    [switch]$Snap,
+    [switch]$Diff,
+    [int]$Base,
+    [int]$Target,
+    [switch]$Record,
+    [int]$Every,
+    [int]$Duration,
+    [int]$After,
+    [int]$Id,
+    [switch]$Stop,
+    [switch]$Changes
 )
 
 $ErrorActionPreference = 'Stop'
@@ -71,14 +91,14 @@ if (-not $pipe) { Fail 'TSUZURI_AI_PIPE is not set. Run this from claude in a co
 $owner = $env:MDEDITOR_AI_TAB
 
 $bound = $PSBoundParameters
-$usage = 'usage: -Read [-From n] | -Click -Ref n [-Double] | -Fill -Ref n (-Text "words" | -TextFile <file>) | -Select -Ref n -Choice "label" | -Key name | -Scroll -Pages n | -Go "address" | -Back | -Net [-Filter "words"] [-From n] | -Net -Request n [-From n] | -Net -Save n | -Net -Clear | -Console [-From n] | -Dom [-Selector "css"] [-Depth n] | -Html -Selector "css" [-From n] | -Tabs | -Tab n'
+$usage = 'usage: -Read [-From n] | -Click -Ref n [-Double] | -Fill -Ref n (-Text "words" | -TextFile <file>) | -Select -Ref n -Choice "label" | -Key name | -Scroll -Pages n | -Go "address" | -Back | -Net [-Filter "words"] [-From n] | -Net -Request n [-From n] | -Net -Save n | -Net -Clear | -Console [-From n] | -Dom [-Selector "css"] [-Depth n] | -Html -Selector "css" [-From n] | -Tabs | -Tab n | -Snap [-Selector "css"] | -Diff -Base n [-Target m] | -Record -Every s -Duration s [-After s] [-Selector "css"] | -Record -Id n [-From k] | -Record -Id n -Stop | -Changes'
 $modes = 0
-foreach ($mode in @('Read', 'Click', 'Fill', 'Select', 'Key', 'Scroll', 'Go', 'Back', 'Net', 'Console', 'Dom', 'Html', 'Tabs', 'Tab')) { if (Has $mode) { $modes++ } }
-if ($modes -ne 1) { Fail ('give exactly one of -Read, -Click, -Fill, -Select, -Key, -Scroll, -Go, -Back, -Net, -Console, -Dom, -Html, -Tabs, -Tab (nothing was done). ' + $usage) }
+foreach ($mode in @('Read', 'Click', 'Fill', 'Select', 'Key', 'Scroll', 'Go', 'Back', 'Net', 'Console', 'Dom', 'Html', 'Tabs', 'Tab', 'Snap', 'Diff', 'Record', 'Changes')) { if (Has $mode) { $modes++ } }
+if ($modes -ne 1) { Fail ('give exactly one of -Read, -Click, -Fill, -Select, -Key, -Scroll, -Go, -Back, -Net, -Console, -Dom, -Html, -Tabs, -Tab, -Snap, -Diff, -Record, -Changes (nothing was done). ' + $usage) }
 $needsRef = $Click -or $Fill -or $Select
 if ($needsRef -and -not (Has 'Ref')) { Fail ('this action needs -Ref (the number from -Read) (nothing was done). ' + $usage) }
 if (-not $needsRef -and (Has 'Ref')) { Fail ('-Ref goes with -Click, -Fill, -Select only (nothing was done). ' + $usage) }
-if ((Has 'From') -and -not ($Read -or $Net -or $Console -or $Html)) { Fail ('-From goes with -Read, -Net, -Console, -Html only (nothing was done). ' + $usage) }
+if ((Has 'From') -and -not ($Read -or $Net -or $Console -or $Html -or ($Record -and (Has 'Id')))) { Fail ('-From goes with -Read, -Net, -Console, -Html, -Record -Id only (nothing was done). ' + $usage) }
 if ($Double -and -not $Click) { Fail ('-Double goes with -Click only (nothing was done). ' + $usage) }
 if (((Has 'Text') -or (Has 'TextFile')) -and -not $Fill) { Fail ('-Text and -TextFile go with -Fill only (nothing was done). ' + $usage) }
 if ($Fill -and -not ((Has 'Text') -xor (Has 'TextFile'))) { Fail ('-Fill needs one of -Text and -TextFile (nothing was done). ' + $usage) }
@@ -91,7 +111,14 @@ $netParts = 0
 foreach ($part in @('Filter', 'Request', 'Save', 'Clear')) { if (Has $part) { $netParts++ } }
 if ($netParts -gt 1) { Fail ('give at most one of -Filter, -Request, -Save, -Clear with -Net (nothing was done). ' + $usage) }
 if ((Has 'From') -and $Net -and ((Has 'Save') -or $Clear)) { Fail ('-From does not go with -Net -Save or -Net -Clear (nothing was done). ' + $usage) }
-if ((Has 'Selector') -and -not ($Dom -or $Html)) { Fail ('-Selector goes with -Dom and -Html only (nothing was done). ' + $usage) }
+if ((Has 'Selector') -and -not ($Dom -or $Html -or $Snap -or ($Record -and -not (Has 'Id')))) { Fail ('-Selector goes with -Dom, -Html, -Snap and the start of -Record only (nothing was done). ' + $usage) }
+if (((Has 'Base') -or (Has 'Target')) -and -not $Diff) { Fail ('-Base and -Target go with -Diff only (nothing was done). ' + $usage) }
+if ($Diff -and -not (Has 'Base')) { Fail ('-Diff needs -Base (the snapshot number from -Snap) (nothing was done). ' + $usage) }
+if (((Has 'Every') -or (Has 'Duration') -or (Has 'After') -or (Has 'Id') -or $Stop) -and -not $Record) { Fail ('-Every, -Duration, -After, -Id, -Stop go with -Record only (nothing was done). ' + $usage) }
+if ($Record -and (Has 'Id') -and ((Has 'Every') -or (Has 'Duration') -or (Has 'After'))) { Fail ('-Record -Id reads or stops a record; -Every, -Duration, -After start a new one (nothing was done). ' + $usage) }
+if ($Record -and -not (Has 'Id') -and -not ((Has 'Every') -and (Has 'Duration'))) { Fail ('-Record needs -Every and -Duration to start, or -Id to read or stop (nothing was done). ' + $usage) }
+if ($Stop -and -not (Has 'Id')) { Fail ('-Stop needs -Id (nothing was done). ' + $usage) }
+if ($Stop -and (Has 'From')) { Fail ('-From does not go with -Stop (nothing was done). ' + $usage) }
 if ((Has 'Depth') -and -not $Dom) { Fail ('-Depth goes with -Dom only (nothing was done). ' + $usage) }
 if ($Html -and -not (Has 'Selector')) { Fail ('-Html needs -Selector (a CSS selector such as "main" or "#id") (nothing was done). ' + $usage) }
 
@@ -122,6 +149,14 @@ elseif ($Dom) { $kind = 'dom'; $argument = $Selector; if (Has 'Depth') { $option
 elseif ($Html) { $kind = 'html'; $argument = $Selector; $option = [string]$From }
 elseif ($Tabs) { $kind = 'tabs' }
 elseif (Has 'Tab') { $kind = 'tab'; $argument = [string]$Tab }
+elseif ($Snap) { $kind = 'snap'; $argument = $Selector }
+elseif ($Diff) { $kind = 'diff'; $option = [string]$Base + ',' + [string]$Target }
+elseif ($Record) {
+    if ($Stop) { $kind = 'recordstop'; $option = [string]$Id }
+    elseif (Has 'Id') { $kind = 'recordread'; $option = [string]$Id + ',' + [string]$From }
+    else { $kind = 'record'; $argument = $Selector; $option = [string]$Every + ',' + [string]$Duration + ',' + [string]$After }
+}
+elseif ($Changes) { $kind = 'changes' }
 
 $sep = [char]9
 $line = (@('browser', $kind, ([string]$owner).Replace([string]$sep, ' '), (Encode $argument), $option)) -join $sep

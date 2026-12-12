@@ -25,6 +25,7 @@ internal static class Program
         Core(work);
         Browser();
         Mesh();
+        Net();
         Allowed(args.Length > 2 ? args[2] : null);
         EndToEnd(bridge, work);
 
@@ -96,7 +97,7 @@ internal static class Program
         var tools = List(Map(Map(Json.Parse(server.Handle("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\"}")))["result"])["tools"]);
         var names = tools.Select(tool => Map(tool)["name"] as string).ToList();
         Expect("画面を見る道具は 5 つ", names.Take(5).SequenceEqual(new[] { "watch_shot", "watch_start", "watch_status", "watch_frame", "watch_stop" }), string.Join(",", names));
-        Expect("ブラウザの道具は 17 個・MeshCentral の道具は 6 つ", names.Count(n => n.StartsWith("browser_")) == 17 && names.Count(n => n.StartsWith("mesh_")) == 6 && names.Count == 28, string.Join(",", names));
+        Expect("ブラウザの道具は 23 個・MeshCentral の道具は 6 つ・通信の解析の道具は 9 つ", names.Count(n => n.StartsWith("browser_")) == 23 && names.Count(n => n.StartsWith("mesh_")) == 6 && names.Count(n => n.StartsWith("net_")) == 9 && names.Count == 43, string.Join(",", names));
         Expect("道具の名前は重ならない", names.Distinct().Count() == names.Count);
         var frameTool = Map(tools.First(tool => Map(tool)["name"] as string == "watch_frame"));
         Expect("watch_frame は number が要る", List(Map(frameTool["inputSchema"])["required"]).Contains("number"));
@@ -247,6 +248,17 @@ internal static class Program
             ("browser_dom", "{}", "browser\tdom\ttab-2\t" + b64("") + "\t6"),
             ("browser_dom", "{\"selector\":\"main\",\"depth\":3}", "browser\tdom\ttab-2\t" + b64("main") + "\t3"),
             ("browser_html", "{\"selector\":\"#id\"}", "browser\thtml\ttab-2\t" + b64("#id") + "\t0"),
+            // ページの変化を Tsuzuri で解析する道具（2026-12-12）
+            ("browser_snap", "{}", "browser\tsnap\ttab-2\t" + b64("") + "\t"),
+            ("browser_snap", "{\"selector\":\"#orders\"}", "browser\tsnap\ttab-2\t" + b64("#orders") + "\t"),
+            ("browser_diff", "{\"base\":3}", "browser\tdiff\ttab-2\t" + b64("") + "\t3,0"),
+            ("browser_diff", "{\"base\":3,\"target\":5}", "browser\tdiff\ttab-2\t" + b64("") + "\t3,5"),
+            ("browser_record", "{\"every\":60,\"duration\":600}", "browser\trecord\ttab-2\t" + b64("") + "\t60,600,0"),
+            ("browser_record", "{\"every\":30,\"duration\":300,\"after\":120,\"selector\":\"main\"}", "browser\trecord\ttab-2\t" + b64("main") + "\t30,300,120"),
+            ("browser_record_read", "{\"id\":2}", "browser\trecordread\ttab-2\t" + b64("") + "\t2,0"),
+            ("browser_record_read", "{\"id\":2,\"from\":7}", "browser\trecordread\ttab-2\t" + b64("") + "\t2,7"),
+            ("browser_record_stop", "{\"id\":2}", "browser\trecordstop\ttab-2\t" + b64("") + "\t2"),
+            ("browser_changes", "{}", "browser\tchanges\ttab-2\t" + b64("") + "\t"),
         };
         foreach (var item in cases)
         {
@@ -263,6 +275,8 @@ internal static class Program
             ("browser_scroll", "{}"), ("browser_go", "{\"address\":\"\"}"), ("browser_tab", "{}"), ("browser_net_request", "{}"), ("browser_net_save", "{}"),
             ("browser_html", "{}"), ("browser_read", "{\"from\":1.5}"), ("browser_dom", "{\"depth\":\"3\"}"),
             ("browser_click", "{\"ref\":1,\"double\":\"true\"}"), ("browser_net", "{\"filter\":5}"), ("browser_dom", "{\"selector\":1}"),
+            ("browser_diff", "{}"), ("browser_diff", "{\"base\":\"3\"}"), ("browser_record", "{\"every\":60}"), ("browser_record", "{\"duration\":600}"),
+            ("browser_record", "{\"every\":60,\"duration\":600,\"selector\":1}"), ("browser_record_read", "{}"), ("browser_record_stop", "{}"), ("browser_snap", "{\"selector\":2}"),
         };
         foreach (var item in refusals)
         {
@@ -346,6 +360,53 @@ internal static class Program
         Expect("MeshCentral: 道具の一覧に mesh_run・mesh_status・mesh_cancel・mesh_screenshot・mesh_download・mesh_upload がある", new[] { "mesh_run", "mesh_status", "mesh_cancel", "mesh_screenshot", "mesh_download", "mesh_upload" }.All(tools.Contains));
     }
 
+    /// <summary>通信の解析の道具（net_*。2026-12-12）が、net.ps1 と同じ頼みを送るか・引数を確かめてから送るか。</summary>
+    private static void Net()
+    {
+        var requests = new List<string>();
+        var server = new McpServer("tab-3", line => { requests.Add(line); return Answer.FromLine(Line("ok", "済んだ")); }, File.ReadAllBytes, ms => { }, () => DateTime.UtcNow);
+        Func<string, string> b64 = text => Convert.ToBase64String(Encoding.UTF8.GetBytes(text));
+        var empty = b64(string.Empty);
+        var cases = new (string Name, string Args, string Expected)[]
+        {
+            ("net_lan", "{}", "net\tlan\ttab-3\t" + empty + "\t"),
+            ("net_lan", "{\"subnet\":\" 192.168.1.0/24 \",\"snmp\":true}", "net\tlan\ttab-3\t" + b64("192.168.1.0/24") + "\tsnmp"),
+            ("net_listen", "{\"seconds\":300}", "net\tlisten\ttab-3\t" + empty + "\t300,0"),
+            ("net_terminal", "{\"seconds\":120,\"after\":30}", "net\tterminal\ttab-3\t" + empty + "\t120,30"),
+            ("net_browser", "{}", "net\tbrowser\ttab-3\t" + empty + "\t0"),
+            ("net_browser", "{\"after\":57}", "net\tbrowser\ttab-3\t" + empty + "\t57"),
+            ("net_who", "{\"target\":\" example.com \"}", "net\twho\ttab-3\t" + b64("example.com") + "\t"),
+            ("net_ledger", "{}", "net\tledger\ttab-3\t" + empty + "\t"),
+            ("net_read", "{\"id\":2}", "net\tread\ttab-3\t" + empty + "\t2,0"),
+            ("net_read", "{\"id\":2,\"from\":20000}", "net\tread\ttab-3\t" + empty + "\t2,20000"),
+            ("net_stop", "{\"id\":4}", "net\tstop\ttab-3\t" + empty + "\t4"),
+            ("net_list", "{}", "net\tlist\ttab-3\t" + empty + "\t"),
+        };
+        foreach (var item in cases)
+        {
+            requests.Clear();
+            var result = Call(server, item.Name, item.Args);
+            Expect("通信の解析: " + item.Name + " " + item.Args + " の頼みが net.ps1 と同じ形", requests.Count == 1 && requests[0] == item.Expected && !(bool)result["isError"],
+                   requests.Count == 1 ? requests[0].Replace("\t", "|") : requests.Count.ToString());
+        }
+        var refusals = new (string Name, string Args)[]
+        {
+            ("net_lan", "{\"subnet\":1}"), ("net_lan", "{\"snmp\":\"yes\"}"), ("net_listen", "{}"), ("net_listen", "{\"seconds\":1.5}"), ("net_terminal", "{\"seconds\":60,\"after\":\"x\"}"),
+            ("net_browser", "{\"after\":\"x\"}"), ("net_who", "{}"), ("net_who", "{\"target\":\" \"}"), ("net_read", "{}"), ("net_read", "{\"id\":1,\"from\":\"x\"}"), ("net_stop", "{}"),
+        };
+        foreach (var item in refusals)
+        {
+            requests.Clear();
+            var result = Call(server, item.Name, item.Args);
+            Expect("通信の解析: " + item.Name + " " + item.Args + " は頼まずに断る", requests.Count == 0 && (bool)result["isError"]);
+        }
+        var broken = new McpServer("t", line => { throw new InvalidOperationException("x"); }, File.ReadAllBytes, ms => { }, () => DateTime.UtcNow);
+        var failedLan = broken.Handle("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"net_lan\",\"arguments\":{}}}");
+        Expect("通信の解析: 受け口が失敗したら、頼み直す前に net.ps1 -List で確かめると言う", failedLan.Contains("net.ps1 -List") && !failedLan.Contains("watch.ps1"), failedLan);
+        var failedWho = broken.Handle("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"net_who\",\"arguments\":{\"target\":\"x\"}}}");
+        Expect("通信の解析: 読むだけの道具は net.ps1 で頼み直してよい", failedWho.Contains("台本の net.ps1（道具ではない") && failedWho.Contains("頼み直してよい"), failedWho);
+    }
+
     /// <summary>Tsuzuri が許可を尋ねずに使わせる道具（MainWindow.Ai.cs の McpAllowed）が、画面を見る道具と、ブラウザの読むだけの道具（McpServer.BrowserReadTools）にそろっているか。</summary>
     private static void Allowed(string aiFile)
     {
@@ -353,8 +414,8 @@ internal static class Program
         var source = File.ReadAllText(aiFile);
         var match = System.Text.RegularExpressions.Regex.Match(source, @"McpAllowed =\s*\{([^}]*)\}");
         var listed = System.Text.RegularExpressions.Regex.Matches(match.Groups[1].Value, "\"([a-z_]+)\"").Select(m => m.Groups[1].Value).OrderBy(n => n).ToList();
-        var expected = new[] { "watch_shot", "watch_start", "watch_status", "watch_frame", "watch_stop", "mesh_run", "mesh_status", "mesh_cancel", "mesh_screenshot", "mesh_download", "mesh_upload" }.Concat(McpServer.BrowserReadTools).OrderBy(n => n).ToList();
-        Expect("尋ねない道具は、画面を見る道具・ブラウザの読むだけの道具・MeshCentral の道具（利用者の判断: 許している間は確かめずに）だけ（MainWindow.Ai.cs の McpAllowed）", match.Success && listed.SequenceEqual(expected), string.Join(",", listed));
+        var expected = new[] { "watch_shot", "watch_start", "watch_status", "watch_frame", "watch_stop", "mesh_run", "mesh_status", "mesh_cancel", "mesh_screenshot", "mesh_download", "mesh_upload" }.Concat(McpServer.BrowserReadTools).Concat(McpServer.NetToolNames).OrderBy(n => n).ToList();
+        Expect("尋ねない道具は、画面を見る道具・ブラウザの読むだけの道具・MeshCentral の道具（利用者の判断: 許している間は確かめずに）・通信の解析の道具（利用者の考え: AI が自由に使う）だけ（MainWindow.Ai.cs の McpAllowed）", match.Success && listed.SequenceEqual(expected), string.Join(",", listed));
         var tools = McpServer.Tools().Select(tool => Map(tool)["name"] as string).ToList();
         Expect("尋ねない道具は、どれも本当にある道具", listed.All(tools.Contains));
     }

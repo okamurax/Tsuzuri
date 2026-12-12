@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- 通信の解析（Tsuzuri/Traffic/）の確かめ（tools/traffic-check.sh から動かす。2026-12-12）。本体の Traffic をそのままコンパイルし、手で組んだパケットと偽の受け口の相手で動かす -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <NoWarn>SYSLIB0014;CA1416</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../Tsuzuri/Traffic/*.cs" />
+    <Compile Include="../../Tsuzuri/SafeFile.cs" />
+    <Compile Include="../../TsuzuriMcp/Json.cs" />
+  </ItemGroup>
+</Project>

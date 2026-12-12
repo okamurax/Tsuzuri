@@ -149,6 +149,13 @@ namespace Tsuzuri.Views
             get { return _console != null && !_console.HasExited; }
         }
 
+        /// <summary>中のプログラムとそこから起動したもののプロセスの番号（動いていなければ空。どのスレッドから呼んでもよい。通信の解析）。</summary>
+        public int[] ProcessIds()
+        {
+            var console = _console;
+            return console == null ? new int[0] : console.ProcessIds();
+        }
+
         /// <summary>端末にキーボードを渡す。欄を出したとき。</summary>
         public void FocusTerminal()
         {

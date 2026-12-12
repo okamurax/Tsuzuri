@@ -363,6 +363,17 @@ namespace Tsuzuri
             var width = cells.Count > 0 ? cells.Max(row => row.Length) : 0;
             var padded = cells.Sum(row => width - row.Length);   // 列の足りない行を空のセルで埋める数
 
+            // 外とつながる式（外のブックやフォルダを指す参照・ネットや外のプログラムに触れる関数・DDE）は書かない（2026-12-12。Office/ExcelFormulaCheck.cs）
+            for (var r = 0; r < cells.Count; r++)
+            {
+                for (var c = 0; c < cells[r].Length; c++)
+                {
+                    var refused = ExcelFormulaCheck.Problem(cells[r][c]);
+                    if (refused != null)
+                        return "error\t" + refused + "（中身の " + (r + 1) + " 行目 " + (c + 1) + " 列目）。セルに書く式で、外とつながるもの（外のブックやフォルダを指す参照・ネットや外のプログラム・データの接続に触れる関数・DDE）は書けない。何も書いていない";
+                }
+            }
+
             string problem;
             var written = ExcelBridge.Write(book, sheet, at, cells, instance, IsGuardedBook, 10000,
                 late => AppDispatcher.BeginInvoke(new Action(() => NoteExcelWrite(late, true, status))), out problem);

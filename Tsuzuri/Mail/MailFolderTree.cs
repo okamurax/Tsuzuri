@@ -17,6 +17,8 @@ namespace Tsuzuri.Mail
     /// フォルダの並びは木の順（親のすぐ下に子。MailClient・PstMail が Depth を付けて並べる）なので、親子は並びと Depth から決める。
     /// 開いているかは、利用者が開いた（open）・閉じた（closed）フォルダを覚えておき、どちらでもなければ、中に役のあるフォルダ
     /// （Gmail の [Gmail] の中の送信済み・下書きなど）があるものだけを開く（役のフォルダが隠れないように）。キーは Key（アカウントとフォルダ）。
+    /// アカウント（一番上の段）ごとも畳める（2026-12-12。利用者の希望: PST や IMAP を足していくと、全部広がっていると邪魔）。初めは広げてあり、
+    /// 畳んだアカウントは closed に AccountKey で覚える（名前の空のフォルダは無いので、フォルダのキーと重ならない）。
     /// </summary>
     public static class MailFolderTree
     {
@@ -25,10 +27,31 @@ namespace Tsuzuri.Mail
             return account + "\u0001" + fullName;
         }
 
-        /// <summary>出す行（閉じたフォルダの中は出さない）。</summary>
+        /// <summary>アカウントそのもの（一番上の段）を畳んだかを覚えるキー。</summary>
+        public static string AccountKey(string account)
+        {
+            return Key(account, string.Empty);
+        }
+
+        /// <summary>アカウントを広げているか（畳んでいなければ広げている）。</summary>
+        public static bool AccountOpen(string account, ICollection<string> closed)
+        {
+            return closed == null || !closed.Contains(AccountKey(account));
+        }
+
+        /// <summary>アカウントを畳む・広げる。中のフォルダの開き方は変えない（広げると畳む前のまま）。</summary>
+        public static void ToggleAccount(string account, ICollection<string> open, ICollection<string> closed)
+        {
+            var key = AccountKey(account);
+            open.Remove(key);
+            if (!closed.Remove(key)) closed.Add(key);
+        }
+
+        /// <summary>出す行（畳んだアカウントは何も出さない。閉じたフォルダの中は出さない）。</summary>
         public static List<MailFolderTreeRow> Rows(string account, IList<MailFolderInfo> folders, ICollection<string> open, ICollection<string> closed)
         {
             var rows = new List<MailFolderTreeRow>();
+            if (!AccountOpen(account, closed)) return rows;
             var hiddenBelow = int.MaxValue;   // 閉じたフォルダの深さ。これより深いものは、その中なので出さない
             for (var i = 0; i < folders.Count; i++)
             {
@@ -71,12 +94,12 @@ namespace Tsuzuri.Mail
             }
         }
 
-        /// <summary>fullName のフォルダが見えるように、上のフォルダを全部開く（選んだフォルダ・AI が開いたフォルダ）。開き方を変えたら true。</summary>
+        /// <summary>fullName のフォルダが見えるように、アカウントを広げ、上のフォルダを全部開く（選んだフォルダ・AI が開いたフォルダ）。開き方を変えたら true。</summary>
         public static bool Reveal(string account, IList<MailFolderInfo> folders, string fullName, ICollection<string> open, ICollection<string> closed)
         {
             var index = IndexOf(folders, fullName);
             if (index < 0) return false;
-            var changed = false;
+            var changed = closed.Remove(AccountKey(account));
             var depth = folders[index].Depth;
             for (var i = index - 1; i >= 0 && depth > 0; i--)
             {

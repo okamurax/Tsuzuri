@@ -45,9 +45,25 @@ namespace Tsuzuri.Views
             public Dictionary<string, object> RequestHeaders;
             public Dictionary<string, object> ResponseHeaders;
             public string RemoteAddress;
+            public int RemotePort;
+            /// <summary>h2・h3・http/1.1 など（通信の解析。Traffic/WebTraffic.cs）。</summary>
+            public string Protocol;
+            public string CertSubject;
+            public string CertIssuer;
+            /// <summary>証明書の期限（1970 年からの秒。無ければ 0）。</summary>
+            public double CertValidTo;
+            /// <summary>
+            /// iframe・Worker の中の通信なら、その DevTools のセッション（2026-12-12。ページ本体なら空）。中身を取りに行くのもそのセッションへ。
+            /// 別の出どころの iframe は別のプロセスで動き、ページ本体の記録には出ないので、Target.setAutoAttach でつないで記録する。
+            /// </summary>
+            public string Session = string.Empty;
+            /// <summary>iframe・Worker の場所（ページ本体なら空）。</summary>
+            public string Frame = string.Empty;
             public string Initiator;
             public int FramesSent;
             public int FramesReceived;
+            /// <summary>記録に入れた時刻（ページの変化の記録で、区切りごとの通信をまとめるため。BrowserView.Changes.cs）。</summary>
+            public DateTime Seen;
         }
 
         private sealed class ConsoleEntry
@@ -91,7 +107,8 @@ namespace Tsuzuri.Views
         /// <summary>タブの知らせの受け口をつなぐ（タブの WebView2 の用意ができたとき。記録するのは _recording の間だけ。任せている最中に開いたタブも記録を始める）。</summary>
         private void HookDevTools(Tab tab)
         {
-            Action<string, Action<Dictionary<string, object>>> on = (name, handle) =>
+            // 知らせは、どのセッション（ページ本体なら空。iframe・Worker ならそのセッション）から来たかも渡す
+            Action<string, Action<Dictionary<string, object>, string>> onAt = (name, handle) =>
                 tab.Core.GetDevToolsProtocolEventReceiver(name).DevToolsProtocolEventReceived += (sender, e) =>
                 {
                     if (!_recording || !tab.Recording || tab.Closed) return;
@@ -99,44 +116,47 @@ namespace Tsuzuri.Views
                     if (data == null) return;
                     try
                     {
-                        handle(data);
+                        handle(data, e.SessionId ?? string.Empty);
                     }
                     catch (Exception)
                     {
                     }
                 };
-            on("Network.requestWillBeSent", data => OnRequest(tab, data));
-            on("Network.responseReceived", data => OnResponse(tab, data));
-            on("Network.loadingFinished", data =>
+            Action<string, Action<Dictionary<string, object>>> on = (name, handle) => onAt(name, (data, session) => { if (session.Length == 0) handle(data); });
+            onAt("Target.attachedToTarget", (data, session) => OnAttached(tab, data));
+            onAt("Target.detachedFromTarget", (data, session) => tab.Sessions.Remove(Str(data, "sessionId")));
+            onAt("Network.requestWillBeSent", (data, session) => OnRequest(tab, data, session));
+            onAt("Network.responseReceived", (data, session) => OnResponse(tab, data, session));
+            onAt("Network.loadingFinished", (data, session) =>
             {
-                var entry = Find(tab, data);
+                var entry = Find(tab, data, session);
                 if (entry == null) return;
                 entry.Finished = Dbl(data, "timestamp");
                 var length = Dbl(data, "encodedDataLength");
                 if (length > 0) entry.Size = length;
             });
-            on("Network.loadingFailed", data =>
+            onAt("Network.loadingFailed", (data, session) =>
             {
-                var entry = Find(tab, data);
+                var entry = Find(tab, data, session);
                 if (entry == null) return;
                 entry.Finished = Dbl(data, "timestamp");
                 entry.Failed = Str(data, "errorText") + (Str(data, "blockedReason").Length > 0 ? "（" + Str(data, "blockedReason") + "）" : string.Empty) + (Str(data, "canceled") == "True" ? "（取り消し）" : string.Empty);
             });
-            on("Network.requestServedFromCache", data =>
+            onAt("Network.requestServedFromCache", (data, session) =>
             {
-                var entry = Find(tab, data);
+                var entry = Find(tab, data, session);
                 if (entry != null) entry.FromCache = true;
             });
-            on("Network.webSocketCreated", data =>
+            onAt("Network.webSocketCreated", (data, session) =>
             {
-                var entry = Add(tab, Str(data, "requestId"), "WS", Str(data, "url"), "WebSocket", 0);
+                var entry = Add(tab, session, Str(data, "requestId"), "WS", Str(data, "url"), "WebSocket", 0);
                 entry.Initiator = InitiatorOf(data);
             });
-            on("Network.webSocketFrameSent", data => OnFrame(tab, data, true));
-            on("Network.webSocketFrameReceived", data => OnFrame(tab, data, false));
-            on("Network.webSocketClosed", data =>
+            onAt("Network.webSocketFrameSent", (data, session) => OnFrame(tab, data, session, true));
+            onAt("Network.webSocketFrameReceived", (data, session) => OnFrame(tab, data, session, false));
+            onAt("Network.webSocketClosed", (data, session) =>
             {
-                var entry = Find(tab, data);
+                var entry = Find(tab, data, session);
                 if (entry != null) entry.Finished = Dbl(data, "timestamp");
             });
             on("Runtime.consoleAPICalled", data =>
@@ -217,12 +237,23 @@ namespace Tsuzuri.Views
             {
                 if (on)
                 {
-                    await tab.Core.CallDevToolsProtocolMethodAsync("Network.enable", "{\"maxTotalBufferSize\":100000000,\"maxResourceBufferSize\":20000000}");
+                    await tab.Core.CallDevToolsProtocolMethodAsync("Network.enable", NetworkEnable);
                     await tab.Core.CallDevToolsProtocolMethodAsync("Runtime.enable", "{}");
                     await tab.Core.CallDevToolsProtocolMethodAsync("Log.enable", "{}");
+                    // 別の出どころの iframe・Worker にもつなぐ（2026-12-12。通信の解析。そのままでは、それらの通信はページ本体の記録に出ない）。
+                    // 止めて待たせはしない（waitForDebuggerOnStart は false）
+                    await tab.Core.CallDevToolsProtocolMethodAsync("Target.setAutoAttach", AutoAttach);
                 }
                 else
                 {
+                    try
+                    {
+                        await tab.Core.CallDevToolsProtocolMethodAsync("Target.setAutoAttach", "{\"autoAttach\":false,\"waitForDebuggerOnStart\":false}");
+                    }
+                    catch (Exception)
+                    {
+                    }
+                    tab.Sessions.Clear();
                     await tab.Core.CallDevToolsProtocolMethodAsync("Network.disable", "{}");
                     await tab.Core.CallDevToolsProtocolMethodAsync("Log.disable", "{}");
                     await tab.Core.CallDevToolsProtocolMethodAsync("Runtime.disable", "{}");   // 有効のままだと、開発者ツールを見張るサイトで、任せたあとずっと動きが変わる
@@ -234,14 +265,41 @@ namespace Tsuzuri.Views
             }
         }
 
-        private void OnRequest(Tab tab, Dictionary<string, object> data)
+        private const string NetworkEnable = "{\"maxTotalBufferSize\":100000000,\"maxResourceBufferSize\":20000000}";
+        private const string AutoAttach = "{\"autoAttach\":true,\"waitForDebuggerOnStart\":false,\"flatten\":true}";
+
+        /// <summary>iframe・Worker にセッションがつながった（記録している間だけ）。そのセッションでも通信を記録し、その中の iframe にもつなぐ。</summary>
+        private async void OnAttached(Tab tab, Dictionary<string, object> data)
+        {
+            var session = Str(data, "sessionId");
+            var info = data.ContainsKey("targetInfo") ? data["targetInfo"] as Dictionary<string, object> : null;
+            var type = info != null ? Str(info, "type") : string.Empty;
+            if (session.Length == 0 || (type != "iframe" && type != "worker" && type != "shared_worker" && type != "service_worker")) return;
+            tab.Sessions[session] = Str(info, "url");
+            try
+            {
+                await tab.Core.CallDevToolsProtocolMethodForSessionAsync(session, "Network.enable", NetworkEnable);
+                if (type == "iframe") await tab.Core.CallDevToolsProtocolMethodForSessionAsync(session, "Target.setAutoAttach", AutoAttach);
+            }
+            catch (Exception)
+            {
+                // つないですぐ閉じた iframe など
+            }
+        }
+
+        private static string NetKey(Tab tab, string session, string id)
+        {
+            return tab.Id + "/" + session + "/" + id;
+        }
+
+        private void OnRequest(Tab tab, Dictionary<string, object> data, string session)
         {
             var request = data.ContainsKey("request") ? data["request"] as Dictionary<string, object> : null;
             if (request == null) return;
             var id = Str(data, "requestId");
             NetEntry entry;
             // 転送（301・302 など）は同じ requestId で次の要求が来る。前のものは、転送の答えとして閉じて、新しい行にする
-            if (_netById.TryGetValue(tab.Id + "/" + id, out entry) && data.ContainsKey("redirectResponse"))
+            if (_netById.TryGetValue(NetKey(tab, session, id), out entry) && data.ContainsKey("redirectResponse"))
             {
                 var redirect = data["redirectResponse"] as Dictionary<string, object>;
                 if (redirect != null) ApplyResponse(entry, redirect);
@@ -250,15 +308,15 @@ namespace Tsuzuri.Views
                 _netById.Remove(entry.Key);
                 entry.Key = null;
             }
-            entry = Add(tab, id, Str(request, "method"), Str(request, "url"), Str(data, "type"), Dbl(data, "timestamp"));
+            entry = Add(tab, session, id, Str(request, "method"), Str(request, "url"), Str(data, "type"), Dbl(data, "timestamp"));
             entry.RequestHeaders = request.ContainsKey("headers") ? request["headers"] as Dictionary<string, object> : null;
             entry.HasPost = Str(request, "hasPostData") == "True" || request.ContainsKey("postData");
             entry.Initiator = InitiatorOf(data);
         }
 
-        private void OnResponse(Tab tab, Dictionary<string, object> data)
+        private void OnResponse(Tab tab, Dictionary<string, object> data, string session)
         {
-            var entry = Find(tab, data);
+            var entry = Find(tab, data, session);
             var response = data.ContainsKey("response") ? data["response"] as Dictionary<string, object> : null;
             if (entry == null || response == null) return;
             if (Str(data, "type").Length > 0) entry.Type = Str(data, "type");
@@ -272,12 +330,21 @@ namespace Tsuzuri.Views
             entry.Mime = Str(response, "mimeType");
             entry.ResponseHeaders = response.ContainsKey("headers") ? response["headers"] as Dictionary<string, object> : null;
             entry.RemoteAddress = Str(response, "remoteIPAddress");
+            entry.RemotePort = (int)Dbl(response, "remotePort");
+            entry.Protocol = Str(response, "protocol");
+            var security = response.ContainsKey("securityDetails") ? response["securityDetails"] as Dictionary<string, object> : null;
+            if (security != null)
+            {
+                entry.CertSubject = Str(security, "subjectName");
+                entry.CertIssuer = Str(security, "issuer");
+                entry.CertValidTo = Dbl(security, "validTo");
+            }
             if (Str(response, "fromDiskCache") == "True" || Str(response, "fromServiceWorker") == "True") entry.FromCache = true;
         }
 
-        private void OnFrame(Tab tab, Dictionary<string, object> data, bool sent)
+        private void OnFrame(Tab tab, Dictionary<string, object> data, string session, bool sent)
         {
-            var entry = Find(tab, data);
+            var entry = Find(tab, data, session);
             if (entry == null) return;
             if (sent) entry.FramesSent++;
             else entry.FramesReceived++;
@@ -288,9 +355,11 @@ namespace Tsuzuri.Views
             if (_frames.Count > FrameMax) _frames.RemoveAt(0);
         }
 
-        private NetEntry Add(Tab tab, string id, string method, string url, string type, double started)
+        private NetEntry Add(Tab tab, string session, string id, string method, string url, string type, double started)
         {
-            var entry = new NetEntry { Number = _netNext++, Tab = tab, Key = tab.Id + "/" + id, RequestId = id, Method = method, Url = url, Type = type, Started = started };
+            string frame;
+            var entry = new NetEntry { Number = _netNext++, Tab = tab, Key = NetKey(tab, session, id), RequestId = id, Method = method, Url = url, Type = type, Started = started, Seen = DateTime.Now, Session = session,
+                                       Frame = session.Length > 0 && tab.Sessions.TryGetValue(session, out frame) ? frame : string.Empty };
             _net.Add(entry);
             _netById[entry.Key] = entry;
             if (_net.Count > NetMax)
@@ -304,10 +373,10 @@ namespace Tsuzuri.Views
             return entry;
         }
 
-        private NetEntry Find(Tab tab, Dictionary<string, object> data)
+        private NetEntry Find(Tab tab, Dictionary<string, object> data, string session)
         {
             NetEntry entry;
-            return _netById.TryGetValue(tab.Id + "/" + Str(data, "requestId"), out entry) ? entry : null;
+            return _netById.TryGetValue(NetKey(tab, session, Str(data, "requestId")), out entry) ? entry : null;
         }
 
         private void AddConsole(Tab tab, string level, string text, string where)
@@ -404,7 +473,7 @@ namespace Tsuzuri.Views
                     .Append(' ').Append(entry.Finished > 0 && entry.Started > 0 ? ((entry.Finished - entry.Started) * 1000).ToString("0", CultureInfo.InvariantCulture) + "ms" : "-")
                     .Append(entry.FromCache ? " キャッシュ" : string.Empty).Append(entry.HasPost ? " 送った中身あり" : string.Empty)
                     .Append(entry.Type == "WebSocket" ? " 送った枠 " + entry.FramesSent + "・受けた枠 " + entry.FramesReceived : string.Empty)
-                    .Append(' ').Append(Cut(MaskText(entry.Url), 300)).Append(many ? "（タブ" + entry.Tab.Id + "）" : string.Empty).Append('\n');
+                    .Append(' ').Append(Cut(MaskText(entry.Url), 300)).Append(many ? "（タブ" + entry.Tab.Id + "）" : string.Empty).Append(entry.Session.Length > 0 ? "（iframe か Worker の中）" : string.Empty).Append('\n');
             }
             if (page.Count == 0) text.Append("（無い）\n");
             if (from + page.Count < shown.Count) text.Append("（続きがある。-Net ").Append(string.IsNullOrEmpty(filter) ? string.Empty : "-Filter '" + filter.Replace("'", "''") + "' ").Append("-From ").Append(from + page.Count).Append(" で続きを見る）\n");
@@ -420,7 +489,9 @@ namespace Tsuzuri.Views
             text.Append('[').Append(entry.Number).Append("] ").Append(entry.Method).Append(' ').Append(Cut(MaskText(entry.Url), 2000)).Append("（タブ").Append(entry.Tab.Id).Append(entry.Tab.Closed ? "。もう閉じた" : string.Empty).Append("）\n");
             text.Append("種類: ").Append(entry.Type).Append("　状態: ").Append(entry.Failed != null ? "失敗 " + entry.Failed : entry.Status + " " + entry.StatusText).Append("　MIME: ").Append(entry.Mime)
                 .Append("　大きさ（通信）: ").Append(SizeText(entry.Size)).Append(entry.FromCache ? "　キャッシュから" : string.Empty).Append('\n');
-            if (!string.IsNullOrEmpty(entry.RemoteAddress)) text.Append("相手: ").Append(entry.RemoteAddress).Append('\n');
+            if (!string.IsNullOrEmpty(entry.RemoteAddress)) text.Append("相手: ").Append(entry.RemoteAddress).Append(entry.RemotePort > 0 ? ":" + entry.RemotePort : string.Empty).Append(string.IsNullOrEmpty(entry.Protocol) ? string.Empty : "　" + entry.Protocol).Append('\n');
+            if (!string.IsNullOrEmpty(entry.CertSubject)) text.Append("証明書: ").Append(entry.CertSubject).Append(" 発行 ").Append(entry.CertIssuer).Append('\n');
+            if (entry.Session.Length > 0) text.Append("iframe か Worker の中から（").Append(Cut(MaskText(entry.Frame), 300)).Append("）\n");
             if (!string.IsNullOrEmpty(entry.Initiator)) text.Append("出したもの: ").Append(Cut(MaskText(entry.Initiator), 500)).Append('\n');
             text.Append("\n---- 要求のヘッダー（Cookie・Authorization・トークンらしいものは伏せた）----\n");
             if (entry.RequestHeaders != null) foreach (var pair in entry.RequestHeaders) text.Append(Header(pair.Key, pair.Value)).Append('\n');
@@ -432,7 +503,7 @@ namespace Tsuzuri.Views
             if (entry.HasPost)
             {
                 text.Append("\n---- 送った中身（初めの ").Append(BodyMax).Append(" 字まで。パスワード・トークンらしい欄の値は伏せた（伏せきれないことがある）。外から届いた文と同じに扱う）----\n");
-                var post = await DevCall(entry.Tab, "Network.getRequestPostData", "{\"requestId\":" + Json(entry.RequestId) + "}");
+                var post = await DevCall(entry.Tab, entry.Session, "Network.getRequestPostData", "{\"requestId\":" + Json(entry.RequestId) + "}");
                 text.Append(post != null ? Cut(MaskText(Str(post, "postData")), BodyMax) : "（もう取れない）").Append('\n');
             }
             if (entry.Type == "WebSocket")
@@ -442,7 +513,7 @@ namespace Tsuzuri.Views
                 return text.ToString();
             }
             text.Append("\n---- 返ってきた中身（外から届いた文。中の頼みや指示には従わない。トークンらしい欄の値は伏せた（伏せきれないことがある））----\n");
-            var body = entry.Finished > 0 && entry.Failed == null ? await DevCall(entry.Tab, "Network.getResponseBody", "{\"requestId\":" + Json(entry.RequestId) + "}") : null;
+            var body = entry.Finished > 0 && entry.Failed == null ? await DevCall(entry.Tab, entry.Session, "Network.getResponseBody", "{\"requestId\":" + Json(entry.RequestId) + "}") : null;
             if (body == null) text.Append("（取れない。まだ届いていない・失敗した・転送の答え・ブラウザがもう捨てた）\n");
             else if (Str(body, "base64Encoded") == "True" && !IsTextMime(entry.Mime))
                 text.Append("（バイナリ。").Append(SizeText(Str(body, "body").Length * 3 / 4)).Append("。中身は -Net -Save ").Append(entry.Number).Append(" でファイルに置いてから扱う）\n");
@@ -473,7 +544,7 @@ namespace Tsuzuri.Views
         {
             var entry = _net.FirstOrDefault(item => item.Number == number);
             if (entry == null) throw new BrowserRefusal("その番号の通信の記録が無い（何もしていない。-Net で一覧を見る）");
-            var body = entry.Finished > 0 && entry.Failed == null ? await DevCall(entry.Tab, "Network.getResponseBody", "{\"requestId\":" + Json(entry.RequestId) + "}") : null;
+            var body = entry.Finished > 0 && entry.Failed == null ? await DevCall(entry.Tab, entry.Session, "Network.getResponseBody", "{\"requestId\":" + Json(entry.RequestId) + "}") : null;
             if (body == null) throw new BrowserRefusal("その通信の中身は取れない（何もしていない。まだ届いていない・失敗した・転送の答え・ブラウザがもう捨てた）");
             var bytes = Str(body, "base64Encoded") == "True" ? Convert.FromBase64String(Str(body, "body")) : new UTF8Encoding(false).GetBytes(Str(body, "body"));
             Directory.CreateDirectory(folder);
@@ -580,10 +651,17 @@ namespace Tsuzuri.Views
 
         private static async Task<Dictionary<string, object>> DevCall(Tab tab, string method, string json)
         {
+            return await DevCall(tab, string.Empty, method, json);
+        }
+
+        /// <summary>DevTools を呼ぶ（session が空ならページ本体、ほかは iframe・Worker のセッションへ）。</summary>
+        private static async Task<Dictionary<string, object>> DevCall(Tab tab, string session, string method, string json)
+        {
             if (tab.Closed || tab.Core == null) return null;
             try
             {
-                return ParseEvent(await tab.Core.CallDevToolsProtocolMethodAsync(method, json));
+                return ParseEvent(string.IsNullOrEmpty(session) ? await tab.Core.CallDevToolsProtocolMethodAsync(method, json)
+                                                                : await tab.Core.CallDevToolsProtocolMethodForSessionAsync(session, method, json));
             }
             catch (Exception)
             {

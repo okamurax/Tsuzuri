@@ -15,6 +15,7 @@ namespace Tsuzuri.Markdown
     /// ・その下では会話を始めない
     /// 文書の先頭の印は使わない（フォルダの目印なら、添付フォルダと履歴の git も一緒に守れる）。
     /// Bash で場所を書かずに読む道（cd を重ねる・* で広く読む）は防げない。場所を渡さないので、Claude がそこへ向かうきっかけはまず無い。
+    /// AiLink の Agents/AiGuard.cs に写しがある（目印の名前と断るときの名前だけが違う）。決まりを変えたら両方を合わせる。
     /// </summary>
     public static class AiGuard
     {
@@ -31,6 +32,9 @@ namespace Tsuzuri.Markdown
 
         /// <summary>目印の有無を覚えておく秒数。目印を置いた・消したのが効くまで、最長でこれだけかかる。</summary>
         private const int CacheSeconds = 30;
+
+        /// <summary>~・$HOME・$env:USERPROFILE・%USERPROFILE% が指すフォルダ（試験で差し替える。tools/ai-guard）。</summary>
+        internal static string Home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
 
         /// <summary>場所を見るツールの入力の項目。上へたどって目印を探す。</summary>
         private static readonly string[] PathKeys = { "file_path", "path", "notebook_path" };
@@ -140,6 +144,16 @@ namespace Tsuzuri.Markdown
                 {
                     if (IsGuarded(Resolve(path, cwd))) return Refusal;
                 }
+
+                // 相対・ホームからの書き方（..\x・x/y・~\x・$env:USERPROFILE\x など。2026-12-12）。作業のフォルダかホームから解決して確かめる。
+                // Glob の pattern は path からの場所（path が無ければ作業のフォルダ）
+                var from = cwd;
+                var globPath = input.FirstOrDefault(other => other.Key == "path").Value;
+                if (tool == "Glob" && item.Key == "pattern" && !string.IsNullOrEmpty(globPath)) from = FullPath(Resolve(globPath, cwd));
+                foreach (var path in LocalPathsIn(item.Value, from).Take(32))
+                {
+                    if (IsGuarded(path)) return Refusal;
+                }
             }
 
             var known = KnownFolders();
@@ -159,6 +173,14 @@ namespace Tsuzuri.Markdown
                 }
 
                 if (TextKeys.Contains(item.Key) && Mentions(item.Value, known)) return Refusal;
+
+                // 区切りの無い名前（ls Bank・Join-Path $HOME Bank）。作業のフォルダのすぐ下の、目印を見つけたフォルダの名前と同じなら断る（ファイルは見に行かない。2026-12-12）。
+                // ホームのすぐ下は、コマンドにホームを指す書き方があるときだけ（ホームの下の Private を守っていると、文の中の Private まで断ってしまうため）
+                if (item.Key == "command" && known.Length > 0)
+                {
+                    var homeToo = MentionsHome.IsMatch(item.Value);
+                    if (BareNamesIn(item.Value).Take(256).Any(name => IsKnownChild(cwd, name, known) || (homeToo && IsKnownChild(Home, name, known)))) return Refusal;
+                }
             }
 
             // 場所を付けない検索は、作業のフォルダで探す
@@ -186,6 +208,8 @@ namespace Tsuzuri.Markdown
         {
             try
             {
+                var home = FromHome(path);
+                if (home != null) return home;
                 return string.IsNullOrEmpty(cwd) || Path.IsPathRooted(path) ? path : Path.Combine(cwd, path);
             }
             catch (Exception)
@@ -204,6 +228,133 @@ namespace Tsuzuri.Markdown
             catch (Exception)
             {
                 return path;
+            }
+        }
+
+        /// <summary>引用符で囲んだ所（中に空白のある場所のため。ひとまとまりで見る）。</summary>
+        private static readonly Regex Quoted = new Regex(@"""([^""]*)""|'([^']*)'", RegexOptions.Compiled);
+
+        /// <summary>
+        /// 引用符を外して区切った語（引用の中のコマンド（powershell -Command "…"・bash -c '…'・python -c "open('…')"）も、"$HOME"/x のように引用符をまたぐ場所も見るため）。
+        /// 空白と | ; &amp; &lt; &gt; ( ) , で区切る。
+        /// </summary>
+        private static readonly Regex Piece = new Regex(@"[^\s|;&<>(),]+", RegexOptions.Compiled);
+
+        /// <summary>ホームを指す書き方（~・$HOME・${HOME}・$env:HOME・$env:USERPROFILE・${env:USERPROFILE}・%USERPROFILE%）と、その後ろ。</summary>
+        private static readonly Regex HomeLike = new Regex(
+            @"^(?:~|\$HOME\b|\$\{HOME\}|\$env:HOME\b|\$\{env:HOME\}|\$env:USERPROFILE\b|\$\{env:USERPROFILE\}|%USERPROFILE%)(?=$|[\\/])(.*)$",
+            RegexOptions.Compiled | RegexOptions.IgnoreCase);
+
+        /// <summary>コマンドの中に、ホームを指す書き方があるか。</summary>
+        private static readonly Regex MentionsHome = new Regex(@"(?:^|[\s""'(=,])~|\$HOME\b|\$\{HOME\}|\$env:HOME\b|\$\{env:HOME\}|USERPROFILE", RegexOptions.Compiled | RegexOptions.IgnoreCase);
+
+        /// <summary>作業のフォルダを指す書き方（$PWD・${PWD}）と、その後ろ。</summary>
+        private static readonly Regex CwdLike = new Regex(@"^(?:\$PWD\b|\$\{PWD\})(?=$|[\\/])(.*)$", RegexOptions.Compiled | RegexOptions.IgnoreCase);
+
+        /// <summary>path がホームからの書き方なら、ホームのフォルダで置き換えた場所。違えば null。</summary>
+        private static string FromHome(string path)
+        {
+            var match = HomeLike.Match(path ?? string.Empty);
+            if (!match.Success || string.IsNullOrEmpty(Home)) return null;
+            return Home + LocalSeparators(match.Groups[1].Value);
+        }
+
+        /// <summary>\ と / を、この OS の区切りにそろえる（Windows はどちらも区切りなので、そのまま）。</summary>
+        private static string LocalSeparators(string path)
+        {
+            return Path.DirectorySeparatorChar == '\\' ? path : path.Replace('\\', '/');
+        }
+
+        /// <summary>
+        /// 場所として見る語。引用の中身をひとまとまりで見たもの（中に空白のある場所）と、引用符を外して区切った語。
+        /// --out=x・-LiteralPath:x のような = や : の後ろも見る。場所に使えない字（" &lt; &gt; | や改行）を含む語は見ない
+        /// （.NET Framework の Path.Combine が例外を投げ、コミットの決まった書き方まで「確かめられない」で断っていた。2026-12-12 の見直し）。
+        /// </summary>
+        private static IEnumerable<string> PathWords(string text)
+        {
+            var words = new List<string>();
+            foreach (Match match in Quoted.Matches(text)) words.Add(match.Groups[1].Success ? match.Groups[1].Value : match.Groups[2].Value);
+            foreach (Match match in Piece.Matches(text.Replace("\"", string.Empty).Replace("'", string.Empty))) words.Add(match.Value);
+
+            foreach (var raw in words)
+            {
+                var word = raw;
+                var equal = word.IndexOf('=');
+                if (equal >= 0) word = word.Substring(equal + 1);
+                else if (word.StartsWith("-", StringComparison.Ordinal) && word.IndexOf(':') > 0) word = word.Substring(word.IndexOf(':') + 1);
+                if (word.Length == 0 || word.IndexOfAny(BadPathChars) >= 0) continue;
+                yield return word;
+            }
+        }
+
+        private static readonly char[] BadPathChars = Path.GetInvalidPathChars().Concat(new[] { '"', '<', '>', '|', '\n', '\r', '\t' }).Distinct().ToArray();
+
+        /// <summary>
+        /// コマンドの中の、相対の場所（..\x・x/y・..）とホームからの場所を、作業のフォルダかホームから解決したもの（2026-12-12）。
+        /// 絶対の場所は PathsIn が拾う。* や ? の付いた所は、その手前のフォルダで確かめる。
+        /// 変数（ホーム・作業のフォルダを指すもの以外）や cd を重ねた道は解決できないので防げない（SPEC 19章）。
+        /// </summary>
+        private static IEnumerable<string> LocalPathsIn(string text, string cwd)
+        {
+            foreach (var found in PathWords(text))
+            {
+                var word = found;
+                if (word.Contains("://")) continue;
+
+                var wild = word.IndexOfAny(new[] { '*', '?' });
+                if (wild >= 0)
+                {
+                    var cut = word.LastIndexOfAny(new[] { '\\', '/' }, wild);
+                    if (cut < 0) continue;
+                    word = word.Substring(0, cut + 1);
+                }
+
+                string path;
+                try
+                {
+                    path = FromHome(word);
+                    var here = CwdLike.Match(word);
+                    if (path == null && here.Success)
+                    {
+                        if (string.IsNullOrEmpty(cwd)) continue;
+                        path = cwd + LocalSeparators(here.Groups[1].Value);
+                    }
+                    if (path == null)
+                    {
+                        // 絶対の場所（ドライブ・\\server・/ で始まる）は PathsIn に任せる。区切りの無い語（コマンドの名前・ただの言葉）は BareNamesIn で見る
+                        if (string.IsNullOrEmpty(cwd) || word[0] == '/' || word[0] == '\\' || Regex.IsMatch(word, "^[A-Za-z]:")) continue;
+                        if (word != ".." && word.IndexOfAny(new[] { '\\', '/' }) < 0) continue;
+                        path = Path.Combine(cwd, LocalSeparators(word));
+                    }
+                }
+                catch (Exception)
+                {
+                    continue;   // 場所として読めない語
+                }
+
+                var full = FullPath(path);
+                if (!string.IsNullOrEmpty(full)) yield return full;
+            }
+        }
+
+        /// <summary>コマンドの中の、区切りの無い語（ls Bank の Bank）。</summary>
+        private static IEnumerable<string> BareNamesIn(string text)
+        {
+            return PathWords(text).Where(word => word.IndexOfAny(new[] { '\\', '/', ':', '*', '?', '$', '%', '~' }) < 0 && word != "." && word != "..").Distinct();
+        }
+
+        /// <summary>folder のすぐ下の name が、目印を見つけたフォルダか。</summary>
+        private static bool IsKnownChild(string folder, string name, string[] known)
+        {
+            if (string.IsNullOrEmpty(folder)) return false;
+            try
+            {
+                var child = Normalize(Path.Combine(folder, name));
+                return known.Any(guarded => Normalize(guarded) == child);
+            }
+            catch (Exception)
+            {
+                return false;
             }
         }
 

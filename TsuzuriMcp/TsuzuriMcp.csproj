@@ -11,6 +11,8 @@
     <LangVersion>7.3</LangVersion>
     <RootNamespace>TsuzuriMcp</RootNamespace>
     <AssemblyName>TsuzuriMcp</AssemblyName>
+    <!-- ARM の Windows では ARM64 のまま動かす（app.manifest の supportedArchitectures。2026-12-11。前は Claude Code の会話ごとに x64 のエミュレーションで動いていた） -->
+    <ApplicationManifest>app.manifest</ApplicationManifest>
   </PropertyGroup>
 
 </Project>

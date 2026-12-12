@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- MeshCentral の端末（Tsuzuri/Remote/）を、本物の MeshCentral と端末で確かめる（tools/mesh-live.sh から Windows の VM の中で動かす。2026-12-11）。
+       本体と同じ .NET Framework 4.8 で、本体の MeshClient・MeshSettings・MeshLedger・MeshLog をそのままコンパイルする -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net48</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Prefer32Bit>false</Prefer32Bit>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../Tsuzuri/Remote/MeshClient.cs" />
+    <Compile Include="../../Tsuzuri/Remote/MeshLedger.cs" />
+    <Compile Include="../../Tsuzuri/Remote/MeshLog.cs" />
+    <Compile Include="../../Tsuzuri/Remote/MeshSettings.cs" />
+    <Compile Include="../../Tsuzuri/Remote/MeshFiles.cs" />
+    <Compile Include="../../Tsuzuri/SafeFile.cs" />
+    <Compile Include="../../Tsuzuri/Markdown/AiGuard.cs" />
+    <Compile Include="../../TsuzuriMcp/Json.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <Reference Include="System.Security" />
+    <Reference Include="System.Net.Http" />
+  </ItemGroup>
+</Project>

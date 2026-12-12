@@ -148,8 +148,11 @@ function WaitFor([int]$seconds) {
 function Emit {
     $all = $script:text.ToString().Replace("`r`n", "`n").Replace("`r", '')
     [void]$script:text.Clear()
+    # Same rule as MaskSecrets in TerminalText.cs (the shared terminal). Keep the two in step.
+    # It errs on masking too much ("password is wrong" is masked too). A name with no value ("Password:") is left as is.
     $masked = foreach ($line in $all.Split("`n")) {
-        $line -replace '(?i)\b(password|pre-shared-key|secret|community|pp auth username|pp auth myname)(\s+\S.*)$', '$1 ***'
+        $line = $line -replace '(://[^/\s:@]+:)[^/\s@]+@', '$1***@'
+        $line -replace '(?i)((?:[\w\-]*(?:password|passwd|passphrase|secret|token|api[_\-]?key|access[_\-]?key|private[_\-]?key|pre-?shared-?key|psk|community|authorization)[\w\-]*|pp auth username|pp auth myname|auth user|usm user|tunnel auth on)["'']?)(\s*[=:]\s*|\s+)\S.*$', '$1$2***'
     }
     [Console]::Out.Write(($masked -join "`n"))
 }

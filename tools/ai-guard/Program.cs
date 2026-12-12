@@ -55,6 +55,53 @@ internal static class Program
             Expect("Read 名前が金庫で始まる別のフォルダ", false, "Read", plain, ("file_path", Path.Combine(vault + "2", "memo.md")));
             Expect("Bash 関係のないコマンド（コロン入り）", false, "Bash", plain, ("command", "git commit -m \"fix: ok\" && echo type: done"));
 
+            // 相対・ホームからの書き方（2026-12-12。前は絶対の場所だけを拾い、まだ知らない目印のフォルダなら通した）。金庫は別に作る（まだ知らない状態で確かめる）
+            var bank = Path.Combine(root, "Bank");
+            Directory.CreateDirectory(bank);
+            File.WriteAllText(Path.Combine(bank, AiGuard.MarkerName), string.Empty);
+            File.WriteAllText(Path.Combine(bank, "secret.md"), "x");
+            AiGuard.Home = root;
+            Expect("Bash ../ で上から（まだ知らない）", true, "Bash", plain, ("command", "cat ../Bank/secret.md"));
+            Expect("Bash ..\\ で上から", true, "Bash", plain, ("command", "type ..\\Bank\\secret.md"));
+            Expect("Bash 作業のフォルダの下を相対で", true, "Bash", root, ("command", "cat Bank/secret.md"));
+            Expect("Bash 引用符の中の相対", true, "Bash", plain, ("command", "cat \"../Bank/secret.md\""));
+            Expect("Bash ~/ で", true, "Bash", plain, ("command", "cat ~/Bank/secret.md"));
+            Expect("Bash ~\\ で", true, "Bash", plain, ("command", "type ~\\Bank\\secret.md"));
+            Expect("Bash $env:USERPROFILE で", true, "Bash", plain, ("command", "Get-Content $env:USERPROFILE\\Bank\\secret.md"));
+            Expect("Bash $HOME で", true, "Bash", plain, ("command", "cat \"$HOME/Bank/secret.md\""));
+            Expect("Bash %USERPROFILE% で", true, "Bash", plain, ("command", "type %USERPROFILE%\\Bank\\secret.md"));
+            Expect("Bash = の後ろの相対", true, "Bash", plain, ("command", "tool --input=../Bank/secret.md"));
+            Expect("Bash * の付いた相対", true, "Bash", plain, ("command", "cat ../Bank/*.md"));
+            Expect("Bash .. でフォルダそのもの", true, "Bash", Path.Combine(bank, "sub"), ("command", "ls .."));
+            Expect("Read ~/ で", true, "Read", plain, ("file_path", "~/Bank/secret.md"));
+            Expect("Bash 相対のふつうの場所", false, "Bash", plain, ("command", "cat ../Notes/memo.md && git log -- src/a.cs"));
+            Expect("Bash URL", false, "Bash", plain, ("command", "curl https://example.com/Bank/secret.md"));
+            Expect("Bash ~ を含むだけの語", false, "Bash", plain, ("command", "echo a~b ~user x/~/y"));
+
+            // 見直しで見つかったもの（2026-12-12）
+            var other = Path.Combine(root, "Other");
+            var safe = Path.Combine(other, "Safe");   // まだ知らない金庫（知っている Bank の無いフォルダの下）
+            Directory.CreateDirectory(safe);
+            File.WriteAllText(Path.Combine(safe, AiGuard.MarkerName), string.Empty);
+            Expect("Glob の pattern は path から（まだ知らない）", true, "Glob", plain, ("path", other), ("pattern", "Safe/**"));
+            Expect("Bash 引用の中のコマンドの相対", true, "Bash", plain, ("command", "powershell -NoProfile -Command \"Get-Content ..\\Bank\\secret.md\""));
+            Expect("Bash bash -c '…' の中", true, "Bash", plain, ("command", "bash -c 'cat ../Bank/secret.md'"));
+            Expect("Bash python -c の中", true, "Bash", plain, ("command", "python -c \"open('../Bank/secret.md').read()\""));
+            Expect("Bash \"$HOME\"/x", true, "Bash", plain, ("command", "cat \"$HOME\"/Bank/secret.md"));
+            Expect("Bash $PWD/..", true, "Bash", plain, ("command", "cat $PWD/../Bank/secret.md"));
+            Expect("Bash ${PWD}/..", true, "Bash", plain, ("command", "cat ${PWD}/../Bank/secret.md"));
+            Expect("Bash $env:HOME", true, "Bash", plain, ("command", "Get-Content $env:HOME/Bank/secret.md"));
+            Expect("Bash -LiteralPath:", true, "Bash", plain, ("command", "Get-Content -LiteralPath:..\\Bank\\secret.md"));
+            Expect("Bash , で並べた場所", true, "Bash", plain, ("command", "Get-Content a\\x,..\\Bank\\secret.md"));
+            Expect("Bash 区切りの無い名前（知っている金庫）", true, "Bash", root, ("command", "ls Bank"));
+            Expect("Bash Join-Path $HOME 名前", true, "Bash", plain, ("command", "Get-Content (Join-Path $HOME Bank)"));
+            Expect("Bash コミットの決まった書き方", false, "Bash", plain, ("command",
+                "git commit -m \"$(cat <<'EOF'\nfix: a/b and c\\d\n\nCo-Authored-By: X <noreply@example.com>\nEOF\n)\""));
+            Expect("Bash sed と grep の |", false, "Bash", plain, ("command", "sed -E 's/a|b/c/' f && grep -E \"x|y/z\" g"));
+            Expect("Bash ふつうの名前", false, "Bash", root, ("command", "ls Notes && git status"));
+            Expect("Bash ホームの下の金庫の名前を文に書いただけ", false, "Bash", plain, ("command", "git commit -m \"Bank の説明を直す\""));
+            File.Delete(Path.Combine(safe, AiGuard.MarkerName));
+
             // ドライブの一番上に目印を置いたとき（文字での照合だけ。Mac にドライブは無いので Mentions を直に見る）
             ExpectMentions("e: を含むだけのコマンド", false, "git commit -m \"fix: ok\"; echo $env:PATH; type: x", "E:\\");
             ExpectMentions("file:/// の URL", false, "curl file:///c:/x", "E:\\");
@@ -68,6 +115,7 @@ internal static class Program
 
             // 目印を消したら、覚えを捨てたあとは断らない（前は再起動するまで断り続けた）
             File.Delete(Path.Combine(vault, AiGuard.MarkerName));
+            File.Delete(Path.Combine(root, "Bank", AiGuard.MarkerName));
             AiGuard.ForgetMarkers();
             Expect("目印を消したあとの Bash", false, "Bash", plain, ("command", "cat " + vault + "/secret.md"));
             Expect("目印を消したあとの Grep（上から）", false, "Grep", plain, ("pattern", "bank"), ("path", root));

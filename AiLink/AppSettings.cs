@@ -10,8 +10,14 @@ namespace AiLink
     /// exe と同じフォルダの ailink.json。持ち運べるように %AppData% は使わない（Tsuzuri の app.json と同じ考え）。
     /// </summary>
     [DataContract]
-    public sealed class AppSettings
+    public sealed class AppSettings : IExtensibleDataObject
     {
+        /// <summary>
+        /// この版が知らない項目（新しい版が書いたもの）。読んだまま書き戻す（2026-12-12。前は古い版が保存すると消えた）。
+        /// 中の型（AiTabState）も同じ。ただし保存のたびに作り直す会話の一覧の中の知らない項目は残らない。
+        /// </summary>
+        ExtensionDataObject IExtensibleDataObject.ExtensionData { get; set; }
+
         /// <summary>左の列（開いている Excel の一覧）の幅。</summary>
         [DataMember(Name = "sidebarWidth")]
         public double SidebarWidth { get; set; }
@@ -110,8 +116,11 @@ namespace AiLink
 
     /// <summary>AI の欄の会話のタブ1つ（AppSettings.AiTabs）。</summary>
     [DataContract]
-    public sealed class AiTabState
+    public sealed class AiTabState : IExtensibleDataObject
     {
+        /// <summary>この版が知らない項目。読んだまま書き戻す（AppSettings と同じ）。</summary>
+        ExtensionDataObject IExtensibleDataObject.ExtensionData { get; set; }
+
         /// <summary>AI の会話の番号。</summary>
         [DataMember(Name = "session")]
         public string Session { get; set; }

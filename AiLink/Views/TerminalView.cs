@@ -32,6 +32,12 @@ namespace AiLink.Views
         /// <summary>この宿の下だけを開く（2026-10-27）。ほかへ移ろうとしたら止める。</summary>
         private const string PageOrigin = "https://" + HostName + "/";
 
+        /// <summary>
+        /// GPU を使わずに描くか（2026-12-11。設定の softwareRendering が true のとき。App が窓を作る前に入れる。利用者の判断: 仮想マシンの仮想 GPU をやめる）。
+        /// WebView2 に GPU を使わせず（--disable-gpu）、端末の xterm.js も WebGL で描かずに、文字の要素で描く（terminal.html の ?gpu=0）。
+        /// </summary>
+        public static bool NoGpu;
+
         private readonly Func<string> _commandLine;
         private readonly Func<string> _folder;
         private readonly WebView2 _web = new WebView2();
@@ -187,7 +193,7 @@ namespace AiLink.Views
                 // 窓がほかの窓に覆われていても描くようにする（2026-11-05）。画面のタブの切り替えで、次の画面を今の画面の後ろで先に描かせるため。
                 // 既定では覆われた窓を描かないので、前に出たあとで AI の欄が遅れて描かれた。
                 // 作業フォルダが同じなら、どこで作っても同じ設定にしないと作れない（作るのはここだけ）。
-                var options = new CoreWebView2EnvironmentOptions("--disable-features=CalculateNativeWinOcclusion");
+                var options = new CoreWebView2EnvironmentOptions("--disable-features=CalculateNativeWinOcclusion" + (NoGpu ? " --disable-gpu" : string.Empty));
                 var environment = await CoreWebView2Environment.CreateAsync(null, data, options);
                 if (_disposed) return;   // 用意している間にタブを閉じた
                 await _web.EnsureCoreWebView2Async(environment);
@@ -213,7 +219,7 @@ namespace AiLink.Views
                 core.NewWindowRequested += OnNewWindowRequested;
                 core.ProcessFailed += OnProcessFailed;
 
-                core.Navigate(PageOrigin + "terminal.html");
+                core.Navigate(PageOrigin + "terminal.html" + (NoGpu ? "?gpu=0" : string.Empty));
             }
             catch (Exception ex)
             {

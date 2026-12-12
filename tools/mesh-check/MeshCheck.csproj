@@ -11,6 +11,9 @@
     <Compile Include="../../Tsuzuri/Remote/MeshClient.cs" />
     <Compile Include="../../Tsuzuri/Remote/MeshLedger.cs" />
     <Compile Include="../../Tsuzuri/Remote/MeshLog.cs" />
+    <Compile Include="../../Tsuzuri/Remote/MeshFiles.cs" />
+    <Compile Include="../../Tsuzuri/SafeFile.cs" />
+    <Compile Include="../../Tsuzuri/Markdown/AiGuard.cs" />
     <Compile Include="../../TsuzuriMcp/Json.cs" />
   </ItemGroup>
 </Project>

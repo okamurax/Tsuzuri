@@ -75,6 +75,7 @@ namespace Tsuzuri.Views
             Add(stack, "calendar", "");
             Add(stack, "launcher", "");
             Add(stack, "drawing", "");
+            Add(stack, "table", "");   // 表エディタ（2026-12-11。表の格子の形）
             Add(stack, "sessions", "");
             Add(stack, "terminals", "");   // 共通ターミナル（2026-12-09。前はセッションの切り替えのウィンドウの右の列）
             Add(stack, "browser", "");   // ブラウザ（2026-12-09。地球の形）
@@ -215,7 +216,7 @@ namespace Tsuzuri.Views
         }
 
         /// <summary>アプリのつまみ（「別のウィンドウで開く」の板に並べるもの。線より上のもの）。</summary>
-        private static readonly string[] AppKeys = { "editor", "mail", "calendar", "launcher", "drawing", "sessions", "terminals", "browser" };
+        private static readonly string[] AppKeys = { "editor", "mail", "calendar", "launcher", "drawing", "table", "sessions", "terminals", "browser" };
 
         private System.Windows.Controls.Primitives.Popup _apart;
 

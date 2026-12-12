@@ -1757,11 +1757,16 @@ namespace Tsuzuri.Views
         // =====================================================================
         // 表エディタで編集する（SPEC 8.4.2。2026-10-16）
         //
-        // 表を押すと、表エディタ（TableEditor。自前の WPF の表）を開く。表エディタはエディタの上に開くウィンドウで、
-        // 閉じるまでエディタは操作できない（2026-10-18 に SPREAD for Windows Forms から替えた）。
-        // 表は文字列で受け渡す（TableModel.ToExchange）。「保存して閉じる」と、戻ってきた中身を Markdown の表にして、元の表と置き換える
-        // （1回の書き換え。Ctrl+Z 1回で戻る）。生の Markdown のまま直すときは、表の行の行番号を押す（OnRevealMouseDown）。
+        // 表を押すと、表エディタ（TableEditor。自前の WPF の表）で開く。表は文字列で受け渡す（TableModel.ToExchange）。
+        // 「保存」で、戻ってきた中身を Markdown の表にして、元の表と置き換える（1回の書き換え。Ctrl+Z 1回で戻る）。
+        // 生の Markdown のまま直すときは、表の行の行番号を押す（OnRevealMouseDown）。
+        // 2026-12-11 から、表エディタはつまみで出すウィンドウ（MainWindow.Table.cs）で、表をタブで開く（利用者の考え: 表エディタもつまみにする。
+        // そうしないと表を挿入できない）。前はエディタの上に開くモーダルのウィンドウで、閉じるまでエディタを操作できなかった。
+        // 開いている間も本文を直せるので、表の始まりに印（TextAnchor）を付けて追い、書き戻す前に元の表のままかを確かめる（ReplaceTable）。
         // =====================================================================
+
+        /// <summary>表を押した: 表エディタで開く（MainWindow.OpenTableEditor。AppCore.Start がつなぐ）。引数はこの本文・表の最初の行・表の字・読んだ表。</summary>
+        public static Action<MarkdownView, int, string, TableModel> TableEditing;
 
         /// <summary>表エディタを開く。その行から始まる表を読めなければ何もしない。</summary>
         public void EditTable(int firstLine)
@@ -1796,38 +1801,162 @@ namespace Tsuzuri.Views
                 if (answer != MessageBoxResult.Yes) return;
             }
 
-            string edited;
-            try
-            {
-                edited = TableEditor.TableEditorHost.Edit(window, model.ToExchange());
-            }
-            catch (Exception ex)
-            {
-                Tsuzuri.Views.Dialog.Show(window, "表エディタでエラーが起きました。表は変えていません。" + Environment.NewLine + Environment.NewLine + ex,
-                    "表エディタ", MessageBoxButton.OK, MessageBoxImage.Warning);
-                return;
-            }
+            var editing = TableEditing;
+            if (editing != null) editing(this, first, original, model);
+        }
 
-            if (edited == null || !model.ReplaceWith(edited)) return;   // 保存せずに閉じた
+        /// <summary>
+        /// 表の最初の行の頭と、最後の行の終わりに、本文を直しても付いて動く印を付ける（表エディタのタブが持つ）。
+        /// 終わりの印は、頭の印だけでは、表の頭から次の表の頭の手前までを消したときに、頭の印が次の表に載ってしまうため（2026-12-11 のレビュー）。
+        /// </summary>
+        public void AnchorTable(int firstLine, out TextAnchor start, out TextAnchor end)
+        {
+            int first, last;
+            if (!TryGetTableRange(firstLine, out first, out last)) last = firstLine;
+            start = Document.CreateAnchor(Document.GetLineByNumber(firstLine).Offset);
+            start.MovementType = AnchorMovementType.AfterInsertion;   // 表の頭で改行して上に行を足しても、表に付いていく
+            end = Document.CreateAnchor(Document.GetLineByNumber(last).EndOffset);
+            end.MovementType = AnchorMovementType.BeforeInsertion;   // 表の終わりで改行して下に行を足しても、表に付いていく
+        }
 
-            // 閉じるまでエディタは操作できないが、自動保存などで表が変わっていないか確かめてから置き換える（入口の確かめ）。
-            int nowFirst = -1, nowLast = -1;
-            if (TryGetTableRange(first, out nowFirst, out nowLast) && nowFirst == first)
+        /// <summary>
+        /// 表エディタで開いた表（original）の今の最初の行（印の所、印が消えていれば、開いたときも今も同じ字の表が文書に1つだけならそこ）。
+        /// 見つからなければ -1。
+        /// </summary>
+        public int TableLineOf(TextDocument document, TextAnchor start, TextAnchor end, string original, bool unique)
+        {
+            int first, last;
+            return TableRangeAt(document, start, end, original, unique, out first, out last) ? first : -1;
+        }
+
+        /// <summary>
+        /// 表エディタの「保存」: 開いたときのままの表（original。TableRangeAt で探す）を、markdown と置き換える（1回の書き換え）。
+        /// 別のページを見せている・表が消えた・変わった・印が消えて同じ字の表が2つ以上あって決められないなら、置き換えずに false（呼ぶ側が知らせる）。
+        /// </summary>
+        public bool ReplaceTable(TextDocument document, TextAnchor start, TextAnchor end, string original, bool unique, string markdown)
+        {
+            int first, last;
+            if (IsReadOnly || !TableRangeAt(document, start, end, original, unique, out first, out last)) return false;
+            var top = Document.GetLineByNumber(first);
+            var bottom = Document.GetLineByNumber(last);
+            Document.Replace(top.Offset, bottom.EndOffset - top.Offset, markdown);
+            return true;
+        }
+
+        /// <summary>
+        /// 表エディタで開いた表の今の行。頭と終わりの印がどちらも残っていて、頭の印の所から開いたときの字（original）の表が始まり、終わりの印がその表の終わりにあればそこ。
+        /// 頭の印の所から別の字の表が始まっている・終わりの印が合わなければ、その表が変わったので false（ほかを探さない）。
+        /// 印が消えた・頭の印の行に表が無い（外で書き換わって読み直すと、文書を丸ごと入れ替えるので印が消える。Claude が表と関係ない所を直したときも）ときだけ、
+        /// 開いたときに同じ字の表が文書に1つだけだった（unique）なら、今も original と同じ字の表がちょうど1つあればそこ（2026-12-11 のレビュー。
+        /// 前は関係ない所の書き換えでも書き戻せなくなった。同じ字の表が2つあると、開いた方が変わったときに、もう片方へ黙って書き戻すので、開いたときに数える）。
+        /// </summary>
+        private bool TableRangeAt(TextDocument document, TextAnchor start, TextAnchor end, string original, bool unique, out int first, out int last)
+        {
+            first = last = -1;
+            if (document == null || !ReferenceEquals(Document, document) || string.IsNullOrEmpty(original)) return false;
+            if (start != null && end != null && !start.IsDeleted && !end.IsDeleted && TryGetTableRange(start.Line, out first, out last) && first == start.Line)
             {
-                start = Document.GetLineByNumber(nowFirst);
-                end = Document.GetLineByNumber(nowLast);
-                if (Document.GetText(start.Offset, end.EndOffset - start.Offset) == original)
+                // 印の所の表が変わっていれば、ほかを探さない
+                if (TableText(first, last) == original && end.Offset == Document.GetLineByNumber(last).EndOffset) return true;
+                first = last = -1;
+                return false;
+            }
+            first = last = -1;
+            if (!unique) return false;
+
+            int foundFirst, foundLast;
+            if (CountTables(original, out foundFirst, out foundLast) != 1) return false;
+            first = foundFirst;
+            last = foundLast;
+            return true;
+        }
+
+        /// <summary>文書の中で original と同じ字の表の数（最後に見つけたものの行も返す）。表エディタで開くときに数える。</summary>
+        public int CountTables(string original)
+        {
+            int first, last;
+            return CountTables(original, out first, out last);
+        }
+
+        private int CountTables(string original, out int first, out int last)
+        {
+            first = last = -1;
+            var found = 0;
+            for (var line = 1; line <= Document.LineCount; line++)
+            {
+                int from, to;
+                if (!TryGetTableRange(line, out from, out to)) continue;
+                if (TableText(from, to) == original)
                 {
-                    Document.Replace(start.Offset, end.EndOffset - start.Offset, model.Serialize(NewLine));
-                    return;
+                    found++;
+                    first = from;
+                    last = to;
+                }
+                line = to;
+            }
+            return found;
+        }
+
+        private string TableText(int first, int last)
+        {
+            var start = Document.GetLineByNumber(first);
+            var end = Document.GetLineByNumber(last);
+            return Document.GetText(start.Offset, end.EndOffset - start.Offset);
+        }
+
+        /// <summary>
+        /// 表エディタの新しい表の「カーソル位置に挿入」（2026-12-11）。表は段落の中には入れられないので、カーソルのある段落（空の行までの続いた行。
+        /// リスト・引用・下線式の見出しも）の下に、前後を空の行で区切って入れる。カーソルの行が空なら、その行に。カーソルが表の中なら、その表の下に。
+        /// 入れたら null、入れられなければわけを返す。
+        /// </summary>
+        public string InsertTableBlock(string markdown)
+        {
+            if (IsReadOnly) return "入れる先のページはファイルから消えているため、表を入れられません。";
+
+            var offset = CaretOffset;
+            if (offset < 0 || offset > Document.TextLength) offset = Document.TextLength;
+            var number = Document.GetLineByOffset(offset).LineNumber;
+            var info = GetLineInfo(number);
+            if (info != null && (info.Kind == LineKind.Code || info.Kind == LineKind.Fence))
+                return "カーソルがコードブロックの中（か区切りの行）にあるので、表を入れられません。コードブロックの外にカーソルを置いてから、もう一度押してください。";
+            int first, last;
+            Func<int, bool> filled = n => n >= 1 && n <= Document.LineCount && Document.GetText(Document.GetLineByNumber(n)).Trim().Length > 0;
+            if (TryGetTableRange(number, out first, out last)) number = last;
+            else if (filled(number))
+            {
+                // 段落の途中で割らないよう、続いている行の終わりまで進む（見出し・表・コードブロックの手前で止まる）
+                while (filled(number + 1))
+                {
+                    var next = GetLineInfo(number + 1);
+                    if (next == null || !(next.Kind == LineKind.Paragraph || next.Kind == LineKind.Bullet || next.Kind == LineKind.Ordered
+                        || next.Kind == LineKind.Task || next.Kind == LineKind.Quote || next.Kind == LineKind.Setext)) break;
+                    number++;
                 }
             }
 
-            var markdown = model.Serialize(NewLine);
-            try { Clipboard.SetText(markdown); } catch (Exception) { }
-            Tsuzuri.Views.Dialog.Show(window, "表エディタを開いている間に、表が変わっていたため、反映しませんでした。" + Environment.NewLine +
-                "編集した表はクリップボードに入れたので、貼り付けて使えます。", "表エディタ",
-                MessageBoxButton.OK, MessageBoxImage.Warning);
+            var line = Document.GetLineByNumber(number);
+            var newLine = NewLine;
+            int at, length;
+            string before;
+            if (filled(number))
+            {
+                at = line.EndOffset;
+                length = 0;
+                before = newLine + newLine;
+            }
+            else
+            {
+                at = line.Offset;
+                length = line.Length;
+                before = filled(number - 1) ? newLine : string.Empty;
+            }
+            var after = filled(number + 1) ? newLine : string.Empty;
+
+            TextArea.ClearSelection();
+            Document.Replace(at, length, before + markdown + after);
+            CaretOffset = at + before.Length + markdown.Length;
+            Focus();
+            return null;
         }
 
         /// <summary>押した所が表の部品の上か。本文側のマウスの処理（リンクを開く・段落を選ぶ・記号を出す）を、表の上では動かさない。</summary>

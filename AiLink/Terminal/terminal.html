@@ -81,23 +81,43 @@
 
   // 描くのは WebGL（2026-10-28。VS Code の端末と同じ）。既定の DOM の描き方は、Claude Code が打つたびに入力欄を描き直すと、
   // 行の要素の作り直しでちらついた。WebGL を使えない・途中で失った（GPU のリセットなど）ときは、DOM の描き方に戻る。
-  try {
-    const webgl = new WebglAddon.WebglAddon();
-    webgl.onContextLoss(() => webgl.dispose());
-    term.loadAddon(webgl);
-    // 字の絵の置き場（テクスチャアトラス）のページがまとめ直されたあと、日本語の字がところどころ空白で描かれた（2026-12-01。利用者の不具合:
-    // 入力欄の「って表示するようにして」の「っ」「表」「す」「し」が抜けて見えた。抜けた所は空白で、字の幅は残っていた）。
-    // ページが減った（まとめ直した）ら、次の描画の前に置き場を作り直して全部描き直す。作り直しでもページが減るので、続けては作り直さない
-    let rebuilding = false;
-    webgl.onRemoveTextureAtlasCanvas(() => {
-      if (rebuilding) return;
-      rebuilding = true;
-      requestAnimationFrame(() => {
-        try { webgl.clearTextureAtlas(); term.refresh(0, term.rows - 1); } catch (e) { }
-        setTimeout(() => { rebuilding = false; }, 1000);
-      });
+  // 字の絵の置き場（テクスチャアトラス）は、日本語のように字の種類が多いと、ページが増えては古いページがまとめ直される。
+  // まとめ直しのあと、字が空白で描かれた（2026-12-01。利用者の不具合: 入力欄の「って表示するようにして」の「っ」「表」「す」「し」が抜けて見えた）。
+  // 2026-12-11（Tsuzuri での利用者の不具合: 入力欄に 3〜4 行打つと、打った字が見えなくなった。Backspace は効く）。前の直しは置き場を空にする
+  // （clearTextureAtlas）だったが、空にしてもページの数は減らず、長い会話ではページの上限に近づいて、新しい字を置く所が無くなる。
+  // いまは、ページが 4 つになった・まとめ直しが起きたら、少し置いて WebGL の描き方ごと作り直す（置き場が新しくなる）。
+  // 回り続けないよう、作り直しは 5 秒に 1 回まで（知らせは捨てずに、待ってから作り直す）。Tsuzuri の Terminal/terminal.html と同じ
+  let webgl = null;
+  let renewTimer = null;
+  let lastRenew = 0;
+  const renewSoon = () => {
+    if (renewTimer !== null) return;
+    renewTimer = setTimeout(() => {
+      renewTimer = null;
+      const old = webgl;
+      if (!old) return;
+      lastRenew = Date.now();
+      webgl = null;
+      try { old.dispose(); } catch (e) { }
+      try { loadWebgl(); } catch (e) { }
+    }, Math.max(300, lastRenew + 5000 - Date.now()));
+  };
+  const loadWebgl = () => {
+    const addon = new WebglAddon.WebglAddon();
+    addon.onContextLoss(() => {
+      if (webgl !== addon) return;
+      webgl = null;
+      try { addon.dispose(); } catch (e) { }
     });
-  } catch (e) { }
+    let pages = 1;   // 置き場は 1 ページで始まる（そのページの知らせは、ここで受ける前に出る）
+    addon.onChangeTextureAtlas(() => { pages = 1; });   // 大きさ・色が変わって、新しい置き場に替わった
+    addon.onAddTextureAtlasCanvas(() => { if (++pages >= 4) renewSoon(); });
+    addon.onRemoveTextureAtlasCanvas(() => renewSoon());
+    term.loadAddon(addon);
+    webgl = addon;
+  };
+  // 本体の設定で GPU を使わないとき（softwareRendering。?gpu=0。2026-12-11）は、WebGL で描かず、文字の要素（xterm.js の既定）で描く
+  if (new URLSearchParams(location.search).get('gpu') !== '0') try { loadWebgl(); } catch (e) { }
 
   fit.fit();
 

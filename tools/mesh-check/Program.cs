@@ -34,6 +34,7 @@ internal static class Program
         Ledger();
         CommandLog();
         SameName();
+        MeshFilesCheck.Run(Expect);
         Console.WriteLine(_failed == 0 ? "全部 OK" : "NG: " + _failed);
         return _failed == 0 ? 0 : 1;
     }
@@ -53,7 +54,7 @@ internal static class Program
         Expect("同じ名前: 括弧を替えた形でも、元の名前でも、印があれば通す", MeshClient.SameDevice(MeshClient.Shown(odd.Name, odd.Id), odd) && MeshClient.SameDevice("倉庫（2） " + MeshClient.Mark(odd.Id), odd) && !MeshClient.SameDevice(null, odd));
     }
 
-    private static void Expect(string name, bool ok, string detail = null)
+    internal static void Expect(string name, bool ok, string detail = null)
     {
         Console.WriteLine((ok ? "OK  " : "NG  ") + name + (detail != null ? "（" + detail + "）" : string.Empty));
         if (!ok) _failed++;
@@ -186,17 +187,101 @@ internal static class Program
         Expect("動かす: 済むまで待てる", run.Wait(TimeSpan.FromSeconds(10)));
         Expect("動かす: 出力はエージェントの答えのもの（ほかの頼みの答え・知らせは飛ばす）", run.Output == "日本語の出力\r\n2 行目\r\n" && run.Problem == null, run.Output ?? run.Problem);
         var request = (Dictionary<string, object>)Json.Parse(sent);
-        Expect("動かす: 頼みは runcommands（端末・PowerShell は 2・エージェントの権限（runAsUser 0）・reply あり・コマンドはそのまま）",
+        var cmds = (string)request["cmds"];
+        // Windows のコマンドは、ASCII だけの PowerShell の 1 行に包む（本物の端末で、日本語のコマンドは PowerShell が止まり、出力の日本語は消えた。2026-12-11）
+        Expect("動かす: 頼みは runcommands（端末・PowerShell は 2・エージェントの権限（runAsUser 0）・reply あり）",
                (string)request["action"] == "runcommands" && ((List<object>)request["nodeids"]).SequenceEqual(new object[] { "node//a" }) && (double)request["type"] == 2 &&
-               (double)request["runAsUser"] == 0 && (bool)request["reply"] && (string)request["cmds"] == "Get-Service\r\nGet-Date", sent);
+               (double)request["runAsUser"] == 0 && (bool)request["reply"], sent);
+        Expect("動かす: powershell は ASCII だけの 1 行に包み、中身は元のコマンドのまま（UTF-8 の Base64）・出力を UTF-8 にする",
+               cmds.All(c => c >= 0x20 && c < 0x7F) && cmds.Contains("[Console]::OutputEncoding=$tsuzuriU") && cmds.Contains("[ScriptBlock]::Create") && Inner(cmds, 0) == "Get-Service\r\nGet-Date", cmds);
         var firstId = (string)request["responseid"];
         Expect("動かす: 頼んだ会話・シェル・コマンドを覚えている", run.Owner == "tab-1" && run.Shell == "powershell" && run.DeviceName == "経理の PC" && run.Command == "Get-Service\r\nGet-Date");
+        Expect("動かす: 終わりの印が無い答え（exit で終えた・止めた）は、出力をそのまま、終わりの様子は分からない", run.Exit == null);
 
-        MeshClient.Start(Account(server), Windows, "cmd", "ver", "tab-1", out problem, out fingerprint).Wait(TimeSpan.FromSeconds(10));
+        MeshClient.Start(Account(server), Windows, "cmd", "echo 日本語\nfor %%i in (a) do echo %%i", "tab-1", out problem, out fingerprint).Wait(TimeSpan.FromSeconds(10));
         request = (Dictionary<string, object>)Json.Parse(sent);
-        Expect("動かす: cmd は 1・responseid は頼みごとに違う", (double)request["type"] == 1 && (string)request["responseid"] != firstId);
+        cmds = (string)request["cmds"];
+        Expect("動かす: cmd も PowerShell（2）で包み、UTF-8 のバッチファイル（@echo off・chcp 65001・CRLF）にする・その前に止めたコマンドの残したバッチファイルを消す・responseid は頼みごとに違う",
+               (double)request["type"] == 2 && (string)request["responseid"] != firstId && cmds.All(c => c >= 0x20 && c < 0x7F) && cmds.Contains("/d /c") &&
+               cmds.IndexOf("Remove-Item -Path (Join-Path $env:windir 'Temp\\tsuzuri-" + new string('?', 32) + ".cmd')", StringComparison.Ordinal) < cmds.IndexOf("WriteAllText", StringComparison.Ordinal) && cmds.StartsWith("$ProgressPreference") &&
+               Inner(cmds, 0) == "@echo off\r\nchcp 65001 >nul\r\necho 日本語\r\nfor %%i in (a) do echo %%i\r\n", Inner(cmds, 0));
         MeshClient.Start(Account(server), Windows, "sh", "uname", "tab-1", out problem, out fingerprint).Wait(TimeSpan.FromSeconds(10));
-        Expect("動かす: sh は 3", (double)((Dictionary<string, object>)Json.Parse(sent))["type"] == 3);
+        request = (Dictionary<string, object>)Json.Parse(sent);
+        Expect("動かす: Windows の端末に sh は、包まずに 3 で送る（サーバーが断る）", (double)request["type"] == 3 && (string)request["cmds"] == "uname");
+        var linux = new MeshDevice { Id = "node//l", Name = "web", Online = true, Windows = false };
+        MeshClient.Start(Account(server), linux, "sh", "uname\r\nid", "tab-1", out problem, out fingerprint).Wait(TimeSpan.FromSeconds(10));
+        request = (Dictionary<string, object>)Json.Parse(sent);
+        Expect("動かす: Windows でない端末の sh は 3 で、CR を除き、終わりに印と $? を書かせる", (double)request["type"] == 3 && ((string)request["cmds"]).StartsWith("uname\nid\nprintf '\\n%s%s' 'tsuzuri-end-") && ((string)request["cmds"]).EndsWith("' \"$?\""), (string)request["cmds"]);
+        MeshClient.Start(Account(server), Windows, "powershell", "x", "tab-1", out problem, out fingerprint, null, true).Wait(TimeSpan.FromSeconds(10));
+        var psCmds = (string)((Dictionary<string, object>)Json.Parse(sent))["cmds"];
+        Expect("動かす: powershell は、throw などで止まっても受け止めて、印と止まったこと（|1）を書く", psCmds.Contains("try{& ([ScriptBlock]::Create(") && psCmds.Contains("catch{$tsuzuriT=1;") && psCmds.EndsWith("+'|'+$tsuzuriT)"), psCmds);
+        Expect("動かす: ログインしている人のセッションは runAsUser 1", (double)((Dictionary<string, object>)Json.Parse(sent))["runAsUser"] == 1);
+
+        // 終わりの印と終わりの様子（Unwrap）
+        foreach (var item in new[]
+        {
+            Tuple.Create("powershell", "出力\r\n", "|0|0", "出力\r\n", "PowerShell のエラーは出なかった"),
+            Tuple.Create("powershell", "出力", "3|2|0", "出力", "PowerShell のエラーが 2 個出た（-ErrorAction SilentlyContinue で伏せたもの・try/catch で受けたものも数える）・最後に動いた外のプログラムの終了コード 3"),
+            Tuple.Create("powershell", "前\r\nboom\r\n", "|1|1", "前\r\nboom\r\n", "PowerShell のエラー（throw か -ErrorAction Stop など）で途中で止まった（エラーは出力の終わりにある。$Error に増えたエラーは 1 個）"),
+            Tuple.Create("cmd", "a\r\nb\r\n", "5", "a\r\nb\r\n", "終了コード 5"),
+            Tuple.Create("sh", "x\n", "0", "x\n", "終了コード 0"),
+        })
+        {
+            var shellName = item.Item1;
+            server.Scenario = (socket, auth) =>
+            {
+                var message = (Dictionary<string, object>)Json.Parse(Receive(socket));
+                var marker = System.Text.RegularExpressions.Regex.Match((string)message["cmds"], "tsuzuri-end-[0-9a-f]{12}:").Value;
+                var result = item.Item2 + (shellName == "powershell" || shellName == "cmd" ? "\r\n" : "\n") + marker + item.Item3;
+                Send(socket, Json.Write(new Dictionary<string, object> { { "action", "msg" }, { "type", "runcommands" }, { "result", result }, { "responseid", message["responseid"] } }));
+            };
+            run = MeshClient.Start(Account(server), shellName == "sh" ? linux : Windows, shellName, "x", "tab-1", out problem, out fingerprint);
+            Expect("終わりの様子（" + shellName + " " + item.Item3 + "）: 印を除いた出力と、終わりの様子", run.Wait(TimeSpan.FromSeconds(10)) && run.Output == item.Item4 && run.Exit == item.Item5, (run.Output ?? run.Problem) + " / " + run.Exit);
+        }
+        server.Scenario = (socket, auth) =>
+        {
+            var message = (Dictionary<string, object>)Json.Parse(Receive(socket));
+            Send(socket, Json.Write(new Dictionary<string, object> { { "action", "msg" }, { "type", "runcommands" }, { "result", "出力に tsuzuri-end-000000000000:0 と書いた" }, { "responseid", message["responseid"] } }));
+        };
+        run = MeshClient.Start(Account(server), Windows, "powershell", "x", "tab-1", out problem, out fingerprint);
+        Expect("終わりの様子: 出力に別の印の形があっても、送った印でなければ取り除かない", run.Wait(TimeSpan.FromSeconds(10)) && run.Output == "出力に tsuzuri-end-000000000000:0 と書いた" && run.Exit == null, run.Output);
+
+        // 長すぎるコマンドは、つながずに断る（エージェントへの頼みは 64KB ほどまで。超えると答えも無く捨てられた）
+        var connects = 0;
+        server.Scenario = (socket, auth) => { connects++; };
+        var tooLong = MeshClient.Start(Account(server), Windows, "powershell", new string('あ', 16000), "tab-1", out problem, out fingerprint);
+        Expect("長すぎる: 日本語 16000 字は送らずに断る", tooLong == null && problem != null && problem.Contains("長すぎる") && connects == 0, problem);
+        Expect("長すぎる: 英数字だけの 55000 字（1000 行）は送れる・日本語が 1 字入った 46000 字は断る", MeshClient.SentBytes(Windows, "powershell", string.Join("\r\n", Enumerable.Repeat(new string('a', 53), 1000))) <= MeshClient.MaxSentBytes && MeshClient.SentBytes(Windows, "powershell", "あ" + new string('a', 46000)) > MeshClient.MaxSentBytes,
+               MeshClient.SentBytes(Windows, "powershell", new string('a', 40000)).ToString());
+
+        // 動いているコマンド（エージェントのコンソールの eval。決まった式だけ）
+        string console = null;
+        server.Scenario = (socket, auth) =>
+        {
+            console = Receive(socket);
+            var message = (Dictionary<string, object>)Json.Parse(console);
+            var marker = System.Text.RegularExpressions.Regex.Match((string)message["value"], "tsuzuri-[0-9a-f]{8}:").Value;
+            Send(socket, "{\"action\":\"msg\",\"type\":\"console\",\"value\":\"ほかの知らせ\"}");
+            Send(socket, Json.Write(new Dictionary<string, object> { { "action", "msg" }, { "type", "console" }, { "value", "\"" + marker + "4321\"" } }));
+        };
+        var pid = MeshClient.RunningCommand(Account(server), Windows, false, out problem, out fingerprint);
+        var asked = (Dictionary<string, object>)Json.Parse(console);
+        Expect("動いているもの: コンソールの eval で尋ね、番号を読む（止めない）", pid == 4321 && (string)asked["action"] == "msg" && (string)asked["type"] == "console" && (string)asked["nodeid"] == "node//a" &&
+               ((string)asked["value"]).StartsWith("eval \"(function(){var c=mesh.cmdchild;") && !((string)asked["value"]).Contains("process.kill") && ((string)asked["value"]).Count(c => c == '"') == 2, console);
+        MeshClient.RunningCommand(Account(server), Windows, true, out problem, out fingerprint);
+        var killWindows = (string)((Dictionary<string, object>)Json.Parse(console))["value"];
+        Expect("動いているもの: Windows で止めるときは、taskkill /T で子ごと止めてから process.kill（\\ を使わず、\" は外側の 2 つだけ）",
+               killWindows.Contains("taskkill.exe',['taskkill','/F','/T','/PID',''+p]") && killWindows.Contains("process.kill(p)") && !killWindows.Contains("\\") && killWindows.Count(c => c == '"') == 2, killWindows);
+        MeshClient.RunningCommand(Account(server), new MeshDevice { Id = "node//l", Name = "web", Online = true, Windows = false }, true, out problem, out fingerprint);
+        var killLinux = (string)((Dictionary<string, object>)Json.Parse(console))["value"];
+        Expect("動いているもの: Windows でない端末は process.kill だけ", killLinux.Contains("process.kill(p)") && !killLinux.Contains("taskkill"), killLinux);
+        // 止める頼みも、つないだあと・送る直前に許しを確かめる（2026-12-11 の別のスレッドのレビュー: 「停止」のあとにも止める頼みが届いた）
+        console = null;
+        var stopped = MeshClient.RunningCommand(Account(server), Windows, true, out problem, out fingerprint, TimeSpan.FromSeconds(5), () => false);
+        Expect("動いているもの: つないでいる間に許しが無くなったら、止める頼みを送らない", console == null && stopped == -1 && problem != null && problem.Contains("送っていない"), (console ?? "（送らなかった）") + " / " + problem);
+        server.Scenario = (socket, auth) => { Receive(socket); Thread.Sleep(3000); };
+        pid = MeshClient.RunningCommand(Account(server), Windows, false, out problem, out fingerprint, TimeSpan.FromSeconds(1));
+        Expect("動いているもの: 答えが無ければ -1 とわけ（コンソールの権限が無いなど）", pid == -1 && problem != null && problem.Contains("エージェントのコンソール"), problem);
         var none = MeshClient.Start(Account(server), Windows, "bash", "x", "tab-1", out problem, out fingerprint);
         Expect("動かす: 知らないシェルは送らずに断る", none == null && problem != null);
 
@@ -435,6 +520,27 @@ internal static class Program
         Expect("帳面: 済んで渡していない答えは、送った会話にだけ見える", ledger.Undelivered("tab-1").SequenceEqual(new[] { first }) && ledger.Undelivered("tab-2").Count == 0);
         Expect("帳面: 会話が分からない（空）なら、誰のものとしても見せない", ledger.Undelivered(string.Empty).Count == 0 && ledger.Undelivered(null).Count == 0 && !MeshLedger.Mine(first, null));
 
+        // 止める（-Cancel）: ほかの会話が送って答えを待っているものは止めない。確かめてから送るまでに様子が変われば送らない（2026-12-11。利用者の判断）
+        {
+            var cancelLedger = new MeshLedger(3);
+            MeshRun target;
+            Expect("止める: 何も待っていなければ止めてよい（Tsuzuri の外のもの。決まりで利用者に尋ねてから）", cancelLedger.CanCancel("node//a", "tab-1", out target) && target == null);
+            cancelLedger.TryBeginSend("node//a", out busy);
+            var mine = make("node//a", "tab-1");
+            cancelLedger.EndSend(mine);
+            Expect("止める: この会話が送って待っているものは止めてよい", cancelLedger.CanCancel("node//a", "tab-1", out target) && target == mine);
+            Expect("止める: ほかの会話が送って待っているものは止めない", !cancelLedger.CanCancel("node//a", "tab-2", out target) && target == mine);
+            Expect("止める: 会話が分からなければ、待っているものは止めない", !cancelLedger.CanCancel("node//a", null, out target) && !cancelLedger.CanCancel("node//a", string.Empty, out target));
+            Expect("止める: 様子が同じなら送ってよい", cancelLedger.StillTarget("node//a", mine));
+            mine.Finish("済んだ", null);
+            Expect("止める: 止めようとしたものが済んでいたら送らない", !cancelLedger.StillTarget("node//a", mine) && cancelLedger.StillTarget("node//a", null));
+            cancelLedger.TryBeginSend("node//a", out busy);
+            Expect("止める: 何も待っていなかったのに、ほかの会話が送っている最中なら送らない", !cancelLedger.StillTarget("node//a", null));
+            var theirs = make("node//a", "tab-2");
+            cancelLedger.EndSend(theirs);
+            Expect("止める: 何も待っていなかったのに、ほかの会話のものを待つようになっていたら送らない", !cancelLedger.StillTarget("node//a", null) && !cancelLedger.StillTarget("node//a", mine));
+        }
+
         // 次のコマンドを送っても、渡していない答えは消えない（ほかの会話が送っても）
         ledger.TryBeginSend("node//a", out busy);
         var second = make("node//a", "tab-2");
@@ -467,6 +573,44 @@ internal static class Program
         var request = new CertificateRequest(subject, key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
         var made = request.CreateSelfSigned(DateTimeOffset.Now.AddDays(-1), DateTimeOffset.Now.AddDays(30));
         return new X509Certificate2(made.Export(X509ContentType.Pkcs12), (string)null, X509KeyStorageFlags.Exportable);
+    }
+
+    /// <summary>包んだコマンドの中の index 番目の文（MeshClient.PowerShellString の式。Base64 の UTF-8 か、読める形の '行' の並び）を元に戻す。</summary>
+    internal static string Inner(string wrapped, int index)
+    {
+        var found = System.Text.RegularExpressions.Regex.Matches(wrapped, "FromBase64String\\('([A-Za-z0-9+/=]*)'\\)\\)\\)|\\(\\(((?:\\(?'(?:[^']|'')*'(?:\\+\\[char\\]\\d+\\+'(?:[^']|'')*')*\\)?,?)+)\\) -join (\\[char\\]10|\\(\\[char\\]13\\+\\[char\\]10\\))\\)");
+        if (found.Count <= index) return null;
+        var match = found[index];
+        if (match.Groups[1].Success) return Encoding.UTF8.GetString(Convert.FromBase64String(match.Groups[1].Value));
+        // 読める形: 'a''b'+[char]13+'' のような行を、括弧の外の , で分けて戻す
+        var lines = new List<string>();
+        var line = new StringBuilder();
+        var list = match.Groups[2].Value;
+        for (var i = 0; i < list.Length; i++)
+        {
+            if (list[i] == '\'')
+            {
+                for (i++; i < list.Length; i++)
+                {
+                    if (list[i] == '\'' && i + 1 < list.Length && list[i + 1] == '\'') { line.Append('\''); i++; }
+                    else if (list[i] == '\'') break;
+                    else line.Append(list[i]);
+                }
+            }
+            else if (list[i] == '[')
+            {
+                var code = new string(list.Substring(i).Skip("[char]".Length).TakeWhile(char.IsDigit).ToArray());
+                line.Append((char)int.Parse(code));
+                i += "[char]".Length + code.Length - 1;
+            }
+            else if (list[i] == ',')
+            {
+                lines.Add(line.ToString());
+                line.Clear();
+            }
+        }
+        lines.Add(line.ToString());
+        return string.Join(match.Groups[3].Value == "[char]10" ? "\n" : "\r\n", lines);
     }
 
     private static string B64(string text)

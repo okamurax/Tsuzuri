@@ -14,8 +14,10 @@ dotnet="$HOME/.dotnet/dotnet"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/tools/mesh-check" "$work/Tsuzuri/Remote" "$work/TsuzuriMcp"
-cp "$root/tools/mesh-check/Program.cs" "$root/tools/mesh-check/MeshCheck.csproj" "$work/tools/mesh-check/"
-cp "$root/Tsuzuri/Remote/MeshClient.cs" "$root/Tsuzuri/Remote/MeshLedger.cs" "$root/Tsuzuri/Remote/MeshLog.cs" "$work/Tsuzuri/Remote/"
+cp "$root/tools/mesh-check/Program.cs" "$root/tools/mesh-check/FilesCheck.cs" "$root/tools/mesh-check/MeshCheck.csproj" "$work/tools/mesh-check/"
+cp "$root/Tsuzuri/Remote/MeshClient.cs" "$root/Tsuzuri/Remote/MeshLedger.cs" "$root/Tsuzuri/Remote/MeshLog.cs" "$root/Tsuzuri/Remote/MeshFiles.cs" "$work/Tsuzuri/Remote/"
+cp "$root/Tsuzuri/SafeFile.cs" "$work/Tsuzuri/"
+mkdir -p "$work/Tsuzuri/Markdown" && cp "$root/Tsuzuri/Markdown/AiGuard.cs" "$work/Tsuzuri/Markdown/"
 cp "$root/TsuzuriMcp/Json.cs" "$work/TsuzuriMcp/"
 
 export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1

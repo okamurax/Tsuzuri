@@ -518,8 +518,11 @@ namespace Tsuzuri.Views
 
     /// <summary>アプリのウィンドウ1つの覚え（app.json の appWindows）。</summary>
     [System.Runtime.Serialization.DataContract]
-    public sealed class AppWindowState
+    public sealed class AppWindowState : System.Runtime.Serialization.IExtensibleDataObject
     {
+        /// <summary>この版が知らない項目。読んだまま書き戻す（AppSettings と同じ）。</summary>
+        System.Runtime.Serialization.ExtensionDataObject System.Runtime.Serialization.IExtensibleDataObject.ExtensionData { get; set; }
+
         /// <summary>どのアプリか（"launcher" など）。</summary>
         [System.Runtime.Serialization.DataMember(Name = "key")]
         public string Key { get; set; }

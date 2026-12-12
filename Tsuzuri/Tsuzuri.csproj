@@ -20,6 +20,8 @@
     <!-- 32 ビットを優先しない（2026-10-24）。32 ビットだと System32 が SysWOW64 に振り替えられ、
          AI の欄の ConPTY が裏で使う conhost.exe が見つからず、中のプログラムがすぐ終わった。ARM 版 Windows では ARM か x64 で動く -->
     <Prefer32Bit>false</Prefer32Bit>
+    <!-- ARM の Windows では ARM64 のまま動かす（app.manifest の supportedArchitectures。2026-12-11） -->
+    <ApplicationManifest>app.manifest</ApplicationManifest>
   </PropertyGroup>
   <PropertyGroup Condition=" '$(Configuration)|$(Platform)' == 'Debug|AnyCPU' ">
     <PlatformTarget>AnyCPU</PlatformTarget>
@@ -187,6 +189,9 @@
     <Compile Include="MainWindow.Drawing.cs">
       <DependentUpon>MainWindow.xaml</DependentUpon>
     </Compile>
+    <Compile Include="MainWindow.Table.cs">
+      <DependentUpon>MainWindow.xaml</DependentUpon>
+    </Compile>
     <Compile Include="MainWindow.Links.cs">
       <DependentUpon>MainWindow.xaml</DependentUpon>
     </Compile>
@@ -304,6 +309,7 @@
     <Compile Include="Views\FilerGit.cs" />
     <Compile Include="Office\ExcelBridge.cs" />
     <Compile Include="Office\ExcelInstructions.cs" />
+    <Compile Include="Office\ExcelScriptWords.cs" />
     <Compile Include="Office\OutlookBridge.cs" />
     <Compile Include="Office\ZipUnpacker.cs" />
     <Compile Include="Office\OutlookInstructions.cs" />
@@ -318,6 +324,7 @@
     <Compile Include="Remote\MeshSettings.cs" />
     <Compile Include="Remote\MeshLedger.cs" />
     <Compile Include="Remote\MeshLog.cs" />
+    <Compile Include="Remote\MeshFiles.cs" />
     <Compile Include="Views\AppSideTabs.cs" />
     <Compile Include="Views\AppWindow.cs" />
     <Compile Include="Mail\MailAccount.cs" />
@@ -418,6 +425,7 @@
   </ItemGroup>
   <ItemGroup>
     <None Include="App.config" />
+    <None Include="app.manifest" />
     <None Include="Fonts\OFL.txt" />
     <Resource Include="App.ico" />
     <Resource Include="Fonts\OpenSans-Regular.ttf" />

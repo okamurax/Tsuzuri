@@ -21,6 +21,7 @@ namespace Tsuzuri
         {
             Settings = settings;
             AppWindow.ClosingLast = ClosingLast;
+            MarkdownView.TableEditing = MainWindow.OpenTableEditor;   // 本文の表を押したら、表エディタのタブで開く（2026-12-11）
             // ログオフ・シャットダウンでは、空のウィンドウの覚えを消さない（Closing を経ずに閉じられるため。2026-12-08 のレビュー）
             // エディタの画面が1つも無くても、書きかけのメールを手元に書く（2026-12-08 のレビュー。前はエディタの画面ごとの受け手だけが書いていて、
             // エディタを閉じたあとのログオフ・落ちるときに残らなかった）
@@ -150,6 +151,7 @@ namespace Tsuzuri
                 case "calendar": return "カレンダー";
                 case "launcher": return "ランチャー";
                 case "drawing": return "図エディタ";
+                case "table": return "表エディタ";
                 case "sessions": return "セッションの切り替え";
                 case "terminals": return "共通ターミナル";
                 case "browser": return "ブラウザ";

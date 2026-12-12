@@ -12,9 +12,9 @@ $dir = Join-Path $env:LOCALAPPDATA 'Programs\Tsuzuri'
 $exe = Join-Path $dir 'Tsuzuri.exe'
 New-Item -ItemType Directory -Force -Path $dir | Out-Null
 
-# 起動用のアプリを作る（.NET Framework の csc。数秒で済むので毎回作る）
+# 起動用のアプリを作る（.NET Framework の csc。数秒で済むので毎回作る）。Tsuzuri はこのプロセスの中で動くので、ARM の Windows で ARM64 のまま動くようマニフェストを付ける（2026-12-11）
 $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
-& $csc /nologo /codepage:65001 /target:winexe /platform:anycpu "/out:$exe" "/win32icon:$(Join-Path $Root 'Tsuzuri\App.ico')" /r:System.Windows.Forms.dll (Join-Path $Root 'tools\launcher\Launcher.cs')
+& $csc /nologo /codepage:65001 /target:winexe /platform:anycpu "/out:$exe" "/win32icon:$(Join-Path $Root 'Tsuzuri\App.ico')" "/win32manifest:$(Join-Path $Root 'tools\launcher\Launcher.manifest')" /r:System.Windows.Forms.dll (Join-Path $Root 'tools\launcher\Launcher.cs')
 if ($LASTEXITCODE -ne 0) { throw "起動用のアプリを作れませんでした（csc $LASTEXITCODE）" }
 Copy-Item -LiteralPath (Join-Path $Root 'tools\launcher\Launcher.exe.config') -Destination ($exe + '.config') -Force
 Set-Content -LiteralPath (Join-Path $dir 'target.txt') -Value (Join-Path $release 'Tsuzuri.exe') -Encoding UTF8

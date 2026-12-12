@@ -9,8 +9,11 @@ namespace Tsuzuri.Markdown
     /// 開いていたページの並びと、それぞれのカーソル・スクロール・検索欄、フォーカス、ランチャー、つまみで出していたもの。
     /// </summary>
     [DataContract]
-    public sealed class ScreenState
+    public sealed class ScreenState : IExtensibleDataObject
     {
+        /// <summary>この版が知らない項目。読んだまま書き戻す（AppSettings と同じ）。</summary>
+        ExtensionDataObject IExtensibleDataObject.ExtensionData { get; set; }
+
         /// <summary>開いていたページ。左から。先頭はファイルのルート。</summary>
         [DataMember(Name = "pages")]
         public List<PageState> Pages { get; set; }
@@ -43,8 +46,11 @@ namespace Tsuzuri.Markdown
 
     /// <summary>開いていた1ページぶん。</summary>
     [DataContract]
-    public sealed class PageState
+    public sealed class PageState : IExtensibleDataObject
     {
+        /// <summary>この版が知らない項目。読んだまま書き戻す（AppSettings と同じ）。</summary>
+        ExtensionDataObject IExtensibleDataObject.ExtensionData { get; set; }
+
         [DataMember(Name = "file")]
         public string File { get; set; }
 

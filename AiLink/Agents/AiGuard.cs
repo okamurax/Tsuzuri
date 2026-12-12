@@ -7,14 +7,12 @@ using System.Text.RegularExpressions;
 namespace AiLink.Agents
 {
     /// <summary>
-    /// AI に渡さない場所（2026-11-09。SPEC 19章）。目印のファイル（.tsuzuri-no-ai。中身は空でよい）を置いたフォルダの下は、Claude に渡さない。
-    /// パスワードや銀行の情報を書いた文書を、それだけを入れた暗号化のディスクイメージに置き、その一番上に目印を置く使い方のため。
+    /// AI に渡さない場所（SPEC 17章）。目印のファイル（.ailink-no-ai。中身は空でよい）を置いたフォルダの下は、AI（Codex）に渡さない。
+    /// Tsuzuri の Markdown/AiGuard.cs の写し（目印の名前と断るときの名前だけが違う）。決まりを変えたら両方を合わせ、tools/ai-guard（Tsuzuri の写しで回す）を通す。
     ///
-    /// ・話しかけたとき、見ている文書がその下なら、今の状態に場所・ページ・カーソルの行・選んだ文字を書かない（MainWindow.Ai.cs の AiContext）
-    /// ・Claude がその下を読み書きしようとしたら、PreToolUse のフックで断る（Check）
-    /// ・その下では会話を始めない
-    /// 文書の先頭の印は使わない（フォルダの目印なら、添付フォルダと履歴の git も一緒に守れる）。
-    /// Bash で場所を書かずに読む道（cd を重ねる・* で広く読む）は防げない。場所を渡さないので、Claude がそこへ向かうきっかけはまず無い。
+    /// ・その下のブックは、Excel の一覧・今の状態に出さず、excel.ps1 で読み書きしない（MainWindow.Excel.cs の IsGuardedBook）
+    /// ・AI がその下を読み書きしようとしたら、道具の前のフック（PreToolUse）で断る（Check）。台本の中の場所も同じに確かめる
+    /// コマンドに場所を書かずに読む道（cd を重ねる・* で広く読む）は防げない。場所を渡さないので、AI がそこへ向かうきっかけはまず無い。
     /// </summary>
     public static class AiGuard
     {
@@ -31,6 +29,9 @@ namespace AiLink.Agents
 
         /// <summary>目印の有無を覚えておく秒数。目印を置いた・消したのが効くまで、最長でこれだけかかる。</summary>
         private const int CacheSeconds = 30;
+
+        /// <summary>~・$HOME・$env:USERPROFILE・%USERPROFILE% が指すフォルダ（試験で差し替える。tools/ai-guard）。</summary>
+        internal static string Home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
 
         /// <summary>場所を見るツールの入力の項目。上へたどって目印を探す。</summary>
         private static readonly string[] PathKeys = { "file_path", "path", "notebook_path" };
@@ -125,7 +126,7 @@ namespace AiLink.Agents
         }
 
         /// <summary>
-        /// Claude のツールの呼び出しを断るか（PreToolUse のフック）。断るならその理由（Claude に見せる）、よければ null。
+        /// AI の道具の呼び出しを断るか（PreToolUse のフック）。断るならその理由（AI に見せる）、よければ null。
         /// </summary>
         /// <param name="input">ツールの入力の項目（名前と値）。</param>
         public static string Check(string tool, string cwd, IList<KeyValuePair<string, string>> input)
@@ -139,6 +140,12 @@ namespace AiLink.Agents
                 foreach (var path in PathsIn(item.Value).Take(32))
                 {
                     if (IsGuarded(Resolve(path, cwd))) return Refusal;
+                }
+
+                // 相対・ホームからの書き方（..\x・x/y・~\x・$env:USERPROFILE\x など。2026-12-12）。作業のフォルダかホームから解決して確かめる
+                foreach (var path in LocalPathsIn(item.Value, cwd).Take(32))
+                {
+                    if (IsGuarded(path)) return Refusal;
                 }
             }
 
@@ -186,6 +193,8 @@ namespace AiLink.Agents
         {
             try
             {
+                var home = FromHome(path);
+                if (home != null) return home;
                 return string.IsNullOrEmpty(cwd) || Path.IsPathRooted(path) ? path : Path.Combine(cwd, path);
             }
             catch (Exception)
@@ -204,6 +213,64 @@ namespace AiLink.Agents
             catch (Exception)
             {
                 return path;
+            }
+        }
+
+        /// <summary>コマンドの中の語（引用符で囲んだものはひとまとまり）。</summary>
+        private static readonly Regex Word = new Regex(@"""([^""]*)""|'([^']*)'|([^\s""'|;&<>()]+)", RegexOptions.Compiled);
+
+        /// <summary>ホームを指す書き方（~・$HOME・${HOME}・$env:USERPROFILE・${env:USERPROFILE}・%USERPROFILE%）と、その後ろ。</summary>
+        private static readonly Regex HomeLike = new Regex(
+            @"^(?:~|\$HOME\b|\$\{HOME\}|\$env:USERPROFILE\b|\$\{env:USERPROFILE\}|%USERPROFILE%)(?=$|[\\/])(.*)$",
+            RegexOptions.Compiled | RegexOptions.IgnoreCase);
+
+        /// <summary>path がホームからの書き方なら、ホームのフォルダで置き換えた場所。違えば null。</summary>
+        private static string FromHome(string path)
+        {
+            var match = HomeLike.Match(path ?? string.Empty);
+            if (!match.Success || string.IsNullOrEmpty(Home)) return null;
+            return Home + LocalSeparators(match.Groups[1].Value);
+        }
+
+        /// <summary>\ と / を、この OS の区切りにそろえる（Windows はどちらも区切りなので、そのまま）。</summary>
+        private static string LocalSeparators(string path)
+        {
+            return Path.DirectorySeparatorChar == '\\' ? path : path.Replace('\\', '/');
+        }
+
+        /// <summary>
+        /// コマンドの中の、相対の場所（..\x・x/y・..）とホームからの場所を、作業のフォルダかホームから解決したもの（2026-12-12）。
+        /// 絶対の場所は PathsIn が拾う。--out=x のような = の後ろも見る。* や ? の付いた所は、その手前のフォルダで確かめる。
+        /// 変数（ホームを指すもの以外）や cd を重ねた道は解決できないので防げない（SPEC 17章）。
+        /// </summary>
+        private static IEnumerable<string> LocalPathsIn(string text, string cwd)
+        {
+            foreach (Match match in Word.Matches(text))
+            {
+                var word = match.Groups[1].Success ? match.Groups[1].Value : match.Groups[2].Success ? match.Groups[2].Value : match.Groups[3].Value;
+                var equal = word.IndexOf('=');
+                if (equal >= 0) word = word.Substring(equal + 1);
+                if (word.Length == 0 || word.Contains("://")) continue;
+
+                var wild = word.IndexOfAny(new[] { '*', '?' });
+                if (wild >= 0)
+                {
+                    var cut = word.LastIndexOfAny(new[] { '\\', '/' }, wild);
+                    if (cut < 0) continue;
+                    word = word.Substring(0, cut + 1);
+                }
+
+                var path = FromHome(word);
+                if (path == null)
+                {
+                    // 絶対の場所（ドライブ・\\server・/ で始まる）は PathsIn に任せる。区切りの無い語（コマンドの名前・ただの言葉）は見ない
+                    if (string.IsNullOrEmpty(cwd) || word[0] == '/' || word[0] == '\\' || Regex.IsMatch(word, "^[A-Za-z]:")) continue;
+                    if (word != ".." && word.IndexOfAny(new[] { '\\', '/' }) < 0) continue;
+                    path = Path.Combine(cwd, LocalSeparators(word));
+                }
+
+                var full = FullPath(path);
+                if (!string.IsNullOrEmpty(full)) yield return full;
             }
         }
 

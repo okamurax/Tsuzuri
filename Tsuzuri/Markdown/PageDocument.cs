@@ -1119,7 +1119,7 @@ namespace Tsuzuri.Markdown
                     if (MarkerRe.IsMatch(line))
                     {
                         if (fence.IsOpen) markerInFence = true;
-                        else line = "\\" + line.TrimStart(' ');
+                        else line = EscapeMarker(line);
                     }
 
                     fence.Feed(line);
@@ -1160,7 +1160,7 @@ namespace Tsuzuri.Markdown
                 {
                     var line = lines[j];
                     var marker = MarkerRe.IsMatch(line);
-                    if (marker && !fence.IsOpen) line = "\\" + line.TrimStart(' ');   // Serialize と同じ（書く形で追う）
+                    if (marker && !fence.IsOpen) line = EscapeMarker(line);   // Serialize と同じ（書く形で追う）
                     if (marker && fence.IsOpen) markerInFence = true;
 
                     var wasOpen = fence.IsOpen;
@@ -1179,6 +1179,16 @@ namespace Tsuzuri.Markdown
             }
 
             return null;
+        }
+
+        /// <summary>
+        /// 印と同じ形の本文の行を、印として読まれない形にする。行頭の空白（0〜3 個）は残し、その後ろに \ を入れる
+        /// （2026-12-12。前は空白を削ってから \ を付けたので、リストの中の行が字下げを失い、保存すると頭の空白が消えた）。
+        /// </summary>
+        private static string EscapeMarker(string line)
+        {
+            var indent = line.Length - line.TrimStart(' ').Length;
+            return line.Substring(0, indent) + "\\" + line.Substring(indent);
         }
 
         /// <summary>知らせに出す、ページの1行目（空行を除く）。見出しの # は外し、長ければ切る。</summary>

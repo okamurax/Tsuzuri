@@ -149,6 +149,9 @@ namespace TableEditor
         private int _lastRow = -1;
         private int _lastColumn = -1;
 
+        // 列の幅を中身に合わせたか（初めて出したときだけ合わせる）。
+        private bool _fitted;
+
         // 描く字の形。描くたびに作り直すと重いので、同じ字・同じ幅なら使い回す（2026-10-18）。
         private readonly Dictionary<string, FormattedText> _texts = new Dictionary<string, FormattedText>();
 
@@ -247,7 +250,9 @@ namespace TableEditor
             {
                 _pixelsPerDip = VisualTreeHelper.GetDpi(this).PixelsPerDip;
                 _texts.Clear();
-                FitColumns();
+                // 列の幅を中身に合わせるのは初めて出したときだけ（2026-12-11 から表エディタはタブで並ぶので、タブを切り替えるたびに Loaded が来る。ドラッグで変えた幅を戻さない）
+                if (!_fitted) FitColumns();
+                _fitted = true;
                 UpdateView();
                 FocusEditor();
             };

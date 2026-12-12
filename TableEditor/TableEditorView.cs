@@ -1,119 +1,119 @@
 using System;
 using System.Collections.Generic;
-using System.ComponentModel;
-using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Documents;
 using System.Windows.Input;
-using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Effects;
 
 namespace TableEditor
 {
     /// <summary>
-    /// 表エディタの画面（SPEC 8.4.2）。一番上の段に「保存」「寄せ」「終了」、その下にマス目（TableGrid）。
+    /// 表エディタの中身（SPEC 8.4.2）。一番上の段に「保存」（新しい表は「カーソル位置に挿入」）・「寄せ」・「閉じる」、その下にマス目（TableGrid）。
+    ///
+    /// 2026-12-11 から、本体のつまみで出す表エディタのウィンドウ（本体の MainWindow.Table.cs）に、表ごとのタブで並べる中身（利用者の考え: 表エディタもつまみにする。
+    /// そうしないと表を挿入できない）。前は本体の上に開くモーダルのウィンドウ（TableEditorWindow・TableEditorHost.Edit）で、新しい表を作る入口が無かった。
+    /// 書き戻す・入れる・閉じるかを尋ねるのは本体（Saving・CloseRequested）。ここは表を編集して、受け渡しの形にするだけ。
     ///
     /// 受け渡しは文字列。1行目が列の寄せ、2行目からが表の行（1行目が見出し行）で、セルはタブ区切り。
     ///   #align	N	C	R      ← N: 指定なし、L: 左、C: 中央、R: 右
     ///   名前	担当	金額
-    /// 「保存」で Result に同じ形の文字列を入れて閉じる。
     /// </summary>
-    internal sealed class TableEditorWindow : Window
+    public sealed class TableEditorView : DockPanel
     {
         private readonly TableGrid _grid;
 
-        // 開いたときの中身。閉じるときに変わっているかを比べる。
-        private readonly string _opened;
-        private bool _saved;
-        private string _result;
+        // 開いたとき（と、最後に書き戻したとき）の中身。変えているかを比べる。
+        private string _baseline;
 
-        public TableEditorWindow(string exchange)
+        /// <summary>
+        /// 「保存」（新しい表は「カーソル位置に挿入」）・Ctrl+S。打ちかけの字も確定した受け渡しの形を渡す。本体が書き戻せた・入れられたら true を返す（本体がタブを閉じる）。
+        /// </summary>
+        public Func<string, bool> Saving;
+
+        /// <summary>「閉じる」を押した（変えていれば尋ねるのは本体）。</summary>
+        public event Action CloseRequested;
+
+        /// <summary>新しい表（まだ文書に入れていない）か。一番上の段のボタンが「カーソル位置に挿入」になる。</summary>
+        public bool IsNew { get; private set; }
+
+        /// <param name="exchange">受け渡しの形の表。新しい表は空の文字列。</param>
+        /// <param name="isNew">新しい表（「保存」の代わりに「カーソル位置に挿入」を出す）。</param>
+        public TableEditorView(string exchange, bool isNew)
         {
-            // タイトルバーを出さない（本体と同じ）。縁は残るので、大きさは変えられる。閉じるのは「終了」で。
-            Title = "表エディタ";
-            WindowStyle = WindowStyle.None;
-            ResizeMode = ResizeMode.CanResize;
-            Width = 960;
-            Height = 600;
-            MinWidth = 480;
-            MinHeight = 300;
-            ShowInTaskbar = false;
+            IsNew = isNew;
+            LastChildFill = true;
             UseLayoutRounding = true;
             SnapsToDevicePixels = true;
             Background = Palette.Chrome;
-            Foreground = Palette.Text;
-            FontFamily = Palette.Font;
+            TextElement.SetForeground(this, Palette.Text);
+            TextElement.SetFontFamily(this, Palette.Font);
             TextOptions.SetTextFormattingMode(this, TextFormattingMode.Display);
 
             _grid = new TableGrid(TableData.Parse(exchange));
-
-            var dock = new DockPanel();
-            dock.LastChildFill = true;
-            dock.Children.Add(CreateToolbar());
-            dock.Children.Add(_grid);
-            Content = dock;
-
-            _opened = _grid.ToExchange();
+            Children.Add(CreateToolbar());
+            Children.Add(_grid);
+            _baseline = _grid.ToExchange();
 
             PreviewKeyDown += OnPreviewKeyDown;
-            Closing += OnClosing;
-            Activated += delegate { _grid.FocusEditor(); };
-            SourceInitialized += delegate { UseDarkTitleBar(); };
         }
 
-        [DllImport("dwmapi.dll")]
-        private static extern int DwmSetWindowAttribute(IntPtr window, int attribute, ref int value, int size);
-
-        /// <summary>
-        /// 上端の縁も紺にする（本体の MainWindow.UseDarkTitleBar と同じ）。タイトルバーを出さなくても、大きさを変えられるウィンドウは
-        /// 上端に Windows が描く縁が残り、何もしないと明るい色の細い線に見える（2026-10-18）。
-        /// 属性番号は Windows 10 2004 で 20 に変わった。古いビルド向けに 19 も試す。色の 35・36 は Windows 11 だけで効く（色は 0x00BBGGRR）。
-        /// </summary>
-        private void UseDarkTitleBar()
+        /// <summary>打ちかけの字もセルに確定した、今の表（受け渡しの形）。</summary>
+        public string Exchange()
         {
-            try
-            {
-                var window = new WindowInteropHelper(this).Handle;
-                if (window == IntPtr.Zero) return;
+            _grid.CommitEdit();
+            return _grid.ToExchange();
+        }
 
-                var on = 1;
-                if (DwmSetWindowAttribute(window, 20, ref on, sizeof(int)) != 0)
-                    DwmSetWindowAttribute(window, 19, ref on, sizeof(int));
+        /// <summary>開いたとき（最後に書き戻したとき）から変えているか（打ちかけの字も確定して比べる）。</summary>
+        public bool IsModified
+        {
+            get { return Exchange() != _baseline; }
+        }
 
-                var caption = 0x00392319;   // ツールバーの紺 #192339
-                DwmSetWindowAttribute(window, 35, ref caption, sizeof(int));
-                var captionText = 0x00E4DFDD;
-                DwmSetWindowAttribute(window, 36, ref captionText, sizeof(int));
-            }
-            catch (Exception)
+        /// <summary>どのセルにも字が無いか（新しい表を入れるとき・捨てるときに見る）。</summary>
+        public bool IsBlank
+        {
+            get
             {
-                // 古い Windows では用意されていない。見た目だけの話なので黙って諦める。
+                foreach (var line in Exchange().Replace("\r\n", "\n").Split('\n'))
+                {
+                    if (line.StartsWith("#align", StringComparison.Ordinal)) continue;
+                    if (line.Replace("\t", string.Empty).Trim().Length > 0) return false;
+                }
+                return true;
             }
         }
 
-        /// <summary>保存して閉じたときの表（受け渡しの形）。保存していなければ null。</summary>
-        public string Result
+        /// <summary>キー入力をマス目の字の欄へ。</summary>
+        public void FocusEditor()
         {
-            get { return _saved ? _result : null; }
+            _grid.FocusEditor();
         }
 
         /// <summary>
         /// 一番上の段。本体のツールバーと同じ紺の地（高さ 40px）に、本体と同じ形のボタン（App.xaml の ToolButton）。
-        /// 並びは 保存・寄せ・終了。寄せは押すと選ぶメニューが出る（2026-10-18。右クリックのメニューをやめ、寄せだけここに置いた）。
+        /// 並びは 保存（新しい表は カーソル位置に挿入）・寄せ・閉じる。寄せは押すと選ぶメニューが出る（2026-10-18。右クリックのメニューをやめ、寄せだけここに置いた）。
+        /// Alt の字は付けない（本体のウィンドウのほかのボタンとぶつからないように。図エディタと同じ。キーは Ctrl+S だけ）。
         /// </summary>
         private UIElement CreateToolbar()
         {
-            var save = CreateButton("保存(_S)", "Ctrl+S。表を Markdown の表に書き戻して閉じる");
+            var save = IsNew
+                ? CreateButton("カーソル位置に挿入", "Ctrl+S。この表を、最後にカーソルを置いた本文（文書か、メールを書く画面）のカーソルのある段落の下に入れて、このタブを閉じる")
+                : CreateButton("保存", "Ctrl+S。表を元の Markdown の表に書き戻して、このタブを閉じる");
             save.Click += delegate { Save(); };
 
-            var align = CreateButton("寄せ(_A)", "選んでいる列の寄せを変える（Markdown の表の寄せは列ごと）");
+            var align = CreateButton("寄せ", "選んでいる列の寄せを変える（Markdown の表の寄せは列ごと）");
             align.Click += delegate { ShowAlignMenu(align); };
 
-            var close = CreateButton("終了(_X)", "閉じる。変えていれば、書き戻すかを聞く");
-            close.Click += delegate { Close(); };
+            var close = CreateButton("閉じる", "この表を閉じる。変えていれば、書き戻すか（新しい表なら入れるか）を尋ねる");
+            close.Click += delegate
+            {
+                var handler = CloseRequested;
+                if (handler != null) handler();
+            };
 
             var row = new StackPanel();
             row.Orientation = Orientation.Horizontal;
@@ -127,29 +127,7 @@ namespace TableEditor
             bar.Height = 40;
             bar.Background = Palette.Chrome;
             bar.Child = row;
-            DockPanel.SetDock(bar, Dock.Top);
-
-            // タイトルバーが無いので、この段の空いているところをドラッグしてウィンドウを動かす。ダブルクリックで最大化と元の大きさを切り替える。
-            bar.MouseLeftButtonDown += (sender, e) =>
-            {
-                if (e.ClickCount == 2)
-                {
-                    WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
-                    return;
-                }
-
-                if (WindowState != WindowState.Normal) return;
-
-                try
-                {
-                    DragMove();
-                }
-                catch (InvalidOperationException)
-                {
-                    // ボタンを離したあとに届いたとき。動かさないだけ。
-                }
-            };
-
+            SetDock(bar, Dock.Top);
             return bar;
         }
 
@@ -241,7 +219,7 @@ namespace TableEditor
             frame.FocusVisualStyle = null;
 
             // ポップアップは別の窓なので、ウィンドウの字の設定を引き継がない。揃えておく。
-            TextElement.SetFontFamily(frame, FontFamily);
+            TextElement.SetFontFamily(frame, Palette.Font);
             TextElement.SetFontSize(frame, 13);
             TextOptions.SetTextFormattingMode(frame, TextFormattingMode.Display);
 
@@ -299,35 +277,12 @@ namespace TableEditor
             }
         }
 
-        private void Save()
+        /// <summary>「保存」・「カーソル位置に挿入」。本体が書き戻せたら、それを開いたときの中身にする（タブを閉じずに残すときのため）。</summary>
+        public void Save()
         {
-            _grid.CommitEdit();   // 打っている途中のセルも確定する
-            _result = _grid.ToExchange();
-            _saved = true;
-            Close();
-        }
-
-        private void OnClosing(object sender, CancelEventArgs e)
-        {
-            if (_saved) return;
-
-            _grid.CommitEdit();
-            if (_grid.ToExchange() == _opened) return;   // 何も変えていない
-
-            var answer = MessageBox.Show(this, "変更を表に書き戻しますか？", "表エディタ",
-                MessageBoxButton.YesNoCancel, MessageBoxImage.Question, MessageBoxResult.Cancel);
-
-            if (answer == MessageBoxResult.Cancel)
-            {
-                e.Cancel = true;
-                return;
-            }
-
-            if (answer == MessageBoxResult.Yes)
-            {
-                _result = _grid.ToExchange();
-                _saved = true;
-            }
+            var exchange = Exchange();
+            var saving = Saving;
+            if (saving != null && saving(exchange)) _baseline = exchange;
         }
     }
 }

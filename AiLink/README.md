@@ -100,7 +100,7 @@ Excel への頼みは AiLink が1つずつ順に流します。xlsx のファイ
 
 台本は利用者の権限で、Codex の囲い（サンドボックス）の外で動くので、AiLink が動かす前に確かめます。
 
-1. 保存・閉じる・Excel を終える・開く・マクロを動かすなどの語（`save` を含む語・`Close`・`Quit`・`.Open`・`.Run`・`DisplayAlerts`・`Start-Process` など）があれば動かさない（コメントや文字の中でも）
+1. 保存・閉じる・Excel を終える・開く・マクロを動かすなどの語（`save` を含む語・`Close`・`Quit`・`.Open`・`.Run`・`DisplayAlerts`・`Start-Process` など）がコードにあれば動かさない（`'…'` の文字・コメント・`$` で始まる変数の名前の中なら使える）
 2. AI に渡さない場所のフォルダのフルパスを書いた台本は動かさない
 3. PowerShell の構文解析で、許した形だけを通す（`Tsuzuri/Ai/excel-guard.ps1`。Tsuzuri と同じファイルをリンクして使う。下の「ビルド」）。変数・制御文・`$excel` からたどる決まった Excel のメンバー・一部のコマンドと型だけ。ファイル・ほかのプログラム・ネット・`&`・`Invoke-Expression`・名前の組み立て・関数の定め・`exit` などは断る
 
@@ -145,7 +145,7 @@ exe と同じフォルダの `ailink.json`。持ち運べるように `%AppData%
 |---|---|
 | `sidebarWidth` | 左の列（Excel の一覧）の幅 |
 | `windowLeft`・`windowTop`・`windowWidth`・`windowHeight`・`windowMaximized` | 窓の位置と大きさ（最大化する前のもの） |
-| `softwareRendering` | `true` にすると GPU を使わずに描く（仮想マシンで窓がちらつくとき。手で書く） |
+| `softwareRendering` | `true` にすると GPU を使わずに描く（仮想マシンで窓がちらつくとき。手で書く）。端末（WebView2・xterm.js）も GPU・WebGL を使わない（2026-12-11） |
 | `agentExecutable` | codex.exe（か codex.cmd）の場所。空なら自動で探す。入れ場所が違う PC で手で書く（パスの `\` は `\\`。例 `"C:\\Tools\\codex.exe"`） |
 | `aiTabs` | 開いていた会話のタブ（会話の番号 `session`・フォルダ `folder`・名前 `name`・題 `topic`） |
 

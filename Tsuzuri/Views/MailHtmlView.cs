@@ -80,7 +80,7 @@ namespace Tsuzuri.Views
             try
             {
                 var data = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Tsuzuri", "WebView2-mail");
-                var environment = await CoreWebView2Environment.CreateAsync(null, data, null);
+                var environment = await CoreWebView2Environment.CreateAsync(null, data, TerminalView.NoGpu ? new CoreWebView2EnvironmentOptions("--disable-gpu") : null);   // 設定の softwareRendering なら GPU を使わない（2026-12-11）
                 await _web.EnsureCoreWebView2Async(environment);
                 var core = _web.CoreWebView2;
                 var settings = core.Settings;

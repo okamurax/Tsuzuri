@@ -26,6 +26,7 @@ namespace Tsuzuri
                 case "calendar": return CalendarOnTop;
                 case "launcher": return LauncherShown;
                 case "drawing": return DrawingShown;
+                case "table": return TableShown;
                 case "sessions": return SessionsShown;
                 case "terminals": return TerminalsShown;
                 case "browser": return BrowserShown;
@@ -45,6 +46,7 @@ namespace Tsuzuri
                 case "calendar": ShowCalendarWindow(true); break;
                 case "launcher": ShowLauncherWindow(true); break;
                 case "drawing": ShowDrawingWindow(); break;
+                case "table": ShowTableWindow(); break;
                 case "sessions": ShowSessions(true); break;
                 case "terminals": ShowTerminals(true); break;
                 case "browser": ShowBrowser(true); break;
@@ -310,6 +312,12 @@ namespace Tsuzuri
                 AppCore.ShowAppWindow(_drawingWindow, true);
                 if (!CloseAllDrawings()) return false;
             }
+            // 表エディタで表を開いていれば先に閉じる（変えていればそれぞれ書き戻すか・入れるかを尋ねる。キャンセル・書き戻せなければ終えない。2026-12-11）
+            if (_tables.Count > 0)
+            {
+                AppCore.ShowAppWindow(_tableWindow, true);
+                if (!CloseAllTables()) return false;
+            }
             // メールを書く画面を出していれば、先に閉じる（書いた中身があれば捨てるか尋ねる。送っている途中なら閉じない。2026-11-29）
             if (_compose != null)
             {
@@ -518,6 +526,8 @@ namespace Tsuzuri
             steps.Enqueue(done => { EnsureSessions(); Warm(_sessionsWindow); WarmShow(_sessionsWindow, done); });
             // 図エディタは、見えないまま出すことはしない（図を開いていないと出せないウィンドウ。出しているかで「図を開いている」を見る所がある）
             steps.Enqueue(done => { EnsureDrawingWindow(); Warm(_drawingWindow); done(); });
+            // 表エディタも同じく、見えないまま出すことはしない（表を開いていないと出せないウィンドウ）
+            steps.Enqueue(done => { EnsureTableWindow(); Warm(_tableWindow); done(); });
             steps.Enqueue(done => { Warm(_mailWindow); WarmShow(_mailWindow, done); });   // 読み込んだ一覧の行も済ませてから、見えないまま一度出す
 
             PrewarmLeft = steps.Count;

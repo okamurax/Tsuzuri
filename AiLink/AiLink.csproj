@@ -19,6 +19,8 @@
     <RestoreProjectStyle>PackageReference</RestoreProjectStyle>
     <!-- 32 ビットを優先しない（Tsuzuri と同じ。32 ビットだと ConPTY が裏で使う conhost.exe が見つからない） -->
     <Prefer32Bit>false</Prefer32Bit>
+    <!-- ARM の Windows では ARM64 のまま動かす（app.manifest の supportedArchitectures。2026-12-11） -->
+    <ApplicationManifest>app.manifest</ApplicationManifest>
   </PropertyGroup>
   <PropertyGroup Condition=" '$(Configuration)|$(Platform)' == 'Debug|AnyCPU' ">
     <PlatformTarget>AnyCPU</PlatformTarget>
@@ -129,6 +131,7 @@
     <Compile Include="..\Tsuzuri\Office\ExcelBridge.cs"><Link>Office\ExcelBridge.cs</Link></Compile>
     <Compile Include="..\Tsuzuri\Office\ExcelBridge.Overview.cs"><Link>Office\ExcelBridge.Overview.cs</Link></Compile>
     <Compile Include="..\Tsuzuri\Office\ExcelInstructions.cs"><Link>Office\ExcelInstructions.cs</Link></Compile>
+    <Compile Include="..\Tsuzuri\Office\ExcelScriptWords.cs"><Link>Office\ExcelScriptWords.cs</Link></Compile>
     <!-- Outlook（classic）も Tsuzuri と同じファイル（2026-11-26） -->
     <Compile Include="..\Tsuzuri\Office\OutlookBridge.cs"><Link>Office\OutlookBridge.cs</Link></Compile>
     <Compile Include="..\Tsuzuri\Office\ZipUnpacker.cs"><Link>Office\ZipUnpacker.cs</Link></Compile>
@@ -149,6 +152,7 @@
   </ItemGroup>
   <ItemGroup>
     <None Include="App.config" />
+    <None Include="app.manifest" />
     <None Include="README.md" />
     <None Include="SPEC.md" />
   </ItemGroup>

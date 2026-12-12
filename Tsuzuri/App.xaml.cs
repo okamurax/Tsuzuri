@@ -89,6 +89,7 @@ namespace Tsuzuri
 
             // 窓を作る前に決める（作ったあとでは効かない窓がある）。
             if (settings.SoftwareRendering) RenderOptions.ProcessRenderMode = RenderMode.SoftwareOnly;
+            Tsuzuri.Views.TerminalView.NoGpu = settings.SoftwareRendering;   // 端末（WebView2 と xterm.js）も GPU を使わない（2026-12-11）
 
             // 打ってから画面に出るまでの時間を測る（2026-11-04。perfLog が true のときだけ）。
             PerfLog.Enabled = settings.PerfLog;

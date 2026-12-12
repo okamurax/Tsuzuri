@@ -12,8 +12,11 @@ namespace Tsuzuri.Capture
 {
     /// <summary>Claude が見る画面（利用者が「ウィンドウを選ぶ」で選んだもの。app.json には覚えない）。</summary>
     [DataContract]
-    public sealed class CaptureWindow
+    public sealed class CaptureWindow : IExtensibleDataObject
     {
+        /// <summary>この版が知らない項目。読んだまま書き戻す（AppSettings と同じ）。</summary>
+        ExtensionDataObject IExtensibleDataObject.ExtensionData { get; set; }
+
         /// <summary>Mac の画面の番号（CGWindowID）。アプリを起動し直すと変わる。</summary>
         [DataMember(Name = "id")]
         public long Id { get; set; }

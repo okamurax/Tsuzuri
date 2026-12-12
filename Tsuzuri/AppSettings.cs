@@ -16,8 +16,14 @@ namespace Tsuzuri
     /// ファイルが一時的に見つからなくても勝手に消さない。
     /// </summary>
     [DataContract]
-    public sealed class AppSettings
+    public sealed class AppSettings : IExtensibleDataObject
     {
+        /// <summary>
+        /// この版が知らない項目（新しい版が書いたもの）。読んだまま書き戻す（2026-12-12。前は古い版が保存すると消えた）。
+        /// 中の型（LauncherTile など）も同じ。ただし保存のたびに作り直す一覧（会話・ウィンドウなど）の中の知らない項目は残らない。
+        /// </summary>
+        ExtensionDataObject IExtensibleDataObject.ExtensionData { get; set; }
+
         /// <summary>ランチャーのマス（SPEC 4章）。登録のあるマスだけを持つ。</summary>
         [DataMember(Name = "launcher")]
         public List<LauncherTile> Tiles { get; set; }
@@ -296,8 +302,11 @@ namespace Tsuzuri
 
     /// <summary>ランチャーの1マス（SPEC 4章）。位置は列と段で持つ。マス目に決まった大きさは無い。</summary>
     [DataContract]
-    public sealed class LauncherTile
+    public sealed class LauncherTile : IExtensibleDataObject
     {
+        /// <summary>この版が知らない項目。読んだまま書き戻す（AppSettings と同じ）。</summary>
+        ExtensionDataObject IExtensibleDataObject.ExtensionData { get; set; }
+
         /// <summary>列・段の上限。壊れた値で画面が果てしなく広がらないように。実際に使う分には十分大きい。</summary>
         public const int Limit = 999;
 
@@ -349,8 +358,11 @@ namespace Tsuzuri
 
     /// <summary>増やした画面1つの、次の起動で戻すもの（AppSettings.Windows。2026-10-31）。中身は最初の画面の Screen・Collapsed と同じ。</summary>
     [DataContract]
-    public sealed class WindowSession
+    public sealed class WindowSession : IExtensibleDataObject
     {
+        /// <summary>この版が知らない項目。読んだまま書き戻す（AppSettings と同じ）。</summary>
+        ExtensionDataObject IExtensibleDataObject.ExtensionData { get; set; }
+
         [DataMember(Name = "screen", EmitDefaultValue = false)]
         public ScreenState Screen { get; set; }
 
@@ -360,8 +372,11 @@ namespace Tsuzuri
 
     /// <summary>AI の会話1つ（AppSettings.SessionTabs）。</summary>
     [DataContract]
-    public sealed class AiTabState
+    public sealed class AiTabState : IExtensibleDataObject
     {
+        /// <summary>この版が知らない項目。読んだまま書き戻す（AppSettings と同じ）。</summary>
+        ExtensionDataObject IExtensibleDataObject.ExtensionData { get; set; }
+
         /// <summary>claude の会話の番号（session_id）。</summary>
         [DataMember(Name = "session")]
         public string Session { get; set; }

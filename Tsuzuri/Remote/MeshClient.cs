@@ -50,7 +50,7 @@ namespace Tsuzuri.Remote
     /// <summary>
     /// 端末に送った 1 つのコマンド（2026-12-10。SPEC 19章「MeshCentral の端末」）。
     /// MeshCentral は、答えを、コマンドを送ったのと同じつながりにだけ返す。なので、送ったつながりを、答えが届くか、切れるか、MaxWait になるまで開けておく（頼んだ側が待つのをやめたあとも）。
-    /// 止める仕組みは MeshCentral に無い（つながりを閉じても、端末ではコマンドが動き続ける）。
+    /// つながりを閉じても、端末ではコマンドが動き続ける。止めるのは MeshClient.RunningCommand（エージェントのコンソールで、動いているプロセスを止める。2026-12-11）。
     /// </summary>
     public sealed class MeshRun
     {
@@ -61,6 +61,22 @@ namespace Tsuzuri.Remote
         public string Shell;
         public string Command;
         public DateTime Started;
+        /// <summary>端末にログインしている人のセッションで動かした（MeshCentral の runAsUser 1。2026-12-11）。</summary>
+        public bool AsUser;
+
+        /// <summary>何回かに分けて動かす操作（「画面を撮る」など。MeshFiles）なら、その名前。1 つのコマンドなら null（2026-12-11）。Output は Tsuzuri の文。</summary>
+        public string Operation;
+
+        /// <summary>送るときに包んだ印（MeshClient.Wrap。答えの終わりの終了の様子を見つけて取り除く）。包んでいなければ null。</summary>
+        internal string Marker;
+        internal string ShellKind;
+        private string _exit;
+
+        /// <summary>終了の様子（「終了コード 0」など。分からなければ null: コマンドが exit で終えた・止めた・届かなかった）。</summary>
+        public string Exit
+        {
+            get { return _done.IsSet ? _exit : null; }
+        }
 
         private readonly ManualResetEventSlim _done = new ManualResetEventSlim(false);
         private readonly CancellationTokenSource _abandon = new CancellationTokenSource();
@@ -127,6 +143,7 @@ namespace Tsuzuri.Remote
         internal void Finish(string output, string problem)
         {
             if (_done.IsSet) return;
+            if (output != null && Marker != null) output = MeshClient.Unwrap(output, Marker, ShellKind, out _exit);
             _output = output;
             _problem = problem;
             _ended = DateTime.Now;
@@ -598,6 +615,200 @@ namespace Tsuzuri.Remote
         }
 
         // ---------------------------------------------------------------
+        // 送る形（2026-12-11）
+
+        /// <summary>
+        /// 端末のシェルに渡す形にする。エージェント（agents/meshcore.js）は、コマンドをそのままシェルの標準入力に書き（後ろに exit）、出力を UTF-8 として読む。
+        /// 本物の端末（日本語の Windows 11・PowerShell 5.1）で確かめると、標準入力と出力が Shift_JIS なので、コマンドに日本語があると PowerShell は済まずに止まり、
+        /// 出力の日本語は消えるか化けた。{ } をまたぐかたまりも、標準入力から 1 行ずつ読まれて、閉じた所で止まった（2026-12-11。tools/mesh-live）。
+        /// なので Windows では、コマンドを Base64 にして ASCII だけの PowerShell の 1 行で包み、出力を UTF-8 にさせ、丸ごと 1 つのスクリプトブロックとして動かす。
+        /// cmd は、UTF-8 のバッチファイル（@echo off・chcp 65001）に書いて cmd /c で動かす（打った行やプロンプトが出力に混ざらない。for の変数は %%i）。
+        /// 終わりに、改行と marker と終了の様子を書かせる（Unwrap で取り除く）。sh は、そのまま送り、終わりに $? を書かせる。
+        /// </summary>
+        /// <summary>
+        /// 端末に送るコマンド（包んだ形）の上限（UTF-8 のバイト）。エージェントへの 1 つの頼みは 64KB ほどまでで、超えると答えも無く捨てられた
+        /// （2026-12-11。本物の端末で、64000 字は届き、66000 字は届かなかった。tools/mesh-live --sizes）。頼みの JSON の分の余裕をみる。
+        /// </summary>
+        public const int MaxSentBytes = 60000;
+
+        /// <summary>このコマンドを送ると、何バイトになるか（Start が包む形で）。MaxSentBytes を超えるものは Start が断る。</summary>
+        public static int SentBytes(MeshDevice device, string shell, string command)
+        {
+            var type = ShellType(shell);
+            var wrap = device.Windows ? type != 3 : type == 3;
+            return Encoding.UTF8.GetByteCount(wrap ? Wrap(shell, command, "tsuzuri-end-000000000000:") : command ?? string.Empty);
+        }
+
+        public static string Wrap(string shell, string command, string marker)
+        {
+            var text = command ?? string.Empty;
+            if (shell == "sh") return text.Replace("\r", string.Empty) + "\nprintf '\\n%s%s' '" + marker + "' \"$?\"";
+            var head = "$ProgressPreference='SilentlyContinue';$tsuzuriU=New-Object Text.UTF8Encoding $false;[Console]::OutputEncoding=$tsuzuriU;$OutputEncoding=$tsuzuriU;$global:LASTEXITCODE=$null;";
+            if (shell == "cmd")
+            {
+                var batch = "@echo off\r\nchcp 65001 >nul\r\n" + text.Replace("\r\n", "\n").Replace("\r", "\n").Replace("\n", "\r\n") + "\r\n";
+                // 止めた（-Cancel）コマンドのバッチファイルは、finally が動かずに残る。エージェントは一度に 1 つしか動かさないので、動かす前に残りを消す（2026-12-11 の本物の端末）
+                return head + "Remove-Item -Path (Join-Path $env:windir 'Temp\\tsuzuri-" + new string('?', 32) + ".cmd') -Force -ErrorAction SilentlyContinue;" +
+                       "$tsuzuriF=Join-Path $env:windir ('Temp\\tsuzuri-'+[Guid]::NewGuid().ToString('N')+'.cmd');" +
+                       "[IO.File]::WriteAllText($tsuzuriF," + PowerShellString(batch) + ",$tsuzuriU);" +
+                       "try{& $env:ComSpec /d /c ($tsuzuriF+' 2>&1')}finally{Remove-Item -LiteralPath $tsuzuriF -ErrorAction SilentlyContinue};" +
+                       "[Console]::Out.Write([Environment]::NewLine+'" + marker + "'+$LASTEXITCODE)";
+            }
+            // エラーは $Error の増え方で数える（スクリプトブロックの中のエラーは、& のあとの $? に出ないことがあった。2026-12-11 の本物の端末）
+            // throw・-ErrorAction Stop のエラーで止まると、印を書く所まで来なかった（2026-12-11 の見直し）。受け止めてエラーをそのまま出し、止まったことを印に書く
+            return head + "$tsuzuriE=$Error.Count;$tsuzuriT=0;try{& ([ScriptBlock]::Create(" + PowerShellString(text) + "))}catch{$tsuzuriT=1;[Console]::Out.Write(($_|Out-String))};" +
+                   "[Console]::Out.Write([Environment]::NewLine+'" + marker + "'+$LASTEXITCODE+'|'+($Error.Count-$tsuzuriE)+'|'+$tsuzuriT)";
+        }
+
+        /// <summary>
+        /// 文を、ASCII だけの PowerShell の 1 行の式にする（値は元の文のまま。改行も）。
+        /// 英数字と記号だけの文は、読める形（'行','行' を改行でつなぐ）にする: Base64 にして ScriptBlock で動かす形は、画面を撮る台本で
+        /// Windows Defender（AMSI）に悪いものとして止められた（読める形なら通った。2026-12-11 の本物の端末）。MeshCentral のイベントの記録にも、動かしたものが読める形で残る。
+        /// 日本語などを含む文は、そのまま送ると端末の PowerShell が止まる（2026-12-11）ので、UTF-8 の Base64 にする。
+        /// </summary>
+        public static string PowerShellString(string text)
+        {
+            text = text ?? string.Empty;
+            if (text.All(c => c == '\r' || c == '\n' || c == '\t' || (c >= 0x20 && c < 0x7F)))
+            {
+                // 改行がどれも CRLF なら CRLF でつなぐ（行ごとに CR を足すと長くなる）
+                var crlf = text.Contains("\r\n") && text.Replace("\r\n", string.Empty).IndexOfAny(new[] { '\r', '\n' }) < 0;
+                // ほかの CR とタブは、字のまま残さず [char] で足す（1 行の式に制御文字を入れない）。+ は , より弱いので、足した行は括弧に入れる
+                var lines = (crlf ? text.Replace("\r\n", "\n") : text).Split('\n').Select(line =>
+                {
+                    var quoted = "'" + line.Replace("'", "''").Replace("\r", "'+[char]13+'").Replace("\t", "'+[char]9+'") + "'";
+                    return quoted.Contains("'+[char]") ? "(" + quoted + ")" : quoted;
+                });
+                return "((" + string.Join(",", lines) + ") -join " + (crlf ? "([char]13+[char]10))" : "[char]10)");
+            }
+            return "([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('" + Convert.ToBase64String(Encoding.UTF8.GetBytes(text)) + "')))";
+        }
+
+        /// <summary>Wrap で包んだコマンドの出力から、終わりの印と終了の様子を取り除く（exit に終了の様子。印が無ければ null: コマンドが exit で終えた・止めた）。</summary>
+        public static string Unwrap(string output, string marker, string shell, out string exit)
+        {
+            exit = null;
+            var at = output.LastIndexOf(marker, StringComparison.Ordinal);
+            if (at < 0) return output;
+            var tail = output.Substring(at + marker.Length).Trim();
+            var body = output.Substring(0, at);
+            if (body.EndsWith("\r\n", StringComparison.Ordinal)) body = body.Substring(0, body.Length - 2);
+            else if (body.EndsWith("\n", StringComparison.Ordinal)) body = body.Substring(0, body.Length - 1);
+            if (shell == "powershell")
+            {
+                // 終了コード|エラーの数|エラーで止まったか（1）
+                var parts = tail.Split('|');
+                var code = parts.Length >= 2 ? parts[0] : string.Empty;
+                var errors = parts.Length >= 2 ? parts[1] : tail;
+                var stopped = parts.Length >= 3 && parts[2] == "1";
+                exit = (stopped ? "PowerShell のエラー（throw か -ErrorAction Stop など）で途中で止まった（エラーは出力の終わりにある。$Error に増えたエラーは " + errors + " 個）"
+                                : errors == "0" ? "PowerShell のエラーは出なかった" : "PowerShell のエラーが " + errors + " 個出た（-ErrorAction SilentlyContinue で伏せたもの・try/catch で受けたものも数える）") +
+                       (code.Length > 0 ? "・最後に動いた外のプログラムの終了コード " + code : string.Empty);
+            }
+            else exit = tail.Length > 0 ? "終了コード " + tail : null;
+            return body;
+        }
+
+        // ---------------------------------------------------------------
+        // 1 回の頼みと答え（端末の様子・プロセス・サービスなど。2026-12-11）
+
+        /// <summary>
+        /// つないで requests を順に送り、answer が true を返す知らせ（JSON のオブジェクト）が届くまで待つ（届いたものを返す）。
+        /// 届かなければ null（problem にわけ。証明書なら fingerprint）。answer が null なら、送るだけで、少し待ってから閉じる（答えの無い頼み。届いたかは分からない）。
+        /// </summary>
+        public static Dictionary<string, object> Exchange(MeshAccount account, IList<Dictionary<string, object>> requests, Func<Dictionary<string, object>, bool> answer, TimeSpan timeout, out string problem, out string fingerprint, Func<bool> stillAllowed = null)
+        {
+            var socket = Connect(account, out problem, out fingerprint);
+            if (socket == null) return null;
+            if (stillAllowed != null && !stillAllowed())
+            {
+                CloseQuietly(socket);
+                problem = "つないでいる間に、利用者が「停止」を押したか、端末を選び直した（何も送っていない）";
+                return null;
+            }
+            try
+            {
+                using (var limit = new CancellationTokenSource(timeout))
+                {
+                    foreach (var request in requests) Send(socket, request, limit.Token);
+                    if (answer == null)
+                    {
+                        // 答えの無い頼みは、サーバーが読む前に閉じないよう、ログインの答え（最初の知らせ）を 1 つ待ってから閉じる
+                        Receive(socket, limit.Token);
+                        CloseQuietly(socket);
+                        return new Dictionary<string, object>();
+                    }
+                    while (true)
+                    {
+                        var message = Receive(socket, limit.Token);
+                        if (message == null)
+                        {
+                            problem = "答えが届く前に、MeshCentral がつながりを切った";
+                            return null;
+                        }
+                        if (Text(message, "action") == "close")
+                        {
+                            problem = CloseReason(message);
+                            return null;
+                        }
+                        if (answer(message))
+                        {
+                            CloseQuietly(socket);
+                            return message;
+                        }
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                problem = ex is OperationCanceledException ? "MeshCentral から " + (int)timeout.TotalSeconds + " 秒のうちに答えが届かなかった" : "MeshCentral とのやりとりに失敗した（" + Describe(ex) + "）";
+                return null;
+            }
+            finally
+            {
+                socket.Dispose();
+            }
+        }
+
+        /// <summary>
+        /// 端末のエージェントが今動かしているコマンド（runcommands の子のプロセス。エージェントは一度に 1 つしか動かさない）の番号。動かしていなければ 0。分からなければ -1（problem にわけ）。
+        /// エージェントのコンソール（eval。決まった式だけを送る）で尋ねるので、MeshCentral の「リモート操作」と「エージェントのコンソール」の権限が要る（2026-12-11。agents/meshcore.js の mesh.cmdchild）。
+        /// </summary>
+        /// <param name="stillAllowed">つないだあと・送る直前に尋ねる（false なら送らない。つないでいる間に利用者が「停止」を押した・選び直したとき）。</param>
+        public static int RunningCommand(MeshAccount account, MeshDevice device, bool stop, out string problem, out string fingerprint, TimeSpan? timeout = null, Func<bool> stillAllowed = null)
+        {
+            var marker = "tsuzuri-" + Guid.NewGuid().ToString("N").Substring(0, 8) + ":";
+            // コンソールの引数は "…" で 1 つにまとめる（中の文字列は ' だけを使う）
+            // Windows では、包みの PowerShell だけを止めると、子（cmd のバッチ・起こしたプログラム）は動き続けた（2026-12-11 の本物の端末）。taskkill /T で木ごと止める。
+            // 場所の \ はコンソールの引数で崩れうるので / で書く
+            var kill = !stop ? string.Empty : device.Windows
+                ? "try{require('child_process').execFile(process.env['windir']+'/System32/taskkill.exe',['taskkill','/F','/T','/PID',''+p]).waitExit();}catch(e){}try{process.kill(p);}catch(e){}"
+                : "process.kill(p);";
+            var script = "(function(){var c=mesh.cmdchild;if(c==null)return '" + marker + "0';var p=c.pid;" + kill + "return '" + marker + "'+p;})()";
+            var answer = Exchange(account, new[]
+            {
+                new Dictionary<string, object> { { "action", "msg" }, { "type", "console" }, { "nodeid", device.Id }, { "value", "eval \"" + script + "\"" } },
+            }, message => Text(message, "action") == "msg" && Text(message, "type") == "console" && (Text(message, "value") ?? string.Empty).Contains(marker),
+               timeout ?? TimeSpan.FromSeconds(15), out problem, out fingerprint, stillAllowed);
+            if (answer == null)
+            {
+                if (problem != null && problem.Contains("秒のうちに答えが届かなかった"))
+                    problem = "端末のエージェントが答えなかった（このアカウントに「エージェントのコンソール」と「リモート操作」の権限が無い・エージェントがつながっていない・古い版など）";
+                return -1;
+            }
+            var value = Text(answer, "value");
+            var start = value.IndexOf(marker, StringComparison.Ordinal) + marker.Length;
+            var digits = new string(value.Substring(start).TakeWhile(char.IsDigit).ToArray());
+            int pid;
+            if (!int.TryParse(digits, out pid))
+            {
+                problem = "端末のエージェントの答えを読めなかった";
+                return -1;
+            }
+            return pid;
+        }
+
+        // ---------------------------------------------------------------
         // コマンドを動かす
 
         /// <summary>
@@ -605,13 +816,19 @@ namespace Tsuzuri.Remote
         /// 送れなければ null（problem にわけ。証明書なら fingerprint）。送れたら、答えを待つ MeshRun（Wait で待つ）。
         /// </summary>
         /// <param name="stillAllowed">つないだあと・送る直前に尋ねる（false なら送らない。つないでいる間に利用者が「停止」を押した・選び直した・設定を変えたとき）。</param>
-        public static MeshRun Start(MeshAccount account, MeshDevice device, string shell, string command, string owner, out string problem, out string fingerprint, Func<bool> stillAllowed = null)
+        public static MeshRun Start(MeshAccount account, MeshDevice device, string shell, string command, string owner, out string problem, out string fingerprint, Func<bool> stillAllowed = null, bool asUser = false)
         {
             var type = ShellType(shell);
             if (type == 0)
             {
                 fingerprint = null;
                 problem = "シェルは cmd・powershell・sh のどれか";
+                return null;
+            }
+            if (SentBytes(device, shell, command) > MaxSentBytes)
+            {
+                fingerprint = null;
+                problem = "コマンドが長すぎる（端末に送る形で " + MaxSentBytes + " バイトまで。英数字と記号だけならおよそ 55000 字。日本語などが 1 字でも入ると、英数字でおよそ 45000 字・日本語でおよそ 15000 字。送っていないので、端末では動いていない）";
                 return null;
             }
             var socket = Connect(account, out problem, out fingerprint);
@@ -623,14 +840,22 @@ namespace Tsuzuri.Remote
                 return null;
             }
             var responseId = "tsuzuri-" + Guid.NewGuid().ToString("N");
-            var run = new MeshRun { DeviceId = device.Id, DeviceName = device.Name, Owner = owner, Shell = shell, Command = command, Started = DateTime.Now };
+            var run = new MeshRun { DeviceId = device.Id, DeviceName = device.Name, Owner = owner, Shell = shell, Command = command, Started = DateTime.Now, AsUser = asUser };
+            var sent = command;
+            if (device.Windows ? type != 3 : type == 3)
+            {
+                run.Marker = "tsuzuri-end-" + Guid.NewGuid().ToString("N").Substring(0, 12) + ":";
+                run.ShellKind = shell;
+                sent = Wrap(shell, command, run.Marker);
+                type = device.Windows ? 2 : 3;
+            }
             try
             {
                 using (var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20)))
                     Send(socket, new Dictionary<string, object>
                     {
-                        { "action", "runcommands" }, { "nodeids", new List<object> { device.Id } }, { "type", (double)type }, { "cmds", command },
-                        { "runAsUser", 0.0 }, { "reply", true }, { "responseid", responseId },
+                        { "action", "runcommands" }, { "nodeids", new List<object> { device.Id } }, { "type", (double)type }, { "cmds", sent },
+                        { "runAsUser", asUser ? 1.0 : 0.0 }, { "reply", true }, { "responseid", responseId },
                     }, timeout.Token);
             }
             catch (Exception ex)

@@ -18,7 +18,7 @@ namespace Tsuzuri.Views
     // BrowserView の一部: お気に入りバー（2026-12-09。利用者の希望: バーしか使わないので、バーだけあればいい）。
     // ・アドレスバーの下の 1 段。サイトはアイコン（名前があれば名前も）、フォルダはフォルダの印（押すと中身のメニュー。フォルダの中のフォルダも）。入りきらない分は右端の「»」
     // ・足す: アドレスバーの右の ☆（今のページをバーの右端に。もう入っていれば ★ で、押すと外すかを尋ねる）。バーの何もない所の右クリックでも足せる・フォルダを作れる
-    // ・並べ替え: つかんで動かす（フォルダの真ん中に落とすと、そのフォルダの中へ）。右クリックで名前・場所を変える・消す
+    // ・並べ替え: つかんで動かす（フォルダの真ん中に落とすと、そのフォルダの中へ。フォルダの中のものもつかんでバーへ出せる）。右クリックで名前・場所を変える・消す・バーへ出す
     // ・取り込み: Chrome・Edge の「ブックマークをエクスポート」の HTML から、ブックマークバーの中身を（アイコンも）
     // ・保存先: app.json の隣の browser-favorites.json。読めなければ上書きしない（直せなくする）。アイコンは小さな PNG にして中に入れる
     // ・Claude には渡さない（利用者の道具。今の状態にも出さない）
@@ -43,6 +43,8 @@ namespace Tsuzuri.Views
         private Border _favoriteBar;
         private Point _dragFrom;
         private FavoriteItem _dragItem;
+        /// <summary>メニューの中で左ボタンを押した項目（つかむ前）。</summary>
+        private FavoriteItem _menuPress;
 
         private static string FavoritesPath
         {
@@ -257,13 +259,45 @@ namespace Tsuzuri.Views
                 if (button == null || button.Visibility == Visibility.Visible) continue;
                 menu.Items.Add(MenuOf((FavoriteItem)button.Tag, _favorites));
             }
-            menu.IsOpen = true;
+            ShowFavoriteMenu(menu);
         }
 
         private void OpenFolder(Button button, FavoriteItem folder)
         {
             var menu = new ContextMenu { PlacementTarget = button, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
             FillFolderMenu(menu.Items, folder);
+            ShowFavoriteMenu(menu);
+        }
+
+        // メニューの中の項目もつかめる（2026-12-11。利用者の指摘: バーに作ったフォルダの中から、バーへ移せない）。
+        // 中のフォルダ（サブメニュー）の項目の知らせも、外のメニューへ順に届くので、いちばん外のメニューで動きを見る
+        private void ShowFavoriteMenu(ContextMenu menu)
+        {
+            _menuPress = null;
+            menu.PreviewMouseMove += (sender, e) =>
+            {
+                var item = _menuPress;
+                if (item == null || e.LeftButton != MouseButtonState.Pressed || _favoritesBroken) return;
+                var now = e.GetPosition(this);
+                if (Math.Abs(now.X - _dragFrom.X) < 6 && Math.Abs(now.Y - _dragFrom.Y) < 6) return;
+                _menuPress = null;
+                _dragItem = item;
+                // メニューを閉じてから（バーが見えるように）、ボタンを押したままなら運ぶ
+                menu.IsOpen = false;
+                Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    try
+                    {
+                        if (Mouse.LeftButton == MouseButtonState.Pressed)
+                            DragDrop.DoDragDrop(this, new DataObject(typeof(FavoriteItem), item), DragDropEffects.Move);
+                    }
+                    finally
+                    {
+                        _dragItem = null;
+                    }
+                }));
+            };
+            menu.PreviewMouseLeftButtonUp += delegate { _menuPress = null; };
             menu.IsOpen = true;
         }
 
@@ -300,6 +334,12 @@ namespace Tsuzuri.Views
             // フォルダの中（開いたメニューの中）の項目は、WPF がメニューを開いている間、項目の ContextMenu を出さない（2026-12-09。利用者の指摘:
             // フォルダに入れたものを右クリックしてもメニューが出ない）。右ボタンを離したときに、こちらでマウスの所に出す。
             // 外のフォルダの項目にも同じ知らせが先に届く（下へ降りる Preview）ので、押したのがこの項目かを確かめる
+            entry.PreviewMouseLeftButtonDown += (sender, e) =>
+            {
+                if (InnermostMenuItem(e.OriginalSource) != entry) return;
+                _menuPress = item;
+                _dragFrom = e.GetPosition(this);
+            };
             entry.PreviewMouseRightButtonDown += (sender, e) => { if (InnermostMenuItem(e.OriginalSource) == entry) e.Handled = true; };
             entry.PreviewMouseRightButtonUp += (sender, e) =>
             {
@@ -360,6 +400,17 @@ namespace Tsuzuri.Views
                 var add = new MenuItem { Header = "このページをこのフォルダに追加" };
                 add.Click += delegate { AddCurrentTo(item.Items); };
                 menu.Items.Add(add);
+            }
+            if (!ReferenceEquals(owner, _favorites))
+            {
+                var toBar = new MenuItem { Header = "バーへ出す" };
+                toBar.Click += delegate
+                {
+                    if (!CanEditFavorites() || !owner.Remove(item)) return;
+                    _favorites.Add(item);
+                    Commit();
+                };
+                menu.Items.Add(toBar);
             }
             var remove = new MenuItem { Header = item.Items != null ? "このフォルダを消す（中身も）" : "消す" };
             remove.Click += delegate
@@ -707,16 +758,29 @@ namespace Tsuzuri.Views
                 break;
             }
             if (into != null && Contains(moved, into)) return;   // フォルダを自分の中へは入れない
-            var from = _favorites.IndexOf(moved);
-            if (into == null && from < 0) return;   // フォルダの中のものは、バーへは右クリックの道で（ここでは並べ替えだけ）
-            if (from >= 0)
-            {
-                _favorites.RemoveAt(from);
-                if (into == null && from < index) index--;
-            }
+            // フォルダの中（メニュー）からつかんだものは、入っていたフォルダから抜いてバーへ（または落としたフォルダへ）
+            var owner = OwnerOf(_favorites, moved);
+            if (owner == null) return;   // 運んでいる間にほかで消えた
+            if (into != null && ReferenceEquals(owner, into.Items)) return;   // もうそのフォルダの中
+            var from = owner.IndexOf(moved);
+            owner.RemoveAt(from);
+            if (into == null && ReferenceEquals(owner, _favorites) && from < index) index--;
             if (into != null) into.Items.Add(moved);
             else _favorites.Insert(Math.Max(0, Math.Min(index, _favorites.Count)), moved);
             Commit();
+        }
+
+        /// <summary>その項目が入っている一覧（バーか、どこかのフォルダの中身）。無ければ null。</summary>
+        private static List<FavoriteItem> OwnerOf(List<FavoriteItem> items, FavoriteItem target)
+        {
+            foreach (var item in items)
+            {
+                if (ReferenceEquals(item, target)) return items;
+                if (item.Items == null) continue;
+                var found = OwnerOf(item.Items, target);
+                if (found != null) return found;
+            }
+            return null;
         }
 
         private static bool Contains(FavoriteItem folder, FavoriteItem target)

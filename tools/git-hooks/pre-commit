@@ -10,6 +10,7 @@
 # MCP の受け口（TsuzuriMcp/・tools/mcp-check/）を変えたコミットなら、その試験（tools/mcp-check.sh）を回し、NG なら止める（2026-12-10）。
 # MeshCentral の端末（Tsuzuri/Remote/・TsuzuriMcp/Json.cs・tools/mesh-check/）を変えたコミットなら、偽の MeshCentral での試験（tools/mesh-check.sh）を回し、NG なら止める（2026-12-10）。
 # 表エディタ（TableEditor/TableData.cs・TableGrid.cs・tools/table-check/）を変えたコミットなら、その試験（tools/table-check.sh）を回し、NG なら止める（2026-12-10）。
+# Excel の台本の断る語（Tsuzuri/Office/ExcelScriptWords.cs・tools/excel-words/）を変えたコミットなら、その試験（tools/excel-words.sh）を回し、NG なら止める（2026-12-12）。
 set -uo pipefail
 
 root="$(git rev-parse --show-toplevel)"
@@ -86,4 +87,13 @@ if ! bash "$root/tools/wp-check.sh"; then
     echo
     echo "WordPress の変換の確かめが通らなかったので、コミットを止めました。" >&2
     exit 1
+fi
+
+if git diff --cached --name-only | grep -qE '^(Tsuzuri/Office/ExcelScriptWords.cs|tools/excel-words)'; then
+    echo "Excel の台本の断る語が変わったので、確かめます（tools/excel-words.sh）…"
+    if ! bash "$root/tools/excel-words.sh" > /dev/null; then
+        echo
+        echo "Excel の台本の断る語の確かめが通らなかったので、コミットを止めました（bash tools/excel-words.sh で中身を見る）。" >&2
+        exit 1
+    fi
 fi

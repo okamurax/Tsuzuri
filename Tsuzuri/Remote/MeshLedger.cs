@@ -53,6 +53,26 @@ namespace Tsuzuri.Remote
             }
         }
 
+        /// <summary>
+        /// -Cancel してよいか（2026-12-11。利用者の判断）。その端末で答えを待っているもの（pending）が、ほかの会話のもの・会話の分からないものなら止めない
+        /// （止める直前に、この会話のものが済んでほかの会話の次のコマンドに替わっていると、それを止めてしまうため。止めるのは送った会話か、利用者が MeshCentral の画面で）。
+        /// 何も待っていなければ止めてよい（Tsuzuri の外のもの・待つのをやめたもの。止めるのは利用者が止めてよいと言ったときだけ、と決まりに書いた）。
+        /// </summary>
+        public bool CanCancel(string deviceId, string owner, out MeshRun pending)
+        {
+            lock (_gate)
+            {
+                pending = Pending(deviceId);
+                return pending == null || SameOwner(pending, owner);
+            }
+        }
+
+        /// <summary>止める頼みを送る直前に、確かめたとき（expected。CanCancel の pending）と同じ様子か。ほかの会話が送っている最中・待つものが替わったなら false。</summary>
+        public bool StillTarget(string deviceId, MeshRun expected)
+        {
+            lock (_gate) return !_sending && Pending(deviceId) == expected;
+        }
+
         /// <summary>その端末で答えを待っているもの（無ければ null）。</summary>
         public MeshRun Pending(string deviceId)
         {

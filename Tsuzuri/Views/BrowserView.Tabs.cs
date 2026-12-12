@@ -107,7 +107,7 @@ namespace Tsuzuri.Views
             if (_environment == null || _environment.IsFaulted)
             {
                 var data = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Tsuzuri", "WebView2-browser");
-                _environment = CoreWebView2Environment.CreateAsync(null, data, null);
+                _environment = CoreWebView2Environment.CreateAsync(null, data, TerminalView.NoGpu ? new CoreWebView2EnvironmentOptions("--disable-gpu") : null);   // 設定の softwareRendering なら GPU を使わない（2026-12-11）
             }
             return _environment;
         }

@@ -105,7 +105,7 @@ EOF
 
 # MCP の受け口（TsuzuriMcp。2026-12-10）。本体が参照して出力に並べる。本体も、その小さな JSON（Json）を MeshCentral の通信に使う（Remote/MeshClient.cs）
 mkdir -p "$work/mcp"
-cp "$root/TsuzuriMcp/"*.cs "$root/TsuzuriMcp/TsuzuriMcp.csproj" "$work/mcp/"
+cp "$root/TsuzuriMcp/"*.cs "$root/TsuzuriMcp/TsuzuriMcp.csproj" "$root/TsuzuriMcp/app.manifest" "$work/mcp/"
 
 export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1
 "$HOME/.dotnet/dotnet" build "$work/main/Main.csproj" -c Release -nologo \

@@ -89,6 +89,7 @@ namespace AiLink
 
             // 窓を作る前に決める（作ったあとでは効かない窓がある）
             if (settings.SoftwareRendering) RenderOptions.ProcessRenderMode = System.Windows.Interop.RenderMode.SoftwareOnly;
+            AiLink.Views.TerminalView.NoGpu = settings.SoftwareRendering;   // 端末（WebView2 と xterm.js）も GPU を使わない（2026-12-11）
 
             var window = new AiLink.MainWindow(settings);
             MainWindow = window;

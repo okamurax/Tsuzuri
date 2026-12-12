@@ -96,7 +96,7 @@ internal static class Program
         var tools = List(Map(Map(Json.Parse(server.Handle("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\"}")))["result"])["tools"]);
         var names = tools.Select(tool => Map(tool)["name"] as string).ToList();
         Expect("画面を見る道具は 5 つ", names.Take(5).SequenceEqual(new[] { "watch_shot", "watch_start", "watch_status", "watch_frame", "watch_stop" }), string.Join(",", names));
-        Expect("ブラウザの道具は 17 個・MeshCentral の道具は 2 つ", names.Count(n => n.StartsWith("browser_")) == 17 && names.Count(n => n.StartsWith("mesh_")) == 2 && names.Count == 24, string.Join(",", names));
+        Expect("ブラウザの道具は 17 個・MeshCentral の道具は 6 つ", names.Count(n => n.StartsWith("browser_")) == 17 && names.Count(n => n.StartsWith("mesh_")) == 6 && names.Count == 28, string.Join(",", names));
         Expect("道具の名前は重ならない", names.Distinct().Count() == names.Count);
         var frameTool = Map(tools.First(tool => Map(tool)["name"] as string == "watch_frame"));
         Expect("watch_frame は number が要る", List(Map(frameTool["inputSchema"])["required"]).Contains("number"));
@@ -221,6 +221,7 @@ internal static class Program
         var reply = Line("ok", "できた");
         var server = new McpServer("tab-2", line => { requests.Add(line); return Answer.FromLine(reply); }, File.ReadAllBytes, ms => { }, () => DateTime.UtcNow);
         Func<string, string> b64 = text => Convert.ToBase64String(Encoding.UTF8.GetBytes(text));
+        var upload = Path.GetFullPath(Path.Combine(Path.GetTempPath(), "mesh-upload.txt"));
         var cases = new (string Name, string Args, string Expected)[]
         {
             ("browser_read", "{}", "browser\tread\ttab-2\t" + b64("0") + "\t"),
@@ -288,19 +289,27 @@ internal static class Program
         Expect("画面: 受け口が失敗したら、watch.ps1 で頼み直してよい", failedWatch.Contains("台本の watch.ps1（道具ではない"), failedWatch);
     }
 
-    /// <summary>MeshCentral の道具（mesh_run・mesh_status）が、mesh.ps1 と同じ頼みを送るか・引数を確かめてから送るか。</summary>
+    /// <summary>MeshCentral の道具（mesh_run・mesh_status・mesh_cancel・mesh_screenshot・mesh_download・mesh_upload）が、mesh.ps1 と同じ頼みを送るか・引数を確かめてから送るか。</summary>
     private static void Mesh()
     {
         var requests = new List<string>();
         var reply = Line("ok", "済んだ");
         var server = new McpServer("tab-3", line => { requests.Add(line); return Answer.FromLine(reply); }, File.ReadAllBytes, ms => { }, () => DateTime.UtcNow);
         Func<string, string> b64 = text => Convert.ToBase64String(Encoding.UTF8.GetBytes(text));
+        var upload = Path.GetFullPath(Path.Combine(Path.GetTempPath(), "mesh-upload.txt"));
         var cases = new (string Name, string Args, string Expected)[]
         {
             ("mesh_status", "{}", "mesh-status\ttab-3"),
-            ("mesh_run", "{\"device\":\"経理の PC\",\"command\":\"Get-Service\"}", "mesh-run\ttab-3\t\t60\t" + b64("Get-Service") + "\t" + b64("経理の PC")),
-            ("mesh_run", "{\"device\":\" web01 \",\"command\":\"dir\\nver \\\"x\\\"\",\"shell\":\"cmd\",\"seconds\":540}", "mesh-run\ttab-3\tcmd\t540\t" + b64("dir\nver \"x\"") + "\t" + b64("web01")),
-            ("mesh_run", "{\"device\":\"mac\",\"command\":\"uname -a\",\"shell\":\"sh\",\"seconds\":1}", "mesh-run\ttab-3\tsh\t1\t" + b64("uname -a") + "\t" + b64("mac")),
+            ("mesh_run", "{\"device\":\"経理の PC\",\"command\":\"Get-Service\"}", "mesh-run\ttab-3\t\t60\t" + b64("Get-Service") + "\t" + b64("経理の PC") + "\t0"),
+            ("mesh_run", "{\"device\":\" web01 \",\"command\":\"dir\\nver \\\"x\\\"\",\"shell\":\"cmd\",\"seconds\":540}", "mesh-run\ttab-3\tcmd\t540\t" + b64("dir\nver \"x\"") + "\t" + b64("web01") + "\t0"),
+            ("mesh_run", "{\"device\":\"mac\",\"command\":\"uname -a\",\"shell\":\"sh\",\"seconds\":1}", "mesh-run\ttab-3\tsh\t1\t" + b64("uname -a") + "\t" + b64("mac") + "\t0"),
+            ("mesh_run", "{\"device\":\"d\",\"command\":\"whoami\",\"as_user\":true}", "mesh-run\ttab-3\t\t60\t" + b64("whoami") + "\t" + b64("d") + "\t1"),
+            ("mesh_cancel", "{\"device\":\" d \"}", "mesh-cancel\ttab-3\t" + b64("d")),
+            ("mesh_screenshot", "{\"device\":\"d\"}", "mesh-shot\ttab-3\t" + b64("d") + "\t60"),
+            ("mesh_download", "{\"device\":\"d\",\"path\":\" C:\\\\a\\\\b.txt \",\"seconds\":540}", "mesh-get\ttab-3\t" + b64("d") + "\t540\t" + b64("C:\\a\\b.txt")),
+            ("mesh_download", "{\"device\":\"d\",\"path\":\"C:\\\\a.txt\"}", "mesh-get\ttab-3\t" + b64("d") + "\t300\t" + b64("C:\\a.txt")),
+            ("mesh_upload", "{\"device\":\"d\",\"file\":\"" + upload.Replace("\\", "\\\\") + "\",\"path\":\"C:\\\\x.txt\",\"overwrite\":true}", "mesh-put\ttab-3\t" + b64("d") + "\t300\t" + b64("C:\\x.txt") + "\t" + b64(upload) + "\t1"),
+            ("mesh_upload", "{\"device\":\"d\",\"file\":\"" + upload.Replace("\\", "\\\\") + "\",\"path\":\"C:\\\\x.txt\"}", "mesh-put\ttab-3\t" + b64("d") + "\t300\t" + b64("C:\\x.txt") + "\t" + b64(upload) + "\t0"),
         };
         foreach (var item in cases)
         {
@@ -313,7 +322,10 @@ internal static class Program
         {
             ("mesh_run", "{}"), ("mesh_run", "{\"command\":\"x\"}"), ("mesh_run", "{\"device\":\" \",\"command\":\"x\"}"), ("mesh_run", "{\"device\":1,\"command\":\"x\"}"), ("mesh_run", "{\"device\":\"d\",\"command\":\"  \"}"), ("mesh_run", "{\"device\":\"d\",\"command\":1}"), ("mesh_run", "{\"device\":\"d\",\"command\":\"x\",\"shell\":\"bash\"}"),
             ("mesh_run", "{\"device\":\"d\",\"command\":\"x\",\"seconds\":0}"), ("mesh_run", "{\"device\":\"d\",\"command\":\"x\",\"seconds\":541}"), ("mesh_run", "{\"device\":\"d\",\"command\":\"x\",\"seconds\":1.5}"),
-            ("mesh_run", "{\"device\":\"d\",\"command\":\"x\",\"shell\":2}"),
+            ("mesh_run", "{\"device\":\"d\",\"command\":\"x\",\"shell\":2}"), ("mesh_run", "{\"device\":\"d\",\"command\":\"x\",\"as_user\":\"yes\"}"),
+            ("mesh_cancel", "{}"), ("mesh_screenshot", "{}"), ("mesh_screenshot", "{\"device\":\"d\",\"seconds\":0}"),
+            ("mesh_download", "{\"device\":\"d\"}"), ("mesh_download", "{\"device\":\"d\",\"path\":\" \"}"), ("mesh_download", "{\"path\":\"C:\\\\a\"}"),
+            ("mesh_upload", "{\"device\":\"d\",\"path\":\"C:\\\\a\"}"), ("mesh_upload", "{\"device\":\"d\",\"file\":\"a.txt\"}"), ("mesh_upload", "{\"device\":\"d\",\"file\":\"a.txt\",\"path\":\"C:\\\\a\",\"overwrite\":1}"),
         };
         foreach (var item in refusals)
         {
@@ -331,7 +343,7 @@ internal static class Program
         var failedRun = broken.Handle("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"mesh_run\",\"arguments\":{\"device\":\"d\",\"command\":\"x\"}}}");
         Expect("MeshCentral: 受け口が失敗したら、送り直す前に mesh.ps1 -Status で確かめると言う", failedRun.Contains("mesh.ps1 -Status") && !failedRun.Contains("watch.ps1"), failedRun);
         var tools = McpServer.Tools().Select(tool => Map(tool)["name"] as string).ToList();
-        Expect("MeshCentral: 道具の一覧に mesh_run・mesh_status がある", tools.Contains("mesh_run") && tools.Contains("mesh_status"));
+        Expect("MeshCentral: 道具の一覧に mesh_run・mesh_status・mesh_cancel・mesh_screenshot・mesh_download・mesh_upload がある", new[] { "mesh_run", "mesh_status", "mesh_cancel", "mesh_screenshot", "mesh_download", "mesh_upload" }.All(tools.Contains));
     }
 
     /// <summary>Tsuzuri が許可を尋ねずに使わせる道具（MainWindow.Ai.cs の McpAllowed）が、画面を見る道具と、ブラウザの読むだけの道具（McpServer.BrowserReadTools）にそろっているか。</summary>
@@ -341,7 +353,7 @@ internal static class Program
         var source = File.ReadAllText(aiFile);
         var match = System.Text.RegularExpressions.Regex.Match(source, @"McpAllowed =\s*\{([^}]*)\}");
         var listed = System.Text.RegularExpressions.Regex.Matches(match.Groups[1].Value, "\"([a-z_]+)\"").Select(m => m.Groups[1].Value).OrderBy(n => n).ToList();
-        var expected = new[] { "watch_shot", "watch_start", "watch_status", "watch_frame", "watch_stop", "mesh_run", "mesh_status" }.Concat(McpServer.BrowserReadTools).OrderBy(n => n).ToList();
+        var expected = new[] { "watch_shot", "watch_start", "watch_status", "watch_frame", "watch_stop", "mesh_run", "mesh_status", "mesh_cancel", "mesh_screenshot", "mesh_download", "mesh_upload" }.Concat(McpServer.BrowserReadTools).OrderBy(n => n).ToList();
         Expect("尋ねない道具は、画面を見る道具・ブラウザの読むだけの道具・MeshCentral の道具（利用者の判断: 許している間は確かめずに）だけ（MainWindow.Ai.cs の McpAllowed）", match.Success && listed.SequenceEqual(expected), string.Join(",", listed));
         var tools = McpServer.Tools().Select(tool => Map(tool)["name"] as string).ToList();
         Expect("尋ねない道具は、どれも本当にある道具", listed.All(tools.Contains));

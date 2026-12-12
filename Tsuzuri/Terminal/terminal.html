@@ -85,30 +85,50 @@
   // 入力欄のちらつきが黙って戻った）。続けて失うときのために、作り直すのは 5 回まで。見えるようになったときにも、DOM のままなら1回試す。
   let webglOn = false;
   let webglTries = 0;
+  let webgl = null;
+  // 字の絵の置き場（テクスチャアトラス）は、日本語のように字の種類が多いと、ページが増えては古いページがまとめ直される。
+  // まとめ直しのあと、字が空白で描かれた（2026-12-01。利用者の不具合: 入力欄の「って表示するようにして」の「っ」「表」「す」「し」が抜けて見えた。
+  // 抜けた所は空白で、字の幅は残っていた）。2026-12-11（利用者の不具合: 入力欄に 3〜4 行打つと、打った字が見えなくなった。
+  // Backspace は効くので、字は入っていて見えないだけ）。前の直しは、まとめ直したら置き場を空にする（clearTextureAtlas）だったが、
+  // 空にしてもページの数は減らず（まとめたページは使われないまま数に残る）、長い会話ではページの上限に近づいて、新しい字を置く所が無くなる。
+  // いまは、ページが 4 つになった・まとめ直しが起きたら、少し置いて WebGL の描き方ごと作り直す（置き場が新しくなり、画面の字だけを描き直す）。
+  // 作り直しで画面の字を描くだけでまたページが増える（画面の字の種類がとても多い）ときに回り続けないよう、作り直しは 5 秒に 1 回まで（知らせは捨てずに、待ってから作り直す）
+  let renewTimer = null;
+  let lastRenew = 0;
+  const renewSoon = () => {
+    if (renewTimer !== null) return;
+    renewTimer = setTimeout(() => {
+      renewTimer = null;
+      const old = webgl;
+      if (!webglOn || !old) return;
+      lastRenew = Date.now();
+      webglOn = false;
+      webgl = null;
+      try { old.dispose(); } catch (e) { }
+      try { loadWebgl(); } catch (e) { }
+    }, Math.max(300, lastRenew + 5000 - Date.now()));
+  };
   const loadWebgl = () => {
     if (webglOn) return;
-    const webgl = new WebglAddon.WebglAddon();
-    webgl.onContextLoss(() => {
+    const addon = new WebglAddon.WebglAddon();
+    addon.onContextLoss(() => {
+      if (webgl !== addon) return;
       webglOn = false;
-      try { webgl.dispose(); } catch (e) { }
+      webgl = null;
+      try { addon.dispose(); } catch (e) { }
       if (++webglTries <= 5) setTimeout(() => { try { loadWebgl(); } catch (e) { } }, 2000);
     });
-    term.loadAddon(webgl);
+    let pages = 1;   // 置き場は 1 ページで始まる（そのページの知らせは、ここで受ける前に出る）
+    addon.onChangeTextureAtlas(() => { pages = 1; });   // 大きさ・色が変わって、新しい置き場に替わった
+    addon.onAddTextureAtlasCanvas(() => { if (++pages >= 4) renewSoon(); });
+    addon.onRemoveTextureAtlasCanvas(() => renewSoon());
+    term.loadAddon(addon);
+    webgl = addon;
     webglOn = true;
-    // 字の絵の置き場（テクスチャアトラス）のページがまとめ直されたあと、日本語の字がところどころ空白で描かれた（2026-12-01。利用者の不具合:
-    // 入力欄の「って表示するようにして」の「っ」「表」「す」「し」が抜けて見えた。抜けた所は空白で、字の幅は残っていた）。
-    // ページが減った（まとめ直した）ら、次の描画の前に置き場を作り直して全部描き直す。作り直しでもページが減るので、続けては作り直さない
-    let rebuilding = false;
-    webgl.onRemoveTextureAtlasCanvas(() => {
-      if (rebuilding) return;
-      rebuilding = true;
-      requestAnimationFrame(() => {
-        try { webgl.clearTextureAtlas(); term.refresh(0, term.rows - 1); } catch (e) { }
-        setTimeout(() => { rebuilding = false; }, 1000);
-      });
-    });
   };
-  try { loadWebgl(); } catch (e) { webglTries = 99; }   // WebGL を使えない所では、試し直さない
+  // 本体の設定で GPU を使わないとき（softwareRendering。?gpu=0。2026-12-11。利用者の判断: 仮想マシンの仮想 GPU をやめる）は、WebGL で描かず、文字の要素（xterm.js の既定）で描く
+  if (new URLSearchParams(location.search).get('gpu') === '0') webglTries = 99;
+  else try { loadWebgl(); } catch (e) { webglTries = 99; }   // WebGL を使えない所では、試し直さない
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible' && !webglOn && webglTries < 99) { webglTries = Math.min(webglTries, 4); try { loadWebgl(); } catch (e) { } }
   });

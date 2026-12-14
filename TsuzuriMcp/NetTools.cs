@@ -29,7 +29,7 @@ namespace TsuzuriMcp
                 Tool("net_terminal", "共通ターミナルのコマンドがつないだ相手（TCP）と UDP の口を seconds 秒記録し始め、番号を返す（net_read で読む）。" + NetCommon,
                     Schema(new[] { "seconds" }, Prop("seconds", "integer", "記録する秒（10〜3600）"), Prop("after", "integer", "何秒後に始めるか（0〜3600。無ければすぐ）"))),
                 Tool("net_browser", "Tsuzuri のブラウザの通信の記録（任せてからのもの。iframe・Worker の中も）を、宛先のホストごと（IP・見分け・プロトコル・量・種類・証明書）と、動画・音声・WebSocket・失敗にまとめて返す。ブラウザを任せていなければ断られる。" + NetCommon,
-                    Schema(Prop("after", "integer", "この番号より後の通信だけ（前の答えに出た番号）"))),
+                    Schema(Prop("after", "integer", "前の答えに出た番号。そのあとに始まったか済んだ通信だけ（browser_net の通信の番号とは別のもの）"))),
                 Tool("net_who", "IP かホストの名前が何かを返す（アドレスの性質・ARP の表の MAC とメーカー・クラウドと CDN・逆引きの名前）。" + NetCommon,
                     Schema(new[] { "target" }, Prop("target", "string", "IP かホストの名前"))),
                 Tool("net_read", "調べ・記録の結果を返す（net_listen・net_terminal は途中でも読める。net_lan は済むまで結果が無い）。" + NetCommon,
@@ -75,7 +75,7 @@ namespace TsuzuriMcp
                     if (!OptionalInteger(arguments, "after", out after)) return Refuse("after は整数の秒（何もしていない）。");
                     return NetSend(name == "net_listen" ? "listen" : "terminal", string.Empty, seconds.ToString(CultureInfo.InvariantCulture) + "," + after.ToString(CultureInfo.InvariantCulture));
                 case "net_browser":
-                    if (!OptionalInteger(arguments, "after", out after)) return Refuse("after は整数（通信の番号。何もしていない）。");
+                    if (!OptionalInteger(arguments, "after", out after)) return Refuse("after は整数（前の net_browser の答えに出た番号。browser_net の通信の番号ではない。何もしていない）。");
                     return NetSend("browser", string.Empty, after.ToString(CultureInfo.InvariantCulture));
                 case "net_who":
                     string target;

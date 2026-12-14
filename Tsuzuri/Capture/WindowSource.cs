@@ -90,7 +90,7 @@ namespace Tsuzuri.Capture
                     }
                     // 撮った絵の透け（PrintWindow は所により透明のまま残す）を無くす
                     for (var index = 3; index < pixels.Length; index += 4) pixels[index] = 255;
-                    return new RawFrame(fitWidth, fitHeight, pixels);
+                    return new RawFrame(fitWidth, fitHeight, pixels) { SourceWidth = right - left, SourceHeight = bottom - top };
                 }
             }
         }

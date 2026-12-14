@@ -51,6 +51,10 @@ namespace Tsuzuri
             set { EditorShownValue = value ? (bool?)null : false; }
         }
 
+        /// <summary>ブラウザのお気に入りの列の幅（2026-12-14）。0 なら未保存で標準（260）。</summary>
+        [DataMember(Name = "browserFavoritesWidth", EmitDefaultValue = false)]
+        public double BrowserFavoritesWidth { get; set; }
+
         /// <summary>自前のメーラーのフォルダの列の幅（2026-11-29。SPEC 23章）。0 なら未保存で標準（230）。</summary>
         [DataMember(Name = "mailFolderWidth", EmitDefaultValue = false)]
         public double MailFolderWidth { get; set; }

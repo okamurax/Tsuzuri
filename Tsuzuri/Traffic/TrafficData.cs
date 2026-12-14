@@ -139,6 +139,22 @@ namespace Tsuzuri.Traffic
             }
         }
 
+        /// <summary>手元にある表だけで引く物を返す（取りに行かない。記録を止めたあとに使う）。前に読んだものがあればそれを、無ければ今あるファイルから。</summary>
+        public Lookup OnHand(List<string> notes)
+        {
+            // _gate は取らない（Get が表を取りに行っている間、45 秒まで持っている。止めるのを待たせない）
+            var known = _lookup;
+            if (known != null) return known;
+            var lookup = new Lookup();
+            lookup.LoadVendors(Read("oui.csv"));
+            lookup.LoadGoogle(Read("google-cloud.json"), true);
+            lookup.LoadGoogle(Read("google.json"), false);
+            lookup.LoadAws(Read("aws-ip-ranges.json"));
+            lookup.LoadLines(Read("cloudflare-v4.txt"), "Cloudflare");
+            lookup.LoadLines(Read("cloudflare-v6.txt"), "Cloudflare");
+            return lookup;
+        }
+
         private string Read(string file)
         {
             try

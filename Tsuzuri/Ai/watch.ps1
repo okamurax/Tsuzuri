@@ -7,9 +7,13 @@
 #       -Area cuts out that rectangle (pixels of the whole picture); -Ref cuts out the part with that number
 #       from browser.ps1 -Read (only when the screen is the window of the Tsuzuri browser)
 #   powershell -NoProfile -ExecutionPolicy Bypass -File watch.ps1 -Start [-Seconds 30] [-Interval 1] [-Small] [-NoWait]
+#                                                                  [-Area "x,y,w,h"] [-Until change|settle] [-All]
 #       watches the screen for -Seconds (0.2 to 10 seconds between pictures), keeps only the frames that changed,
 #       waits until the watch has ended and prints the record. -Small also keeps tiny changes (a blinking caret).
 #       -NoWait returns at once (needed when -Seconds is over 90; then use -Status)
+#       -Area watches only that rectangle (pixels of the whole picture). -Until change ends the watch as soon as
+#       the picture has changed; -Until settle ends it once the picture has stayed the same for about a second.
+#       -All keeps every frame, also the ones that did not change (3600 frames at most)
 #   powershell -NoProfile -ExecutionPolicy Bypass -File watch.ps1 -Status
 #       prints the record of the running watch, or of the last one
 #   powershell -NoProfile -ExecutionPolicy Bypass -File watch.ps1 -Frame 2 [-Whole]
@@ -34,7 +38,9 @@ param(
     [switch]$NoWait,
     [switch]$Whole,
     [int]$Ref,
-    [string]$Area
+    [string]$Area,
+    [string]$Until,
+    [switch]$All
 )
 
 $ErrorActionPreference = 'Stop'
@@ -45,7 +51,7 @@ function Fail([string]$message) { [Console]::Error.WriteLine($message); exit 1 }
 $pipe = $env:TSUZURI_AI_PIPE
 if (-not $pipe) { Fail 'TSUZURI_AI_PIPE is not set. Run this from claude in a conversation of the session switcher of Tsuzuri.' }
 
-$usage = 'usage: -Shot [-Ref n | -Area "x,y,w,h"] | -Start [-Seconds N] [-Interval S] [-Small] [-NoWait] | -Status | -Frame N [-Whole] | -Stop'
+$usage = 'usage: -Shot [-Ref n | -Area "x,y,w,h"] | -Start [-Seconds N] [-Interval S] [-Small] [-NoWait] [-Area "x,y,w,h"] [-Until change|settle] [-All] | -Status | -Frame N [-Whole] | -Stop'
 $hasFrame = $PSBoundParameters.ContainsKey('Frame')
 $hasSeconds = $PSBoundParameters.ContainsKey('Seconds')
 $hasInterval = $PSBoundParameters.ContainsKey('Interval')
@@ -60,7 +66,11 @@ if (($hasSeconds -or $hasInterval -or $Small -or $NoWait) -and -not $Start) { Fa
 if ($Whole -and -not $hasFrame) { Fail ('-Whole goes with -Frame only (nothing was sent). ' + $usage) }
 $hasRef = $PSBoundParameters.ContainsKey('Ref')
 $hasArea = $PSBoundParameters.ContainsKey('Area')
-if (($hasRef -or $hasArea) -and -not $Shot) { Fail ('-Ref and -Area go with -Shot only (nothing was sent). ' + $usage) }
+$hasUntil = $PSBoundParameters.ContainsKey('Until')
+if ($hasRef -and -not $Shot) { Fail ('-Ref goes with -Shot only (nothing was sent; to watch a part, take -Shot -Ref n first and give the rectangle of its answer to -Start -Area). ' + $usage) }
+if ($hasArea -and -not ($Shot -or $Start)) { Fail ('-Area goes with -Shot and -Start only (nothing was sent). ' + $usage) }
+if (($hasUntil -or $All) -and -not $Start) { Fail ('-Until and -All go with -Start only (nothing was sent). ' + $usage) }
+if ($hasUntil -and $Until -ne 'change' -and $Until -ne 'settle') { Fail ('-Until is change or settle (nothing was sent). ' + $usage) }
 if ($hasRef -and $hasArea) { Fail ('give -Ref or -Area, not both (nothing was sent). ' + $usage) }
 if ($hasRef -and $Ref -lt 1) { Fail ('-Ref must be 1 or more: the number of a part in browser.ps1 -Read (nothing was sent). ' + $usage) }
 if ($hasArea -and $Area -notmatch '^\s*[0-9]+\s*,\s*[0-9]+\s*,\s*[1-9][0-9]*\s*,\s*[1-9][0-9]*\s*$') { Fail ('-Area is "x,y,width,height" in pixels of the whole picture; x and y 0 or more, width and height 1 or more (nothing was sent). ' + $usage) }
@@ -80,6 +90,9 @@ if ($Shot -and $hasRef) {
     $ms = [int][Math]::Round($Interval * 1000)
     $smallFlag = '0'
     if ($Small) { $smallFlag = '1' }
+    if ($hasArea) { $smallFlag += ';area:' + ($Area -replace '\s', '') }
+    if ($hasUntil) { $smallFlag += ';until:' + $Until }
+    if ($All) { $smallFlag += ';all' }
     $request = 'watch-start' + $tab + $Seconds + $tab + $ms + $tab + $smallFlag
 } elseif ($Status) {
     $request = 'watch-status'
@@ -125,12 +138,14 @@ if ($result[0] -eq 'error') { Fail $result[1] }
 
 # -Start without -NoWait: wait until the watch has ended, then print the record once.
 if ($Start -and -not $NoWait -and $result[0] -eq 'run') {
-    $until = (Get-Date).AddSeconds($Seconds + 25)
+    $deadline = (Get-Date).AddSeconds($Seconds + 25)
+    $pause = 1000
+    if ($hasUntil) { $pause = 300 }
     while ($true) {
-        Start-Sleep -Milliseconds 1000
+        Start-Sleep -Milliseconds $pause
         $result = Ask ('watch-status' + $tab + $me)
         if ($result[0] -ne 'run') { break }
-        if ((Get-Date) -gt $until) { break }
+        if ((Get-Date) -gt $deadline) { break }
     }
     if ($result[0] -eq 'error') { Fail $result[1] }
 }

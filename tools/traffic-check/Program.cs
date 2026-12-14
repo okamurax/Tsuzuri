@@ -594,7 +594,7 @@ internal static class Program
         Check("ブラウザ: IP とポート・見分け・プロトコル", text.Contains("203.0.113.50:443") && text.Contains("（Cloudflare）") && text.Contains(" h3 ") && text.Contains("社内の NAS"), text);
         Check("ブラウザ: マニフェスト（HLS）と細切れの中身の出どころ（iframe の中）", text.Contains("マニフェスト（HLS） https://player.video.example.net/hls/master.m3u8?…") && text.Contains("中身 cdn.example-video.net 2 件") && text.Contains(".ts") && text.Contains("iframe"), text);
         Check("ブラウザ: 場所の ? から後ろ（トークン）は出さない", !text.Contains("SECRET123") && !text.Contains("SECRET456"), text);
-        Check("ブラウザ: WebSocket と失敗（状態 500 と、遮られたもの）", text.Contains("WebSocket（1）") && text.Contains("ERR_BLOCKED_BY_CLIENT") && text.Contains("10 http://192.168.1.10/api/status 500"), text);
+        Check("ブラウザ: WebSocket と失敗（状態 500 と、遮られたもの）", text.Contains("WebSocket（1。行の頭は browser.ps1 -Net の通信の番号") && text.Contains("ERR_BLOCKED_BY_CLIENT") && text.Contains("10 http://192.168.1.10/api/status 500"), text);
         Check("ブラウザ: data: は宛先に数えない", text.Contains("data: と blob: の場所の 1 件") && !text.Contains("base64"), text);
         Check("ブラウザ: 動画の見分け", WebTraffic.IsMedia(new WebHit { Url = "https://r1.example.net/videoplayback?x=1" }) && WebTraffic.IsManifest(new WebHit { Url = "https://x/a.mpd" }) && !WebTraffic.IsMedia(new WebHit { Url = "https://x/a.js", Type = "Script" }));
     }
@@ -645,10 +645,12 @@ internal static class Program
     {
         var folder = Path.Combine(Path.GetTempPath(), "traffic-check-" + Guid.NewGuid().ToString("N"));
         var pids = new HashSet<int>();
+        var fetched = 0;
         var browser = new BrowserSnapshot { Refusal = "ブラウザは、今、利用者が Claude に任せていない（何もしていない）。" };
         var hub = new TrafficHub(folder)
         {
-            Tables = notes => MakeLookup(),
+            Tables = notes => { Interlocked.Increment(ref fetched); return MakeLookup(); },
+            TablesOnHand = notes => MakeLookup(),
             Reverse = ip => Task.FromResult(ip == "203.0.113.9" ? "edge-1.example.cloudfront.net" : string.Empty),
             Adapters = () => new List<AdapterInfo> { new AdapterInfo { Name = "Ethernet", Local = IPAddress.Parse("192.168.50.10"), Prefix = 24, Gateway = Ip("192.168.50.1"), Dns = new List<string> { "192.168.50.1" } } },
             ArpTable = () => new Dictionary<uint, string> { { Ip("192.168.50.1"), "00:1a:2b:00:00:01" } },
@@ -665,11 +667,27 @@ internal static class Program
             Check("LAN: /22 より広い範囲は断る", (Refused(hub, "lan", "a", "10.0.0.0/16", string.Empty) ?? string.Empty).Contains("1024"));
             Check("LAN: 読めない範囲は断る", (Refused(hub, "lan", "a", "192.168.1", string.Empty) ?? string.Empty).Contains("192.168.1.0/24"));
             Check("ブラウザ: 任せていなければ断る", (Refused(hub, "browser", "a", string.Empty, "0") ?? string.Empty).Contains("任せていない"));
-            browser = new BrowserSnapshot { Hits = Hits(), PageUrl = "https://www.example.com/watch?id=1", Title = "動画", TabId = 2, Last = 10 };
+            var hits = Hits();
+            foreach (var hit in hits) hit.Change = hit.Number;   // 記録に入った順（済んだら、そのときの番号に進む）
+            browser = new BrowserSnapshot { Hits = hits, PageUrl = "https://www.example.com/watch?id=1", Title = "動画", TabId = 2, Last = 10 };
             var all = hub.Handle("browser", "a", string.Empty, "0");
             var later = hub.Handle("browser", "a", string.Empty, "6");
-            Check("ブラウザ: まとめと、次に渡す番号", all.Contains("通信 1〜10 の 10 件") && all.Contains("-After 10") && all.Contains("cdn.example-video.net") && all.Contains("Cloudflare"), all);
-            Check("ブラウザ: -After で、その番号より後だけ", later.Contains("通信 7〜10 の 4 件") && !later.Contains("cdn.example-video.net"), later);
+            Check("ブラウザ: まとめと、次に渡す番号", all.Contains("全部の通信 10 件") && all.Contains("-After 10") && all.Contains("cdn.example-video.net") && all.Contains("Cloudflare"), all);
+            Check("ブラウザ: -After で、その番号より後だけ", later.Contains("番号 6 のあとに始まったか済んだ通信 4 件") && !later.Contains("cdn.example-video.net"), later);
+            // 前の答えのときは途中だった通信が、あとで失敗した（2026-12-14 のレビュー）: 始まった番号は前でも、済んだのが後なら次の -After の答えに出る
+            var pending = hits[4];
+            pending.Status = 0;
+            pending.Pending = true;
+            var before = hub.Handle("browser", "a", string.Empty, "0");
+            Check("ブラウザ: 途中の通信は、途中と分かる", before.Contains("まだ済んでいない通信 1 件"), before);
+            pending.Failed = "net::ERR_CONNECTION_RESET";
+            pending.Pending = false;
+            pending.Change = 11;
+            browser.Last = 11;
+            var late = hub.Handle("browser", "a", string.Empty, "10");
+            Check("ブラウザ: 今の番号より大きい -After は断る（ブラウザを開き直して番号が振り直された）", (Refused(hub, "browser", "a", string.Empty, "50") ?? string.Empty).Contains("振り直された"));
+            Check("ブラウザ: 失敗の行の頭は -Net の通信の番号と書く", late.Contains("行の頭は browser.ps1 -Net の通信の番号"), late);
+            Check("ブラウザ: -After のあとで失敗した通信も出る", late.Contains("通信 1 件") && late.Contains("cdn.example-video.net") && late.Contains("失敗 1") && late.Contains("-After 11"), late);
             var who = hub.Handle("who", "a", "203.0.113.9", string.Empty);
             Check("見分け: クラウドの表と、逆引きの名前からの見当", who.Contains("Cloudflare") && who.Contains("逆引き edge-1.example.cloudfront.net → Amazon CloudFront（CDN）"), who);
             var gateway = hub.Handle("who", "a", "192.168.50.1", string.Empty);
@@ -694,14 +712,39 @@ internal static class Program
             Check("記録: ほかの会話の記録は止められない", (Refused(hub, "stop", "b", string.Empty, "1") ?? string.Empty).Contains("ほかの会話"));
             var list = hub.Handle("list", "b", string.Empty, string.Empty);
             Check("記録: 一覧に、この会話・ほかの会話と様子", list.Contains("1 ターミナルの接続（ほかの会話） 動いている") && list.Contains("2 ターミナルの接続（この会話） 待っている"), list);
+            // 止めたあとは、外へ問い合わせない（逆引き。2026-12-14 のレビュー）。手元の表（クラウド・ARP）での見分けは付ける
+            var asked = 0;
+            hub.Reverse = ip =>
+            {
+                Interlocked.Increment(ref asked);
+                return Task.FromResult(ip == "203.0.113.9" ? "edge-1.example.cloudfront.net" : string.Empty);
+            };
+            var fetchedBefore = fetched;
             var stopped = hub.Handle("stop", "a", string.Empty, "1");
             var done = hub.Handle("read", "a", string.Empty, "1,0");
-            Check("記録: 止めると、そこまでの結果に見分けが付く", stopped.Contains("止めた") && done.Contains("止めた）") && done.Contains("逆引き edge-1.example.cloudfront.net") && !done.Contains("途中"), done);
+            Check("記録: 止めると、そこまでの結果に手元の表の見分けが付く", stopped.Contains("止めた") && done.Contains("止めた）") && done.Contains("Cloudflare") && !done.Contains("途中"), done);
+            Check("記録: 止めたあとは、表を取りに行かない（手元の表だけ）", fetched == fetchedBefore && done.Contains("手元のものを使った"), fetchedBefore + " → " + fetched);
+            Check("記録: 止めたあとは、逆引きを問い合わせない", asked == 0 && !done.Contains("逆引き edge-1") && done.Contains("止めたので、逆引き"), asked + " 回\n" + done);
             Check("記録: 待っている記録を止める", hub.Handle("stop", "b", string.Empty, "2").Contains("止めた") && hub.Handle("read", "b", string.Empty, "2,0").Contains("止めた"));
             hub.Handle("stop", "b", string.Empty, "3");
             Check("記録: 無い番号は断る", (Refused(hub, "read", "a", string.Empty, "99,0") ?? string.Empty).Contains("無い"));
             Check("記録: 読み終わりより後の -From", hub.Handle("read", "a", string.Empty, "1,999999").Contains("後ろは無い"));
             Check("知らない頼みは断る", Refused(hub, "x", "a", string.Empty, string.Empty) != null);
+
+            // 止めずに長さまで済んだ記録は、逆引きも付ける（時計を進めて済ませる）
+            var clock = DateTime.Now;
+            hub.Now = () => clock;
+            var run = hub.Handle("terminal", "a", string.Empty, "10,0");
+            var id = run.Split(' ')[1];
+            Thread.Sleep(600);
+            clock = clock.AddSeconds(30);
+            var finished = string.Empty;
+            for (var tries = 0; tries < 40 && !finished.Contains("済んだ）"); tries++)
+            {
+                Thread.Sleep(100);
+                finished = hub.Handle("read", "a", string.Empty, id + ",0");
+            }
+            Check("記録: 長さまで済めば、逆引きも付く", asked > 0 && finished.Contains("逆引き edge-1.example.cloudfront.net"), finished);
         }
         finally
         {

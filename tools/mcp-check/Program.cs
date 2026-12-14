@@ -191,6 +191,19 @@ internal static class Program
         result = Call(server, "watch_start", "{\"seconds\":120,\"no_wait\":true}");
         Expect("no_wait はすぐ返す（既定の間隔 1 秒）", requests.SequenceEqual(new[] { "watch-start\t120\t1000\t0\ttab-1\tmcp" }) && FirstText(result) == "見張りを始めた", string.Join("|", requests));
 
+        // 見張り: 範囲・早く済ませる決まり・間引かない（2026-12-14）
+        requests.Clear();
+        answers.Enqueue(Line("run", "見張りを始めた"));
+        result = Call(server, "watch_start", "{\"seconds\":20,\"interval\":0.2,\"no_wait\":true,\"x\":10,\"y\":20,\"width\":300,\"height\":100,\"until\":\"settle\",\"keep_all\":true}");
+        Expect("watch_start の付け足し（範囲・until・keep_all）は 3 つ目の欄に", requests.SequenceEqual(new[] { "watch-start\t20\t200\t0;area:10,20,300,100;until:settle;all\ttab-1\tmcp" }), string.Join("|", requests));
+        requests.Clear();
+        result = Call(server, "watch_start", "{\"seconds\":20,\"x\":10,\"y\":20}");
+        Expect("範囲が 4 つそろっていなければ断る", requests.Count == 0 && (bool)result["isError"] && FirstText(result).Contains("4 つ"));
+        result = Call(server, "watch_start", "{\"seconds\":20,\"until\":\"done\"}");
+        Expect("知らない until は断る", requests.Count == 0 && (bool)result["isError"] && FirstText(result).Contains("change か settle"));
+        result = Call(server, "watch_start", "{\"seconds\":20,\"x\":0,\"y\":0,\"width\":0,\"height\":10}");
+        Expect("幅 0 の範囲は断る", requests.Count == 0 && (bool)result["isError"]);
+
         // 見張り: 断り（頼まない）
         requests.Clear();
         result = Call(server, "watch_start", "{\"seconds\":120}");

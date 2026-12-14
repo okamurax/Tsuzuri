@@ -10,6 +10,10 @@ namespace Tsuzuri.Traffic
     public sealed class WebHit
     {
         public int Number;
+        /// <summary>記録に入ったか、済んだ（受け取り終えた・失敗した・閉じた）ときに進む番号（-After に使う。あとから失敗した通信も、次の答えに出すため）。</summary>
+        public int Change;
+        /// <summary>まだ済んでいない（受け取りの途中・答え待ち）。</summary>
+        public bool Pending;
         public DateTime Seen;
         public int Tab;
         public string Url = string.Empty;
@@ -177,14 +181,14 @@ namespace Tsuzuri.Traffic
             var sockets = real.Where(h => h.Type == "WebSocket").ToList();
             if (sockets.Count > 0)
             {
-                text.Append("\nWebSocket（").Append(sockets.Count).Append("）:\n");
+                text.Append("\nWebSocket（").Append(sockets.Count).Append("。行の頭は browser.ps1 -Net の通信の番号（-Net -Request n の n。-After には渡さない））:\n");
                 foreach (var hit in sockets.Take(10)) text.Append(hit.Number).Append(" ").Append(Short(hit.Url)).Append(hit.Failed.Length > 0 ? " 失敗 " + Wire.Clean(hit.Failed, 80) : string.Empty).Append('\n');
             }
 
             var failures = real.Where(h => h.Failed.Length > 0 || h.Status >= 400).ToList();
             if (failures.Count > 0)
             {
-                text.Append("\n失敗（").Append(failures.Count).Append(" 件。新しい 15 件）:\n");
+                text.Append("\n失敗（").Append(failures.Count).Append(" 件。新しい 15 件。行の頭は browser.ps1 -Net の通信の番号（-Net -Request n の n。-After には渡さない））:\n");
                 foreach (var hit in failures.Skip(Math.Max(0, failures.Count - 15)))
                     text.Append(hit.Number).Append(" ").Append(Short(hit.Url)).Append(" ").Append(hit.Failed.Length > 0 ? Wire.Clean(hit.Failed, 100) : hit.Status.ToString(CultureInfo.InvariantCulture)).Append('\n');
             }

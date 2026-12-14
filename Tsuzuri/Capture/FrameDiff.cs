@@ -18,7 +18,13 @@ namespace Tsuzuri.Capture
             Width = width;
             Height = height;
             Pixels = pixels;
+            SourceWidth = width;
+            SourceHeight = height;
         }
+
+        /// <summary>縮める前の、撮った相手の大きさ（画素。撮る側が分かるときだけ入れる。分からなければ絵と同じ）。ウィンドウの大きさが変わったかを、縮めた絵が同じ大きさでも見分ける。</summary>
+        public int SourceWidth { get; set; }
+        public int SourceHeight { get; set; }
     }
 
     /// <summary>

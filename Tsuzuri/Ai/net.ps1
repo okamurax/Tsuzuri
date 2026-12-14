@@ -12,7 +12,8 @@
 #                                           (at the end, fetches the UPnP descriptions of up to 20 devices) (record n)
 #   ... -Terminal -Seconds 120 [-After 0]   record whom the commands in the shared terminals connect to (record n)
 #   ... -Browser [-After k]                 sum up the traffic of the browser (while handed over) by destination
-#                                           (-After k: only the requests after number k, not seconds)
+#                                           (-After k: only the requests that started or finished after mark k, the
+#                                           number the previous answer gave; not seconds, not a browser.ps1 -Net request number)
 #   ... -Who 203.0.113.5                    what an address (or host name) is: MAC vendor, cloud, reverse name
 #   ... -Read -Id n [-From k]               the result of scan or record n (-Listen and -Terminal also while they run)
 #   ... -Stop -Id n                         stop record n (only the conversation that started it)
@@ -53,7 +54,7 @@ if (-not $pipe) { Fail 'TSUZURI_AI_PIPE is not set (nothing was done). Run this 
 $tab = $env:MDEDITOR_AI_TAB
 
 $bound = $PSBoundParameters
-$usage = 'usage: -Lan [-Subnet "192.168.1.0/24"] [-Snmp] [-Ports "8014,10443"] | -Listen -Seconds s [-After s] | -Terminal -Seconds s [-After s] | -Browser [-After request-number] | -Who "address or host" | -Read -Id n [-From k] | -Stop -Id n | -List'
+$usage = 'usage: -Lan [-Subnet "192.168.1.0/24"] [-Snmp] [-Ports "8014,10443"] | -Listen -Seconds s [-After s] | -Terminal -Seconds s [-After s] | -Browser [-After mark] | -Who "address or host" | -Read -Id n [-From k] | -Stop -Id n | -List'
 $modes = 0
 foreach ($mode in @('Lan', 'Listen', 'Terminal', 'Browser', 'Who', 'Read', 'Stop', 'List')) { if (Has $mode) { $modes++ } }
 if ($modes -ne 1) { Fail ('give exactly one of -Lan, -Listen, -Terminal, -Browser, -Who, -Read, -Stop, -List (nothing was done). ' + $usage) }

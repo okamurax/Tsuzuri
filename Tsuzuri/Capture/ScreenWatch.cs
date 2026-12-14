@@ -65,7 +65,7 @@ namespace Tsuzuri.Capture
     {
         public bool Done { get; set; }
 
-        /// <summary>済んだわけ（time・frames・stopped・gone・replaced。Tsuzuri が足すもの: lost = 受け口が応えなくなった）。</summary>
+        /// <summary>済んだわけ（time・frames・stopped・gone・replaced・changed・settled・resized・unsaved。Tsuzuri が足すもの: lost = 受け口が応えなくなった）。</summary>
         public string Reason { get; set; }
 
         public int Ms { get; set; }
@@ -135,6 +135,20 @@ namespace Tsuzuri.Capture
             return Frames.FirstOrDefault(frame => frame.Number == number);
         }
 
+        /// <summary>
+        /// 時刻の書き方（このパソコンの時計の「時:分:秒.ミリ秒」）。見張りのコマ・ブラウザの操作・通信・console で同じ書き方にして、Claude が並べて突き合わせられるようにする（2026-12-14）。
+        /// </summary>
+        public static string Clock(DateTime local)
+        {
+            return local.ToString("HH:mm:ss.fff", CultureInfo.InvariantCulture);
+        }
+
+        /// <summary>始めた時刻（UTC）から ms たった時刻。</summary>
+        public static string Clock(DateTime startedUtc, int ms)
+        {
+            return Clock(startedUtc.AddMilliseconds(ms).ToLocalTime());
+        }
+
         public static string Seconds(int ms)
         {
             return (ms / 1000.0).ToString("0.0", CultureInfo.InvariantCulture) + " 秒";
@@ -151,6 +165,10 @@ namespace Tsuzuri.Capture
                 case "gone": return "画面が無くなった・撮れなくなった（閉じた・しまった（Dock・最小化）・隠した・ほかの操作スペースへ行った）";
                 case "replaced": return "次の見張りが始まった";
                 case "disallowed": return "許しが切れた・届かなくなった（利用者が止めた・選び直した・Tsuzuri から Mac の受け口への知らせが途切れた）";
+                case "unsaved": return "撮った絵を、続けて書けなかったので、済ませた（ディスクがいっぱい・フォルダが消えたなど。書けたコマだけが記録にある。利用者に伝える）";
+                case "changed": return "見張っていた所が変わったので、そこで済ませた";
+                case "settled": return "変わらないまま時間がたったので、落ち着いたとして済ませた";
+                case "resized": return "ウィンドウの大きさが変わり、見張る範囲がずれたので、済ませた（全体を撮り直して、範囲を決め直す）";
                 case "lost": return "撮る仕組みが応えなくなった（Mac の受け口が止まったなど）";
                 default: return reason ?? string.Empty;
             }
@@ -174,16 +192,20 @@ namespace Tsuzuri.Capture
         }
 
         /// <summary>コマの 1 行（「コマ 2  3.2 秒  右下の 400×120（左から 1500・上から 950）が変わった」）。</summary>
-        public static string FrameLine(WatchFrame frame, WatchFrame before)
+        /// <param name="startedUtc">見張りを始めた時刻（UTC）。あれば、秒の後ろにそのコマの時刻を書く。</param>
+        /// <param name="cropped">範囲を指した見張り（絵は範囲だけ。「全体」と書かずに「見張った範囲」と書く）。</param>
+        public static string FrameLine(WatchFrame frame, WatchFrame before, DateTime? startedUtc = null, bool cropped = false)
         {
-            var head = "コマ " + frame.Number + "  " + Seconds(frame.Ms) + "  ";
-            if (frame.Number == 1) return head + "初めの画面（全体 " + frame.FullWidth + "×" + frame.FullHeight + "）";
+            var head = "コマ " + frame.Number + "  " + Seconds(frame.Ms) + (startedUtc.HasValue ? "（" + Clock(startedUtc.Value, frame.Ms) + "）" : string.Empty) + "  ";
+            if (frame.Number == 1) return head + "初めの画面（" + (cropped ? "見張った範囲 " : "全体 ") + frame.FullWidth + "×" + frame.FullHeight + "）";
+            // 間引かない見張りで残した、変わっていないコマ（変わった所の広さが 0）
+            if (frame.Width == 0 || frame.Height == 0) return head + "1 つ前のコマと同じ（変わっていない）";
             if (before != null && (before.FullWidth != frame.FullWidth || before.FullHeight != frame.FullHeight))
             {
                 return head + "画面の大きさが変わった（" + frame.FullWidth + "×" + frame.FullHeight + "。全体だけ渡せる）";
             }
             var place = Where(frame);
-            if (!frame.HasPart) return head + "全体にわたって変わった（全体だけ渡せる）";
+            if (!frame.HasPart) return head + (cropped ? "見張った範囲の全体にわたって変わった（範囲の全体だけ渡せる）" : "全体にわたって変わった（全体だけ渡せる）");
             if (frame.Pieces.Count > 1)
             {
                 return head + frame.Pieces.Count + " か所が変わった: " + string.Join("・", frame.Pieces.Select(piece =>
@@ -202,21 +224,58 @@ namespace Tsuzuri.Capture
             return Samples >= 2 ? Ms / (Samples - 1) : 0;
         }
 
-        public string Describe(string label, int seconds, int intervalMs)
+        /// <param name="extra">見張りの付け足しの説明（範囲・間引かない・早く済ませる決まり。行ごと。無ければ null）。cropped は範囲を指したか。</param>
+        /// <summary>記録の文に出すコマの行（多すぎるときの、初めと終わりの行の数）。</summary>
+        public const int LinesHead = 120;
+        public const int LinesTail = 180;
+
+        private static bool Unchanged(WatchFrame frame)
+        {
+            return frame.Number > 1 && (frame.Width == 0 || frame.Height == 0);
+        }
+
+        public string Describe(string label, int seconds, int intervalMs, DateTime? startedUtc = null, string extra = null, bool cropped = false, bool keepAll = false)
         {
             var text = new StringBuilder();
             text.Append("見張り: ").Append(Done ? "済んだ（" + ReasonText(Reason) + "）" : "続いている（" + Seconds(Ms) + " たった。頼んだ長さは " + seconds + " 秒）").Append("\n");
             text.Append("撮った画面: ").Append(label).Append("\n");
-            text.Append(Seconds(intervalMs)).Append("ごとに ").Append(Samples).Append(" 回撮って、残したコマは ").Append(Frames.Count).Append(" 枚（初めの画面と、その前のコマから変わったもの）。\n");
+            if (startedUtc.HasValue)
+                text.Append("始めた時刻: ").Append(Clock(startedUtc.Value, 0)).Append("（コマの「秒」は始めてからの秒、かっこの中はそのコマを撮り終えた時刻。時刻は Windows の時計で、ブラウザの操作・通信・console の時刻と同じ時計）\n");
+            if (!string.IsNullOrEmpty(extra)) text.Append(extra.TrimEnd('\n')).Append("\n");
+            text.Append(Seconds(intervalMs)).Append("ごとに ").Append(Samples).Append(" 回撮って、残したコマは ").Append(Frames.Count).Append(keepAll ? " 枚（間引かずに、撮れたコマを全部）。\n" : " 枚（初めの画面と、その前のコマから変わったもの）。\n");
             // 撮るのに時間がかかって、頼んだ間隔で撮れていなければ、実際の間隔も書く（2026-12-10。0.2 秒など短い間隔では、1 回撮るのに間隔より長くかかることがある）
             var actual = ActualIntervalMs();
             if (actual > intervalMs * 1.3) text.Append("（撮るのに時間がかかり、実際は平均 ").Append(Seconds(actual)).Append("ごとにしか撮れていない。それより短い変化は写っていないことがある）\n");
             WatchFrame before = null;
-            foreach (var frame in Frames)
+            var lines = new List<string>();
+            for (var index = 0; index < Frames.Count; index++)
             {
-                text.Append(FrameLine(frame, before)).Append("\n");
+                var frame = Frames[index];
+                // 間引かない見張りで、変わっていないコマが 4 枚以上続く所は、1 行にまとめる（記録を長くしない）
+                var last = index;
+                while (Unchanged(frame) && last + 1 < Frames.Count && Unchanged(Frames[last + 1])) last++;
+                if (last - index >= 3)
+                {
+                    var end = Frames[last];
+                    lines.Add("コマ " + frame.Number + "〜" + end.Number + "  " + Seconds(frame.Ms) + "〜" + Seconds(end.Ms)
+                              + (startedUtc.HasValue ? "（" + Clock(startedUtc.Value, frame.Ms) + "〜" + Clock(startedUtc.Value, end.Ms) + "）" : string.Empty)
+                              + "  どれも 1 つ前のコマと同じ（変わっていない。" + (last - index + 1) + " 枚）");
+                    before = end;
+                    index = last;
+                    continue;
+                }
+                lines.Add(FrameLine(frame, before, startedUtc, cropped));
                 before = frame;
             }
+            // 行が多すぎると、Claude に届く前に答えが切れる: 初めと終わりだけ出して、間は省いたと書く
+            if (lines.Count > LinesHead + LinesTail + 20)
+            {
+                var skipped = lines.Count - LinesHead - LinesTail;
+                foreach (var line in lines.Take(LinesHead)) text.Append(line).Append("\n");
+                text.Append("（行が多いので、間の ").Append(skipped).Append(" 行は省いた。省いたコマの絵も -Frame で読める。行を全部見たいときは、-Interval を長くするか -Area で絞って、見張り直す）\n");
+                foreach (var line in lines.Skip(lines.Count - LinesTail)) text.Append(line).Append("\n");
+            }
+            else foreach (var line in lines) text.Append(line).Append("\n");
             if (before != null && Ms - before.Ms >= intervalMs && Ms > 0)
             {
                 text.Append("コマ ").Append(before.Number).Append(" のあと ").Append(Seconds(Ms - before.Ms)).Append("は、変わっていない");

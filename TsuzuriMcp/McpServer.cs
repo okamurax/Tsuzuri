@@ -57,7 +57,7 @@ namespace TsuzuriMcp
         private readonly Action<int> _sleep;
         private readonly Func<DateTime> _now;
 
-        public const int MaxSeconds = 180;
+        public const int MaxSeconds = 3600;
         public const int MaxWaitSeconds = 90;
 
         /// <param name="tab">会話の印（MDEDITOR_AI_TAB と同じ）。記録・コマ・止めるは、始めた会話だけ。</param>
@@ -77,7 +77,7 @@ namespace TsuzuriMcp
         /// <summary>受け口の案内（initialize の instructions。道具ごとに繰り返さない）。</summary>
         public const string Instructions =
             "Tsuzuri の「画面を見る」の道具（watch_shot・watch_start・watch_status・watch_frame・watch_stop）。決まりは Tsuzuri の決まりのファイル rules-watch.md（watch.ps1 と同じ働き）。" +
-            "決まりのファイル・今の状態・答えの文の中の watch.ps1 の書き方は、この道具のことと読み替える: -Shot は watch_shot、-Start は watch_start（-Seconds は seconds、-Interval は interval、-Small は small、-NoWait は no_wait）、" +
+            "決まりのファイル・今の状態・答えの文の中の watch.ps1 の書き方は、この道具のことと読み替える: -Shot は watch_shot、-Start は watch_start（-Seconds は seconds、-Interval は interval、-Small は small、-NoWait は no_wait、-Area \"x,y,w,h\" は x・y・width・height、-Until は until、-All は keep_all）、" +
             "-Shot -Ref n は watch_shot の ref、-Shot -Area \"x,y,w,h\" は watch_shot の x・y・width・height、-Status は watch_status、-Frame N は watch_frame の number（-Whole は whole）、-Stop は watch_stop。画像は答えに付いてくるので、Read で読み直さなくてよい（答えに「読めなかった」とある画像だけ Read で読む）。" +
             "\nTsuzuri のブラウザの道具（browser_*）。決まりは Tsuzuri の決まりのファイル rules-browser.md（browser.ps1 と同じ働き）。1 回に 1 つ呼び、答えを見てから次を呼ぶ（並べて呼ばない）。決まりのファイル・今の状態・答えの文の中の browser.ps1 の書き方は、この道具のことと読み替える: " +
             "-Read は browser_read、-Click -Ref n は browser_click の ref（-Double は double）、-Fill -Ref n -Text は browser_fill の ref と text（-TextFile も text）、" +
@@ -98,9 +98,9 @@ namespace TsuzuriMcp
             return new List<object>
             {
                 Tool("watch_shot", "今の対象を 1 枚撮って、その画像をこの答えに付けて返す。範囲を指すと、新しく撮った全体の絵からその所だけを切り出して返す（渡す絵が小さくなる。画素の細かさは全体と同じで、拡大はしない）: " +
-                                   "x・y・width・height は全体の絵の画素（左上が 0,0。前に読んだ全体の絵の上で測ったもの）。ref はブラウザの部品の番号（最後の browser_read の一覧のもの。今の状態の「画面を見る」の段の対象が「Tsuzuri のブラウザのウィンドウ」のときだけ。その部品の周りを撮る）。範囲を指さなければ全体。" + Common,
+                                   "x・y・width・height は全体の絵の画素（左上が 0,0。前に読んだ全体の絵の上で測ったもの）。ref はブラウザの部品の番号（この会話が最後に browser_read で読んだ一覧のもの。今の状態の「画面を見る」の段の対象が「Tsuzuri のブラウザのウィンドウ」のときだけ。その部品の周りを撮る）。範囲を指さなければ全体。" + Common,
                     Schema(
-                        Prop("ref", "integer", "ブラウザの部品の番号（browser_read の一覧のもの）"),
+                        Prop("ref", "integer", "ブラウザの部品の番号（この会話が最後に browser_read で読んだ一覧のもの）"),
                         Prop("x", "integer", "範囲の左（全体の絵の画素。x・y・width・height は 4 つそろえて付ける）"),
                         Prop("y", "integer", "範囲の上（全体の絵の画素）"),
                         Prop("width", "integer", "範囲の幅（画素）"),
@@ -110,8 +110,14 @@ namespace TsuzuriMcp
                     Schema(
                         Prop("seconds", "integer", "見張る長さ（秒。1〜" + MaxSeconds + "。無ければ 30）"),
                         Prop("interval", "number", "撮る間隔（秒。0.2〜10。無ければ 1。一瞬で消える変化を捕まえたいときは短く（そのときは seconds も短く）、動き続ける画面は 1 くらい）"),
-                        Prop("small", "boolean", "点滅するカーソルのような小さな変化も拾う"),
-                        Prop("no_wait", "boolean", "見張りを始めたらすぐ返す（済むのを待たない）"))),
+                        Prop("small", "boolean", "点滅するカーソルのような小さな変化も拾う（範囲を指して、小さな印の変化を待つときも付ける）"),
+                        Prop("no_wait", "boolean", "見張りを始めたらすぐ返す（済むのを待たない）"),
+                        Prop("x", "integer", "見張る範囲の左（全体の絵の画素。x・y・width・height は 4 つそろえて付ける。付けなければウィンドウ全体）"),
+                        Prop("y", "integer", "見張る範囲の上（画素）"),
+                        Prop("width", "integer", "見張る範囲の幅（画素）"),
+                        Prop("height", "integer", "見張る範囲の高さ（画素）"),
+                        Prop("until", "string", "早く済ませる決まり。change: 変わったらすぐ済む。settle: 1 秒ほど（撮る間隔 2 つ分より短くはしない）変わらなければ済む（一度も変わらないまま済むこともある）。付ければ seconds は「長くても、ここまで」、付けなければ seconds まで"),
+                        Prop("keep_all", "boolean", "間引かない（変わっていないコマも全部残す。3600 枚まで。seconds ÷ interval + 1 が 3600 を超える頼みは断られる）"))),
                 Tool("watch_status", "動いている見張りか、この会話の最後の見張りの記録を返す。" + Common, Schema()),
                 Tool("watch_frame", "記録のコマの画像をこの答えに付けて返す。ふつうは変わった所だけ（離れていくつかあれば、場所ごとの画像）。whole なら全体。" + Common,
                     Schema(new[] { "number" },
@@ -285,14 +291,33 @@ namespace TsuzuriMcp
             if (!noWait && seconds > MaxWaitSeconds) return Refuse("seconds が " + MaxWaitSeconds + " を超えるときは no_wait を付け、記録は watch_status で読む（何も頼んでいない）。");
 
             var ms = (int)Math.Round(interval * 1000);
-            var answer = _ask(Request("watch-start", seconds.ToString(CultureInfo.InvariantCulture), ms.ToString(CultureInfo.InvariantCulture), Flag(arguments, "small") ? "1" : "0"));
+            var flags = Flag(arguments, "small") ? "1" : "0";
+            var names = new[] { "x", "y", "width", "height" };
+            var given = names.Count(arguments.ContainsKey);
+            if (given > 0)
+            {
+                var values = new int[4];
+                if (given < 4) return Refuse("範囲は x・y・width・height の 4 つをそろえて付ける（何も頼んでいない）。");
+                for (var index = 0; index < 4; index++)
+                    if (!Integer(arguments, names[index], out values[index])) return Refuse("x・y・width・height は整数（画素。何も頼んでいない）。");
+                if (values[0] < 0 || values[1] < 0 || values[2] < 1 || values[3] < 1) return Refuse("x・y は 0 以上、width・height は 1 以上（何も頼んでいない）。");
+                flags += ";area:" + string.Join(",", values.Select(value => value.ToString(CultureInfo.InvariantCulture)));
+            }
+            if (arguments.ContainsKey("until"))
+            {
+                var until2 = Get(arguments, "until") as string;
+                if (until2 != "change" && until2 != "settle") return Refuse("until は change か settle（何も頼んでいない）。");
+                flags += ";until:" + until2;
+            }
+            if (Flag(arguments, "keep_all")) flags += ";all";
+            var answer = _ask(Request("watch-start", seconds.ToString(CultureInfo.InvariantCulture), ms.ToString(CultureInfo.InvariantCulture), flags));
             if (noWait || answer.Kind != "run") return Reply(answer);
 
             // 済むまで待ってから、記録を 1 度だけ返す（watch.ps1 と同じ）
             var until = _now().AddSeconds(seconds + 25);
             while (true)
             {
-                _sleep(1000);
+                _sleep(arguments.ContainsKey("until") ? 300 : 1000);   // 早く済ませる決まりがあれば、済んだのを早く知る
                 answer = _ask(Request("watch-status"));
                 if (answer.Kind != "run" || _now() > until) break;
             }

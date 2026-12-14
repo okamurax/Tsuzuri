@@ -255,6 +255,7 @@ namespace Tsuzuri
             internal void StartListener()
             {
                 if (_listener != null) return;
+                StartCaptureSweep();   // 撮った絵の掃除（起動のときと 1 時間ごと）
 
                 // 受け持ちを閉じたら（Stop）、待っている口を閉じてループを抜ける（2026-11-02）。前は止めず、スレッドが残っていた。
                 _listener = new Thread(delegate ()

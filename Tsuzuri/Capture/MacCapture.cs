@@ -438,17 +438,49 @@ namespace Tsuzuri.Capture
             return (text ?? string.Empty).Replace('\t', ' ').Replace('\r', ' ').Replace('\n', ' ').Trim();
         }
 
-        /// <summary>撮った画像を置く所の古いもの（3 日より前）を消す。</summary>
-        public static void Sweep(string captures)
+        /// <summary>見張りのコマ（watch-番号 のフォルダ）を全部合わせて、ここまで持つ（超えたら古いものから消す）。</summary>
+        public const long SweepMaxBytes = 10L * 1024 * 1024 * 1024;
+
+        /// <summary>
+        /// 撮った画像を置く所の古いもの（3 日より前）を消す。見張りのコマは、全部の合計が maxBytes を超えていたら、古いフォルダから消す
+        /// （2026-12-14。利用者の判断: 録画の上限は多めにして、代わりに定期的に掃除する）。10 分より新しいフォルダは、大きくても消さない（今読んでいる・書いている見張り）。
+        /// </summary>
+        /// <param name="keep">消さない見張りのフォルダ（会話がまだ記録とコマを読める、最後の見張り）。</param>
+        public static void Sweep(string captures, long maxBytes = SweepMaxBytes, ICollection<string> keep = null)
         {
+            Func<string, bool> kept = directory => keep != null && keep.Any(each => string.Equals(each, directory, StringComparison.OrdinalIgnoreCase));
             try
             {
                 if (!Directory.Exists(captures)) return;
                 var old = DateTime.Now.AddDays(-3);
                 foreach (var file in Directory.GetFiles(captures, "browser-body-*").Where(file => File.GetLastWriteTime(file) < old)) TryDelete(file);
                 // 見張りのコマ（watch-番号 のフォルダ）
-                foreach (var directory in Directory.GetDirectories(captures, "watch-*").Where(directory => Directory.GetLastWriteTime(directory) < old))
+                foreach (var directory in Directory.GetDirectories(captures, "watch-*").Where(directory => Directory.GetLastWriteTime(directory) < old && !kept(directory)))
                 {
+                    try
+                    {
+                        Directory.Delete(directory, true);
+                    }
+                    catch (Exception)
+                    {
+                    }
+                }
+                var recent = DateTime.Now.AddMinutes(-10);
+                long total = 0;
+                foreach (var directory in Directory.GetDirectories(captures, "watch-*").OrderByDescending(Directory.GetLastWriteTime))
+                {
+                    long size = 0;
+                    try
+                    {
+                        size = new DirectoryInfo(directory).GetFiles().Sum(file => file.Length);
+                    }
+                    catch (Exception)
+                    {
+                        continue;
+                    }
+                    // 新しいものから足して、上限を超えた所から先（それより古いもの）は全部消す（消した分を引き直すと、間のものだけ消えて、いちばん古いものが残る。2026-12-14 のレビュー）
+                    total += size;
+                    if (total <= maxBytes || Directory.GetLastWriteTime(directory) >= recent || kept(directory)) continue;
                     try
                     {
                         Directory.Delete(directory, true);

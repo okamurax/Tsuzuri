@@ -134,7 +134,7 @@ namespace Tsuzuri.Views
                    "<ItemsPresenter KeyboardNavigation.DirectionalNavigation='Cycle'/></ScrollViewer></Border>";
         }
 
-        /// <summary>Chrome のお気に入りバーのフォルダ（線だけのフォルダ。16 点）。</summary>
+        /// <summary>お気に入りのフォルダの印（Chrome の形の、線だけのフォルダ。16 点）。</summary>
         private static FrameworkElement FolderIcon()
         {
             return new Path
@@ -153,6 +153,7 @@ namespace Tsuzuri.Views
 
         // Segoe MDL2 Assets の字
         private const string GlyphBack = "", GlyphForward = "", GlyphReload = "", GlyphCancel = "",
-                             GlyphLock = "", GlyphInfo = "", GlyphSearch = "", GlyphStar = "", GlyphStarFilled = "", GlyphAdd = "\uE710", GlyphDelete = "\uE74D";
+                             GlyphLock = "", GlyphInfo = "", GlyphSearch = "", GlyphStar = "", GlyphStarFilled = "", GlyphAdd = "\uE710", GlyphDelete = "\uE74D",
+                             GlyphNewFolder = "\uE8F4", GlyphChevronDown = "\uE70D", GlyphChevronRight = "\uE76C";
     }
 }

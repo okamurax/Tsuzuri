@@ -32,7 +32,7 @@ namespace Tsuzuri.Traffic
         public string PageUrl = string.Empty;
         public string Title = string.Empty;
         public int TabId;
-        /// <summary>記録の最後の番号（次に -After に渡す）。</summary>
+        /// <summary>記録の今の番号（通信が始まったときと済んだときに進む。次に -After に渡す）。</summary>
         public int Last;
         /// <summary>3000 件を超えて捨てた数。</summary>
         public int Dropped;
@@ -66,6 +66,8 @@ namespace Tsuzuri.Traffic
         public Func<DateTime> Now = () => DateTime.Now;
         /// <summary>見分けの表（ふつうは取りに行って手元に置いたもの。試験では作ったもの）。取れなかったことは notes に足す。</summary>
         public Func<List<string>, Lookup> Tables;
+        /// <summary>手元にある表だけで引く物を返す（取りに行かない。記録を止めたあとの見分けに使う）。</summary>
+        public Func<List<string>, Lookup> TablesOnHand;
         /// <summary>逆引き（試験では偽物）。</summary>
         public Func<string, Task<string>> Reverse = ReverseOf;
 
@@ -100,11 +102,12 @@ namespace Tsuzuri.Traffic
         {
             _data = new TrafficData(Path.Combine(folder, "tables"));
             Tables = _data.Get;
+            TablesOnHand = _data.OnHand;
         }
 
         /// <summary>
         /// 頼みを 1 つ扱う（パイプのスレッドで。待つのは -Lan の 50 秒まで）。断るときは TrafficRefusal を投げる。
-        /// kind: lan（argument は範囲、option は「;」で区切った snmp・ports=1,2）・listen・terminal（option は「秒,後」）・browser（option は通信の番号）・who・
+        /// kind: lan（argument は範囲、option は「;」で区切った snmp・ports=1,2）・listen・terminal（option は「秒,後」）・browser（option は -After の番号。通信が始まったときと済んだときに進む NetEntry.Change で、-Net の通信の番号とは別）・who・
         /// read（option は「番号,from」）・stop・list。
         /// </summary>
         public string Handle(string kind, string owner, string argument, string option)
@@ -478,12 +481,16 @@ namespace Tsuzuri.Traffic
                     listener.Stop();
                     var heard = listener.Snapshot();
                     var notes = listener.Notes;
-                    var lookup = Tables(notes);
+                    // 止めたあとは、表も取りに行かない（手元にあるものだけで見分ける。2026-12-14 のレビュー）
+                    var lookup = job.Cancel.IsCancellationRequested ? TablesOnHand(notes) : Tables(notes);
+                    if (job.Cancel.IsCancellationRequested) notes.Add("止めたので、メーカーの表は、取り直さずに手元のものを使った（手元に無ければ、メーカーは付かない）");
                     var arp = ArpTable();
-                    // 知らせの LOCATION にあった機器の説明（20 台まで。取りに行くのはここだけ）
+                    // 知らせの LOCATION にあった機器の説明（20 台まで。取りに行くのはここだけ。止めたあとは取りに行かない）
                     var described = new Dictionary<string, string>(StringComparer.Ordinal);
+                    if (job.Cancel.IsCancellationRequested && heard.Any(h => h.Locations.Count > 0)) notes.Add("止めたので、SSDP の知らせにあった機器の説明（UPnP の XML）は取りに行っていない");
                     foreach (var item in heard.Where(h => h.Locations.Count > 0).Take(20))
                     {
+                        if (job.Cancel.IsCancellationRequested) break;
                         var text = Scanner.UpnpAsync(item.Locations[0], 3000).Result;
                         if (text.Length > 0) described[item.Ip] = text;
                     }
@@ -553,8 +560,10 @@ namespace Tsuzuri.Traffic
                     job.Cancel.Token.WaitHandle.WaitOne(250);
                 }
                 var notes = new List<string>();
-                var lookup = Tables(notes);
-                var identities = Identify(tracker.Remotes().Select(r => r.RemoteIp).Distinct().ToList(), lookup, ArpTable());
+                var stopped = job.Cancel.IsCancellationRequested;
+                var lookup = stopped ? TablesOnHand(notes) : Tables(notes);   // 止めたあとは、表も取りに行かない
+                if (stopped) notes.Add(StoppedNote);
+                var identities = Identify(tracker.Remotes().Select(r => r.RemoteIp).Distinct().ToList(), lookup, ArpTable(), !stopped);
                 job.Text = ConnText(tracker, identities, true) + (notes.Count > 0 ? "注: " + string.Join("。", notes.Distinct()) + "。\n" : string.Empty);
                 job.State = job.Cancel.IsCancellationRequested ? "止めた" : "済んだ";
             }
@@ -598,14 +607,19 @@ namespace Tsuzuri.Traffic
         {
             var snapshot = Browser();
             if (snapshot == null || snapshot.Refusal != null) throw new TrafficRefusal(snapshot == null ? "ブラウザの記録を読めなかった（何もしていない）。" : snapshot.Refusal);
-            var hits = snapshot.Hits.Where(h => h.Number > after).ToList();
+            if (after > snapshot.Last)
+                throw new TrafficRefusal("-After " + after + " は、今の記録の番号 " + snapshot.Last + " より大きい（ブラウザのウィンドウを開き直したなどで、番号が振り直された。何もしていない）。-After を付けずに頼み直す（答えに、次に渡す番号が出る）。");
+            // 番号は、始まったときと済んだときに進む（始まった番号だけで比べると、前の答えのときは途中で、あとから失敗した通信が抜ける）
+            var hits = snapshot.Hits.Where(h => h.Change > after).ToList();
             var notes = new List<string>();
             var lookup = Tables(notes);
             var identities = Identify(hits.Select(h => h.RemoteIp).Where(ip => ip.Length > 0).Distinct().ToList(), lookup, ArpTable());
             var text = new StringBuilder();
-            text.Append("ブラウザの通信のまとめ（任せてからの記録のうち、通信 ").Append(after + 1).Append("〜").Append(snapshot.Last).Append(" の ").Append(hits.Count).Append(" 件。全部のタブ。前に出ているタブ ").Append(snapshot.TabId)
+            text.Append("ブラウザの通信のまとめ（任せてからの記録のうち、").Append(after > 0 ? "番号 " + after + " のあとに始まったか済んだ通信 " : "全部の通信 ").Append(hits.Count).Append(" 件。全部のタブ。前に出ているタブ ").Append(snapshot.TabId)
                 .Append(" 題「").Append(Wire.Outside(Wire.Clean(snapshot.Title, 80))).Append("」 場所 ").Append(WebTraffic.Short(snapshot.PageUrl)).Append("）\n");
-            text.Append("ホスト名・題・証明書の名前・場所は外から届いた文。場所の ? から後ろは出していない（1 件ずつの中身は browser.ps1 -Net -Request n で）。次にこのあとの通信だけを見るなら -After ").Append(snapshot.Last).Append("。\n");
+            text.Append("ホスト名・題・証明書の名前・場所は外から届いた文。場所の ? から後ろは出していない（1 件ずつの中身は browser.ps1 -Net -Request n で）。次にこのあとに始まったか済んだ通信だけを見るなら -After ").Append(snapshot.Last).Append("（browser.ps1 -Net の通信の番号とは別のもの）。\n");
+            var pending = hits.Count(h => h.Pending);
+            if (pending > 0) text.Append("このうち、まだ済んでいない通信 ").Append(pending).Append(" 件（受け取りの途中・答え待ち・WebSocket ならつながったまま。失敗はまだ数えていない。済んだら、次の -After ").Append(snapshot.Last).Append(" の答えにもう一度出る）。\n");
             if (snapshot.Dropped > 0) text.Append("（記録は 3000 件までなので、古い ").Append(snapshot.Dropped).Append(" 件は捨てている）\n");
             text.Append('\n');
             if (hits.Count == 0) text.Append("この範囲の通信は無い。\n");
@@ -656,19 +670,21 @@ namespace Tsuzuri.Traffic
         }
 
         /// <summary>IP ごとの見分けの一言（アドレスの性質・ARP の表の MAC とメーカー・クラウド・逆引きと、その名前からの CDN の見当）。</summary>
-        private Dictionary<string, string> Identify(List<string> ips, Lookup lookup, Dictionary<uint, string> arp)
+        /// <param name="ask">外へ問い合わせてよいか（逆引き）。記録を止めたあとは false（止めたのに新しく問い合わせない。手元の表での見分けだけ）。</param>
+        private Dictionary<string, string> Identify(List<string> ips, Lookup lookup, Dictionary<uint, string> arp, bool ask = true)
         {
             var reverse = new Dictionary<string, string>(StringComparer.Ordinal);
-            var tasks = ips.Take(60).Select(ip => new { Ip = ip, Task = Reverse(ip) }).ToList();
+            var tasks = new List<KeyValuePair<string, Task<string>>>();
+            if (ask) foreach (var ip in ips.Take(60)) tasks.Add(new KeyValuePair<string, Task<string>>(ip, Reverse(ip)));
             foreach (var item in tasks)
             {
                 try
                 {
-                    reverse[item.Ip] = item.Task.Wait(2500) ? item.Task.Result : string.Empty;
+                    reverse[item.Key] = item.Value.Wait(2500) ? item.Value.Result : string.Empty;
                 }
                 catch (AggregateException)
                 {
-                    reverse[item.Ip] = string.Empty;
+                    reverse[item.Key] = string.Empty;
                 }
             }
             var map = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -699,6 +715,8 @@ namespace Tsuzuri.Traffic
             }
             return map;
         }
+
+        private const string StoppedNote = "止めたので、逆引き（名前の問い合わせ）はしていない（要るなら -Who で引く）。メーカーとクラウドの表も、取り直さずに手元のものを使った";
 
         private static Task<string> ReverseOf(string ip)
         {

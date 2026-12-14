@@ -352,7 +352,7 @@ namespace Tsuzuri.Views
         /// <summary>そのタブの、from より後・to まで の通信のまとめ（無ければ null）。画像・フォントなどは数だけ。</summary>
         private string NetSummary(int tabId, DateTime from, DateTime to)
         {
-            var entries = _net.Where(entry => entry.Tab != null && entry.Tab.Id == tabId && entry.Seen > from && entry.Seen <= to).ToList();
+            var entries = _net.Where(entry => entry.Tab != null && entry.Tab.Id == tabId && entry.Received > from && entry.Received <= to).ToList();
             if (entries.Count == 0) return null;
             var quiet = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "Image", "Font", "Stylesheet", "Media", "Ping", "Manifest" };
             var minor = entries.Count(entry => quiet.Contains(entry.Type ?? string.Empty));

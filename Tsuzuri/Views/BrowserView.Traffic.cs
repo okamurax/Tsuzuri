@@ -11,10 +11,10 @@ namespace Tsuzuri.Views
         internal BrowserSnapshot TrafficSnapshot()
         {
             var epoch = new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc);
-            var snapshot = new BrowserSnapshot { PageUrl = Url ?? string.Empty, Title = PageTitle ?? string.Empty, TabId = TabId, Last = _netNext - 1, Dropped = _netDropped };
+            var snapshot = new BrowserSnapshot { PageUrl = Url ?? string.Empty, Title = PageTitle ?? string.Empty, TabId = TabId, Last = _netChange, Dropped = _netDropped };
             snapshot.Hits = _net.Select(entry => new WebHit
             {
-                Number = entry.Number, Seen = entry.Seen, Tab = entry.Tab != null ? entry.Tab.Id : 0, Url = entry.Url ?? string.Empty, Method = entry.Method ?? string.Empty,
+                Number = entry.Number, Change = entry.Change, Pending = !entry.Settled, Seen = entry.Seen, Tab = entry.Tab != null ? entry.Tab.Id : 0, Url = entry.Url ?? string.Empty, Method = entry.Method ?? string.Empty,
                 Type = entry.Type ?? string.Empty, Mime = entry.Mime ?? string.Empty, Status = entry.Status, Failed = entry.Failed ?? string.Empty, FromCache = entry.FromCache, Size = entry.Size,
                 RemoteIp = (entry.RemoteAddress ?? string.Empty).Trim('[', ']'), RemotePort = entry.RemotePort, Protocol = entry.Protocol ?? string.Empty,
                 CertSubject = entry.CertSubject ?? string.Empty, CertIssuer = entry.CertIssuer ?? string.Empty,

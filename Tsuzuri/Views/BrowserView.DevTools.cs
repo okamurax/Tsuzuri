@@ -9,6 +9,7 @@ using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using System.Web.Script.Serialization;
 using Microsoft.Web.WebView2.Core;
+using Tsuzuri.Capture;
 
 namespace Tsuzuri.Views
 {
@@ -39,6 +40,10 @@ namespace Tsuzuri.Views
             public double Size;
             public double Started;
             public double Finished;
+            /// <summary>済んだ（受け取り終えた・失敗した・閉じた・転送で閉じた）。</summary>
+            public bool Settled;
+            /// <summary>記録に入ったときと済んだときに進む番号（通信の解析の -After。Traffic/TrafficHub.cs）。</summary>
+            public int Change;
             public string Failed;
             public bool FromCache;
             public bool HasPost;
@@ -64,6 +69,8 @@ namespace Tsuzuri.Views
             public int FramesReceived;
             /// <summary>記録に入れた時刻（ページの変化の記録で、区切りごとの通信をまとめるため。BrowserView.Changes.cs）。</summary>
             public DateTime Seen;
+            /// <summary>記録に入った時刻（Tsuzuri が知らせを受け取ったとき）。区切りへの振り分け（NetSummary）はこちらで（Seen はブラウザが要求を出した時刻で、区切りのあとに届いた知らせが前の時刻を持つと、どの区切りにも入らずに抜ける）。</summary>
+            public DateTime Received;
         }
 
         private sealed class ConsoleEntry
@@ -89,6 +96,8 @@ namespace Tsuzuri.Views
         private readonly List<ConsoleEntry> _console = new List<ConsoleEntry>();
         private readonly List<FrameEntry> _frames = new List<FrameEntry>();
         private int _netNext = 1;
+        /// <summary>通信の記録に入った・済んだたびに進む番号（捨てても戻さない。NetEntry.Change）。</summary>
+        private int _netChange;
         private int _netDropped;
         private bool _recording;
 
@@ -132,6 +141,7 @@ namespace Tsuzuri.Views
                 var entry = Find(tab, data, session);
                 if (entry == null) return;
                 entry.Finished = Dbl(data, "timestamp");
+                Settle(entry);
                 var length = Dbl(data, "encodedDataLength");
                 if (length > 0) entry.Size = length;
             });
@@ -141,6 +151,7 @@ namespace Tsuzuri.Views
                 if (entry == null) return;
                 entry.Finished = Dbl(data, "timestamp");
                 entry.Failed = Str(data, "errorText") + (Str(data, "blockedReason").Length > 0 ? "（" + Str(data, "blockedReason") + "）" : string.Empty) + (Str(data, "canceled") == "True" ? "（取り消し）" : string.Empty);
+                Settle(entry);
             });
             onAt("Network.requestServedFromCache", (data, session) =>
             {
@@ -157,14 +168,16 @@ namespace Tsuzuri.Views
             onAt("Network.webSocketClosed", (data, session) =>
             {
                 var entry = Find(tab, data, session);
-                if (entry != null) entry.Finished = Dbl(data, "timestamp");
+                if (entry == null) return;
+                entry.Finished = Dbl(data, "timestamp");
+                Settle(entry);
             });
             on("Runtime.consoleAPICalled", data =>
             {
                 if (Before(data)) return;
                 var args = data.ContainsKey("args") ? data["args"] as ArrayList : null;
                 var text = args == null ? string.Empty : string.Join(" ", args.OfType<Dictionary<string, object>>().Select(RemoteText));
-                AddConsole(tab, Str(data, "type"), text, StackWhere(data));
+                AddConsole(tab, Str(data, "type"), text, StackWhere(data), Dbl(data, "timestamp"));
             });
             on("Runtime.exceptionThrown", data =>
             {
@@ -173,13 +186,13 @@ namespace Tsuzuri.Views
                 if (details == null) return;
                 var exception = details.ContainsKey("exception") ? details["exception"] as Dictionary<string, object> : null;
                 var text = exception != null && Str(exception, "description").Length > 0 ? Str(exception, "description") : Str(details, "text");
-                AddConsole(tab, "exception", text, Str(details, "url") + ":" + Str(details, "lineNumber"));
+                AddConsole(tab, "exception", text, Str(details, "url") + ":" + Str(details, "lineNumber"), Dbl(data, "timestamp"));
             });
             on("Log.entryAdded", data =>
             {
                 var entry = data.ContainsKey("entry") ? data["entry"] as Dictionary<string, object> : null;
                 if (entry == null || Before(entry)) return;
-                AddConsole(tab, Str(entry, "level") + "（" + Str(entry, "source") + "）", Str(entry, "text"), Str(entry, "url"));
+                AddConsole(tab, Str(entry, "level") + "（" + Str(entry, "source") + "）", Str(entry, "text"), Str(entry, "url"), Dbl(entry, "timestamp"));
             });
             if (_recording) RecordTab(tab);
         }
@@ -304,11 +317,14 @@ namespace Tsuzuri.Views
                 var redirect = data["redirectResponse"] as Dictionary<string, object>;
                 if (redirect != null) ApplyResponse(entry, redirect);
                 entry.Finished = Dbl(data, "timestamp");
+                Settle(entry);
                 entry.RequestId = id + "#転送";
                 _netById.Remove(entry.Key);
                 entry.Key = null;
             }
             entry = Add(tab, session, id, Str(request, "method"), Str(request, "url"), Str(data, "type"), Dbl(data, "timestamp"));
+            var wall = Dbl(data, "wallTime");   // ブラウザが要求を出した時刻（1970 年からの秒。同じパソコンの時計）。受け取った時刻より正確
+            if (wall > 0) entry.Seen = new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc).AddSeconds(wall).ToLocalTime();
             entry.RequestHeaders = request.ContainsKey("headers") ? request["headers"] as Dictionary<string, object> : null;
             entry.HasPost = Str(request, "hasPostData") == "True" || request.ContainsKey("postData");
             entry.Initiator = InitiatorOf(data);
@@ -355,10 +371,17 @@ namespace Tsuzuri.Views
             if (_frames.Count > FrameMax) _frames.RemoveAt(0);
         }
 
+        /// <summary>済んだ印を付け、番号を進める（前の -After の答えのときは途中だった通信も、次の答えに出す）。</summary>
+        private void Settle(NetEntry entry)
+        {
+            entry.Settled = true;
+            entry.Change = ++_netChange;
+        }
+
         private NetEntry Add(Tab tab, string session, string id, string method, string url, string type, double started)
         {
             string frame;
-            var entry = new NetEntry { Number = _netNext++, Tab = tab, Key = NetKey(tab, session, id), RequestId = id, Method = method, Url = url, Type = type, Started = started, Seen = DateTime.Now, Session = session,
+            var entry = new NetEntry { Number = _netNext++, Change = ++_netChange, Tab = tab, Key = NetKey(tab, session, id), RequestId = id, Method = method, Url = url, Type = type, Started = started, Seen = DateTime.Now, Received = DateTime.Now, Session = session,
                                        Frame = session.Length > 0 && tab.Sessions.TryGetValue(session, out frame) ? frame : string.Empty };
             _net.Add(entry);
             _netById[entry.Key] = entry;
@@ -379,9 +402,11 @@ namespace Tsuzuri.Views
             return _netById.TryGetValue(NetKey(tab, session, Str(data, "requestId")), out entry) ? entry : null;
         }
 
-        private void AddConsole(Tab tab, string level, string text, string where)
+        /// <param name="ms">知らせの時刻（1970 年からのミリ秒。同じパソコンの時計）。0 なら受け取った時刻。</param>
+        private void AddConsole(Tab tab, string level, string text, string where, double ms)
         {
-            _console.Add(new ConsoleEntry { Time = DateTime.Now, TabId = tab.Id, Level = level, Text = Cut(MaskText(text), 2000), Where = MaskText(where) });
+            var time = ms > 0 ? new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc).AddMilliseconds(ms).ToLocalTime() : DateTime.Now;
+            _console.Add(new ConsoleEntry { Time = time, TabId = tab.Id, Level = level, Text = Cut(MaskText(text), 2000), Where = MaskText(where) });
             if (_console.Count > ConsoleMax) _console.RemoveAt(0);
         }
 
@@ -463,11 +488,11 @@ namespace Tsuzuri.Views
             text.Append("通信の記録（「AI に任せる」を押してからのもの。").Append(_net.Count).Append(" 件").Append(_netDropped > 0 ? "。古い " + _netDropped + " 件は捨てた" : string.Empty)
                 .Append(string.IsNullOrEmpty(filter) ? string.Empty : "。「" + filter + "」に合うのは " + shown.Count + " 件").Append("）\n");
             var many = _net.Select(entry => entry.Tab.Id).Distinct().Count() > 1;
-            text.Append("形: [番号] 方式 状態 種類 MIME 大きさ 時間 場所").Append(many ? "（タブN）" : string.Empty).Append("（詳しくは -Net -Request 番号）\n");
+            text.Append("形: [番号] 始まった時刻 方式 状態 種類 MIME 大きさ かかった時間 場所").Append(many ? "（タブN）" : string.Empty).Append("（詳しくは -Net -Request 番号）\n");
             var page = shown.Skip(Math.Max(0, from)).Take(200).ToList();
             foreach (var entry in page)
             {
-                text.Append('[').Append(entry.Number).Append("] ").Append(entry.Method).Append(' ')
+                text.Append('[').Append(entry.Number).Append("] ").Append(WatchState.Clock(entry.Seen)).Append(' ').Append(entry.Method).Append(' ')
                     .Append(entry.Failed != null ? "失敗(" + entry.Failed + ")" : entry.Status > 0 ? entry.Status.ToString(CultureInfo.InvariantCulture) : entry.Finished > 0 ? "-" : "待ち")
                     .Append(' ').Append(entry.Type).Append(' ').Append(entry.Mime ?? string.Empty).Append(' ').Append(SizeText(entry.Size))
                     .Append(' ').Append(entry.Finished > 0 && entry.Started > 0 ? ((entry.Finished - entry.Started) * 1000).ToString("0", CultureInfo.InvariantCulture) + "ms" : "-")
@@ -489,6 +514,11 @@ namespace Tsuzuri.Views
             text.Append('[').Append(entry.Number).Append("] ").Append(entry.Method).Append(' ').Append(Cut(MaskText(entry.Url), 2000)).Append("（タブ").Append(entry.Tab.Id).Append(entry.Tab.Closed ? "。もう閉じた" : string.Empty).Append("）\n");
             text.Append("種類: ").Append(entry.Type).Append("　状態: ").Append(entry.Failed != null ? "失敗 " + entry.Failed : entry.Status + " " + entry.StatusText).Append("　MIME: ").Append(entry.Mime)
                 .Append("　大きさ（通信）: ").Append(SizeText(entry.Size)).Append(entry.FromCache ? "　キャッシュから" : string.Empty).Append('\n');
+            text.Append("時刻: ").Append(WatchState.Clock(entry.Seen)).Append(" に始まり、")
+                .Append(!entry.Settled ? "まだ済んでいない"
+                    : entry.Finished > 0 && entry.Started > 0 ? WatchState.Clock(entry.Seen.AddSeconds(entry.Finished - entry.Started)) + " に済んだ（" + ((entry.Finished - entry.Started) * 1000).ToString("0", CultureInfo.InvariantCulture) + "ms）"
+                    : "済んだ（済んだ時刻は分からない）")
+                .Append("（Windows の時計。ブラウザの操作・画面の見張りのコマの時刻と同じ時計）\n");
             if (!string.IsNullOrEmpty(entry.RemoteAddress)) text.Append("相手: ").Append(entry.RemoteAddress).Append(entry.RemotePort > 0 ? ":" + entry.RemotePort : string.Empty).Append(string.IsNullOrEmpty(entry.Protocol) ? string.Empty : "　" + entry.Protocol).Append('\n');
             if (!string.IsNullOrEmpty(entry.CertSubject)) text.Append("証明書: ").Append(entry.CertSubject).Append(" 発行 ").Append(entry.CertIssuer).Append('\n');
             if (entry.Session.Length > 0) text.Append("iframe か Worker の中から（").Append(Cut(MaskText(entry.Frame), 300)).Append("）\n");
@@ -570,7 +600,7 @@ namespace Tsuzuri.Views
             var page = _console.Skip(Math.Max(0, from)).Take(200).ToList();
             var many = _console.Select(entry => entry.TabId).Distinct().Count() > 1;
             foreach (var entry in page)
-                text.Append(entry.Time.ToString("HH:mm:ss", CultureInfo.InvariantCulture)).Append(many ? " タブ" + entry.TabId : string.Empty).Append(' ').Append(entry.Level).Append(' ').Append(entry.Text.Replace("\n", " ⏎ "))
+                text.Append(WatchState.Clock(entry.Time)).Append(many ? " タブ" + entry.TabId : string.Empty).Append(' ').Append(entry.Level).Append(' ').Append(entry.Text.Replace("\n", " ⏎ "))
                     .Append(string.IsNullOrEmpty(entry.Where) ? string.Empty : "（" + Cut(entry.Where, 200) + "）").Append('\n');
             if (page.Count == 0) text.Append("（無い）\n");
             if (from + page.Count < _console.Count) text.Append("（続きがある。-Console -From ").Append(from + page.Count).Append("）\n");

@@ -8,6 +8,7 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Threading;
 using Tsuzuri.Views;
+using Tsuzuri.Capture;
 
 namespace Tsuzuri
 {
@@ -49,6 +50,13 @@ namespace Tsuzuri
             if (_browserWindow == null)
             {
                 _browserView = new BrowserView();
+                // お気に入りの列の幅は app.json に覚え、次の起動で戻す（2026-12-14）
+                _browserView.SetFavoritesWidth(AppCore.Settings.BrowserFavoritesWidth);
+                _browserView.FavoritesWidthChanged += width =>
+                {
+                    AppCore.Settings.BrowserFavoritesWidth = width;
+                    AppCore.Settings.Save();
+                };
                 // 最後に触ったものには数えない（AI に頼む相手を決める材料ではない。任せたときだけ、今の状態の「ブラウザ」の段で渡す）
                 _browserWindow = AppCore.CreateAppWindow("ブラウザ — Tsuzuri", _browserView, "browser", false);
                 _browserView.HandOffClicked += handed => SetBrowserHanded(handed, null);
@@ -188,6 +196,18 @@ namespace Tsuzuri
         /// <summary>扱っている頼みがあるか（画面のスレッドだけで触る）。</summary>
         private static bool _browserBusy;
 
+        /// <summary>
+        /// この会話が、前に出ているタブを読んだあと、そのタブがそのままで、この会話の読みの番号が今の番号か（画面のスレッドで）。
+        /// 部品の番号は、この会話が最後に読んだ一覧のものだけを使わせる（ほかの会話が読み直すと、番号の指す部品が変わる）。watch_shot の ref もこれで見る。
+        /// </summary>
+        private static bool HoldsRead(string owner, BrowserView view)
+        {
+            int lastTab, lastActivation, known;
+            return _browserTabs.TryGetValue(owner, out lastTab) && lastTab == view.TabId
+                && _browserActivations.TryGetValue(owner, out lastActivation) && lastActivation == view.Activations
+                && _browserReads.TryGetValue(owner, out known) && known == view.ReadSerial;
+        }
+
         private static async Task<string> BrowserActOne(string kind, string owner, string argument, string option)
         {
             if (!_browserHanded || !BrowserShown || _browserView == null) throw new BrowserRefusal(BrowserNotHanded);
@@ -218,7 +238,7 @@ namespace Tsuzuri
                 case "netshow":
                     return await view.NetShowAsync(number, start);
                 case "netsave":
-                    Capture.MacCapture.Sweep(CaptureSaveFolder);
+                    SweepCaptures();
                     return await view.NetSaveAsync(number, CaptureSaveFolder);
                 case "netclear":
                     return view.NetClear();
@@ -282,6 +302,7 @@ namespace Tsuzuri
                     throw new BrowserRefusal("-Ref に部品の番号を渡す（何もしていない）。");
             }
             var before = view.MarkBefore();
+            var at = DateTime.Now;   // 頼みを始めた時刻（通信・画面の見張りのコマの時刻と並べられるように、答えに書く）
             string done;
             switch (kind)
             {
@@ -320,6 +341,7 @@ namespace Tsuzuri
                 default:
                     throw new BrowserRefusal("知らない頼み（何もしていない）。");
             }
+            done += "（" + WatchState.Clock(at) + " に始めた）";
             var moved = await view.SettleAsync(before, 15);
             if (!_browserHanded) return done + "。そのあと、Claude に任せるのが切れた（利用者が「停止」を押した・ブラウザのウィンドウを隠した・しまった・閉じた。ここから先は頼めない）。";
             var since = view.Since(before);

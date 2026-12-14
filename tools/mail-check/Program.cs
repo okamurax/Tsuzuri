@@ -60,6 +60,39 @@ public static class Program
         return server;
     }
 
+    /// <summary>画面の検索の言葉（2026-12-14。MailSearchWords。利用者の希望: 「A B」で両方を含むメール）。</summary>
+    private static void SearchWords()
+    {
+        Check("検索の語: 空白で分ける", string.Join("|", MailSearchWords.Split("A B")) == "A|B");
+        Check("検索の語: 全角の空白・続く空白でも分ける", string.Join("|", MailSearchWords.Split(" 見積もり\u3000 請求書  ")) == "見積もり|請求書");
+        Check("検索の語: \"…\" で囲んだ所は分けない", string.Join("|", MailSearchWords.Split("\"10 時から\" boss")) == "10 時から|boss");
+        Check("検索の語: 全角の “…” でも分けない", string.Join("|", MailSearchWords.Split("\u201C10 時から\u201D")) == "10 時から");
+        Check("検索の語: 閉じていない引用は終わりまで1つ", string.Join("|", MailSearchWords.Split("a \"b c")) == "a|b c");
+        Check("検索の語: 同じ語（大文字小文字を問わない）は1つ", string.Join("|", MailSearchWords.Split("Abc abc ABC d")) == "Abc|d");
+        Check("検索の語: 空白と引用だけなら語は無い", MailSearchWords.Split(" \"\" \u3000").Count == 0);
+        Check("検索の語: 語ごとに別の項目でよい", MailSearchWords.Missing(new[] { "boss", "時から" }, "会議", "boss@example.invalid", null, "来週は 10 時から").Count == 0);
+        Check("検索の語: どこにも無い語を返す", string.Join("|", MailSearchWords.Missing(new[] { "boss", "請求" }, "会議", "BOSS@example.invalid")) == "請求");
+    }
+
+    /// <summary>一覧で1回押したメールを大きく見る画面で出すか（2026-12-14。MailPreview）。</summary>
+    private static void Preview()
+    {
+        Check("1回押した: 出す", MailPreview.Should(false, false, false, 5));
+        Check("Ctrl・Shift で選んだ: 選ぶだけ", !MailPreview.Should(true, false, false, 5));
+        Check("サーバーの下書き: 選ぶだけ（ダブルクリックで書く画面）", !MailPreview.Should(false, true, false, 5));
+        Check("メールを書いている間: 選ぶだけ（出すと一覧が隠れる）", !MailPreview.Should(false, false, true, 5));
+        Check("番号の分からないメール: 選ぶだけ", !MailPreview.Should(false, false, false, 0));
+        Check("↑↓で待つのは短い間だけ", MailPreview.KeyDelay > 0 && MailPreview.KeyDelay < 1000);
+        // 読み終えたときにも、まだそのメールだけを選んでいるかを見る（2026-12-14 のレビュー。前は読み始める前だけ見ていたので、
+        // 読んでいる間に Ctrl・Shift で選び直した・ほかのメールを押したあとに、古いメールの本文が出て、一覧の選びと食い違った）
+        const string a = "work/INBOX/1";   // 画面の選びの鍵（MailListView.Key）の代わり
+        const string b = "work/INBOX/2";
+        Check("出す: そのメールだけを選んでいる", MailPreview.StillShown(new[] { a }, a, false));
+        Check("出さない: 読んでいる間に Ctrl で選びを足した", !MailPreview.StillShown(new[] { a, b }, a, false));
+        Check("出さない: 読んでいる間にほかのメールを押した・Shift で範囲を選んだ", !MailPreview.StillShown(new[] { b }, a, false) && !MailPreview.StillShown(new string[0], a, false));
+        Check("出さない: 読んでいる間にメールを書き始めた", !MailPreview.StillShown(new[] { a }, a, true));
+    }
+
     public static int Main()
     {
         _root = Path.Combine(Path.GetTempPath(), "tsuzuri-mail-check-" + Guid.NewGuid().ToString("N"));
@@ -85,12 +118,15 @@ public static class Program
             FolderSafety();
             AiCheck.Run(Check, Store, Use);
             PstCheck.Run(Check, Store);
+            XstCheck.Run(Check, Store);
             TreeCheck.Run(Check);
             HtmlPrepare();
             MarkdownBody();
             CacheByValidity();
             FirstReadCaches();
             Counts();
+            Preview();
+            SearchWords();
             Badge();
             Arrivals();
             Addresses();
@@ -643,6 +679,25 @@ public static class Program
         string problem;
         var hits = MailClient.Search(account, "secret", states[0].Folders, "third", out authFailed, out problem);
         Check("探す: 当たったメールだけ、件名つき", hits != null && hits.Count == 1 && hits[0].Item.Subject == "third", problem);
+        // 空白で区切った語の全部を含むメール（並びは問わない。2026-12-14。利用者の希望）
+        var both = MailClient.Search(account, "secret", states[0].Folders, "flagged second", out authFailed, out problem);
+        Check("探す: 空白で区切った語の全部を含むメール（並びは問わない）", both != null && both.Count == 1 && both[0].Item.Subject == "second flagged", problem + " " + (both == null ? "null" : string.Join(",", both.Select(hit => hit.Item.Subject))));
+        var none = MailClient.Search(account, "secret", states[0].Folders, "third second", out authFailed, out problem);
+        Check("探す: 語の一部しか含まないメールは出さない", none != null && none.Count == 0, problem + " " + (none == null ? "null" : string.Join(",", none.Select(hit => hit.Item.Subject))));
+        var phrase = MailClient.Search(account, "secret", states[0].Folders, "\"flagged second\"", out authFailed, out problem);
+        Check("探す: \"…\" で囲んだ語は並びのまま探す", phrase != null && phrase.Count == 0, problem + " " + (phrase == null ? "null" : string.Join(",", phrase.Select(hit => hit.Item.Subject))));
+        // 見つけたメールをフォルダごとに渡し、その間はつなぎを手放している（2026-12-13。利用者の希望: 探しながら、見つかったメールを読みたい）
+        var parts = new List<string>();
+        var otherDone = new List<bool>();
+        var again = MailClient.Search(account, "secret", states[0].Folders, "third", out authFailed, out problem, null, null, null, part =>
+        {
+            parts.Add(string.Join(",", part.Select(hit => hit.Item.Subject)));
+            bool otherAuth;
+            string otherProblem;
+            otherDone.Add(System.Threading.Tasks.Task.Run(() => MailClient.FolderList(account, "secret", out otherAuth, out otherProblem)).Wait(5000));
+        });
+        Check("探す: 見つけたメールを見つけたときに渡す（全部の結果と同じ）", again != null && parts.Count == 1 && parts[0] == "third", string.Join(" | ", parts) + " " + problem);
+        Check("探す: 見つけたメールを渡す間は、ほかの頼みを待たせない（つなぎを手放している）", otherDone.Count == 1 && otherDone[0], string.Join(",", otherDone));
         Check("未読の数を数えた順番が付く", states[0].Folders.All(folder => !folder.Selectable || folder.Observed > 0));
     }
 

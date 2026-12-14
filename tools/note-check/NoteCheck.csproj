@@ -9,5 +9,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../../Tsuzuri/NoteRules.cs" />
+    <Compile Include="../../Tsuzuri/AiTopicText.cs" />
+    <Compile Include="../../TsuzuriMcp/Json.cs" />
   </ItemGroup>
 </Project>

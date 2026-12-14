@@ -136,6 +136,9 @@ namespace Tsuzuri.Markdown
             // 変更の履歴（git の中身）は添付ではない。数えると「未参照の添付」として消す候補に並んでしまう（2026-10-25）。
             var history = DocumentHistory.GitDirOf(document.FilePath) + Path.DirectorySeparatorChar;
 
+            // 添付フォルダの図のファイル（.json）の中身（要るときに 1 度だけ読む）
+            var drawingTexts = new Lazy<System.Collections.Generic.List<string>>(() => DrawingTexts(folder));
+
             foreach (var file in Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories))
             {
                 if (file.StartsWith(history, StringComparison.OrdinalIgnoreCase)) continue;
@@ -153,6 +156,9 @@ namespace Tsuzuri.Markdown
                 // 消す（\\Mac\ では完全に消える）より、残すほうへ倒す。
                 if (NameAppears(texts, name)) continue;
                 if (drawing && NameAppears(texts, Path.ChangeExtension(name, ".png"))) continue;
+
+                // 図のファイルの "file"（AI が図に貼った画像の場所。2026-12-13）に名前が書いてある画像も、候補にしない（図を開き直すときに読む）
+                if (!drawing && NameAppears(drawingTexts.Value, name)) continue;
 
                 result.Add(file);
             }
@@ -276,7 +282,62 @@ namespace Tsuzuri.Markdown
             return texts;
         }
 
+        /// <summary>図のファイルの "file" の欄（AI が図に貼った画像の場所）。</summary>
+        private static readonly System.Text.RegularExpressions.Regex DrawingFileField =
+            new System.Text.RegularExpressions.Regex(@"""file""\s*:\s*""((?:[^""\\]|\\.)*)""", System.Text.RegularExpressions.RegexOptions.Compiled);
+
+        /// <summary>
+        /// 添付フォルダの図のファイル（.json。図エディタの図の印があるもの）の "file" の欄の値（JSON の書き方を戻したもの）。読めないもの・大きすぎるものは飛ばす。
+        /// 中身を入れた画像は file を消すので、残っているのは、まだ入れていない（図エディタで開いていない）画像の場所だけ。
+        /// </summary>
+        private static System.Collections.Generic.List<string> DrawingTexts(string folder)
+        {
+            var texts = new System.Collections.Generic.List<string>();
+            try
+            {
+                foreach (var file in Directory.EnumerateFiles(folder, "*.json", SearchOption.AllDirectories))
+                {
+                    try
+                    {
+                        if (new FileInfo(file).Length > 64L * 1024 * 1024) continue;
+                        var text = File.ReadAllText(file, System.Text.Encoding.UTF8);
+                        if (text.IndexOf("markdown-editor-drawing", StringComparison.Ordinal) < 0) continue;
+                        foreach (System.Text.RegularExpressions.Match match in DrawingFileField.Matches(text))
+                        {
+                            var value = match.Groups[1].Value;
+                            try
+                            {
+                                value = System.Text.RegularExpressions.Regex.Unescape(value);   // \\・\/・\uXXXX を戻す
+                            }
+                            catch (ArgumentException)
+                            {
+                            }
+                            // 濁点を別の字で持つ形（Mac の分解した形）も、本文と同じく合成した形にそろえる（NameAppears は名前を合成した形にして比べる。
+                            // 前はそろえず、図の画像が「未参照の添付」に並んだ。2026-12-14 のレビュー）
+                            try
+                            {
+                                value = value.Normalize(System.Text.NormalizationForm.FormC);
+                            }
+                            catch (ArgumentException)
+                            {
+                            }
+                            texts.Add(value);
+                        }
+                    }
+                    catch (Exception)
+                    {
+                        // 読めない図は飛ばす
+                    }
+                }
+            }
+            catch (Exception)
+            {
+            }
+            return texts;
+        }
+
         /// <summary>ファイルの名前が、本文のどこかに書いてあるか（そのまま・%XX にしたもの。大文字小文字は区別しない）。</summary>
+
         private static bool NameAppears(System.Collections.Generic.List<string> texts, string name)
         {
             if (string.IsNullOrEmpty(name)) return false;

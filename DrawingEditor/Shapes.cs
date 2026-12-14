@@ -70,8 +70,17 @@ namespace DrawingEditor
         /// <summary>四角・丸の塗り・文字の背景（"#RRGGBB"。Fills の色のどれか）。null なら塗らない（文字は透明）。2026-10-20（文字の背景は 2026-11-07）。</summary>
         [DataMember(Name = "fill", Order = 17, EmitDefaultValue = false)] public string Fill;
 
-        /// <summary>画像の中身（PNG を Base64 にしたもの）。画像だけが持つ。図のファイルだけで完結させるため、JSON に埋め込む（2026-10-25）。</summary>
-        [DataMember(Name = "image", Order = 18, EmitDefaultValue = false)] public string Image;
+        /// <summary>
+        /// 画像の中身（PNG を Base64 にしたもの）。画像だけが持つ。図のファイルだけで完結させるため、JSON に埋め込む（2026-10-25）。
+        /// 書くときは図形の最後の欄にする（2026-12-13。長いので、AI が Read で読むと行の途中で切れる。前の欄（位置など）は読めるように）。読むときは欄の並びを問わない。
+        /// </summary>
+        [DataMember(Name = "image", Order = 30, EmitDefaultValue = false)] public string Image;
+
+        /// <summary>
+        /// 画像のファイルの場所（2026-12-13。AI が画像を貼るとき、中身の代わりに書く。ImageImport）。絶対パスか、図のファイルのフォルダからの相対パス。
+        /// Image が無ければ、描く・開く前にこのファイルを読んで Image を作り、これは消す（DrawingFile.EmbedImages）。読めなければ、これのまま残す（枠だけで描く）。
+        /// </summary>
+        [DataMember(Name = "file", Order = 22, EmitDefaultValue = false)] public string File;
 
         /// <summary>点線（直線・四角・丸）。2026-11-07。</summary>
         [DataMember(Name = "dash", Order = 19, EmitDefaultValue = false)] public bool Dash;
@@ -169,6 +178,7 @@ namespace DrawingEditor
             LineWidth = from.LineWidth;
             Fill = from.Fill;
             Image = from.Image;
+            File = from.File;
             Dash = from.Dash;
             ArrowStart = from.ArrowStart;
             ArrowEnd = from.ArrowEnd;
@@ -266,6 +276,13 @@ namespace DrawingEditor
         /// </summary>
         public int Dropped;
 
+        /// <summary>読んだときに捨てた、中身（image）も file も無い画像の図形の数（2026-12-13 のレビュー。ファイルには書かない。描くときに知らせる）。</summary>
+        public int ImagesDropped;
+
+        /// <summary>ボード・基準が図に書いてなく、図形から決めたか（ファイルには書かない。画像を入れて大きさが決まったら決め直す）。</summary>
+        public bool BoardGuessed;
+        public bool UnitGuessed;
+
         // ボード（書き出す範囲。mm）。新しい図は 160×120mm（本文・Word に入れる幅と同じ。紙の上と同じ大きさで描ける。2026-10-19。前は 297×210mm）。
         // 実寸で描くときは、ボードを広げてから描く。
         [DataMember(Name = "boardX", Order = 2)] public double BoardX;
@@ -327,7 +344,11 @@ namespace DrawingEditor
                         file.Dropped++;
                         continue;
                     }
-                    if (shape.Type == Kinds.Image && string.IsNullOrEmpty(shape.Image)) continue;   // 中身の無い画像は描けない
+                    if (shape.Type == Kinds.Image && string.IsNullOrEmpty(shape.Image) && string.IsNullOrWhiteSpace(shape.File))
+                    {
+                        file.ImagesDropped++;   // 中身も file も無い画像は描けない（file の綴りの誤りなど。描くときに知らせる）
+                        continue;
+                    }
                     if (shape.Type == Kinds.Text && shape.Size <= 0) shape.Size = Geometry.DefaultTextSize;
                     if (string.IsNullOrEmpty(shape.Id)) shape.Id = Shape.NewId();   // Id の無い図形（AI や手で書いた JSON）
                     if (shape.Points != null && (shape.Type != Kinds.Line || shape.Points.Count % 2 != 0 || shape.Points.Count == 0)) shape.Points = null;
@@ -340,34 +361,117 @@ namespace DrawingEditor
             file.Shapes = shapes;
 
             // ボードの無い・数でない（NaN・∞）図（AI や手で書いた JSON）は、図形のある範囲に 5mm の余白を足した範囲にする（2026-10-27）。
-            if (!(file.BoardWidth > 0) || !(file.BoardHeight > 0) || !Geometry.IsFinite(file.BoardWidth) || !Geometry.IsFinite(file.BoardHeight)
-                || !Geometry.IsFinite(file.BoardX) || !Geometry.IsFinite(file.BoardY))
-            {
-                var bounds = Rect.Empty;
-                foreach (var shape in shapes) bounds.Union(Geometry.Bounds(shape, 1));
-                if (bounds.IsEmpty || !Geometry.IsFinite(bounds.Width) || !Geometry.IsFinite(bounds.Height)) bounds = new Rect(0, 0, Geometry.OutputWidth, 120);
-                bounds.Inflate(5, 5);
-                file.Board = bounds;
-            }
-
-            // ボードは決まった大きさの中に収める（大きすぎると画像を作れない。2026-10-27）。
-            file.Board = Geometry.ClampBoard(file.Board);
-
-            // 基準の無い・数でない図（AI や手で書いた JSON）は、ボードの幅から。
-            if (!(file.Unit > 0) || !Geometry.IsFinite(file.Unit)) file.Unit = file.BoardWidth / Geometry.OutputWidth;
-
+            file.BoardGuessed = !(file.BoardWidth > 0) || !(file.BoardHeight > 0) || !Geometry.IsFinite(file.BoardWidth) || !Geometry.IsFinite(file.BoardHeight)
+                || !Geometry.IsFinite(file.BoardX) || !Geometry.IsFinite(file.BoardY);
+            file.UnitGuessed = !(file.Unit > 0) || !Geometry.IsFinite(file.Unit);
+            file.GuessBoard();
             return file;
         }
 
+        /// <summary>
+        /// ボードの無い・数でない（NaN・∞）図（AI や手で書いた JSON）は、図形のある範囲に 5mm の余白を足した範囲にする（2026-10-27）。
+        /// ボードは決まった大きさの中に収める（大きすぎると画像を作れない）。基準の無い図は、ボードの幅から。
+        /// file だけの画像は、まだ大きさが決まっていないので範囲に入れない（入れたあとで EmbedImages がもう一度呼ぶ）。
+        /// </summary>
+        private void GuessBoard()
+        {
+            if (BoardGuessed)
+            {
+                var bounds = Rect.Empty;
+                foreach (var shape in Shapes)
+                    if (shape.Type != Kinds.Image || !string.IsNullOrEmpty(shape.Image)) bounds.Union(Geometry.Bounds(shape, 1));
+                if (bounds.IsEmpty || !Geometry.IsFinite(bounds.Width) || !Geometry.IsFinite(bounds.Height)) bounds = new Rect(0, 0, Geometry.OutputWidth, 120);
+                bounds.Inflate(5, 5);
+                Board = bounds;
+            }
+
+            Board = Geometry.ClampBoard(Board);
+
+            if (UnitGuessed) Unit = BoardWidth / Geometry.OutputWidth;
+        }
+
+        /// <summary>
+        /// 書く。図形は 1 つずつ別の行にする（2026-12-13。前は全体が 1 行で、画像を貼った図は AI が Read で読むと位置などまで切れて読めなかった。
+        /// 図形ごとの行なら、画像の行だけが途中で切れ、ほかの図形と画像の位置は読める）。
+        /// </summary>
         public string Write()
         {
             Version = SupportedVersion;
 
+            var shapes = Shapes;
+            string head;
+            Shapes = new List<Shape>();
+            try
+            {
+                head = Serialize(typeof(DrawingFile), this);
+            }
+            finally
+            {
+                Shapes = shapes;
+            }
+            const string empty = "\"shapes\":[]";
+            var at = head.IndexOf(empty, StringComparison.Ordinal);
+            if (at < 0 || shapes == null || shapes.Count == 0) return Serialize(typeof(DrawingFile), this);
+            var lines = shapes.Select(shape => Serialize(typeof(Shape), shape));
+            return head.Substring(0, at) + "\"shapes\":[\n" + string.Join(",\n", lines) + "\n]" + head.Substring(at + empty.Length);
+        }
+
+        private static string Serialize(Type type, object value)
+        {
             using (var stream = new MemoryStream())
             {
-                new DataContractJsonSerializer(typeof(DrawingFile)).WriteObject(stream, this);
+                new DataContractJsonSerializer(type).WriteObject(stream, value);
                 return Encoding.UTF8.GetString(stream.ToArray());
             }
+        }
+
+        /// <summary>中身がまだ無い（file だけの）画像があるか。</summary>
+        public bool HasPendingImages
+        {
+            get { return Shapes.Any(shape => shape.Type == Kinds.Image && string.IsNullOrEmpty(shape.Image)); }
+        }
+
+        /// <summary>
+        /// file だけの画像の図形に、そのファイルを読んで中身を入れ、四角を画像の縦横の比に合わせる（2026-12-13。ImageImport）。入れたら file は消す
+        /// （2026-12-13 のレビュー。残すと、挿入で作業用のフォルダが消えた・別の図へ写したあとに、file だけで書き直した図から画像が消えた）。
+        /// 読めなかったものは、図形の id と file と、わけを返す（図形は file のまま残す。中身が無いので枠だけで描かれ、保存しても file は残る。大きさが無ければ仮の大きさにする）。
+        /// ボードを図形から決めた図なら、入れた画像の大きさで決め直す。
+        /// </summary>
+        /// <param name="folder">図のファイル（.json）のあるフォルダ（相対パスの元）。分からなければ null。</param>
+        public List<string> EmbedImages(string folder)
+        {
+            var problems = new List<string>();
+            var any = false;
+            foreach (var shape in Shapes)
+            {
+                if (shape.Type != Kinds.Image || !string.IsNullOrEmpty(shape.Image)) continue;
+                int width, height;
+                string problem;
+                var data = ImageImport.Load(shape.File, folder, out width, out height, out problem);
+                if (data == null)
+                {
+                    problems.Add("画像（id " + shape.Id + "）の file「" + shape.File + "」: " + problem);
+                    // 仮の大きさ（枠だけで描くので、見える大きさに。幅が書いてあれば 4:3、無ければ紙の上で 40×30mm）
+                    if (!Geometry.IsFinite(shape.X1)) shape.X1 = BoardX;
+                    if (!Geometry.IsFinite(shape.Y1)) shape.Y1 = BoardY;
+                    if (!(shape.X2 > shape.X1)) shape.X2 = shape.X1 + 40 * Unit;
+                    if (!(shape.Y2 > shape.Y1)) shape.Y2 = shape.Y1 + (shape.X2 - shape.X1) * 0.75;
+                    continue;
+                }
+                shape.Image = data;
+                shape.File = null;
+                ImageImport.Fit(shape, width, height, Board);
+                any = true;
+            }
+            if (any && BoardGuessed) GuessBoard();
+            return problems;
+        }
+
+        /// <summary>中身（image）が画像として読めない画像の図形（画像のファイルの場所を image に書いた、など。2026-12-13 のレビュー）。</summary>
+        public List<string> BrokenImages()
+        {
+            return Shapes.Where(shape => shape.Type == Kinds.Image && !string.IsNullOrEmpty(shape.Image) && Renderer.ImageOf(shape.Image) == null)
+                .Select(shape => "画像（id " + shape.Id + "）の image が画像の中身として読めません（画像のファイルの場所は image ではなく file に書く）").ToList();
         }
     }
 

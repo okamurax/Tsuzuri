@@ -21,6 +21,12 @@ namespace DrawingEditor
     /// </summary>
     public static class DrawingEditorHost
     {
+        /// <summary>file の画像を読んではいけない場所なら、そのわけを返す（引数は画像のフルパスと図のフォルダ。本体が起動のときに入れる。2026-12-13）。</summary>
+        public static Func<string, string, string> ImageRefuser
+        {
+            set { ImageImport.Refuse = value; }
+        }
+
         /// <summary>この JSON が図エディタの図か（同じ名前の .json が別の物なら、図として開かない）。</summary>
         public static bool IsDrawing(string json)
         {
@@ -34,6 +40,13 @@ namespace DrawingEditor
         /// </summary>
         /// <param name="dpiScale">画面の拡大率（図エディタで保存したときと同じ画素の数にする）。</param>
         public static byte[] RenderPng(string json, double dpiScale, out string error)
+        {
+            return RenderPng(json, null, dpiScale, out error);
+        }
+
+        /// <summary>同じ。file だけの画像（AI が書いた画像の場所）は、そのファイルを読んで入れてから描く（2026-12-13。読めなければ作らず、わけを error に書く）。</summary>
+        /// <param name="folder">図のファイル（.json）のあるフォルダ（画像の相対パスの元）。</param>
+        public static byte[] RenderPng(string json, string folder, double dpiScale, out string error)
         {
             var file = DrawingFile.Read(json);
             if (file == null)
@@ -50,7 +63,16 @@ namespace DrawingEditor
 
             if (file.Dropped > 0)
             {
-                error = "知らない type の図形が " + file.Dropped + " 個あります。type は line・rect・ellipse・text・dimension のどれかにしてください。";
+                error = "知らない type の図形が " + file.Dropped + " 個あります。type は line・rect・ellipse・text・dimension・image のどれかにしてください。";
+                return null;
+            }
+
+            var problems = file.EmbedImages(folder);
+            problems.AddRange(file.BrokenImages());
+            if (file.ImagesDropped > 0) problems.Add("image も file も無い画像の図形が " + file.ImagesDropped + " 個あります（画像のファイルの場所は \"file\" に書く。欄の名前は小文字で file）");
+            if (problems.Count > 0)
+            {
+                error = "画像を読めませんでした。" + string.Join(" / ", problems) + "。";
                 return null;
             }
 

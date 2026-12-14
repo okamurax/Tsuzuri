@@ -23,7 +23,7 @@ namespace Tsuzuri.Capture
 
         /// <summary>
         /// Windows のウィンドウのハンドル（2026-12-10）。0 でなければ、Mac の受け口ではなく、Tsuzuri の中で撮る（Capture/LocalWatch.cs・WindowSource.cs）。
-        /// 今は Tsuzuri のブラウザのウィンドウだけ。Id は使わない。
+        /// 今は Tsuzuri のブラウザと図エディタのウィンドウだけ。Id は使わない。
         /// </summary>
         public long Handle { get; set; }
 

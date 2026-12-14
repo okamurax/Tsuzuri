@@ -10,8 +10,8 @@ using Tsuzuri.Views;
 
 namespace Tsuzuri
 {
-    // MainWindow の一部: セッションの切り替え（2026-12-05。利用者の希望: 昔の Windows の 3D の Alt+Tab のように、Claude のセッションを素早く見回して、
-    // そのまま会話を続けられる画面。軽く単体で動かしたいので、つまみから出す独立したウィンドウ）。
+    // MainWindow の一部: セッションの切り替え（2026-12-05。利用者の希望: Claude のセッションを素早く見回して、そのまま会話を続けられる画面。
+    // 軽く単体で動かしたいので、つまみから出す独立したウィンドウ。2026-12-14 から、3D のカードを回すのをやめ、左の列にカードで並べる）。
     // アプリの AI の会話は全部ここに並ぶ（2026-12-08 の組み替えの 3 で、エディタの AI の欄をやめて一本化。利用者の判断）。
     // 会話はアプリの本体の受け持ち（2026-12-08。AiHost。どのエディタの画面にも属さないので、エディタを閉じても止まらない）。
     // 端末はこのウィンドウに置く。会話どうしは名前（#1…）で互いに頼み合える。中身は Views/SessionSwitcherView。
@@ -45,7 +45,9 @@ namespace Tsuzuri
                     ReadScreen = ReadSessionScreen,
                     CloseSession = CloseSession,
                     NewSession = NewSessionIn,
+                    MoveSession = MoveSessionTo,   // 左の列のカードをつかんで並べ替えた（2026-12-14）
                 };
+                _sessions.Retitle = RetitleSession;   // 「題を付け直す」（2026-12-14。MainWindow.AiTopic.cs）
                 _sessions.SaveSummary = SaveSessionSummary;   // 「要約保存」と右の列のターミナルごとの付箋（2026-12-12。MainWindow.Notes.cs）
                 _sessions.Side = BuildNotesPanel();
                 _sessions.SelectedChanged += OnSessionSelected;   // 選ぶターミナルが替わったら、右の列もそのターミナルの付箋に
@@ -63,7 +65,21 @@ namespace Tsuzuri
             return _sessions;
         }
 
-        /// <summary>このウィンドウの会話（作った順）。</summary>
+        /// <summary>
+        /// 会話の並びを変える（2026-12-14。利用者の希望: セッションの切り替えの左の列のカードを、手で並べ替えたい）。並びはそのまま app.json の sessionTabs に書き、次の起動でも同じ並びで戻す。
+        /// 会話の名前（#1…）は変えない。
+        /// </summary>
+        private static void MoveSessionTo(string id, int index)
+        {
+            if (_appAi == null) return;
+            var tab = _appAi.Tabs.FirstOrDefault(item => item.Id == id);
+            if (tab == null) return;
+            _appAi.Tabs.Remove(tab);
+            _appAi.Tabs.Insert(Math.Max(0, Math.Min(index, _appAi.Tabs.Count)), tab);
+            AppAi.Store();
+        }
+
+        /// <summary>このウィンドウの会話（並べ替えた並び。並べ替えていなければ作った順）。</summary>
         private static List<SessionCardInfo> SessionCards()
         {
             var cards = new List<SessionCardInfo>();
@@ -118,7 +134,7 @@ namespace Tsuzuri
 
         /// <summary>
         /// 起動したとき、セッションの切り替えの会話を戻す（app.json の sessionTabs。アプリで1回）。画面が前に出るのを待たない。
-        /// 端末はセッションの切り替えのウィンドウに置き、claude はカードを押して初めて端末を出したときに続きから起動する。
+        /// 端末はセッションの切り替えのウィンドウに置き、claude は左の列のカードを押して初めて端末を出したときに続きから起動する。
         /// 話しかける前に閉じた会話は、claude がディスクに残していないので戻さない。
         /// ただし付箋のあるターミナルは、戻せない会話（ほかのパソコンの会話・話しかける前に終えた会話）や /exit した会話でも、新しい会話のターミナルとして戻す
         /// （2026-12-12 の 2 回目の見直し。付箋が消えるのは、利用者がターミナルを閉じたときだけ）。

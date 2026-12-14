@@ -112,6 +112,8 @@ internal static class Program
         Check("種類: ほかは付箋", NoteRules.KindOf("メモ.md") == NoteKind.Note && NoteRules.KindOf("Claude 要約.md") == NoteKind.Note && NoteRules.KindOf(null) == NoteKind.Note);
         Check("種類: Claude の要約の名前は付箋の名前の決まりに合う", NoteRules.IsNoteName(NoteRules.ClaudeSummaryName) && NoteRules.IsSummary(NoteRules.ClaudeSummaryName));
 
+        TopicCheck.Run(Check);   // 「題を付け直す」の会話の抜き書き（2026-12-14）
+
         Console.WriteLine(_failed == 0 ? "全部 OK" : _failed + " 個 NG");
         return _failed == 0 ? 0 : 1;
     }

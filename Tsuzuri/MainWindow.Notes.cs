@@ -719,7 +719,7 @@ namespace Tsuzuri
                          "書いてある作業は、頼まれるまで始めない。利用者が決めたこと・好み・気をつけることは、前の会話での決まりとして参考にする（今の頼みと食い違えば、今の頼みを取る）。";
             var tab = AddSwitcherTab(Quote(prompt), null);
             tab.Notes = key;   // 写した付箋のフォルダを、この新しいターミナルのものにする（まだ起動していないので、ほかに使った所は無い）
-            tab.Topic = topic != null ? (topic.Length > AiTopicMaxLength - 4 ? topic.Substring(0, AiTopicMaxLength - 4) : topic) + "（続き）" : null;
+            tab.Topic = topic != null ? (topic.Length > AiRetitleMaxLength - 4 ? topic.Substring(0, AiRetitleMaxLength - 4) : topic) + "（続き）" : null;
             tab.TopicRequested = tab.Topic != null;
             AppAi.Store();
             ShowSessions(true);

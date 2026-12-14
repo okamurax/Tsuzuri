@@ -97,10 +97,37 @@ namespace DrawingEditor
         /// <param name="json">描き直す図（.json の中身）。新しく描くなら null。</param>
         public static DrawingEditorView Create(string json, out string refusal)
         {
+            return Create(json, null, out refusal);
+        }
+
+        /// <param name="folder">図のファイル（.json）のあるフォルダ（file だけの画像の相対パスの元。2026-12-13）。</param>
+        public static DrawingEditorView Create(string json, string folder, out string refusal)
+        {
             var file = (json == null ? null : DrawingFile.Read(json)) ?? new DrawingFile();
             refusal = Refusal(file);
-            return refusal == null ? new DrawingEditorView(file) : null;
+            if (refusal != null) return null;
+            var warning = ImageWarning(file, folder);
+            return new DrawingEditorView(file) { ImageProblem = warning };
         }
+
+        /// <summary>
+        /// file だけの画像（AI が書いた画像の場所）を読んで入れる。読めない画像があれば、そのわけ（開く・読み込むのは止めない。その画像は枠だけで描かれ、
+        /// 保存しても file のまま残るので、ファイルを戻せば次に開いたときに入る。2026-12-13 のレビュー: 前は開かず、利用者が直す手が無かった）。
+        /// </summary>
+        private static string ImageWarning(DrawingFile file, string folder)
+        {
+            var problems = file.HasPendingImages ? file.EmbedImages(folder) : new System.Collections.Generic.List<string>();
+            var notes = new System.Collections.Generic.List<string>();
+            if (problems.Count > 0)
+                notes.Add("図の中の画像を読めませんでした（枠だけで出しています。画像のファイルを戻すか、.json の file を直すと、次に開いたときに入ります）: " + string.Join(" / ", problems));
+            var broken = file.BrokenImages();
+            if (broken.Count > 0) notes.Add("中身の読めない画像があります（枠だけで出しています）: " + string.Join(" / ", broken));
+            if (file.ImagesDropped > 0) notes.Add("中身も file も無い画像の図形 " + file.ImagesDropped + " 個は、入れていません");
+            return notes.Count == 0 ? null : string.Join("。", notes);
+        }
+
+        /// <summary>開いた・読み込んだときに、読めなかった画像のわけ（無ければ null）。本体が知らせに出す。</summary>
+        public string ImageProblem { get; private set; }
 
         /// <summary>この版で開けない図なら、そのわけ。開けるなら null。</summary>
         private static string Refusal(DrawingFile file)
@@ -210,6 +237,12 @@ namespace DrawingEditor
         /// </summary>
         public bool Reload(string json, out string error)
         {
+            return Reload(json, null, out error);
+        }
+
+        /// <param name="folder">図のファイル（.json）のあるフォルダ（file だけの画像の相対パスの元。2026-12-13）。</param>
+        public bool Reload(string json, string folder, out string error)
+        {
             var file = DrawingFile.Read(json);
             if (file == null)
             {
@@ -218,6 +251,7 @@ namespace DrawingEditor
             }
             error = Refusal(file);
             if (error != null) return false;
+            ImageProblem = ImageWarning(file, folder);
 
             CommitFields();
             _canvas.CommitText();

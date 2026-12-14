@@ -64,12 +64,18 @@ namespace Tsuzuri.Views
         public bool UseSelection;
         /// <summary>Shift を押しながら押した: 基点から押した行までの、一覧に出ている順のメール（キー・UIDVALIDITY。2026-11-30）。null なら範囲ではない。</summary>
         public List<Tuple<string, uint>> Range;
+        /// <summary>↑↓で動いた（押したのではない）。大きく見る画面に出すのを少し待つ（2026-12-14。押し続けて通り過ぎるメールまで読んで既読にしないように）。</summary>
+        public bool FromKeys;
+        /// <summary>1回押して出す（MailLink.LargeRequested。2026-12-14）: キー入力は一覧に残し、もう出しているメールなら何もしない。</summary>
+        public bool Preview;
     }
 
     /// <summary>探した結果（null なら探していない）。</summary>
     public sealed class MailSearchView
     {
         public string Text;
+        /// <summary>探したアカウント（null なら全部。2026-12-14）。</summary>
+        public string Account;
         public bool Running;
         public string Problem;
         public List<MailHit> Hits = new List<MailHit>();
@@ -220,7 +226,8 @@ namespace Tsuzuri.Views
                 FontSize = 13,
                 Padding = new Thickness(0),
                 VerticalContentAlignment = VerticalAlignment.Center,
-                ToolTip = "件名・差出人・宛先・本文で探す（Enter。全部のアカウントの、ごみ箱と迷惑メールのほかの全部のフォルダ）。Esc でやめる",
+                ToolTip = "件名・差出人・宛先・本文で探す（Enter。右で選んだアカウント（初めは全部）の、ごみ箱と迷惑メールのほかの全部のフォルダ）。\n"
+                          + "空白で区切ると、その語の全部を含むメール（語ごとに件名・差出人などに分かれていてもよい）。\"…\" で囲むと、空白も含めてその並びで探す。Esc でやめる",
             };
             var clear = new Button { Content = "", ToolTip = "探すのをやめる", FontFamily = Icons, FontSize = 11, Padding = new Thickness(7, 0, 7, 0), Margin = new Thickness(1, 3, 1, 3), MinWidth = 22, Visibility = Visibility.Hidden, Focusable = false };
             if (style != null) clear.Style = style;
@@ -245,11 +252,21 @@ namespace Tsuzuri.Views
                     Raise(SearchRequested, string.Empty);
                 }
             };
+            // 探すアカウント（2026-12-14。利用者の希望: アカウントを指定して探したい）。押すとアカウントの一覧を出す。選びは Tsuzuri を終えるまで（app.json には書かない）
+            _searchScopeText = new TextBlock { Text = "全部のアカウント", FontSize = 12, Foreground = Theme.Muted, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 160, VerticalAlignment = VerticalAlignment.Center };
+            var scopeLine = new StackPanel { Orientation = Orientation.Horizontal };
+            scopeLine.Children.Add(_searchScopeText);
+            scopeLine.Children.Add(new TextBlock { Text = "\uE70D", FontFamily = Icons, FontSize = 8, Foreground = Theme.Muted, Margin = new Thickness(5, 1, 0, 0), VerticalAlignment = VerticalAlignment.Center });
+            var scope = new Button { Content = scopeLine, ToolTip = "探すアカウントを選ぶ", Padding = new Thickness(7, 0, 7, 0), Margin = new Thickness(1, 3, 1, 3), Focusable = false };
+            if (style != null) scope.Style = style;
+            scope.Click += delegate { ShowScopeMenu(scope); };
             var searchIcon = new TextBlock { Text = "", FontFamily = Icons, FontSize = 12, Foreground = Theme.Muted, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(2, 0, 8, 0) };
             var searchRow = new DockPanel();
             DockPanel.SetDock(searchIcon, Dock.Left);
             DockPanel.SetDock(clear, Dock.Right);
+            DockPanel.SetDock(scope, Dock.Right);
             searchRow.Children.Add(searchIcon);
+            searchRow.Children.Add(scope);
             searchRow.Children.Add(clear);
             searchRow.Children.Add(_searchBox);
             var searchFrame = new Border
@@ -285,6 +302,15 @@ namespace Tsuzuri.Views
             _mailScroll.Focusable = true;
             _mailScroll.FocusVisualStyle = null;
             _mailScroll.PreviewKeyDown += ListKeyDown;
+            _mailScroll.ScrollChanged += (sender, e) =>
+            {
+                // 下まで送ったら、続きを足す（「さらに出す」を押したのと同じ。2026-12-14。利用者の希望: スクロールが下まで行ったら読み足す）
+                if (_more == null || e.VerticalChange <= 0) return;
+                if (_mailScroll.VerticalOffset + _mailScroll.ViewportHeight < _mailScroll.ExtentHeight - 200) return;
+                var more = _more;
+                _more = null;
+                more();
+            };
             var middle = new DockPanel { Background = Brush("PageBackground") };
             DockPanel.SetDock(searchFrame, Dock.Top);
             middle.Children.Add(searchFrame);
@@ -304,6 +330,39 @@ namespace Tsuzuri.Views
                 _columns.Children.Add(splitter);
             }
             Children.Add(_columns);
+        }
+
+        private TextBlock _searchScopeText;
+        private string _searchAccount;
+
+        /// <summary>探すアカウントの名前（null なら全部。選んだアカウントが設定から無くなっていれば全部）。</summary>
+        public string SearchAccount
+        {
+            get { return _searchAccount != null && _states != null && _states.Any(entry => entry.Account.Name == _searchAccount) ? _searchAccount : null; }
+        }
+
+        /// <summary>探すアカウントの一覧を出す。選び直したら、探している途中・探した結果を出していれば、同じ言葉で探し直す。</summary>
+        private void ShowScopeMenu(Button anchor)
+        {
+            var menu = new ContextMenu { PlacementTarget = anchor, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
+            var current = SearchAccount;
+            if (current == null) _searchScopeText.Text = "全部のアカウント";   // 選んでいたアカウントが設定から無くなった
+            var names = new List<string> { null };
+            if (_states != null) names.AddRange(_states.Select(entry => entry.Account.Name).Distinct());
+            foreach (var name in names)
+            {
+                var picked = name;
+                var item = new MenuItem { Header = picked ?? "全部のアカウント", IsCheckable = true, IsChecked = picked == current };
+                item.Click += delegate
+                {
+                    _searchAccount = picked;
+                    _searchScopeText.Text = picked ?? "全部のアカウント";
+                    var text = _searchBox.Text.Trim();
+                    if (_shownSearch != null && text.Length > 0) Raise(SearchRequested, text);
+                };
+                menu.Items.Add(item);
+            }
+            menu.IsOpen = true;
         }
 
         private static void Raise(Action handler)
@@ -444,6 +503,29 @@ namespace Tsuzuri.Views
         public void SetBusy(bool busy)
         {
             _busyText.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
+            if (!busy) _busyText.Text = "読んでいます…";
+        }
+
+        /// <summary>PST の大きなフォルダを読んでいる途中の通数を「読んでいます…」に出す（読み終えたら SetBusy(false) で戻す）。</summary>
+        public void ShowReading(int count)
+        {
+            if (_busyText.Visibility != Visibility.Visible) return;
+            _busyText.Text = "読んでいます…（" + count.ToString("N0", CultureInfo.InvariantCulture) + " 通）";
+        }
+
+        /// <summary>裏で読んだ差出人を、開いているフォルダの行に入れる（作り直さない。PST の写しが無いうちの一覧）。</summary>
+        public void ShowSenders(string account, string folder, Dictionary<uint, string> senders)
+        {
+            foreach (var parts in _allRows)
+            {
+                if (!parts.InFolder || parts.Account != account || parts.Folder != folder) continue;
+                var cut = parts.Key.LastIndexOf('\u0001');
+                uint uid;
+                string name;
+                if (!uint.TryParse(parts.Key.Substring(cut + 1), NumberStyles.None, CultureInfo.InvariantCulture, out uid) || !senders.TryGetValue(uid, out name)) continue;
+                var sender = ShortFrom(name);
+                parts.From.Text = sender.Length > 0 ? sender : "（差出人なし）";
+            }
         }
 
         /// <summary>上の端に知らせを出す（null で消す）。</summary>
@@ -520,13 +602,71 @@ namespace Tsuzuri.Views
         private static string SearchCount(MailSearchView search)
         {
             if (!search.Running) return search.Hits.Count + " 通";
-            return "探しています…" + (search.Seen > 0 ? "（PST の " + search.Seen.ToString("N0", CultureInfo.InvariantCulture) + " 通を見た）" : string.Empty) + "  Esc でやめる";
+            var parts = new List<string>();
+            if (search.Hits.Count > 0) parts.Add(search.Hits.Count.ToString("N0", CultureInfo.InvariantCulture) + " 通見つけた");
+            if (search.Seen > 0) parts.Add("PST の " + search.Seen.ToString("N0", CultureInfo.InvariantCulture) + " 通を見た");
+            return "探しています…" + (parts.Count > 0 ? "（" + string.Join("・", parts) + "）" : string.Empty) + "  Esc でやめる";
         }
 
         /// <summary>探している途中の数だけを出し直す（作り直さない。2026-12-10）。</summary>
         public void ShowSearchProgress(MailSearchView search)
         {
             if (search != null && ReferenceEquals(search, _shownSearch)) _listCount.Text = SearchCount(search);
+        }
+
+        /// <summary>
+        /// 探している途中で増えた当たり・探し終わったこと（数・知らせ）を、一覧を作り直さずに出す（出している行の下に足す。2026-12-13。
+        /// 利用者の希望: 探しながら、見つかったメールを読みたい。作り直すと、読んでいる所・押しかけた行が動く）。出している探した結果でなければ何もしない。
+        /// </summary>
+        public void ShowSearchHits(MailSearchView search)
+        {
+            if (search == null || !ReferenceEquals(search, _shownSearch)) return;
+            _listCount.Text = SearchCount(search);
+            AddSearchRows(search);
+        }
+
+        /// <summary>出している探した結果の行の数（この下に足していく）。</summary>
+        private int _searchRows;
+        /// <summary>探せなかったわけ（一覧の上）。</summary>
+        private UIElement _searchNote;
+        /// <summary>一覧の下の「さらに出す」か「見つかりませんでした」。</summary>
+        private UIElement _searchTail;
+
+        /// <summary>下まで送ったときに続きを足す仕方（「さらに出す」が無ければ null）。</summary>
+        private Action _more;
+
+        /// <summary>まだ出していない当たりの行（出す数まで）と、わけ・「さらに出す」を足す。</summary>
+        private void AddSearchRows(MailSearchView search)
+        {
+            if (_searchTail != null) _mails.Children.Remove(_searchTail);
+            _searchTail = null;
+            _more = null;
+            if (search.Problem != null && _searchNote == null)
+            {
+                _searchNote = Note(search.Problem);
+                _mails.Children.Insert(_mails.Children.IndexOf(_titleBand) + 1, _searchNote);
+            }
+            var shown = Math.Min(search.Shown, search.Hits.Count);
+            for (var i = _searchRows; i < shown; i++)
+            {
+                var hit = search.Hits[i];
+                _mails.Children.Add(MailRow(hit.Account, hit.Folder, hit.Account + " / " + hit.FolderName, hit.Item, true));
+            }
+            _searchRows = Math.Max(_searchRows, shown);
+            if (search.Hits.Count > shown)
+            {
+                Action next = () =>
+                {
+                    search.Shown += 100;
+                    ShowSearchHits(search);
+                };
+                var more = Link("さらに出す（あと " + (search.Hits.Count - shown) + " 通）", next);
+                _more = next;
+                more.Margin = new Thickness(14, 10, 10, 14);
+                _searchTail = more;
+            }
+            else if (!search.Running && search.Hits.Count == 0 && search.Problem == null) _searchTail = Note("見つかりませんでした");
+            if (_searchTail != null) _mails.Children.Add(_searchTail);
         }
 
         /// <summary>選んでいるメールが変わっただけのとき: 作り直さず、行の色だけを塗り替える（2026-12-05）。</summary>
@@ -567,17 +707,9 @@ namespace Tsuzuri.Views
             ShowFolders(states, folderKey, marking);
             ShowList(states, folderKey, page, search);
             _shownSearch = search;
-            _showAgain = () =>
-            {
-                var offset = _mailScroll.VerticalOffset;
-                ShowList(states, folderKey, page, search);
-                _mailScroll.ScrollToVerticalOffset(offset);
-            };
         }
 
         private MailSearchView _shownSearch;
-        /// <summary>今の一覧を同じ中身で出し直す（探した結果の「さらに出す」）。</summary>
-        private Action _showAgain;
 
         public static string Key(string account, string folder, uint uid)
         {
@@ -1050,6 +1182,7 @@ namespace Tsuzuri.Views
         private void ShowList(List<MailAccountState> states, string folderKey, MailFolderPage page, MailSearchView search)
         {
             _mails.Children.Clear();
+            _more = null;
             _order.Clear();
             _rows.Clear();
             _allRows.Clear();
@@ -1061,29 +1194,14 @@ namespace Tsuzuri.Views
             SectionBand(_titleBand, pinned, false);
             _titleRow.Margin = pinned ? SectionPadding : new Thickness(12, 14, 12, 6);
             _mails.Children.Add(_titleBand);
+            _searchRows = 0;
+            _searchNote = null;
+            _searchTail = null;
             if (search != null)
             {
-                _listTitle.Text = "「" + search.Text + "」";
+                _listTitle.Text = "「" + search.Text + "」" + (search.Account != null ? "（" + search.Account + "）" : string.Empty);
                 _listCount.Text = SearchCount(search);
-                if (search.Problem != null) _mails.Children.Add(Note(search.Problem));
-                var shown = Math.Min(search.Shown, search.Hits.Count);
-                for (var i = 0; i < shown; i++)
-                {
-                    var hit = search.Hits[i];
-                    _mails.Children.Add(MailRow(hit.Account, hit.Folder, hit.Account + " / " + hit.FolderName, hit.Item, true));
-                }
-                if (search.Hits.Count > shown)
-                {
-                    var more = Link("さらに出す（あと " + (search.Hits.Count - shown) + " 通）", () =>
-                    {
-                        search.Shown += 100;
-                        var again = _showAgain;
-                        if (again != null) again();
-                    });
-                    more.Margin = new Thickness(14, 10, 10, 14);
-                    _mails.Children.Add(more);
-                }
-                if (!search.Running && search.Hits.Count == 0 && search.Problem == null) _mails.Children.Add(Note("見つかりませんでした"));
+                AddSearchRows(search);
                 return;
             }
             if (folderKey == StarredKey)
@@ -1119,11 +1237,13 @@ namespace Tsuzuri.Views
             for (var i = 0; i < count; i++) _mails.Children.Add(MailRow(account, name, null, page.Items[i], true));
             if (page.Items.Count > count)
             {
-                var more = Link("さらに出す（あと " + (page.Items.Count - count) + " 通）", () =>
+                Action next = () =>
                 {
                     var requested = MoreRequested;
                     if (requested != null) requested(account, name);
-                });
+                };
+                var more = Link("さらに出す（あと " + (page.Items.Count - count) + " 通）", next);
+                _more = next;
                 more.Margin = new Thickness(14, 10, 10, 14);
                 _mails.Children.Add(more);
             }
@@ -1191,7 +1311,8 @@ namespace Tsuzuri.Views
             var sender = ShortFrom(item.From);
             var fromText = new TextBlock
             {
-                Text = sender.Length > 0 ? sender : "（差出人なし）",
+                // 差出人がまだ無い（null）のは、PST の写しが無いうちの一覧で、まだ読んでいない行（MailLink が裏で読んで入れる）
+                Text = item.From == null ? string.Empty : sender.Length > 0 ? sender : "（差出人なし）",
                 FontSize = 14,   // 差出人と件名は 14（2026-12-07。利用者の希望: Gmail より読みにくかった）
                 Width = 180,
                 FontWeight = unread ? FontWeights.SemiBold : FontWeights.Normal,
@@ -1228,7 +1349,7 @@ namespace Tsuzuri.Views
                 BorderThickness = new Thickness(3, 0, 0, 0),
                 Cursor = Cursors.Hand,
                 ToolTip = (item.Subject ?? string.Empty) + "\n" + (item.From ?? string.Empty) + "\n" + (item.Date ?? string.Empty)
-                          + "\n押すと選ぶ。ダブルクリック（か Enter）で大きく見る（未読ならサーバーでも既読にする。下書きなら書く画面で開く）。Ctrl を押しながらで選びに足す・外す。Shift を押しながらで範囲を選ぶ。↑↓で前後のメール、Delete で削除。右クリックでも返信・移動・削除など。フォルダへドラッグすると移す",
+                          + "\n押すと選び、右に大きく見る画面で出す（未読ならサーバーでも既読にする。サーバーの下書き・メールを書いている間は選ぶだけ）。ダブルクリック（か Enter）で大きく見る画面にキー入力を移す（下書きなら書く画面で開く）。Ctrl を押しながらで選びに足す・外す。Shift を押しながらで範囲を選ぶ。↑↓で前後のメール、Delete で削除。右クリックでも返信・移動・削除など。フォルダへドラッグすると移す",
             };
             var line = new Border { Child = row, BorderBrush = Brush("BorderBrushSoft"), BorderThickness = new Thickness(0, 0, 0, 1) };
             var parts = new MailRowParts { Key = key, Row = row, From = fromText, Subject = subjectText, Preview = preview, Open = open, Unread = unread, InFolder = counted && place == null, Account = account, Folder = folder };
@@ -1448,7 +1569,7 @@ namespace Tsuzuri.Views
                 var target = _order[next];
                 _anchorKey = Key(target.Item1, target.Item2, target.Item3);   // ↑↓で開いたメールを、Shift の基点にする（2026-11-30 のレビュー）
                 var clicked = MailClicked;
-                if (clicked != null) clicked(new MailRequest { Account = target.Item1, Folder = target.Item2, Uid = target.Item3, Validity = target.Item4 });
+                if (clicked != null) clicked(new MailRequest { Account = target.Item1, Folder = target.Item2, Uid = target.Item3, Validity = target.Item4, FromKeys = true });
                 MailRowParts moved;
                 if (_rows.TryGetValue(_anchorKey, out moved) && moved.Row.IsVisible) moved.Row.BringIntoView();   // 一覧を作り直さなくなったので、見えない所へ動いたら見える所まで動かす（2026-12-05）
             }

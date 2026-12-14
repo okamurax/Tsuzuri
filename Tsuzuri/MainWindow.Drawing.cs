@@ -173,9 +173,15 @@ namespace Tsuzuri
                 VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
                 Focusable = false,
             };
+            // 右端に「AI に見せる」「停止」（Claude が図エディタのウィンドウを画面で見る許し。MainWindow.DrawingScreen.cs）
+            var top = new DockPanel { LastChildFill = true };
+            var show = BuildDrawingScreenButtons();
+            DockPanel.SetDock(show, Dock.Right);
+            top.Children.Add(show);
+            top.Children.Add(scroll);
             var bar = new Border
             {
-                Child = scroll,
+                Child = top,
                 Padding = new Thickness(6, 4, 6, 0),
                 Background = DarkUi.Res("SidebarBackground"),
                 BorderBrush = DarkUi.Res("FrameBorder"),
@@ -183,9 +189,11 @@ namespace Tsuzuri
             };
             DockPanel.SetDock(bar, Dock.Top);
             _drawingBody = new ContentControl { Focusable = false };
+            // 見せている間は、図の周りに赤い枠（ブラウザのページの枠と同じ）
+            _drawingFrame = new Border { BorderThickness = new Thickness(3), BorderBrush = Brushes.Transparent, Child = _drawingBody };
             var host = new DockPanel { LastChildFill = true };
             host.Children.Add(bar);
-            host.Children.Add(_drawingBody);
+            host.Children.Add(_drawingFrame);
 
             _drawingWindow = AppCore.CreateAppWindow("図エディタ — Tsuzuri", host, "drawing");
             // × は、開いている図をすべて閉じる（変えていればそれぞれ保存するかを尋ねる。どれかで「キャンセル」なら、そこで止めて隠さない）。最後の図を閉じたら EndDrawing が隠す
@@ -195,6 +203,8 @@ namespace Tsuzuri
                 return _drawings.Count == 0;
             };
             _drawingWindow.Activated += delegate { ReloadDrawingIfChanged(); };
+            WatchDrawingScreen();
+            RefreshDrawingScreen();
             // 図エディタの確かめは本体のダイアログで（アプリのどの窓も止める。2026-12-07 の安定性のレビュー）
             DrawingEditor.DrawingEditorView.Asker = (owner, message, caption, buttons, image, otherwise) => Tsuzuri.Views.Dialog.Show(owner, message, caption, buttons, image, otherwise);
 
@@ -397,12 +407,13 @@ namespace Tsuzuri
             var session = new DrawingSession { Folder = folder, Stem = stem, Name = stem, ForCompose = forCompose };
 
             string refusal;
-            var view = DrawingEditor.DrawingEditorView.Create(json, out refusal);
+            var view = DrawingEditor.DrawingEditorView.Create(json, folder, out refusal);
             if (view == null)
             {
                 Tsuzuri.Views.Dialog.Show(DrawingDialogOwner, refusal, "図エディタ", MessageBoxButton.OK, MessageBoxImage.Warning);
                 return;
             }
+            if (view.ImageProblem != null) AppDispatcher.BeginInvoke(new Action(delegate { DrawingNotice(stem + ": " + view.ImageProblem); }), DispatcherPriority.ApplicationIdle);   // 開いた知らせのあとに
 
             // 開く前のファイルを取っておく（保存せずに閉じたら戻す）。読めなければ開かない（戻せなくなるため）
             try
@@ -752,7 +763,7 @@ namespace Tsuzuri
             }
 
             string error;
-            if (!session.View.Reload(json, out error))
+            if (!session.View.Reload(json, session.Folder, out error))
             {
                 // 「読んだ」ことにしない（KnownStamp・KnownJson を変えない）。このままの間は、図エディタの図で上書きしない
                 session.UnreadableStamp = stamp;
@@ -765,7 +776,8 @@ namespace Tsuzuri
             session.UnreadableStamp = DateTime.MinValue;
 
             session.KnownJson = session.View.CurrentJson();   // 図エディタの書き方にそろえる（同じ図を次の頼みで書き直さない。ファイルと比べるのは更新時刻で）
-            DrawingNotice("図のファイルがほかで（AI など）書き換わったので、図エディタに読み込みました。Ctrl+Z で読み込む前に戻せます: " + session.Name);
+            DrawingNotice("図のファイルがほかで（AI など）書き換わったので、図エディタに読み込みました。Ctrl+Z で読み込む前に戻せます: " + session.Name
+                          + (session.View.ImageProblem != null ? "。" + session.View.ImageProblem : string.Empty));
             return true;
         }
 

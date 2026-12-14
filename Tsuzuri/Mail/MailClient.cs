@@ -775,6 +775,17 @@ namespace Tsuzuri.Mail
         /// サーバーに PREVIEW が無ければ、MailKit が本文の頭だけを読む（BODY.PEEK[…]&lt;0.512&gt;）。本文が無い・読めないメールは空の文字にする（読み直し続けないように）。
         /// 番号が振り直されていれば（UIDVALIDITY が違う）何も書かない。読めなければ空の辞書と、わけ。
         /// </summary>
+        /// <summary>
+        /// 一覧に出すメールの差出人（PST の写しが無いうちの手元の一覧は、差出人を出す行の分だけ読む。<see cref="MailFolderIndex.Light"/>）。読めたものは手元の一覧にも書く。
+        /// IMAP の一覧はいつも差出人があるので、空の辞書を返す。
+        /// </summary>
+        public static Dictionary<uint, string> Senders(MailAccount account, string store, string fullName, uint validity, List<uint> uids, out string problem)
+        {
+            problem = null;
+            if (!account.IsPst) return new Dictionary<uint, string>();
+            return PstMail.Senders(account, store, fullName, validity, uids, out problem);
+        }
+
         public static Dictionary<uint, string> Previews(MailAccount account, string password, string store, string fullName, uint validity, List<uint> uids, out bool authFailed, out string problem)
         {
             if (account.IsPst)
@@ -1289,40 +1300,49 @@ namespace Tsuzuri.Mail
         // ---------------------------------------------------------------
 
         /// <summary>
-        /// 件名・差出人・宛先・本文に text を含むメールを、folders のフォルダで探す（サーバーの SEARCH。新しい順に、フォルダごとに 200 通まで）。
-        /// stop が true を返したら、次のフォルダ（PST はメール 1 通ごと）の前でやめる（画面で探し直した・やめた。結果は使わない）。progress は PST で見た通数（PstMail.Search）。
+        /// 画面の検索: text を空白で区切った語（MailSearchWords。"…" で囲んだ所は1つの語）の全部を、件名・差出人・宛先・本文のどれかに含むメールを、folders のフォルダで探す
+        /// （2026-12-14 から語ごとの AND。前は字をそのまま1つの語で探した。サーバーの SEARCH。新しい順に、フォルダごとに 200 通まで）。
+        /// stop が true を返したら、次のフォルダ（PST は区切りの 50 通ごと）の前でやめる（画面で探し直した・やめた。結果は使わない）。progress は PST で見た通数（PstMail.Search）。
+        /// found には見つけたメールを、見つけた順に、フォルダ（PST は区切り）ごとに渡す（画面の一覧に足していく。2026-12-13。利用者の希望: 探しながら、見つかったメールを読みたい）。
+        /// IMAP のつなぎもフォルダごとに手放す（探している間も、メールを開くのを探し終わるまで待たせない）。
         /// </summary>
         public static List<MailHit> Search(MailAccount account, string password, List<MailFolderInfo> folders, string text, out bool authFailed, out string problem,
-                                           Func<bool> stop = null, Action<int> progress = null, string store = null)
+                                           Func<bool> stop = null, Action<int> progress = null, string store = null, Action<List<MailHit>> found = null)
         {
-            if (account.IsPst)
+            var words = MailSearchWords.Split(text);
+            authFailed = false;
+            problem = null;
+            if (words.Count == 0) return new List<MailHit>();   // 空白と引用だけ（何でも当たるので探さない）
+            if (account.IsPst) return PstMail.Search(account, folders, null, null, null, null, null, 200, out problem, stop, progress, store, found, words);
+            var hits = new List<MailHit>();
+            SearchQuery query = SearchQuery.NotDeleted;
+            foreach (var word in words) query = query.And(SearchQuery.SubjectContains(word).Or(SearchQuery.FromContains(word)).Or(SearchQuery.ToContains(word)).Or(SearchQuery.BodyContains(word)));
+            foreach (var info in folders.Where(item => item.Selectable))
             {
-                authFailed = false;
-                return PstMail.Search(account, folders, text, null, null, null, null, 200, out problem, stop, progress, store);
-            }
-            return Session(account, password, client =>
-            {
-                var hits = new List<MailHit>();
-                var query = SearchQuery.SubjectContains(text).Or(SearchQuery.FromContains(text)).Or(SearchQuery.ToContains(text)).Or(SearchQuery.BodyContains(text));
-                foreach (var info in folders.Where(item => item.Selectable))
+                if (stop != null && stop()) break;
+                var part = Session(account, password, client =>
                 {
-                    if (stop != null && stop()) break;
                     try
                     {
                         var folder = client.GetFolder(info.FullName);
                         folder.Open(FolderAccess.ReadOnly);
                         var validity = folder.UidValidity;
-                        var found = folder.Search(SearchQuery.NotDeleted.And(query)).OrderByDescending(uid => uid.Id).Take(200).ToList();
-                        if (found.Count > 0) hits.AddRange(Hits(folder, account, info, validity, found));
+                        var uids = folder.Search(query).OrderByDescending(uid => uid.Id).Take(200).ToList();
+                        var result = uids.Count > 0 ? Hits(folder, account, info, validity, uids) : new List<MailHit>();
                         folder.Close();
+                        return result;
                     }
                     catch (Exception ex) when (!(ex is IOException) && !(ex is AuthenticationException))
                     {
                         // 探せないフォルダ（権限・文字の扱いなど）は飛ばす
+                        return new List<MailHit>();
                     }
-                }
-                return hits.OrderByDescending(hit => hit.Item.Date, StringComparer.Ordinal).ToList();
-            }, null, out authFailed, out problem);
+                }, null, out authFailed, out problem);
+                if (part == null) return null;
+                hits.AddRange(part);
+                if (found != null && part.Count > 0) found(part);
+            }
+            return hits.OrderByDescending(hit => hit.Item.Date, StringComparer.Ordinal).ToList();
         }
 
         /// <summary>フォルダの一覧（未読の数つき。手元の一覧は合わせない。AI の頼み（MailAi）のため）。読めなければ null（problem にわけ）。</summary>

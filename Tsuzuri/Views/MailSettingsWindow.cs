@@ -222,12 +222,19 @@ namespace Tsuzuri.Views
             whole.Children.Add(DarkUi.Note("メールを手元に貯めるフォルダ。空なら " + MailSettings.DefaultStore + "（同期の外）"));
             _store.Margin = new Thickness(0, 5, 0, 0);
             _store.Height = FieldHeight;
+            _store.Padding = SingleLinePadding;
             whole.Children.Add(_store);
             _form.Children.Add(whole);
         }
 
         /// <summary>1行の入力欄・コンボボックスの高さ（どれも同じにする）。</summary>
         private const double FieldHeight = 30;
+
+        /// <summary>
+        /// 高さを決めた1行の入力欄の中の余白（2026-12-14。利用者の指摘: 字の上が切れて潰れて見えた。入力欄の見た目の余白（上下 5）と枠を高さ 30 から引くと、
+        /// 字に 18 しか残らず、日本語の字の行の高さに足りなかった）。上下を 2 にして字に 24 を残す。
+        /// </summary>
+        private static readonly Thickness SingleLinePadding = new Thickness(6, 2, 6, 2);
 
         private StackPanel _pstPart;
 
@@ -308,6 +315,7 @@ namespace Tsuzuri.Views
             {
                 field.Height = FieldHeight;
                 field.VerticalContentAlignment = VerticalAlignment.Center;
+                if (field is TextBox || field is PasswordBox) field.Padding = SingleLinePadding;
             }
             panel.Children.Add(field);
             if (key != "password") _building[key] = field;

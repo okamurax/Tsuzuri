@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- XstReader.Api 1.0.6（iluvadev/XstReader の src/XstReader.Api。Ms-PL）に、Tsuzuri で手を入れた写し。直した所は README.md -->
+
+  <PropertyGroup>
+    <TargetFramework>netstandard2.0</TargetFramework>
+    <RootNamespace>XstReader</RootNamespace>
+    <AssemblyName>XstReader.Api</AssemblyName>
+    <Version>1.0.6.1</Version>
+    <AssemblyVersion>1.0.6.1</AssemblyVersion>
+    <FileVersion>1.0.6.1</FileVersion>
+    <InformationalVersion>1.0.6+tsuzuri.1</InformationalVersion>
+    <Authors>iluvadev</Authors>
+    <Copyright>Copyright (c) 2016, Dijji; 2021, iluvadev, and released under Ms-PL License.</Copyright>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);CS0168;CS0169;CS0219;CS0414;CS0649;CS1591</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.CSharp" Version="4.7.0" />
+    <PackageReference Include="System.Security.Cryptography.Pkcs" Version="7.0.1" />
+  </ItemGroup>
+
+</Project>

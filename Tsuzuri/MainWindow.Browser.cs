@@ -86,7 +86,7 @@ namespace Tsuzuri
                 if (handed && !was) _browserWindow.Status("Claude に任せました。会話で頼んでください（やめるときは「停止」）");
                 else if (!handed && was) _browserWindow.Status(note ?? "Claude に任せるのをやめました");
             }
-            // 画面を見るのも、任せるのと一緒に（許しは 1 つ。MainWindow.ScreenGrant.cs の _screenBrowser）。やめたら、ブラウザの画面の許しも切る
+            // 画面を見るのも、任せるのと一緒に（許しは 1 つ。MainWindow.ScreenGrant.cs の _screenApp）。やめたら、ブラウザの画面の許しも切る
             if (handed && !was) AllowBrowserScreen();
             else if (!handed && ScreenIsBrowser()) SetScreenAllowed(false);
         }
@@ -109,9 +109,9 @@ namespace Tsuzuri
             }
             var other = ScreenAllowed && !ScreenIsBrowser();
             AppCore.Settings.CaptureWindow = new Capture.CaptureWindow { Handle = handle.ToInt64(), Owner = "Tsuzuri", Title = "ブラウザ" };   // app.json には覚えない
-            SetScreenAllowed(true, true);
+            SetScreenAllowed(true, ScreenBrowser);
             _browserWindow.Status("Claude に任せました。ページを読む・押すのと、ブラウザのウィンドウを見ることも（やめるときは「停止」）"
-                                  + (other ? "。前に「ウィンドウを選ぶ」で許していた画面は、ブラウザに替えました" : string.Empty));
+                                  + (other ? "。前に許していた別の画面は、ブラウザに替えました" : string.Empty));
         }
 
         private const string BrowserNotHanded = "ブラウザは、今、利用者が Claude に任せていない（何もしていない）。利用者に、つまみの「ブラウザ」のウィンドウで要るページを開いてから、アドレスバーの右の「AI に任せる」を押してもらい、頼み直す（押すのは利用者。こちらからはできない）。";

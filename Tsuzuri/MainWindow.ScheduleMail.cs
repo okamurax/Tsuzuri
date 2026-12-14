@@ -227,7 +227,7 @@ namespace Tsuzuri
             ShowSavedMail(session);
         }
 
-        /// <summary>メーラーの一覧でダブルクリックしたメールを、メーラーのウィンドウの中に大きく出す（2026-12-03。MailLink.LargeRequested）。</summary>
+        /// <summary>メーラーの一覧でダブルクリックした・1回押した（request.Preview。2026-12-14）メールを、メーラーのウィンドウの中に大きく出す（2026-12-03。MailLink.LargeRequested）。</summary>
         private static void OpenLargeMail(MailRequest request, MimeMessage message, string heading)
         {
             if (!MailOpen) return;   // 読んでいる間にメーラーを閉じた
@@ -236,10 +236,13 @@ namespace Tsuzuri
                                                          && each.Server.Uid == request.Uid && each.Server.Validity == request.Validity);
             if (same != null)
             {
+                if (request.Preview) return;   // 1回押して出すときは、キー入力を一覧に残す（2026-12-14）
                 _mailTouched = same;
                 Keyboard.Focus(same.View);
                 return;
             }
+            // 1回押して出すのは、一覧の隣に出せるときだけ（読んでいる間にメールを書き始めた・画面を2つにした）
+            if (request.Preview && (ComposeOpen || _mailPanes.Count > 1)) return;
 
             var view = new MailSavedView(message, null, heading, false);
             var session = new SavedMailSession { View = view, Account = request.Account, Server = request };
@@ -259,16 +262,21 @@ namespace Tsuzuri
             {
                 var only = _mailPanes[0] as SavedMailSession;
                 if (only != null) EndSavedMail(only, false);
-                ShowSavedMail(session, true);
+                ShowSavedMail(session, true, !request.Preview);
                 return;
             }
-            ShowSavedMail(session);
+            ShowSavedMail(session, false, !request.Preview);
         }
 
-        /// <summary>見る画面を出し、キー入力を移す。</summary>
-        private static void ShowSavedMail(SavedMailSession session, bool right = false)
+        /// <summary>見る画面を出し、キー入力を移す（focus が false なら、キー入力は一覧に残し、触ったのも一覧のままにする。1回押して出すとき。2026-12-14）。</summary>
+        private static void ShowSavedMail(SavedMailSession session, bool right = false, bool focus = true)
         {
             AddMailPane(session, right);
+            if (!focus)
+            {
+                if (_mailTouched == session) _mailTouched = null;
+                return;
+            }
             AppDispatcher.BeginInvoke(new Action(delegate
             {
                 if (!_mailPanes.Contains(session)) return;

@@ -47,7 +47,8 @@ namespace Tsuzuri.Mail
                 Unread = folder.ContentUnreadCount,
             };
             foreach (var child in folder.Folders) node.Children.Add(Node(child));
-            node.Messages = () => folder.Messages.Select(Entry).ToList();
+            node.Rows = () => folder.Messages.Select(Entry);
+            node.Messages = () => node.Rows().ToList();
             return node;
         }
 
@@ -77,23 +78,32 @@ namespace Tsuzuri.Mail
             }
         }
 
+        /// <summary>
+        /// メール1通の見出し。すぐ読むのは、PST のフォルダの一覧の表にある項目（件名・日時・既読・添付の印・大きさ）だけにする。
+        /// 差出人の名前（PidTagSenderName）と旗も表に無く、数万通のフォルダでは 1 通 1 ミリ秒ほどかかったので（2026-12-14 の PST Viewer の時間の記録）、使うときに読む。
+        /// 表に無い項目は、XstReader が 1 つ読むたびにメールを PST から読み直すので（数万通のフォルダで、一覧がいつまでも出なかった。2026-12-14）、
+        /// 差出人のアドレスと Message-ID、宛先・CC は使うときに読む。
+        /// 項目をまとめて読む（message.Properties.Tags など）と、XstReader は本文（PidTagBody・PidTagHtml）を外して読み、あとで本文が無いことになるので使わない。
+        /// </summary>
         private static PstEntry Entry(XstMessage message)
         {
-            var from = Sender(message);
             return new PstEntry
             {
                 Subject = message.Subject ?? string.Empty,
-                From = from != null ? Show(from) : message.From ?? string.Empty,
-                To = List(Recipients(message.Recipients.To)),
-                Cc = List(Recipients(message.Recipients.Cc)),
-                MessageId = message.InternetMessageId,
+                FromNameLoad = () => message.From,
+                Details = () =>
+                {
+                    var from = Sender(message);
+                    return Tuple.Create(from != null ? Show(from) : message.From ?? string.Empty, message.InternetMessageId);
+                },
+                Recipients = () => Tuple.Create(List(Recipients(message.Recipients.To)), List(Recipients(message.Recipients.Cc))),
                 Date = (message.Date ?? message.SubmittedTime ?? message.ReceivedTime).HasValue ? (DateTime?)Utc((message.Date ?? message.SubmittedTime ?? message.ReceivedTime).Value) : null,
                 Read = message.IsRead,
-                Flagged = Number(message, PropertyCanonicalName.PidTagFlagStatus) == 2,
+                FlaggedLoad = () => Number(message, PropertyCanonicalName.PidTagFlagStatus) == 2,
                 Attached = Safe(() => message.HasAttachmentsVisibleFiles),
                 Size = Number(message, PropertyCanonicalName.PidTagMessageSize),
                 Load = () => Build(message),
-                Body = () => BodyText(message),
+                Body = () => SearchText(message),
             };
         }
 
@@ -188,6 +198,17 @@ namespace Tsuzuri.Mail
         // 本文
         // ---------------------------------------------------------------
 
+        /// <summary>
+        /// 探す・本文の頭に使う本文の文字。PST にたいてい入っている文字だけの本文（PidTagBody）を先に読み、無ければ HTML・RTF から。
+        /// HTML の本文を取り出すのは 1 通 3〜15 ミリ秒、文字だけの本文は 0.05〜0.3 ミリ秒で、読んだあとに持ち続けるメモリも 1/10 ほど
+        /// （2026-12-13 に見本の PST で測った。数万通の PST を探すのが遅すぎた。利用者の指摘）。
+        /// </summary>
+        private static string SearchText(XstMessage message)
+        {
+            var plain = Text(message, PropertyCanonicalName.PidTagBody);
+            return plain.Trim().Length > 0 ? plain : BodyText(message);
+        }
+
         private static string BodyText(XstMessage message)
         {
             var body = message.Body;
@@ -209,12 +230,16 @@ namespace Tsuzuri.Mail
             "Content-Type", "Content-Transfer-Encoding", "Content-Disposition", "Content-ID", "Content-Description", "Content-Language", "MIME-Version",
         };
 
-        private static MimeMessage Build(XstMessage source)
+        /// <summary>
+        /// 1 通の見出しを作る（PST に頼らない所。tools/mail-check で確かめる）。headers は PST に残っている元の見出し（PidTagTransportMessageHeaders。無ければ空）、
+        /// fallback は PST の項目（差出人・宛先・件名・日時など）。
+        /// </summary>
+        public static MimeMessage Headers(string headers, PstHeaderFallback fallback)
         {
-            var message = new MimeMessage();
-            var headers = Text(source, PropertyCanonicalName.PidTagTransportMessageHeaders);
-            var fromHeaders = false;
-            if (headers.Trim().Length > 0)
+            // MimeKit は新しいメールに今の日時・Message-Id・MIME-Version を初めから付ける。そのまま元の見出しを足すと、日時が「今」・件名が空のまま残った
+            // （2026-12-13。PST Viewer を作るときに分かった: 読む欄の日時が開いた時刻になっていた）。空にしてから、元の見出しと PST の項目だけで組み立てる
+            var message = Fresh();
+            if ((headers ?? string.Empty).Trim().Length > 0)
             {
                 try
                 {
@@ -224,27 +249,48 @@ namespace Tsuzuri.Mail
                         // Tsuzuri の印（読めなかった添付）は、外から届いた見出しにあっても写さない（送り手が偽の印を書けないように。2026-12-10 のレビュー）
                         foreach (var header in list)
                             if (!Dropped.Contains(header.Field) && !PstMail.IsMissingHeader(header.Field)) message.Headers.Add(header);
-                        fromHeaders = message.From.Count > 0;
                     }
                 }
                 catch (Exception)
                 {
-                    message = new MimeMessage();
+                    message = Fresh();
                 }
             }
-            if (!fromHeaders)
+            // 元の見出しが無い・欠けている（Outlook で作った下書き・送ったメール、件名や日時の無い見出しなど）: PST の項目で埋める
+            if (message.From.Count == 0 && fallback.From != null) message.From.Add(fallback.From);
+            if (!message.Headers.Contains(HeaderId.To) && !message.Headers.Contains(HeaderId.Cc))
             {
-                // 元の見出しが無い（Outlook で作った下書き・送ったメールなど）: PST の項目から作る
-                message = new MimeMessage();
-                var sender = Sender(source);
-                if (sender != null) message.From.Add(sender);
-                message.To.AddRange(Recipients(source.Recipients.To));
-                message.Cc.AddRange(Recipients(source.Recipients.Cc));
-                message.Subject = source.Subject ?? string.Empty;
-                var when = source.Date ?? source.SubmittedTime ?? source.ReceivedTime;
-                if (when.HasValue) message.Date = new DateTimeOffset(Utc(when.Value));
-                if (!string.IsNullOrEmpty(source.InternetMessageId)) message.MessageId = source.InternetMessageId.Trim('<', '>', ' ');
+                // 宛先は、元の見出しに宛先も CC も無いときだけ PST から（どちらかがあれば、元の見出しのまま。CC の無いメールに足さない）
+                message.To.AddRange(fallback.To);
+                message.Cc.AddRange(fallback.Cc);
             }
+            if (!message.Headers.Contains(HeaderId.Subject)) message.Subject = fallback.Subject ?? string.Empty;
+            if (!message.Headers.Contains(HeaderId.Date) && fallback.Date.HasValue) message.Date = new DateTimeOffset(fallback.Date.Value);
+            if (!message.Headers.Contains(HeaderId.MessageId) && !string.IsNullOrEmpty(fallback.MessageId)) message.MessageId = fallback.MessageId.Trim('<', '>', ' ');
+            message.MimeVersion = new Version(1, 0);
+            return message;
+        }
+
+        /// <summary>見出しの無いメール（MimeKit が初めから付ける日時・Message-Id・MIME-Version を除いたもの）。</summary>
+        private static MimeMessage Fresh()
+        {
+            var message = new MimeMessage();
+            message.Headers.Clear();
+            return message;
+        }
+
+        private static MimeMessage Build(XstMessage source)
+        {
+            var when = source.Date ?? source.SubmittedTime ?? source.ReceivedTime;
+            var message = Headers(Text(source, PropertyCanonicalName.PidTagTransportMessageHeaders), new PstHeaderFallback
+            {
+                From = Sender(source),
+                To = Recipients(source.Recipients.To),
+                Cc = Recipients(source.Recipients.Cc),
+                Subject = source.Subject,
+                Date = when.HasValue ? (DateTime?)Utc(when.Value) : null,
+                MessageId = source.InternetMessageId,
+            });
 
             var builder = new BodyBuilder();
             var listUnread = false;
@@ -307,6 +353,17 @@ namespace Tsuzuri.Mail
             PstMail.MarkMissing(message, missing, innerMissing, listUnread);
             return message;
         }
+    }
+
+    /// <summary>元の見出しに無いときに使う、PST の項目（PstXst.Headers）。日時は UTC。</summary>
+    public sealed class PstHeaderFallback
+    {
+        public MailboxAddress From;
+        public List<MailboxAddress> To = new List<MailboxAddress>();
+        public List<MailboxAddress> Cc = new List<MailboxAddress>();
+        public string Subject;
+        public DateTime? Date;
+        public string MessageId;
     }
 
     /// <summary>RTF を文字だけにする（PST の本文が RTF しか無いとき。段落・改行・\'hh・\uN を読み、書式と仕組みのかたまりは捨てる）。</summary>

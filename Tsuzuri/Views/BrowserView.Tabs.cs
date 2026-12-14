@@ -124,7 +124,9 @@ namespace Tsuzuri.Views
             if (_environment == null || _environment.IsFaulted)
             {
                 var data = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Tsuzuri", "WebView2-browser");
-                _environment = CoreWebView2Environment.CreateAsync(null, data, TerminalView.NoGpu ? new CoreWebView2EnvironmentOptions("--disable-gpu") : null);   // 設定の softwareRendering なら GPU を使わない（2026-12-11）
+                // 設定の softwareRendering なら GPU を使わない（2026-12-11）。覆われた窓でも描かせる（CalculateNativeWinOcclusion を切る）のは、
+                // Coherence のちらつきを疑って 2026-12-14 に試したが効かず（原因は左下のリンクの小窓だった）、外した
+                _environment = CoreWebView2Environment.CreateAsync(null, data, TerminalView.NoGpu ? new CoreWebView2EnvironmentOptions("--disable-gpu") : null);
             }
             return _environment;
         }
@@ -213,6 +215,9 @@ namespace Tsuzuri.Views
                 // Edge・Chrome のパスワードとは別。Claude には渡らない（パスワードの欄の値は -Read でも出さない））
                 core.Settings.IsPasswordAutosaveEnabled = true;
                 core.Settings.IsGeneralAutofillEnabled = true;
+                // リンクの行き先は左下の小窓でなく、下の行に出す（2026-12-14。BrowserView の _linkText）
+                core.Settings.IsStatusBarEnabled = false;
+                core.StatusBarTextChanged += delegate { if (tab == _tab) ShowLink(core.StatusBarText); };
                 core.NewWindowRequested += (sender, e) => OnNewWindow(e);
                 core.WindowCloseRequested += delegate { CloseTab(tab); };   // ページが window.close() を呼んだ（ログインの小窓など）
                 core.NavigationStarting += delegate
@@ -289,12 +294,19 @@ namespace Tsuzuri.Views
             }
         }
 
+        /// <summary>下の行にリンクの行き先を出す（空なら消す）。</summary>
+        private void ShowLink(string text)
+        {
+            if (_linkText != null) _linkText.Text = text ?? string.Empty;
+        }
+
         /// <summary>タブを前に出す（ほかのタブは隠す。Claude が読んだ部品の番号は使えなくなる）。</summary>
         private void Activate(Tab tab)
         {
             if (tab == null || tab.Closed || tab == _tab) return;
             _tab = tab;
             Activations++;
+            ShowLink(tab.Web.CoreWebView2 != null ? tab.Web.CoreWebView2.StatusBarText : null);
             foreach (var each in _tabs)
             {
                 var active = each == tab;

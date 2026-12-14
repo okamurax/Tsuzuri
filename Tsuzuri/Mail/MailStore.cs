@@ -51,6 +51,12 @@ namespace Tsuzuri.Mail
 
         /// <summary>新しい順。</summary>
         public List<MailItem> Messages { get; set; }
+
+        /// <summary>
+        /// PST の一覧を、検索の写しができる前に作った（差出人は名前だけで、宛先・CC・Message-ID が無い）。写しができたら、次に読み直すときに写しから作り直す
+        /// （PST から全部の項目を読むと、数万通のフォルダで一覧がいつまでも出なかった。2026-12-14）。IMAP の一覧ではいつも false。
+        /// </summary>
+        public bool Light { get; set; }
     }
 
     /// <summary>

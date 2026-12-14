@@ -42,6 +42,8 @@
   </PropertyGroup>
   <ItemGroup>
     <Reference Include="System" />
+    <!-- XstReader の項目の値（Value）は dynamic（前は NuGet の XstReader.Api が持ち込んでいた） -->
+    <Reference Include="Microsoft.CSharp" />
     <Reference Include="System.Core" />
     <Reference Include="System.Web.Extensions" />
     <Reference Include="System.Security" />
@@ -66,9 +68,6 @@
   <ItemGroup>
     <PackageReference Include="MailKit">
       <Version>4.18.2</Version>
-    </PackageReference>
-    <PackageReference Include="XstReader.Api">
-      <Version>1.0.6</Version>
     </PackageReference>
     <PackageReference Include="Markdig">
       <Version>0.33.0</Version>
@@ -126,6 +125,11 @@
     <ProjectReference Include="..\TsuzuriMcp\TsuzuriMcp.csproj">
       <Project>{5B8E2D71-3C4A-4F9E-9D12-7A6B0E3C8F45}</Project>
       <Name>TsuzuriMcp</Name>
+    </ProjectReference>
+    <!-- PST を読む部品 XstReader.Api 1.0.6 に手を入れた写し（NuGet の 1.0.6 は、PST を手放すときに裏のスレッドで落ちた。2026-12-14） -->
+    <ProjectReference Include="..\ThirdParty\XstReader.Api\XstReader.Api.csproj">
+      <Project>{3E7A2C59-8D14-4B6F-9A02-C5D81F6B4E37}</Project>
+      <Name>XstReader.Api</Name>
     </ProjectReference>
   </ItemGroup>
   <ItemGroup>
@@ -188,6 +192,9 @@
       <DependentUpon>MainWindow.xaml</DependentUpon>
     </Compile>
     <Compile Include="MainWindow.Drawing.cs">
+      <DependentUpon>MainWindow.xaml</DependentUpon>
+    </Compile>
+    <Compile Include="MainWindow.DrawingScreen.cs">
       <DependentUpon>MainWindow.xaml</DependentUpon>
     </Compile>
     <Compile Include="MainWindow.Table.cs">
@@ -349,7 +356,10 @@
     <Compile Include="Mail\MailStore.cs" />
     <Compile Include="Mail\PstMail.cs" />
     <Compile Include="Mail\PstXst.cs" />
+    <Compile Include="Mail\PstCache.cs" />
     <Compile Include="Mail\MailCounts.cs" />
+    <Compile Include="Mail\MailPreview.cs" />
+    <Compile Include="Mail\MailSearchWords.cs" />
     <Compile Include="Mail\MailFolderTree.cs" />
     <Compile Include="Mail\MailAddresses.cs" />
     <Compile Include="Mail\MailBadge.cs" />
@@ -386,6 +396,7 @@
     <Compile Include="Views\HeadingRuleRenderer.cs" />
     <Compile Include="PerfLog.cs" />
     <Compile Include="NoteRules.cs" />
+    <Compile Include="AiTopicText.cs" />
     <Compile Include="SafeFile.cs" />
     <Compile Include="ScheduleNotifier.cs" />
     <Compile Include="Views\ScrollThumbLength.cs" />

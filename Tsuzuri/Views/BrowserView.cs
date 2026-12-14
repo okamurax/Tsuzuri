@@ -165,6 +165,13 @@ namespace Tsuzuri.Views
             SetDock(favorites, Dock.Top);
             Children.Add(favorites);
 
+            // リンクの行き先は、WebView2 の左下の小窓（別の窓）を出さず、下の行に出す（2026-12-14。Parallels の Coherence で、リンクに乗せた瞬間に
+            // 小窓が出入りして画面がちらつき、後ろのアプリが透けた）。行の高さは変えない（出すたびにページの大きさが変わると、またちらつく）
+            _linkText = new TextBlock { FontSize = 11, Foreground = DarkUi.Res("TextMuted"), TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(11, 0, 11, 0), VerticalAlignment = VerticalAlignment.Center };
+            var linkLine = new Border { Height = 20, Child = _linkText, ToolTip = "リンクに乗せると、ここに行き先を出す" };
+            SetDock(linkLine, Dock.Bottom);
+            Children.Add(linkLine);
+
             // 任せている間は赤い枠（WebView2 は別の窓なので、枠はその外側の WPF の Border に描く）
             _pages = new Grid();
             _frame = new Border { BorderThickness = new Thickness(3), BorderBrush = Brushes.Transparent, Child = _pages };
@@ -175,6 +182,7 @@ namespace Tsuzuri.Views
         }
 
         private Button _back, _forward, _reload;
+        private TextBlock _linkText;
         private TextBlock _siteIcon;
 
         /// <summary>戻る・進むを押せるか、読み込み中か（読み込み直す ↔ 止める）、場所の印（https は鍵）を合わせる。</summary>

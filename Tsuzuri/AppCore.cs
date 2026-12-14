@@ -22,6 +22,14 @@ namespace Tsuzuri
             Settings = settings;
             AppWindow.ClosingLast = ClosingLast;
             MarkdownView.TableEditing = MainWindow.OpenTableEditor;   // 本文の表を押したら、表エディタのタブで開く（2026-12-11）
+            // 図に入れる画像のファイル（AI が file で指したもの）は、AI に渡さない場所のものを、その場所の外の図に入れない（2026-12-13。DrawingEditor/ImageImport.cs）
+            DrawingEditor.DrawingEditorHost.ImageRefuser = (path, folder) =>
+            {
+                var guarded = Markdown.AiGuard.GuardedFolderOf(path);
+                if (guarded == null) return null;
+                var own = string.IsNullOrEmpty(folder) ? null : Markdown.AiGuard.GuardedFolderOf(folder);
+                return string.Equals(guarded, own, System.StringComparison.OrdinalIgnoreCase) ? null : "AI に渡さない場所（利用者が目印を置いたフォルダ）の画像は、その外の図に入れません";
+            };
             // ログオフ・シャットダウンでは、空のウィンドウの覚えを消さない（Closing を経ずに閉じられるため。2026-12-08 のレビュー）
             // エディタの画面が1つも無くても、書きかけのメールを手元に書く（2026-12-08 のレビュー。前はエディタの画面ごとの受け手だけが書いていて、
             // エディタを閉じたあとのログオフ・落ちるときに残らなかった）

@@ -13,7 +13,10 @@
     <Compile Include="../../Tsuzuri/Mail/MailStore.cs" />
     <Compile Include="../../Tsuzuri/Mail/PstMail.cs" />
     <Compile Include="../../Tsuzuri/Mail/PstXst.cs" />
+    <Compile Include="../../Tsuzuri/Mail/PstCache.cs" />
     <Compile Include="../../Tsuzuri/Mail/MailCounts.cs" />
+    <Compile Include="../../Tsuzuri/Mail/MailPreview.cs" />
+    <Compile Include="../../Tsuzuri/Mail/MailSearchWords.cs" />
     <Compile Include="../../Tsuzuri/Mail/MailFolderTree.cs" />
     <Compile Include="../../Tsuzuri/Mail/MailAddresses.cs" />
     <Compile Include="../../Tsuzuri/Mail/MailBadge.cs" />
@@ -28,7 +31,9 @@
     <Compile Include="../../Tsuzuri/Mail/MailQuote.cs" />
     <Compile Include="../../Tsuzuri/SafeFile.cs" />
     <PackageReference Include="MailKit" Version="4.18.2" />
-    <PackageReference Include="XstReader.Api" Version="1.0.6" />
+    <!-- PST を読む部品は、手を入れた写し（ThirdParty/XstReader.Api。NuGet の 1.0.6 は手放すときに裏のスレッドで落ちた。2026-12-14） -->
+    <ProjectReference Include="../../ThirdParty/XstReader.Api/XstReader.Api.csproj" />
+    <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="8.0.0" />
     <PackageReference Include="Markdig" Version="0.33.0" />
   </ItemGroup>
 </Project>

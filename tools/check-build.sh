@@ -9,7 +9,7 @@
 # - Dropbox の上でビルドすると、obj/ を Windows の Visual Studio と取り合うので、作業用のフォルダにコピーしてからビルドする
 # - Windows 向けの部品（WPF）を参照するので EnableWindowsTargeting を付ける
 # - .NET SDK は ~/.dotnet に入れたもの（dotnet-install.sh。2026-10-17）
-# - 本体の NuGet の版（AvalonEdit・Markdig・WebView2・MailKit・XstReader.Api）は Tsuzuri.csproj と揃える
+# - 本体の NuGet の版（AvalonEdit・Markdig・WebView2・MailKit）は Tsuzuri.csproj と揃える
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -87,8 +87,8 @@ cat > "$work/main/Main.csproj" <<'EOF'
     <PackageReference Include="AvalonEdit" Version="6.3.1.120" />
     <PackageReference Include="Markdig" Version="0.33.0" />
     <PackageReference Include="MailKit" Version="4.18.2" />
-    <PackageReference Include="XstReader.Api" Version="1.0.6" />
     <Reference Include="Microsoft.VisualBasic" />
+    <Reference Include="Microsoft.CSharp" />
     <Reference Include="System.Runtime.Serialization" />
     <Reference Include="System.Web.Extensions" />
     <Reference Include="System.Security" />
@@ -99,9 +99,14 @@ cat > "$work/main/Main.csproj" <<'EOF'
     <ProjectReference Include="../te/TableEditor.csproj" />
     <ProjectReference Include="../de/DrawingEditor.csproj" />
     <ProjectReference Include="../mcp/TsuzuriMcp.csproj" />
+    <ProjectReference Include="../xst/XstReader.Api.csproj" />
   </ItemGroup>
 </Project>
 EOF
+
+# PST を読む部品（XstReader.Api 1.0.6 に手を入れた写し。2026-12-14）
+cp -R "$root/ThirdParty/XstReader.Api" "$work/xst"
+rm -rf "$work/xst/bin" "$work/xst/obj"
 
 # MCP の受け口（TsuzuriMcp。2026-12-10）。本体が参照して出力に並べる。本体も、その小さな JSON（Json）を MeshCentral の通信に使う（Remote/MeshClient.cs）
 mkdir -p "$work/mcp"

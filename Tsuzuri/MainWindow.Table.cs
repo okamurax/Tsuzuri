@@ -359,7 +359,13 @@ namespace Tsuzuri
                 Tsuzuri.Views.Dialog.Show(TableDialogOwner, "メールを送っている途中なので、書く画面の本文の表に書き戻せません。終わるまで待ってください。", "表エディタ", MessageBoxButton.OK, MessageBoxImage.Information);
                 return false;
             }
-            if (alive && view.ReplaceTable(session.Document, session.Anchor, session.AnchorEnd, session.Original, session.Unique, markdown))
+            // 開いた所の印が消えて、同じ字の表を探して見つけたときは、そこへ書き戻すかを尋ねる（開いた表を消して、別の所に同じ字の表があるだけかもしれない。2026-12-14 のレビュー）
+            Func<int, bool> confirm = line => Tsuzuri.Views.Dialog.Show(TableDialogOwner,
+                "開いた所の表が見つかりません（消した・動かした、または文書が外で書き換わった）。" + Environment.NewLine +
+                "開いたときと同じ字の表が " + line + " 行目に1つあります。この表を、編集した表で置き換えますか？" + Environment.NewLine +
+                "（「いいえ」なら書き戻さず、編集した表をクリップボードに入れます）",
+                "表エディタ", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes;
+            if (alive && view.ReplaceTable(session.Document, session.Anchor, session.AnchorEnd, session.Original, session.Unique, markdown, confirm))
             {
                 session.Done = view;
                 var message = "表を書き戻しました（" + (view == ComposeEditor ? "メールを書く画面の本文" : Path.GetFileName(view.FilePath)) + "）";

@@ -235,9 +235,11 @@ namespace Tsuzuri.Mail
                 // メーラーのウィンドウ（Host）が閉じたら止める。Host が無いときだけ、ダイアログの持ち主で代える
                 // （2026-12-08 のレビュー: 起動のあとの下ごしらえで読むと、メーラーはまだ出ていないので持ち主はエディタの画面になり、その画面を閉じると見回りが止まった）
                 var owner = Host ?? _owner();
+                PstMail.Reading += ShowReading;
                 if (owner != null)
                     owner.Closed += delegate
                     {
+                        PstMail.Reading -= ShowReading;
                         if (_timer != null) _timer.Stop();
                         _timer = null;
                         MailBadge.Shared.Forget(this);   // つまみのバッジの数は、ほかの画面のメーラーか裏の見回りが持ってくる
@@ -452,7 +454,67 @@ namespace Tsuzuri.Mail
                       key => _selected.ContainsKey(key),
                       _body, _search);
             ReportBadge();
-            if (page != null && folderKey != null && !_starredView) RequestPreviews(folderKey, page);
+            if (page != null && folderKey != null && !_starredView)
+            {
+                RequestSenders(folderKey, page);
+                RequestPreviews(folderKey, page);
+            }
+        }
+
+        /// <summary>PST の大きなフォルダを区切って読んでいる途中（裏のスレッドから）: 上の「読んでいます…」に読んだ通数を出す。</summary>
+        private void ShowReading(string folder, int count)
+        {
+            View.Dispatcher.BeginInvoke(new Action(() => View.ShowReading(count)));
+        }
+
+        /// <summary>差出人を頼んだメール（キー。読めなかったものはこの起動の中では頼み直さない）。</summary>
+        private readonly HashSet<string> _senderAsked = new HashSet<string>(StringComparer.Ordinal);
+
+        /// <summary>
+        /// 一覧に出しているメールのうち、差出人がまだ無いもの（PST の写しが無いうちの手元の一覧。<see cref="MailFolderIndex.Light"/>）を裏で読み、読めたら行に入れる。
+        /// 差出人は PST の一覧の表に無く、1 通ずつ読み直すので、出している分（「さらに出す」の前）だけ読む（2026-12-14）。
+        /// </summary>
+        private void RequestSenders(string folderKey, MailFolderPage page)
+        {
+            var cut = folderKey.IndexOf('\u0001');
+            if (cut < 0 || page.Loading || page.UidValidity == 0) return;
+            var account = folderKey.Substring(0, cut);
+            var folder = folderKey.Substring(cut + 1);
+            var target = Account(account);
+            if (target == null || !target.IsPst) return;
+            var wanted = page.Items.Take(page.Shown).Where(item => item.From == null && item.UidValidity == page.UidValidity
+                                                                  && !_senderAsked.Contains(MailListView.Key(account, folder, item.Uid))).ToList();
+            if (wanted.Count == 0) return;
+            foreach (var item in wanted) _senderAsked.Add(MailListView.Key(account, folder, item.Uid));
+            var store = _store;
+            var validity = page.UidValidity;
+            var uids = wanted.Select(item => item.Uid).ToList();
+            var dispatcher = View.Dispatcher;
+            Task.Run(() =>
+            {
+                Dictionary<uint, string> got;
+                try
+                {
+                    string problem;
+                    got = MailClient.Senders(target, store, folder, validity, uids, out problem);
+                }
+                catch (Exception)
+                {
+                    got = new Dictionary<uint, string>();
+                }
+                if (got.Count == 0) return;
+                dispatcher.BeginInvoke(new Action(() =>
+                {
+                    MailFolderPage now;
+                    if (!_pages.TryGetValue(folderKey, out now) || now.UidValidity != validity) return;
+                    foreach (var item in now.Items)
+                    {
+                        string name;
+                        if (item.From == null && got.TryGetValue(item.Uid, out name)) item.From = name;
+                    }
+                    View.ShowSenders(account, folder, got);
+                }));
+            });
         }
 
         /// <summary>選んでいるメールが変わっただけのとき: 一覧を作り直さず、色だけを塗り替える（2026-12-05。利用者の指摘: 押してから色が移るのが遅い）。</summary>
@@ -641,13 +703,14 @@ namespace Tsuzuri.Mail
         // 読む・選ぶ
         // ---------------------------------------------------------------
 
-        /// <summary>メールを押した: Ctrl なら選びに足す・外す。そうでなければそれだけを選ぶ（2026-12-04 から本文は開かない。読む欄をやめたので。読むのはダブルクリックの大きく見る画面）。</summary>
+        /// <summary>メールを押した: Ctrl なら選びに足す・外す。そうでなければそれだけを選び、大きく見る画面で出す（2026-12-14 から。12-04 から 12-14 までは選ぶだけで、読むのはダブルクリックだけだった）。</summary>
         private void ClickMail(MailRequest request)
         {
             var account = request.Account;
             var folder = request.Folder;
             var uid = request.Uid;
             var key = MailListView.Key(account, folder, uid);
+            StopPreview();
             if (request.Range != null)
             {
                 // Shift: 範囲を選ぶ（2026-11-30）。まとめて効くのは1つのフォルダの中だけなので、押した行と同じフォルダのメールだけにする（探した結果・星付きで混ざっていても）
@@ -667,6 +730,66 @@ namespace Tsuzuri.Mail
             _selected.Clear();
             _selected[key] = request.Validity;
             RenderSelection();
+            Preview(request);
+        }
+
+        private DispatcherTimer _previewTimer;
+        private MailRequest _previewWaiting;
+
+        /// <summary>
+        /// 1回押した・↑↓で動いたメールを、大きく見る画面で出す（2026-12-14。利用者の希望。出すかは MailPreview.Should）。
+        /// 本文は OpenMail で読み、未読ならサーバーでも既読にする（ダブルクリックと同じ）。↑↓は MailPreview.KeyDelay だけ止まってから出す。
+        /// </summary>
+        private void Preview(MailRequest request)
+        {
+            var account = Account(request.Account);
+            if (account == null) return;
+            var info = FolderInfo(request.Account, request.Folder);
+            var serverDraft = info != null && info.Role == "drafts" && !account.IsPst;
+            var composing = ComposeBusy != null && ComposeBusy();
+            if (!MailPreview.Should(request.UseSelection || request.Range != null, serverDraft, composing, request.Validity)) return;
+            if (!request.FromKeys)
+            {
+                ShowPreview(request);
+                return;
+            }
+            _previewWaiting = request;
+            if (_previewTimer == null)
+            {
+                _previewTimer = new DispatcherTimer(DispatcherPriority.Input, View.Dispatcher) { Interval = TimeSpan.FromMilliseconds(MailPreview.KeyDelay) };
+                _previewTimer.Tick += delegate
+                {
+                    _previewTimer.Stop();
+                    var waiting = _previewWaiting;
+                    _previewWaiting = null;
+                    if (waiting != null) ShowPreview(waiting);
+                };
+            }
+            _previewTimer.Start();
+        }
+
+        /// <summary>↑↓で待っている出しをやめる（押し直した・ダブルクリック・Enter。読んでいる途中のダブルクリックの本文を、あとから出す方が取り消さないように）。</summary>
+        private void StopPreview()
+        {
+            if (_previewTimer != null) _previewTimer.Stop();
+            _previewWaiting = null;
+        }
+
+        private void ShowPreview(MailRequest request)
+        {
+            // 待つ間に選び直した・ほかのメールを選んだ・メールを書き始めたら出さない
+            var key = MailListView.Key(request.Account, request.Folder, request.Uid);
+            if (!MailPreview.StillShown(_selected.Keys, key, ComposeBusy != null && ComposeBusy())) return;
+            var info = FolderInfo(request.Account, request.Folder);
+            var heading = "メール（" + request.Account + " · " + (info != null ? info.Name : request.Folder) + "）";
+            var shown = new MailRequest { Account = request.Account, Folder = request.Folder, Uid = request.Uid, Validity = request.Validity, Preview = true };
+            OpenMail(request.Account, request.Folder, request.Uid, request.Validity, message =>
+            {
+                // 読んでいる間に選び直した（Ctrl・Shift・ほかのメール）・メールを書き始めたら出さない（一覧の選びと出しているメールを食い違わせない）
+                if (!MailPreview.StillShown(_selected.Keys, key, ComposeBusy != null && ComposeBusy())) return;
+                var handler = LargeRequested;
+                if (handler != null) handler(shown, message, heading);
+            });
         }
 
         /// <summary>
@@ -675,6 +798,7 @@ namespace Tsuzuri.Mail
         /// </summary>
         private void OpenLarge(MailRequest request)
         {
+            StopPreview();
             var account = Account(request.Account);
             if (account == null) return;
             if (request.Validity == 0)
@@ -1541,13 +1665,14 @@ namespace Tsuzuri.Mail
                 Render();
                 return;
             }
-            _search = new MailSearchView { Text = text, Running = true };
+            var only = View.SearchAccount;   // 探すアカウント（null なら全部。2026-12-14。利用者の希望）
+            _search = new MailSearchView { Text = text, Account = only, Running = true };
             _body = null;
             _bodyMessage = null;
             _selected.Clear();
             Render();
             var work = new List<Tuple<MailAccount, string, List<MailFolderInfo>>>();
-            foreach (var account in _accounts)
+            foreach (var account in _accounts.Where(item => only == null || item.Name == only))
             {
                 var password = Password(account, false);
                 var state = State(account.Name);
@@ -1559,9 +1684,15 @@ namespace Tsuzuri.Mail
             var store = _store;   // PST のスター（手元に覚えている）を結果に付けるため
             // 探し直した・やめた（Esc）ら、裏の検索も止める（2026-12-10。利用者の指摘: PST を探したら固まった。やめても裏で PST の本文を読み続け、ほかの PST の操作を待たせた）
             Func<bool> stop = () => request != _searchRequest;
+            // 見つけたメールは、見つけた順に一覧の下に足していく（作り直さない。探しながら、見つかったメールを開いて読める。2026-12-13。利用者の希望）
+            Action<List<MailHit>> found = part => dispatcher.BeginInvoke(new Action(() =>
+            {
+                if (request != _searchRequest || !ReferenceEquals(_search, search)) return;
+                search.Hits.AddRange(part);
+                View.ShowSearchHits(search);
+            }));
             Task.Run(() =>
             {
-                var hits = new List<MailHit>();
                 var problems = new List<string>();
                 var seenBefore = 0;
                 foreach (var entry in work)
@@ -1569,12 +1700,12 @@ namespace Tsuzuri.Mail
                     if (stop()) return;
                     var authFailed = false;
                     string problem;
-                    List<MailHit> found;
+                    List<MailHit> result;
                     var seenHere = 0;
                     try
                     {
                         // PST は本文まで 1 通ずつ見るので、見た通数を「探しています…」に出す
-                        found = MailClient.Search(entry.Item1, entry.Item2, entry.Item3, text, out authFailed, out problem, stop, seen =>
+                        result = MailClient.Search(entry.Item1, entry.Item2, entry.Item3, text, out authFailed, out problem, stop, seen =>
                         {
                             seenHere = seen;
                             var total = seenBefore + seen;
@@ -1584,24 +1715,22 @@ namespace Tsuzuri.Mail
                                 search.Seen = total;
                                 View.ShowSearchProgress(search);
                             }));
-                        }, store);
+                        }, store, found);
                         seenBefore += seenHere;
                     }
                     catch (Exception ex)
                     {
-                        found = null;
+                        result = null;
                         problem = ex.Message;
                     }
-                    if (found != null) hits.AddRange(found);
-                    else problems.Add(entry.Item1.Name + ": " + problem);
+                    if (result == null) problems.Add(entry.Item1.Name + ": " + problem);
                 }
                 dispatcher.BeginInvoke(new Action(() =>
                 {
-                    if (request != _searchRequest || _search == null) return;
-                    _search.Running = false;
-                    _search.Hits = hits.OrderByDescending(hit => hit.Item.Date, StringComparer.Ordinal).ToList();
-                    _search.Problem = problems.Count > 0 ? "探せなかった: " + string.Join("、", problems) : work.Count == 0 ? "探せるアカウントがありません（まだつないでいない）" : null;
-                    Render();
+                    if (request != _searchRequest || !ReferenceEquals(_search, search)) return;
+                    search.Running = false;
+                    search.Problem = problems.Count > 0 ? "探せなかった: " + string.Join("、", problems) : work.Count == 0 ? "探せるアカウントがありません（まだつないでいない）" : null;
+                    View.ShowSearchHits(search);
                 }));
             });
         }

@@ -17,7 +17,7 @@ namespace Tsuzuri
     // Claude が止め忘れても、こちらで止める）。
     //
     // 撮って比べるのは Tsuzuri の中（Capture/LocalWatch.cs。細かい間隔で撮り、最後に残したコマから変わったものだけを残す。2026-12-10 から。前は Mac の受け口がしていた）。
-    // 撮るのは、Windows のウィンドウ（今は Tsuzuri のブラウザのウィンドウ）なら Windows の中（Capture/WindowSource.cs）、Mac のアプリのウィンドウなら Mac の受け口（MacLink。1 枚ずつ絵をそのまま送ってもらう）。
+    // 撮るのは、Windows のウィンドウ（今は Tsuzuri のブラウザ・図エディタのウィンドウ）なら Windows の中（Capture/WindowSource.cs）、Mac のアプリのウィンドウなら Mac の受け口（MacLink。1 枚ずつ絵をそのまま送ってもらう）。
     // Tsuzuri は歯止め: 利用者が許している間だけ（MainWindow.ScreenGrant.cs）・選んだ対象だけ・長さと間隔とコマの数の上限・
     // 見張っている間の知らせと「止める」。Claude は watch.ps1 → パイプ（watch-…）で頼む。記録を文にするのは Capture/ScreenWatch.cs（画面に頼らない）。
     // コマの絵は %LOCALAPPDATA%\Tsuzuri\ai\captures\watch-番号 に見張りが直に書く（3 日で消す）。Claude には、選んだコマのファイルの場所を返す（Read で読む）。
@@ -106,7 +106,7 @@ namespace Tsuzuri
         }
 
         private const string WatchOthers = "今動いている見張りは、ほかの会話が始めたものなので、この会話からは止められない（何もしていない）。この会話で見張りたいときは、それが済むのを待つか、利用者に画面の右上の「止める」で止めてもらう。";
-        private const string WatchRevoked = "利用者が「停止」を押している（か、許しが切れた）。動いていた録画は止まり、撮ってあった記録とコマも、今は読めない。頼まれずに始め直さない。続けるには、利用者に「ウィンドウを選ぶ」で選び直してもらう（選び直せば、前の記録とコマはまた読める。ブラウザを画面で見ていたなら、ブラウザの「AI に任せる」を押し直してもらうのでもよい）。";
+        private const string WatchRevoked = "利用者が「停止」を押している（か、許しが切れた）。動いていた録画は止まり、撮ってあった記録とコマも、今は読めない。頼まれずに始め直さない。続けるには、利用者に「ウィンドウを選ぶ」で選び直してもらう（選び直せば、前の記録とコマはまた読める。ブラウザを画面で見ていたなら、ブラウザの「AI に任せる」を、図エディタを画面で見ていたなら、図エディタの「AI に見せる」を押し直してもらうのでもよい）。";
 
         /// <summary>この会話が最後に始めた見張り（無ければ null。WatchGate の中で）。</summary>
         private static WatchRun MyWatch(string owner)
@@ -160,6 +160,7 @@ namespace Tsuzuri
                 string problem;
                 LocalWatch engine;
                 IFrameSource source;
+                if (ScreenIsDrawing()) LoadDrawingBeforeShot();   // 図エディタ: Claude が書き換えた図を読み込んでから撮る（MainWindow.DrawingScreen.cs）
                 if (target.Local) source = new WindowSource(new IntPtr(target.Handle));
                 else
                 {
@@ -179,10 +180,12 @@ namespace Tsuzuri
                         {
                             if (ReferenceEquals(AppCore.Settings.CaptureWindow, target)) EndScreen("選んだウィンドウが見つからなくなった（閉じた・アプリを終えた）");
                         }));
-                        bool browser;
-                        lock (ScreenGate) browser = _screenBrowser;
+                        string app;
+                        lock (ScreenGate) app = _screenApp;
                         return WatchAnswer("error", "選んであったウィンドウ「" + target.Label + "」が見つからない（閉じた・アプリを終えた・題が変わった。撮っていない）。許しも切った。"
-                            + (browser ? "対象は Tsuzuri のブラウザのウィンドウだったので、ブラウザを任せるのもやめた（browser.ps1 も使えない）。続けるには、利用者にブラウザの「AI に任せる」を押し直してもらう。" : "続けるには、" + ScreenHowToAllow));
+                            + (app == ScreenBrowser ? "対象は Tsuzuri のブラウザのウィンドウだったので、ブラウザを任せるのもやめた（browser.ps1 も使えない）。続けるには、利用者にブラウザの「AI に任せる」を押し直してもらう。"
+                               : app == ScreenDrawing ? "対象は Tsuzuri の図エディタのウィンドウだった。続けるには、利用者に図エディタの「AI に見せる」を押し直してもらう。"
+                               : "続けるには、" + ScreenHowToAllow));
                     }
                     return WatchAnswer("error", "見張りを始められなかった（撮っていない）: " + problem);
                 }

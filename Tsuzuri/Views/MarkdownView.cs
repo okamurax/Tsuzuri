@@ -1826,17 +1826,24 @@ namespace Tsuzuri.Views
         public int TableLineOf(TextDocument document, TextAnchor start, TextAnchor end, string original, bool unique)
         {
             int first, last;
-            return TableRangeAt(document, start, end, original, unique, out first, out last) ? first : -1;
+            bool searched;
+            return TableRangeAt(document, start, end, original, unique, out first, out last, out searched) ? first : -1;
         }
 
         /// <summary>
         /// 表エディタの「保存」: 開いたときのままの表（original。TableRangeAt で探す）を、markdown と置き換える（1回の書き換え）。
         /// 別のページを見せている・表が消えた・変わった・印が消えて同じ字の表が2つ以上あって決められないなら、置き換えずに false（呼ぶ側が知らせる）。
+        /// 印が消えて、同じ字の表を探して見つけたとき（開いた表を消して、ほかに同じ字の表を作った・貼ったときもここに来る）は、confirm（その表の最初の行）が true を返したときだけ置き換える
+        /// （2026-12-14 のレビュー。前は尋ねずに、見つけた別の表へ書き戻して「書き戻しました」と言った）。
         /// </summary>
-        public bool ReplaceTable(TextDocument document, TextAnchor start, TextAnchor end, string original, bool unique, string markdown)
+        public bool ReplaceTable(TextDocument document, TextAnchor start, TextAnchor end, string original, bool unique, string markdown, Func<int, bool> confirm)
         {
             int first, last;
-            if (IsReadOnly || !TableRangeAt(document, start, end, original, unique, out first, out last)) return false;
+            bool searched;
+            if (IsReadOnly || !TableRangeAt(document, start, end, original, unique, out first, out last, out searched)) return false;
+            if (searched && (confirm == null || !confirm(first))) return false;
+            // 尋ねている間に文書が変わっていれば、もう一度確かめる
+            if (searched && (!TableRangeAt(document, start, end, original, unique, out first, out last, out searched))) return false;
             var top = Document.GetLineByNumber(first);
             var bottom = Document.GetLineByNumber(last);
             Document.Replace(top.Offset, bottom.EndOffset - top.Offset, markdown);
@@ -1850,9 +1857,10 @@ namespace Tsuzuri.Views
         /// 開いたときに同じ字の表が文書に1つだけだった（unique）なら、今も original と同じ字の表がちょうど1つあればそこ（2026-12-11 のレビュー。
         /// 前は関係ない所の書き換えでも書き戻せなくなった。同じ字の表が2つあると、開いた方が変わったときに、もう片方へ黙って書き戻すので、開いたときに数える）。
         /// </summary>
-        private bool TableRangeAt(TextDocument document, TextAnchor start, TextAnchor end, string original, bool unique, out int first, out int last)
+        private bool TableRangeAt(TextDocument document, TextAnchor start, TextAnchor end, string original, bool unique, out int first, out int last, out bool searched)
         {
             first = last = -1;
+            searched = false;
             if (document == null || !ReferenceEquals(Document, document) || string.IsNullOrEmpty(original)) return false;
             if (start != null && end != null && !start.IsDeleted && !end.IsDeleted && TryGetTableRange(start.Line, out first, out last) && first == start.Line)
             {
@@ -1868,6 +1876,7 @@ namespace Tsuzuri.Views
             if (CountTables(original, out foundFirst, out foundLast) != 1) return false;
             first = foundFirst;
             last = foundLast;
+            searched = true;   // 印の所ではなく、探して見つけた（開いた表とは限らない）
             return true;
         }
 

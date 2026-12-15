@@ -123,6 +123,7 @@ namespace DrawingEditor
             var broken = file.BrokenImages();
             if (broken.Count > 0) notes.Add("中身の読めない画像があります（枠だけで出しています）: " + string.Join(" / ", broken));
             if (file.ImagesDropped > 0) notes.Add("中身も file も無い画像の図形 " + file.ImagesDropped + " 個は、入れていません");
+            if (file.TableProblems.Count > 0) notes.Add("表のセルの一部を読めませんでした（読めた分だけ出しています）: " + string.Join(" / ", file.TableProblems));
             return notes.Count == 0 ? null : string.Join("。", notes);
         }
 
@@ -151,6 +152,7 @@ namespace DrawingEditor
 
             _canvas = new DrawingCanvas(file.Shapes, file.Board, file.Unit);
             _canvas.ToolChanged += delegate { UpdateTools(); };
+            _canvas.CellsChanged += delegate { UpdateFields(); };
             _canvas.BoardChanged += delegate { UpdateBoard(); };
             _canvas.SelectionChanged += delegate
             {
@@ -217,6 +219,12 @@ namespace DrawingEditor
         public byte[] RenderCurrentPng()
         {
             return Renderer.RenderPng(new List<Shape>(_canvas.Shapes), _canvas.Board, _canvas.Unit, VisualTreeHelper.GetDpi(this).DpiScaleX);
+        }
+
+        /// <summary>選んでいる表のセルの範囲（"B2" か "B2:D4"。2026-12-14）。表のセルを選んでいなければ null。表は SelectedIds の 1 つ。</summary>
+        public string SelectedCells
+        {
+            get { return _canvas.CellSelectionName; }
         }
 
         /// <summary>選んでいる図形の id（並びの順）。</summary>
@@ -381,10 +389,21 @@ namespace DrawingEditor
             AddTool(row, Tool.Text, "文字 (T)", "T。押した所に置いて打つ。Esc か Ctrl+Enter で決める。ダブルクリックで打ち直す");
             AddTool(row, Tool.Dimension, "寸法 (D)", "D。測る2点を押す（ドラッグでも）。図形の端・中点・交点に吸い付く。Shift で水平・垂直");
 
+            // 表を置く（2026-12-14）。押すと、面の真ん中に 3 列 × 3 行の表が入り、左上のセルを選んだ状態になる。
+            var table = CreateButton("表", "表を置く（3 列 × 3 行）。表は、ドラッグで動かし、押すとセルを選ぶ（そのまま打つと字が入る。F2 かダブルクリックで打ち直す。Tab で右へ、Enter で下へ）。\n"
+                + "行・列は、表の右と下の「+」で足す（最後のセルで Tab を押しても行が足される）。途中に足す・消すのは、右の欄で。\n"
+                + "列の幅・行の高さは、セルを選んでいる間に、表の中の境をドラッグ。塗り・文字の色・罫線・結合は、セルを選んで右の欄で。Esc でセルの選択をやめる");
+            table.Click += delegate
+            {
+                _canvas.InsertTable();
+                _canvas.Focus();
+            };
+            row.Children.Add(table);
+
             row.Children.Add(Gap());
 
             // 選んでいる図形を消す（Delete キーと同じ。2026-10-18）。何も選んでいなければ押せない。
-            _delete = CreateButton("削除 (Del)", "Delete。選んでいる図形を消す（Ctrl+Z で戻せる）");
+            _delete = CreateButton("削除 (Del)", "Delete。選んでいる図形を消す。表のセルを選んでいれば、その字を消す（Ctrl+Z で戻せる）");
             _delete.Click += delegate
             {
                 _canvas.DeleteSelected();
@@ -528,12 +547,18 @@ namespace DrawingEditor
             stack.Children.Add(boardSection);
 
             var panel = new Border();
-            panel.Width = 210;
+            panel.Width = 218;
             panel.Background = Sidebar;
             panel.BorderBrush = Divider;
             panel.BorderThickness = new Thickness(1, 0, 0, 0);
-            panel.Padding = new Thickness(16, 16, 16, 16);
-            panel.Child = stack;
+            panel.Padding = new Thickness(16, 16, 8, 16);
+            var scroll = new ScrollViewer();   // 表のセルの欄は長いので、低い窓では送れるように（2026-12-14）
+            scroll.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
+            scroll.HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled;
+            scroll.Focusable = false;
+            stack.Margin = new Thickness(0, 0, 8, 0);
+            scroll.Content = stack;
+            panel.Child = scroll;
             DockPanel.SetDock(panel, Dock.Right);
             return panel;
         }
@@ -584,8 +609,155 @@ namespace DrawingEditor
                 }, arrow => _canvas.SelectionArrow == arrow, arrow => _canvas.SetArrow(arrow)));
             }
             if (_canvas.CanFill) _fields.Children.Add(FillRow());
+            if (_canvas.HasCellSelection) BuildCellRows();
+            else if (_canvas.HasTableSelection) _fields.Children.Add(TableHint());
             UpdateSwatches();
         }
+
+        /// <summary>表を選んでいて、セルは選んでいないときの案内。</summary>
+        private UIElement TableHint()
+        {
+            var hint = new TextBlock();
+            hint.Text = "表を押すと、セルを選べます（そのまま打つと字が入り、ここで塗り・文字の色・罫線を変えられます）。行・列は、表の右と下の「+」で足せます";
+            hint.FontSize = 12;
+            hint.Foreground = Muted;
+            hint.TextWrapping = TextWrapping.Wrap;
+            hint.Margin = new Thickness(0, 4, 0, 8);
+            return hint;
+        }
+
+        // 罫線のボタンで引く線の太さ（細い・太い。ボタンを押すまでの選び）。
+        private double _borderWidth = CellTable.ThinLine;
+
+        /// <summary>表のセルを選んでいるときの欄（2026-12-14）: 塗り・字の色・そろえ方・太字・折り返し・罫線・結合・行と列。</summary>
+        private void BuildCellRows()
+        {
+            _fields.Children.Add(SwatchRow("塗り", Fills.CellChoices, "なし", () => _canvas.CellFill, fill => _canvas.SetCellFill(fill)));
+            _fields.Children.Add(SwatchRow("文字の色", Fills.TextChoices, null, () => _canvas.CellColor, color => _canvas.SetCellColor(color)));
+            _fields.Children.Add(ChoiceRow("横", new[]
+            {
+                new KeyValuePair<string, string>("左", "left"),
+                new KeyValuePair<string, string>("中央", "center"),
+                new KeyValuePair<string, string>("右", "right"),
+            }, align => _canvas.CellAlign == align, align => _canvas.SetCellAlign(align)));
+            _fields.Children.Add(ChoiceRow("縦", new[]
+            {
+                new KeyValuePair<string, string>("上", "top"),
+                new KeyValuePair<string, string>("中央", "middle"),
+                new KeyValuePair<string, string>("下", "bottom"),
+            }, align => _canvas.CellVAlign == align, align => _canvas.SetCellVAlign(align)));
+            _fields.Children.Add(ChoiceRow("太字", new[]
+            {
+                new KeyValuePair<string, bool>("標準", false),
+                new KeyValuePair<string, bool>("太字", true),
+            }, bold => _canvas.CellBold == bold, bold => _canvas.SetCellBold(bold)));
+            _fields.Children.Add(ChoiceRow("折り返し", new[]
+            {
+                new KeyValuePair<string, bool>("しない", false),
+                new KeyValuePair<string, bool>("する", true),
+            }, wrap => _canvas.CellWrap == wrap, wrap => _canvas.SetCellWrap(wrap)));
+
+            _fields.Children.Add(ChoiceRow("線の太さ", new[]
+            {
+                new KeyValuePair<string, double>("細い", CellTable.ThinLine),
+                new KeyValuePair<string, double>("太い", CellTable.ThickLine),
+            }, width => _borderWidth == width, width => _borderWidth = width));
+            _fields.Children.Add(ChoiceRow("罫線", new[]
+            {
+                new KeyValuePair<string, BorderKind>("格子", BorderKind.All),
+                new KeyValuePair<string, BorderKind>("外枠", BorderKind.Outer),
+                new KeyValuePair<string, BorderKind>("上", BorderKind.Top),
+                new KeyValuePair<string, BorderKind>("下", BorderKind.Bottom),
+                new KeyValuePair<string, BorderKind>("左", BorderKind.Left),
+                new KeyValuePair<string, BorderKind>("右", BorderKind.Right),
+                new KeyValuePair<string, BorderKind>("消す", BorderKind.None),
+            }, kind => false, kind => _canvas.SetCellBorders(kind, _borderWidth)));
+
+            _fields.Children.Add(ChoiceRow("結合", new[]
+            {
+                new KeyValuePair<string, bool>("結合", true),
+                new KeyValuePair<string, bool>("解除", false),
+            }, merge => merge && _canvas.CellsMerged, merge =>
+            {
+                if (merge) _canvas.MergeCells();
+                else _canvas.UnmergeCells();
+            }));
+            // 1 つだけ変えてしまった幅・高さを、そろった形に戻す（2026-12-14。利用者の希望）。範囲を選んでいればその列・行を、1 つだけなら表のすべてを等分する
+            _fields.Children.Add(ChoiceRow("そろえる", new[]
+            {
+                new KeyValuePair<string, bool>("列の幅", false),
+                new KeyValuePair<string, bool>("行の高さ", true),
+            }, rows => false, rows => _canvas.EvenCellLines(rows)));
+
+            // 行・列を足す・消す: 0 手前（上・左）に足す、1 後ろ（下・右）に足す、2 消す。選んでいる行・列の数だけ足す・消す
+            _fields.Children.Add(ChoiceRow("行", new[]
+            {
+                new KeyValuePair<string, int>("上に", 0),
+                new KeyValuePair<string, int>("下に", 1),
+                new KeyValuePair<string, int>("削除", 2),
+            }, what => false, what => _canvas.ChangeCellLines(true, what != 2, what == 1)));
+            _fields.Children.Add(ChoiceRow("列", new[]
+            {
+                new KeyValuePair<string, int>("左に", 0),
+                new KeyValuePair<string, int>("右に", 1),
+                new KeyValuePair<string, int>("削除", 2),
+            }, what => false, what => _canvas.ChangeCellLines(false, what != 2, what == 1)));
+        }
+
+        /// <summary>
+        /// 色見本から 1 つ選ぶ段（表のセルの塗り・字の色）。今の色の見本だけ枠を明るくする（そろっていなければ、どれも明るくしない）。
+        /// none は、色が null の見本の呼び名（「なし」なら斜めの線を描く。null なら、その色の名前のまま）。
+        /// </summary>
+        private UIElement SwatchRow(string name, KeyValuePair<string, string>[] choices, string none, Func<string> current, Action<string> pick)
+        {
+            var label = new TextBlock();
+            label.Text = name;
+            label.FontSize = 12;
+            label.Foreground = Muted;
+            label.VerticalAlignment = VerticalAlignment.Center;
+            label.Width = 72;
+            DockPanel.SetDock(label, Dock.Left);
+
+            var swatches = new WrapPanel();
+            foreach (var choice in choices)
+            {
+                var color = choice.Value;
+
+                var swatch = new Border();
+                swatch.Width = 18;
+                swatch.Height = 18;
+                swatch.Margin = new Thickness(0, 0, 4, 4);
+                swatch.BorderThickness = new Thickness(2);
+                swatch.CornerRadius = new CornerRadius(2);
+                swatch.Background = Fills.BrushOf(color) ?? (none != null ? Page : Brushes.Black);
+                swatch.ToolTip = choice.Key;
+                swatch.Cursor = Cursors.Hand;
+                if (color == null && none != null)
+                    swatch.Child = new System.Windows.Shapes.Line { X1 = 0, Y1 = 14, X2 = 14, Y2 = 0, Stroke = Muted, StrokeThickness = 1 };
+
+                swatch.MouseLeftButtonUp += delegate
+                {
+                    pick(color);
+                    UpdateSwatches();
+                    _canvas.Focus();
+                };
+
+                _choiceUpdates.Add(() =>
+                {
+                    var now = current();
+                    var on = now != string.Empty && string.Equals(color, now, StringComparison.OrdinalIgnoreCase);
+                    swatch.BorderBrush = on ? Text : InputBorder;
+                });
+                swatches.Children.Add(swatch);
+            }
+
+            var row = new DockPanel();
+            row.Margin = new Thickness(0, 0, 0, 8);
+            row.Children.Add(label);
+            row.Children.Add(swatches);
+            return row;
+        }
+
 
         /// <summary>
         /// 文字のボタンから1つ選ぶ段（実線・点線、矢印。2026-11-07）。今の値のボタンは枠を明るくする（塗りの色見本と同じ）。
@@ -831,6 +1003,13 @@ namespace DrawingEditor
 
         private void Apply(string key, double value)
         {
+            // 表のセルの欄は、選んでいる範囲のどれかが違えば入れる（欄に出ているのは先頭の列・行の値。変わらなければ描く面が履歴を増やさない）
+            if (key == "cw" || key == "rh" || key == "csize")
+            {
+                _canvas.SetField(key, value);
+                return;
+            }
+
             // 変わっていなければ入れない（元に戻すの履歴を増やさない）。
             foreach (var field in _canvas.Fields())
             {

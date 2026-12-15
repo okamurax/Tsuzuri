@@ -51,3 +51,7 @@ memory/
 mail.json
 mail-password-*.dat
 mail-addresses.txt
+
+# Mattermost のつなぐ先（場所）と、暗号にした個人アクセストークン（exe の隣。SPEC の「Mattermost」）
+mattermost.json
+mattermost-token.dat

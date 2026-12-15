@@ -30,6 +30,7 @@ namespace Tsuzuri
                 case "sessions": return SessionsShown;
                 case "terminals": return TerminalsShown;
                 case "browser": return BrowserShown;
+                case "mattermost": return MattermostShown;
                 default: return false;
             }
         }
@@ -50,6 +51,7 @@ namespace Tsuzuri
                 case "sessions": ShowSessions(true); break;
                 case "terminals": ShowTerminals(true); break;
                 case "browser": ShowBrowser(true); break;
+                case "mattermost": ShowMattermost(true); break;
             }
         }
 
@@ -472,10 +474,11 @@ namespace Tsuzuri
         {
             var settings = AppCore.Settings;
             if (settings.EditorShown) return false;
-            var keys = new[] { "launcher", "calendar", "mail", "sessions", "browser" };
+            var keys = new[] { "launcher", "calendar", "mail", "sessions", "browser", "mattermost" };
             var anything = settings.AppWindows != null && settings.AppWindows.Any(state => state != null && state.Open && (state.Key == "frame" || keys.Contains(state.Key)));
             if (!anything) return false;
             StartMailBadge();
+            StartMattermostWatch();
             RestoreAppWindows();
             AppDispatcher.BeginInvoke(new Action(RestoreSessionTabs), DispatcherPriority.ApplicationIdle);
             // 戻すはずのものが1つも出なかったら（覚えだけが残っていた等）、エディタを出す（見えないまま動き続けないように。2026-12-08 のレビュー）
@@ -529,6 +532,12 @@ namespace Tsuzuri
             // 表エディタも同じく、見えないまま出すことはしない（表を開いていないと出せないウィンドウ）
             steps.Enqueue(done => { EnsureTableWindow(); Warm(_tableWindow); done(); });
             steps.Enqueue(done => { Warm(_mailWindow); WarmShow(_mailWindow, done); });   // 読み込んだ一覧の行も済ませてから、見えないまま一度出す
+            // Mattermost は、場所を設定してあるときだけ、見えないまま一度出して画面を読み込ませておく（つまみを押す前から、未読の数をつまみに出すため。2026-12-14）
+            if (MattermostConfigured())
+            {
+                names.Enqueue("Mattermost");
+                steps.Enqueue(done => { EnsureMattermost(); Warm(_mattermostWindow); WarmShow(_mattermostWindow, done); });
+            }
 
             PrewarmLeft = steps.Count;
             Action next = null;
@@ -624,6 +633,7 @@ namespace Tsuzuri
                 if (settings.AppWindowOf("mail").Open) ShowMail(false);
                 if (settings.AppWindowOf("sessions").Open) ShowSessions(false);
                 if (settings.AppWindowOf("browser").Open) ShowBrowser(false);
+                if (settings.AppWindowOf("mattermost").Open) ShowMattermost(false);
             }), DispatcherPriority.ApplicationIdle);
         }
 

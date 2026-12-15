@@ -737,7 +737,7 @@ namespace Tsuzuri
             var others = AllAiTabs.Where(other => other != tab).Select(other => new { Tab = other, Notes = ReadNotes(other) }).Where(item => item.Notes.Count > 0).ToList();
             if (own == null && others.Count == 0) return;
             text.Append("\n## 付箋\n");
-            text.Append("セッションの切り替えの右の列に、ターミナル（会話）ごとに並ぶ Markdown のファイル（扱いは指示の「付箋と要約」）。題・中身は Claude か「要約保存」が書いたもの。\n");
+            text.Append("セッションの切り替えの右の列に、ターミナル（会話）ごとに並ぶ Markdown のファイル（扱いは、決まりのファイル「付箋・要約・ほかの会話」の「付箋と要約」。基本の指示の「決まりのファイル」に並ぶ）。題・中身は Claude か「要約保存」が書いたもの。\n");
             if (own != null)
             {
                 // 新しい会話で始めたとき（起動のときに戻せなかった・プロジェクトフォルダで起動し直した）に前の Claude の要約の名前を替えられなかったら、今の状態を書くたびにやり直す（5 回目の見直し: 替えられないままだと、直す・書くの決まりと食い違った）。

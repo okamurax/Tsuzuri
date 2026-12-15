@@ -63,7 +63,14 @@ namespace DrawingEditor
 
             if (file.Dropped > 0)
             {
-                error = "知らない type の図形が " + file.Dropped + " 個あります。type は line・rect・ellipse・text・dimension・image のどれかにしてください。";
+                error = "知らない type の図形が " + file.Dropped + " 個あります。type は line・rect・ellipse・text・dimension・image・table のどれかにしてください。";
+                return null;
+            }
+
+            // 表の書き方の誤り（場所の読めないセル・重なった結合など。2026-12-14）。直してもらう（黙って捨てて描かない）。
+            if (file.TableProblems.Count > 0)
+            {
+                error = "表（type が table の図形）の書き方に誤りがあります。" + string.Join(" / ", file.TableProblems) + "。";
                 return null;
             }
 

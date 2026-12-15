@@ -23,9 +23,14 @@ namespace DrawingEditor
         /// <summary>貼り付けた画像（2026-10-25）。四角と同じく、(X1, Y1) と (X2, Y2) が向かい合う角。中身は Image（PNG）。</summary>
         public const string Image = "image";
 
+        /// <summary>
+        /// 表（2026-12-14）。(X1, Y1) が左上。中身は Table（列の幅・行の高さ・セル）。(X2, Y2) は右下で、列の幅・行の高さの合計から決まる（Shape.SyncTable）。
+        /// </summary>
+        public const string Table = "table";
+
         public static bool IsKnown(string type)
         {
-            return type == Line || type == Rect || type == Ellipse || type == Text || type == Dimension || type == Image;
+            return type == Line || type == Rect || type == Ellipse || type == Text || type == Dimension || type == Image || type == Table;
         }
     }
 
@@ -82,6 +87,9 @@ namespace DrawingEditor
         /// </summary>
         [DataMember(Name = "file", Order = 22, EmitDefaultValue = false)] public string File;
 
+        /// <summary>表の中身（2026-12-14。表だけ）。</summary>
+        [DataMember(Name = "table", Order = 31, EmitDefaultValue = false)] public CellTable Table;
+
         /// <summary>点線（直線・四角・丸）。2026-11-07。</summary>
         [DataMember(Name = "dash", Order = 19, EmitDefaultValue = false)] public bool Dash;
 
@@ -93,6 +101,7 @@ namespace DrawingEditor
         {
             var copy = (Shape)MemberwiseClone();
             if (Points != null) copy.Points = new List<double>(Points);   // 折れ目は別の並びにする（同じ並びを指すと、写した線と一緒に動いてしまう）
+            if (Table != null) copy.Table = Table.Clone();
             return copy;
         }
 
@@ -141,6 +150,7 @@ namespace DrawingEditor
             Y1 = from.Y1 + dy;
             X2 = from.X2 + dx;
             Y2 = from.Y2 + dy;
+            SyncTable();
 
             if (from.Points == null)
             {
@@ -179,6 +189,7 @@ namespace DrawingEditor
             Fill = from.Fill;
             Image = from.Image;
             File = from.File;
+            Table = from.Table == null ? null : from.Table.Clone();
             Dash = from.Dash;
             ArrowStart = from.ArrowStart;
             ArrowEnd = from.ArrowEnd;
@@ -197,12 +208,50 @@ namespace DrawingEditor
         }
 
         /// <summary>
-        /// 枠で囲まれた図形（四角・丸・画像）。8つのつまみで大きさを変え、中を押しても選べる。
+        /// 枠で囲まれた図形（四角・丸・画像・表）。8つのつまみで大きさを変え、中を押しても選べる。
         /// 塗りと中の文字は四角・丸だけ（IsBox）。
         /// </summary>
         public bool IsFrame
         {
-            get { return IsBox || Type == Kinds.Image; }
+            get { return IsBox || Type == Kinds.Image || Type == Kinds.Table; }
+        }
+
+        public bool IsTable
+        {
+            get { return Type == Kinds.Table && Table != null; }
+        }
+
+        /// <summary>
+        /// 表の左上を (X1, Y1) に合わせ、(X2, Y2) を列の幅・行の高さの合計から決める。表でなければ何もしない。
+        /// 表の中身（列の幅・行と列の数）を変えたあと・図形を動かしたあとに呼ぶ。
+        /// </summary>
+        public void SyncTable()
+        {
+            if (!IsTable) return;
+            Table.X = X1;
+            Table.Y = Y1;
+            X2 = X1 + Table.TotalWidth;
+            Y2 = Y1 + Table.TotalHeight;
+        }
+
+        /// <summary>
+        /// つまみで大きさを変えたあとの表: 向かい合う角（X1, Y1）・（X2, Y2）の四角に、from（つかむ前の表）の列の幅・行の高さを同じ割合で伸び縮みさせて収める。
+        /// </summary>
+        public void FitTable(Shape from)
+        {
+            if (!IsTable || from == null || from.Table == null) return;
+            var left = Math.Min(X1, X2);
+            var top = Math.Min(Y1, Y2);
+            var width = Math.Abs(X2 - X1);
+            var height = Math.Abs(Y2 - Y1);
+            var table = from.Table.Clone();
+            var oldWidth = table.TotalWidth;
+            var oldHeight = table.TotalHeight;
+            table.Scale(oldWidth > 0 && width > 0 ? width / oldWidth : 1, oldHeight > 0 && height > 0 ? height / oldHeight : 1);
+            Table = table;
+            X1 = left;
+            Y1 = top;
+            SyncTable();
         }
 
         /// <summary>点線にできる図形（直線・四角・丸）。</summary>
@@ -241,6 +290,7 @@ namespace DrawingEditor
             Y1 += dy;
             X2 += dx;
             Y2 += dy;
+            SyncTable();
 
             if (Points == null) return;
             for (var i = 0; i < Points.Count; i += 2)
@@ -264,8 +314,9 @@ namespace DrawingEditor
         /// <summary>
         /// この版が読み書きできる図の版（2026-10-27）。これより新しい版の図は開かない（DrawingEditorHost）。
         /// 2 で点線・矢印を足した（2026-11-07）。書くときはいつもこの版（いつも最新の版だけを動かすので、前の版で開けるようにはしない。2026-11-21）。
+        /// 3 で表（table）を足した（2026-12-14）。
         /// </summary>
-        public const int SupportedVersion = 2;
+        public const int SupportedVersion = 3;
 
         [DataMember(Name = "kind", Order = 0)] public string Kind = Marker;
         [DataMember(Name = "version", Order = 1)] public int Version = SupportedVersion;
@@ -278,6 +329,9 @@ namespace DrawingEditor
 
         /// <summary>読んだときに捨てた、中身（image）も file も無い画像の図形の数（2026-12-13 のレビュー。ファイルには書かない。描くときに知らせる）。</summary>
         public int ImagesDropped;
+
+        /// <summary>読んだときに捨てた・直した表のセルのわけ（ファイルには書かない。AI が書いた図を描くときに知らせる。2026-12-14）。</summary>
+        public List<string> TableProblems = new List<string>();
 
         /// <summary>ボード・基準が図に書いてなく、図形から決めたか（ファイルには書かない。画像を入れて大きさが決まったら決め直す）。</summary>
         public bool BoardGuessed;
@@ -334,6 +388,7 @@ namespace DrawingEditor
             // 読み込みではコンストラクタが走らないので、無い物を埋め、知らない種類の図形は捨てる（捨てた数を覚えておく。2026-10-27）。
             var shapes = new List<Shape>();
             file.Dropped = 0;
+            file.TableProblems = new List<string>();
             if (file.Shapes != null)
             {
                 foreach (var shape in file.Shapes)
@@ -348,6 +403,24 @@ namespace DrawingEditor
                     {
                         file.ImagesDropped++;   // 中身も file も無い画像は描けない（file の綴りの誤りなど。描くときに知らせる）
                         continue;
+                    }
+                    if (shape.Type == Kinds.Table)
+                    {
+                        // 表の中身を確かめる（場所の読めないセル・重なった結合などを直し、わけを覚える）。中身の無い表は、1 列 × 1 行の空の表にする
+                        if (shape.Table == null)
+                        {
+                            // 2026-12-14 のレビュー: 黙って空の表にすると、AI が書き忘れに気づけない
+                            file.TableProblems.Add("表" + (string.IsNullOrEmpty(shape.Id) ? string.Empty : "（id " + shape.Id + "）") + "に \"table\" の欄がありません（列の幅 cols・行の高さ rows・セル cells を、\"table\": { … } の中に書く）");
+                            shape.Table = new CellTable();
+                        }
+                        file.TableProblems.AddRange(shape.Table.AfterRead());
+                        if (!Geometry.IsFinite(shape.X1)) shape.X1 = 0;
+                        if (!Geometry.IsFinite(shape.Y1)) shape.Y1 = 0;
+                        shape.SyncTable();
+                    }
+                    else
+                    {
+                        shape.Table = null;
                     }
                     if (shape.Type == Kinds.Text && shape.Size <= 0) shape.Size = Geometry.DefaultTextSize;
                     if (string.IsNullOrEmpty(shape.Id)) shape.Id = Shape.NewId();   // Id の無い図形（AI や手で書いた JSON）
@@ -411,9 +484,25 @@ namespace DrawingEditor
             }
             const string empty = "\"shapes\":[]";
             var at = head.IndexOf(empty, StringComparison.Ordinal);
-            if (at < 0 || shapes == null || shapes.Count == 0) return Serialize(typeof(DrawingFile), this);
-            var lines = shapes.Select(shape => Serialize(typeof(Shape), shape));
-            return head.Substring(0, at) + "\"shapes\":[\n" + string.Join(",\n", lines) + "\n]" + head.Substring(at + empty.Length);
+            if (shapes == null || shapes.Count == 0) return head;
+
+            // 表は、書く間だけ、セルを並び（cells）にする
+            var tables = shapes.Where(shape => shape != null && shape.IsTable).ToList();
+            foreach (var shape in tables)
+            {
+                shape.SyncTable();
+                shape.Table.BeforeWrite();
+            }
+            try
+            {
+                if (at < 0) return Serialize(typeof(DrawingFile), this);
+                var lines = shapes.Select(shape => Serialize(typeof(Shape), shape)).ToList();
+                return head.Substring(0, at) + "\"shapes\":[\n" + string.Join(",\n", lines) + "\n]" + head.Substring(at + empty.Length);
+            }
+            finally
+            {
+                foreach (var shape in tables) shape.Table.AfterWrite();
+            }
         }
 
         private static string Serialize(Type type, object value)
@@ -568,6 +657,7 @@ namespace DrawingEditor
 
         public static readonly FontFamily Font = new FontFamily("Yu Gothic UI");
         public static readonly Typeface Face = new Typeface(Font, FontStyles.Normal, FontWeights.Normal, FontStretches.Normal);
+        public static readonly Typeface BoldFace = new Typeface(Font, FontStyles.Normal, FontWeights.Bold, FontStretches.Normal);
 
         public static double PtToMm(double pt)
         {
@@ -709,6 +799,7 @@ namespace DrawingEditor
 
                 case Kinds.Rect:
                 case Kinds.Image:
+                case Kinds.Table:
                     foreach (var uv in RectAnchors) yield return new Anchor(AnchorPoint(shape, uv[0], uv[1]), uv[0], uv[1]);
                     break;
 
@@ -815,6 +906,7 @@ namespace DrawingEditor
 
                 case Kinds.Rect:
                 case Kinds.Image:
+                case Kinds.Table:
                     {
                         // 中を押しても選べる（draw.io と同じ。中に文字を書くため。2026-10-19。前は線の近くだけ）。
                         var outer = Bounds(shape, unit);
@@ -868,7 +960,7 @@ namespace DrawingEditor
                 var points = shape.Vertices();
                 for (var i = 1; i < points.Count; i++) yield return new KeyValuePair<Point, Point>(points[i - 1], points[i]);
             }
-            else if (shape.Type == Kinds.Rect || shape.Type == Kinds.Image)
+            else if (shape.Type == Kinds.Rect || shape.Type == Kinds.Image || shape.Type == Kinds.Table)
             {
                 var r = Bounds(shape, 1);
                 yield return new KeyValuePair<Point, Point>(r.TopLeft, r.TopRight);
@@ -931,6 +1023,24 @@ namespace DrawingEditor
             new KeyValuePair<string, string>("赤", "#FBDEDE"),
         };
 
+        /// <summary>表のセルの塗り（2026-12-14）。図形と同じ薄い色と、見出しの行に使う濃い色（白い字と合わせる）。</summary>
+        public static readonly KeyValuePair<string, string>[] CellChoices = Choices.Concat(new[]
+        {
+            new KeyValuePair<string, string>("紺", "#2F4A7A"),
+            new KeyValuePair<string, string>("濃い灰", "#4B5563"),
+        }).ToArray();
+
+        /// <summary>表のセルの字の色（2026-12-14）。先頭の「黒」は null（既定）。</summary>
+        public static readonly KeyValuePair<string, string>[] TextChoices =
+        {
+            new KeyValuePair<string, string>("黒", null),
+            new KeyValuePair<string, string>("灰", "#6B7280"),
+            new KeyValuePair<string, string>("赤", "#C62828"),
+            new KeyValuePair<string, string>("青", "#1E5AA8"),
+            new KeyValuePair<string, string>("緑", "#2E7D32"),
+            new KeyValuePair<string, string>("白", "#FFFFFF"),
+        };
+
         private static readonly Dictionary<string, Brush> Cache = new Dictionary<string, Brush>(StringComparer.OrdinalIgnoreCase);
 
         /// <summary>塗りの色の筆。塗らない・読めない色なら null（枠だけ）。</summary>
@@ -963,7 +1073,7 @@ namespace DrawingEditor
     internal static class Renderer
     {
         /// <param name="unit">紙の 1mm が図の何 mm か（線の太さ・文字・寸法の大きさに掛ける）。</param>
-        public static void Draw(DrawingContext dc, IList<Shape> shapes, Brush ink, Shape skip, double unit)
+        public static void Draw(DrawingContext dc, IList<Shape> shapes, Brush ink, Shape skip, double unit, CellData skipCell = null)
         {
             foreach (var shape in shapes)
             {
@@ -973,7 +1083,7 @@ namespace DrawingEditor
                 var pen = shape.Dash && shape.CanDash
                     ? MakeDashPen(ink, Geometry.LineWidthOf(shape) * unit, unit)
                     : MakePen(ink, Geometry.LineWidthOf(shape) * unit);
-                DrawShape(dc, shape, ink, pen, unit, !editing);
+                DrawShape(dc, shape, ink, pen, unit, !editing, skipCell);
             }
         }
 
@@ -1011,10 +1121,25 @@ namespace DrawingEditor
             return (2.2 + 2 * Geometry.LineWidthOf(shape)) * unit;
         }
 
-        public static void DrawShape(DrawingContext dc, Shape shape, Brush ink, Pen pen, double unit, bool label = true)
+        /// <param name="skipCell">字を描かない表のセル（打っている途中のセル。打つ欄が上に重なる）。</param>
+        public static void DrawShape(DrawingContext dc, Shape shape, Brush ink, Pen pen, double unit, bool label = true, CellData skipCell = null)
         {
             switch (shape.Type)
             {
+                case Kinds.Table:
+                    if (shape.Table != null)
+                    {
+                        // 表の外へは描かない（はみ出す字も、表の端で切る）
+                        var area = Geometry.Bounds(shape, unit);
+                        var edge = CellTable.ThickLine * unit;
+                        var clip = area;
+                        clip.Inflate(edge, edge);   // 外枠の線の太さの半分は、表の外に出る
+                        dc.PushClip(new RectangleGeometry(clip));
+                        CellTableRenderer.Draw(dc, shape.Table, ink, unit, area, skipCell);
+                        dc.Pop();
+                    }
+                    break;
+
                 case Kinds.Line:
                     {
                         var points = shape.Vertices();

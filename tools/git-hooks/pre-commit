@@ -10,6 +10,8 @@
 # MCP の受け口（TsuzuriMcp/・tools/mcp-check/）を変えたコミットなら、その試験（tools/mcp-check.sh）を回し、NG なら止める（2026-12-10）。
 # MeshCentral の端末（Tsuzuri/Remote/・TsuzuriMcp/Json.cs・tools/mesh-check/）を変えたコミットなら、偽の MeshCentral での試験（tools/mesh-check.sh）を回し、NG なら止める（2026-12-10）。
 # 表エディタ（TableEditor/TableData.cs・TableGrid.cs・tools/table-check/）を変えたコミットなら、その試験（tools/table-check.sh）を回し、NG なら止める（2026-12-10）。
+# 図エディタの表（DrawingEditor/CellTable.cs・tools/cell-table-check/）を変えたコミットなら、その試験（tools/cell-table-check.sh）を回し、NG なら止める（2026-12-14）。
+# Mattermost の道具（Tsuzuri/Chat/・TsuzuriMcp/Json.cs・tools/mattermost-check/）を変えたコミットなら、偽の Mattermost での試験（tools/mattermost-check.sh）を回し、NG なら止める（2026-12-14）。
 # ブラウザのページの変化の解析（Tsuzuri/Web/PageTree.cs・tools/page-diff/）を変えたコミットなら、その試験（tools/page-diff.sh）を回し、NG なら止める（2026-12-12）。
 # 通信の解析（Tsuzuri/Traffic/・TsuzuriMcp/Json.cs・tools/traffic-check/）を変えたコミットなら、その試験（tools/traffic-check.sh）を回し、NG なら止める（2026-12-12）。
 # ターミナルごとの付箋の決まり（Tsuzuri/NoteRules.cs・tools/note-check/）を変えたコミットなら、その試験（tools/note-check.sh）を回し、NG なら止める（2026-12-12）。
@@ -68,6 +70,24 @@ if git diff --cached --name-only | grep -qE '^(TableEditor/TableData.cs|TableEdi
     if ! bash "$root/tools/table-check.sh" > /dev/null; then
         echo
         echo "表エディタの確かめが通らなかったので、コミットを止めました（bash tools/table-check.sh で中身を見る）。" >&2
+        exit 1
+    fi
+fi
+
+if git diff --cached --name-only | grep -qE '^(DrawingEditor/CellTable.cs|tools/cell-table-check)'; then
+    echo "図エディタの表が変わったので、確かめます（tools/cell-table-check.sh）…"
+    if ! bash "$root/tools/cell-table-check.sh" > /dev/null; then
+        echo
+        echo "図エディタの表の確かめが通らなかったので、コミットを止めました（bash tools/cell-table-check.sh で中身を見る）。" >&2
+        exit 1
+    fi
+fi
+
+if git diff --cached --name-only | grep -qE '^(Tsuzuri/Chat/|TsuzuriMcp/Json.cs|tools/mattermost-check)'; then
+    echo "Mattermost の道具が変わったので、偽の Mattermost で確かめます（tools/mattermost-check.sh）…"
+    if ! bash "$root/tools/mattermost-check.sh" > /dev/null; then
+        echo
+        echo "Mattermost の道具の確かめが通らなかったので、コミットを止めました（bash tools/mattermost-check.sh で中身を見る）。" >&2
         exit 1
     fi
 fi

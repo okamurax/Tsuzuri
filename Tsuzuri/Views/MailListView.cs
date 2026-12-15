@@ -518,7 +518,7 @@ namespace Tsuzuri.Views
         {
             foreach (var parts in _allRows)
             {
-                if (!parts.InFolder || parts.Account != account || parts.Folder != folder) continue;
+                if (!parts.InFolder || parts.ShowsRecipient || parts.Account != account || parts.Folder != folder) continue;
                 var cut = parts.Key.LastIndexOf('\u0001');
                 uint uid;
                 string name;
@@ -586,6 +586,8 @@ namespace Tsuzuri.Views
             public bool Unread;
             /// <summary>開いているフォルダの一覧の行か（頭のスター付き・下書き・探した結果ではない）。本文の頭はこの行にだけ足す。</summary>
             public bool InFolder;
+            /// <summary>左の欄に差出人ではなく宛先を出している（送信済み・下書き）。裏で読んだ差出人で上書きしない。</summary>
+            public bool ShowsRecipient;
             public string Folder;
             public string Account;
             /// <summary>右クリックのメニューの中身を作る（開くときに初めて作る。前は行ごとに、移動の先の全部のフォルダまで先に作っていた）。</summary>
@@ -1309,10 +1311,14 @@ namespace Tsuzuri.Views
             if (item.Attached) first.Children.Add(Mark("", "添付あり（ダブルクリックして大きく見る画面で、開く・保存する）"));
             if (item.Answered) first.Children.Add(Mark("", "返信済み"));
             var sender = ShortFrom(item.From);
+            // 送信済みと下書きのフォルダでは、差出人（自分）の代わりに宛先を出す（2026-12-15。利用者の希望）
+            var rowState = _states == null ? null : _states.FirstOrDefault(entry => entry.Account.Name == account);
+            var rowFolder = rowState != null ? rowState.Folders.FirstOrDefault(entry => entry.FullName == folder) : null;
+            var recipient = MailArrivals.ListRecipient(rowFolder != null ? rowFolder.Role : null, item.To);
             var fromText = new TextBlock
             {
                 // 差出人がまだ無い（null）のは、PST の写しが無いうちの一覧で、まだ読んでいない行（MailLink が裏で読んで入れる）
-                Text = item.From == null ? string.Empty : sender.Length > 0 ? sender : "（差出人なし）",
+                Text = recipient != null ? recipient : item.From == null ? string.Empty : sender.Length > 0 ? sender : "（差出人なし）",
                 FontSize = 14,   // 差出人と件名は 14（2026-12-07。利用者の希望: Gmail より読みにくかった）
                 Width = 180,
                 FontWeight = unread ? FontWeights.SemiBold : FontWeights.Normal,
@@ -1348,11 +1354,11 @@ namespace Tsuzuri.Views
                 BorderBrush = unread ? Brush("AccentBrush") : Brushes.Transparent,
                 BorderThickness = new Thickness(3, 0, 0, 0),
                 Cursor = Cursors.Hand,
-                ToolTip = (item.Subject ?? string.Empty) + "\n" + (item.From ?? string.Empty) + "\n" + (item.Date ?? string.Empty)
+                ToolTip = (item.Subject ?? string.Empty) + "\n" + (recipient != null ? "宛先: " + item.To : item.From ?? string.Empty) + "\n" + (item.Date ?? string.Empty)
                           + "\n押すと選び、右に大きく見る画面で出す（未読ならサーバーでも既読にする。サーバーの下書き・メールを書いている間は選ぶだけ）。ダブルクリック（か Enter）で大きく見る画面にキー入力を移す（下書きなら書く画面で開く）。Ctrl を押しながらで選びに足す・外す。Shift を押しながらで範囲を選ぶ。↑↓で前後のメール、Delete で削除。右クリックでも返信・移動・削除など。フォルダへドラッグすると移す",
             };
             var line = new Border { Child = row, BorderBrush = Brush("BorderBrushSoft"), BorderThickness = new Thickness(0, 0, 0, 1) };
-            var parts = new MailRowParts { Key = key, Row = row, From = fromText, Subject = subjectText, Preview = preview, Open = open, Unread = unread, InFolder = counted && place == null, Account = account, Folder = folder };
+            var parts = new MailRowParts { Key = key, Row = row, From = fromText, Subject = subjectText, Preview = preview, Open = open, Unread = unread, InFolder = counted && place == null, Account = account, Folder = folder, ShowsRecipient = recipient != null };
             Paint(parts);
             _allRows.Add(parts);
             row.MouseEnter += delegate { Paint(parts); };

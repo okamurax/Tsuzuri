@@ -88,6 +88,7 @@
     <Content Include="Ai\browser.ps1"><CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory></Content>
     <Content Include="Ai\mesh.ps1"><CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory></Content>
     <Content Include="Ai\net.ps1"><CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory></Content>
+    <Content Include="Ai\mattermost.ps1"><CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory></Content>
     <Content Include="Ai\excel.ps1"><CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory></Content>
     <Content Include="Ai\outlook.ps1"><CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory></Content>
     <Content Include="Ai\mail.ps1"><CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory></Content>
@@ -242,6 +243,9 @@
     <Compile Include="MainWindow.Outlook.cs">
       <DependentUpon>MainWindow.xaml</DependentUpon>
     </Compile>
+    <Compile Include="MainWindow.Mattermost.cs">
+      <DependentUpon>MainWindow.xaml</DependentUpon>
+    </Compile>
     <Compile Include="MainWindow.Mesh.cs">
       <DependentUpon>MainWindow.xaml</DependentUpon>
     </Compile>
@@ -344,6 +348,10 @@
     <Compile Include="Capture\FrameDiff.cs" />
     <Compile Include="Capture\LocalWatch.cs" />
     <Compile Include="Capture\WindowSource.cs" />
+    <Compile Include="Chat\MattermostClient.cs" />
+    <Compile Include="Chat\MattermostSettings.cs" />
+    <Compile Include="Chat\MattermostText.cs" />
+    <Compile Include="Chat\MattermostWatch.cs" />
     <Compile Include="Remote\MeshClient.cs" />
     <Compile Include="Remote\MeshSettings.cs" />
     <Compile Include="Remote\MeshLedger.cs" />
@@ -401,6 +409,7 @@
     <Compile Include="ScheduleNotifier.cs" />
     <Compile Include="Views\ScrollThumbLength.cs" />
     <Compile Include="Views\CodeCopyLayer.cs" />
+    <Compile Include="Views\MattermostView.cs" />
     <Compile Include="Views\BrowserView.cs" />
     <Compile Include="Views\BrowserView.Favorites.cs">
       <DependentUpon>BrowserView.cs</DependentUpon>

@@ -11,7 +11,7 @@ namespace Tsuzuri.Views
     /// <summary>
     /// どのウィンドウ（エディタの画面・メーラー・カレンダーなど）にもある、左下のつまみ（2026-12-07。利用者の希望: アプリのウィンドウからも、つまみでほかのアプリに切り替えたい。
     /// 同じ日に、エディタも1つの機能としてつまみに入れ、エディタの画面のつまみもこの部品にして同じ場所・同じ動きにした。利用者の考え: エディタは母艦ではなく、機能の1つ）。
-    /// 上からエディタ・メーラー・カレンダー・ランチャー・図エディタ・セッションの切り替え・共通ターミナル・ブラウザ、線を挟んで「別のウィンドウで開く」と、一番下に「終了」（どのウィンドウにも共通の機能）。
+    /// 上からエディタ・メーラー・カレンダー・ランチャー・図エディタ・表エディタ・セッションの切り替え・共通ターミナル・ブラウザ・Mattermost、線を挟んで「別のウィンドウで開く」と、一番下に「終了」（どのウィンドウにも共通の機能）。
     /// 中身の上に重ねず、ウィンドウの左端の細い帯の下に置く（メールの画面・セッションの切り替えの入力欄などにかぶらないように）。
     /// 押したときの動き（そのアプリをこのウィンドウに出し、ここに出ていたものはしまう。「終了」は Tsuzuri を終える）は AppCore.Summon、
     /// 光っているつまみ（このウィンドウのアプリ）をもう一度押すと、このウィンドウを閉じる（ウィンドウの × と同じ。AppCore.CloseOwn）。
@@ -39,6 +39,10 @@ namespace Tsuzuri.Views
         private readonly List<Tab> _tabs = new List<Tab>();
         private readonly Border _badge;
         private readonly TextBlock _badgeText;
+
+        /// <summary>Mattermost のつまみの右上の、自分宛ての数か未読の点（2026-12-14）。</summary>
+        private readonly Border _chatBadge;
+        private readonly TextBlock _chatBadgeText;
 
         /// <summary>エディタのつまみの右上の、保存していない文書がある印（2026-12-10）。</summary>
         private readonly Border _unsaved;
@@ -79,6 +83,7 @@ namespace Tsuzuri.Views
             Add(stack, "sessions", "");
             Add(stack, "terminals", "");   // 共通ターミナル（2026-12-09。前はセッションの切り替えのウィンドウの右の列）
             Add(stack, "browser", "");   // ブラウザ（2026-12-09。地球の形）
+            Add(stack, "mattermost", "\uE716");   // Mattermost（2026-12-14。人が 2 人の形。初めは吹き出しの形で、セッションの切り替えと同じだった）
             // 線を挟んで「別のウィンドウで開く」（アプリのつまみだけの小さな板を出し、押したアプリを別のウィンドウで開く。ShowApart。2026-12-09。前は、つまみだけの空のウィンドウを開いた）と「終了」（アプリではなく、どのウィンドウにも共通の機能なので分ける）
             stack.Children.Add(new Border { Height = 1, Margin = new Thickness(4, 6, 4, 2), Background = DarkUi.Res("BorderBrushSoft") });
             Add(stack, "newframe", "");
@@ -106,6 +111,24 @@ namespace Tsuzuri.Views
                 Child = _badgeText,
             };
             _tabs.Find(tab => tab.Key == "mail").Grid.Children.Add(_badge);
+
+            // Mattermost のつまみの右上の、自分宛て（メンションとダイレクトメッセージ）の数。未読だけなら点（メーラーと同じ形と色）
+            _chatBadgeText = new TextBlock { FontSize = 10, FontWeight = FontWeights.SemiBold, Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+            _chatBadge = new Border
+            {
+                HorizontalAlignment = HorizontalAlignment.Right,
+                VerticalAlignment = VerticalAlignment.Top,
+                Margin = new Thickness(0, -4, -4, 0),
+                MinWidth = 16,
+                Height = 16,
+                CornerRadius = new CornerRadius(8),
+                Padding = new Thickness(4, 0, 4, 0),
+                Background = new SolidColorBrush(Color.FromRgb(0xE5, 0x48, 0x4D)),
+                Visibility = Visibility.Collapsed,
+                IsHitTestVisible = false,
+                Child = _chatBadgeText,
+            };
+            _tabs.Find(tab => tab.Key == "mattermost").Grid.Children.Add(_chatBadge);
 
             // エディタのつまみの右上の、保存していない文書がある印（数ではなく点。メールの未読の赤と取り違えないよう、色を変える）
             _unsaved = new Border
@@ -216,7 +239,7 @@ namespace Tsuzuri.Views
         }
 
         /// <summary>アプリのつまみ（「別のウィンドウで開く」の板に並べるもの。線より上のもの）。</summary>
-        private static readonly string[] AppKeys = { "editor", "mail", "calendar", "launcher", "drawing", "table", "sessions", "terminals", "browser" };
+        private static readonly string[] AppKeys = { "editor", "mail", "calendar", "launcher", "drawing", "table", "sessions", "terminals", "browser", "mattermost" };
 
         private System.Windows.Controls.Primitives.Popup _apart;
 
@@ -362,6 +385,13 @@ namespace Tsuzuri.Views
         {
             _badge.Visibility = label != null ? Visibility.Visible : Visibility.Collapsed;
             _badgeText.Text = label ?? string.Empty;
+        }
+
+        /// <summary>Mattermost のつまみの、自分宛ての数か未読の点（null なら出さない）。</summary>
+        public void SetChatBadge(string label)
+        {
+            _chatBadge.Visibility = label != null ? Visibility.Visible : Visibility.Collapsed;
+            _chatBadgeText.Text = label ?? string.Empty;
         }
     }
 }

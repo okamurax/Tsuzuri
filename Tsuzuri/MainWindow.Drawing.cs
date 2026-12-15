@@ -962,7 +962,7 @@ namespace Tsuzuri
         {
             if (AiGuard.IsGuarded(session.JsonPath))
             {
-                if (session.ForCompose) text.Append("  図エディタの図はメールの本文の図で渡していないので、「選んだところ」「選んだもの」「選んだ図形」「これ」がこの図を指すなら、扱えないと伝える\n");
+                if (session.ForCompose) text.Append("  図エディタの図はメールの本文の図で渡していないので、「選んだところ」「選んだもの」「選んだ図形」「選んだセル」「このセル」「これ」「ここ」がこの図を指すなら、扱えないと伝える\n");
                 text.Append(session.ForCompose
                     ? "  図は、メールを書く画面の作業用のフォルダ（AI に渡さない場所）にある。場所も中身も渡していない。尋ねたり探したりしない（図を直す頼みなら、利用者に図エディタで直してもらう）\n"
                     : "  図は、利用者が AI に渡さないと決めた場所にある。場所も中身も渡していない。尋ねたり探したりしない\n");
@@ -989,6 +989,11 @@ namespace Tsuzuri
                 text.Append("  図エディタで選んでいる図形の id: ").Append(string.Join(", ", ids)).Append('\n');
             else
                 text.Append("  図エディタで選んでいる図形: なし\n");
+
+            // 表のセル（2026-12-14）。表（図形の 1 つ）の中のセルを選んでいるときだけ書く。そのとき、上の id はその表 1 つ
+            var cells = session.View.SelectedCells;
+            if (cells != null && ids.Count == 1)
+                text.Append("  図エディタで選んでいる表のセル: ").Append(cells).Append("（上の id の表（type が table の図形）の中のセル。図のファイルの、その図形の \"table\" の \"cells\" の \"cell\" と同じ呼び名。範囲は「左上:右下」で、結合したセル 1 つも範囲で出る。ファイルにはセルを 1 つずつ書く。字も書式も無いセルは \"cells\" に書かれていない（直すときは足す））\n");
         }
     }
 }

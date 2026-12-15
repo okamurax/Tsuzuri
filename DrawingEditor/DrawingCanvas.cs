@@ -45,7 +45,7 @@ namespace DrawingEditor
     ///
     /// 描くのは1枚の面（Surface）にまとめて行う。図形の寸法は mm で持ち、描くときに拡大（mm → 画面）を掛ける。
     /// </summary>
-    internal sealed class DrawingCanvas : Grid
+    internal sealed partial class DrawingCanvas : Grid
     {
         private const double HandleSize = 7;      // つまみの大きさ（画面）
         private const double HitTolerance = 5;    // 図形を押せる線からの距離（画面）
@@ -75,6 +75,9 @@ namespace DrawingEditor
             Board,
             Rubber,
             Pan,
+            Cells,     // 表のセルの範囲を選んでいる（DrawingCanvas.Table.cs）
+            ColSize,   // 表の列の幅を変えている
+            RowSize,   // 表の行の高さを変えている
         }
 
         private sealed class Snapshot
@@ -122,6 +125,8 @@ namespace DrawingEditor
         private Point _downScreen;
         private Point _downModel;
         private bool _undoPushed;
+        private List<Snapshot> _gestureRedo;   // つかんでいる間に覚えたときの、その前の「やり直し」（Esc で戻す）
+        private Snapshot _gestureDropped;      // そのとき、数の限りで押し出された「元に戻す」
         private Shape _drawing;
         private Point _drawStart;
         private bool _drawWaiting;      // 1回押して離した（始点を決め、終点を押すのを待っている）
@@ -202,6 +207,7 @@ namespace DrawingEditor
 
             var overlay = new Canvas();
             overlay.Children.Add(_textBox);
+            InitCells(overlay);
             Children.Add(overlay);
 
             _surface.MouseDown += OnMouseDown;
@@ -244,6 +250,10 @@ namespace DrawingEditor
         /// </summary>
         public void ReplaceAll(List<Shape> shapes, Rect board, double unit)
         {
+            EndCellEdit(false);   // 打ちかけのセルは、読み込む図に入れない
+            // 表のセルを選んでいたら、読み込んだあとも同じ id の表が選ばれていれば、セルを選んだままにする（AI に「選んだセルを塗って」と頼んだあと、続けて頼めるように）
+            var cellsId = _cellActive && SelectedTable != null ? SelectedTable.Id : null;
+            DropCells();
             EndTextEdit();
             var selectedIds = new HashSet<string>(_selection.Select(shape => shape.Id).Where(id => !string.IsNullOrEmpty(id)));
             PushUndo();
@@ -254,6 +264,11 @@ namespace DrawingEditor
             UpdateConnections();
             Raise(BoardChanged);
             SetSelection(_shapes.Where(shape => !string.IsNullOrEmpty(shape.Id) && selectedIds.Contains(shape.Id)).ToList());
+            if (!string.IsNullOrEmpty(cellsId) && SelectedTable != null && SelectedTable.Id == cellsId)
+            {
+                KeepCells();
+                Raise(SelectionChanged);
+            }
             Changed();
         }
 
@@ -338,6 +353,11 @@ namespace DrawingEditor
         /// <summary>選んでいる図形を消す（「削除」のボタン。Delete キーと同じ）。打っている文字があれば先に決める。</summary>
         public void DeleteSelected()
         {
+            if (_cellActive)
+            {
+                ClearCellText();   // 表のセルを選んでいれば、その字を消す（表ごと消すのは、Esc でセルの選択をやめてから）
+                return;
+            }
             EndTextEdit();
             DeleteSelection();
         }
@@ -345,6 +365,7 @@ namespace DrawingEditor
         /// <summary>打っている文字を確定する（保存の前に呼ぶ）。</summary>
         public void CommitText()
         {
+            EndCellEdit(true);   // 表のセルに打ちかけの字も（2026-12-14 のレビュー: 入れないと、Enter を押さずに保存したときに、打った字が保存されなかった）
             EndTextEdit();
         }
 
@@ -381,6 +402,7 @@ namespace DrawingEditor
                     case Kinds.Text: return "文字";
                     case Kinds.Dimension: return "寸法線";
                     case Kinds.Image: return "画像";
+                    case Kinds.Table: return _cellActive ? "表のセル " + CellSelection : "表";
                     default: return string.Empty;
                 }
             }
@@ -393,13 +415,14 @@ namespace DrawingEditor
             if (_selection.Count != 1) return fields;
 
             var shape = _selection[0];
-            if (shape.Type == Kinds.Image)
+            if (shape.Type == Kinds.Image || shape.Type == Kinds.Table)
             {
                 var r = Geometry.Bounds(shape, Unit);
                 fields.Add(MakeField("x", "X", r.Left));
                 fields.Add(MakeField("y", "Y", r.Top));
                 fields.Add(MakeField("w", "幅", r.Width));
                 fields.Add(MakeField("h", "高さ", r.Height));
+                if (_cellActive) fields.AddRange(CellFields());   // 表のセルを選んでいれば、その列の幅・行の高さ・字の大きさも
             }
             else if (shape.IsBox)
             {
@@ -457,7 +480,14 @@ namespace DrawingEditor
             if (!Geometry.IsFinite(value) || Math.Abs(value) > Geometry.MaxFieldValue) return;   // 数でない・大きすぎる値は入れない（2026-10-27）
             var shape = _selection[0];
 
+            if (key == "cw" || key == "rh" || key == "csize")
+            {
+                SetCellField(key, value);
+                return;
+            }
+
             PushUndo();
+            var tableBefore = shape.IsTable ? shape.Clone() : null;
 
             // つないだ線の位置・長さ・角度を数値で変えたら、動いた端のつながりは外す（外さないと、つないだ所へ引き戻される）。
             if (shape.IsSegment)
@@ -519,6 +549,13 @@ namespace DrawingEditor
                 case "lw":
                     shape.LineWidth = Math.Max(0.05, Math.Min(10, value));
                     break;
+            }
+
+            // 表は、幅・高さを変えたら列の幅・行の高さを同じ割合で伸び縮みさせる（右下は、列と行の合計で決まる）
+            if (tableBefore != null)
+            {
+                if (key == "w" || key == "h") shape.FitTable(tableBefore);
+                else shape.SyncTable();
             }
 
             Changed();
@@ -671,6 +708,7 @@ namespace DrawingEditor
         private void Refresh()
         {
             PlaceTextBox();
+            PlaceCellBox();
             _surface.InvalidateVisual();
         }
 
@@ -697,7 +735,8 @@ namespace DrawingEditor
 
             // 図形（mm で描き、拡大を掛ける）。
             dc.PushTransform(new MatrixTransform(Scale, 0, 0, Scale, -_originX * Scale, -_originY * Scale));
-            Renderer.Draw(dc, _shapes, Ink, _textShape, Unit);
+            DrawTableGrids(dc);   // 表の、罫線の無い所のうすい区切りの線（画面だけ）
+            Renderer.Draw(dc, _shapes, Ink, _textShape, Unit, EditingCell);
             if (_drawing != null) Renderer.DrawShape(dc, _drawing, Ink, InkPen(), Unit);
             dc.Pop();
 
@@ -718,6 +757,10 @@ namespace DrawingEditor
                     else dc.DrawRectangle(Paper, AccentPen, rect);
                 }
             }
+
+            // 表: 選んでいるセルの枠と、行・列を足す「+」。
+            DrawCellSelection(dc);
+            DrawTablePlus(dc);
 
             // 範囲で選んでいる四角。
             if (_gesture == Gesture.Rubber)
@@ -945,6 +988,14 @@ namespace DrawingEditor
                         {
                             if (_gesture != Gesture.None) EndGesture(false);
 
+                            // 「+」を続けて押した 2 回目（ダブルクリックになる）も、行・列を足す
+                            var plusAgain = HitPlus(screen);
+                            if (plusAgain != 0)
+                            {
+                                AddTableLine(plusAgain == 2);
+                                return;
+                            }
+
                             if (_selection.Count == 1 && _selection[0].Type == Kinds.Line)
                             {
                                 var waypoint = HitHandle(screen) - 2;
@@ -958,7 +1009,8 @@ namespace DrawingEditor
                             }
 
                             var text = HitShape(model);
-                            if (text != null && (text.Type == Kinds.Text || text.IsBox)) BeginTextEdit(text, false);
+                            if (text != null && text.IsTable) EnterCells(text, model, true);   // 表は、押したセルを打ち直す
+                            else if (text != null && (text.Type == Kinds.Text || text.IsBox)) BeginTextEdit(text, false);
                             else if (text != null && text.Type == Kinds.Line) AddWaypoint(text, model);
                             return;
                         }
@@ -972,6 +1024,9 @@ namespace DrawingEditor
                             StartGesture(Gesture.Resize);
                             return;
                         }
+
+                        // 表: 行・列を足す「+」、セルを選んでいる表の中（セルを選ぶ・境をドラッグして幅と高さを変える）。
+                        if (TableMouseDown(screen, model, (modifiers & ModifierKeys.Shift) != 0)) return;
 
                         // ボードのつまみ（四隅と辺の真ん中）で、ボードの大きさを変える。
                         var boardHandle = HitBoardHandle(screen);
@@ -989,6 +1044,7 @@ namespace DrawingEditor
                         {
                             if (add)
                             {
+                                ClearCells();   // 2 つ以上を選ぶので、表のセルの選択はやめる
                                 if (_selection.Contains(hit)) _selection.Remove(hit);
                                 else _selection.Add(hit);
                                 Raise(SelectionChanged);
@@ -1010,6 +1066,7 @@ namespace DrawingEditor
                             return;
                         }
 
+                        ClearCells();
                         _additive = add;
                         if (!add) SetSelection(Enumerable.Empty<Shape>());
                         StartGesture(Gesture.Rubber);
@@ -1127,11 +1184,18 @@ namespace DrawingEditor
 
                 case Gesture.Rubber:
                     break;
+
+                case Gesture.Cells:
+                case Gesture.ColSize:
+                case Gesture.RowSize:
+                    DragCells(model);
+                    break;
             }
 
-            if (_gesture == Gesture.Move || _gesture == Gesture.Resize) UpdateConnections();
+            var moving = _gesture == Gesture.Move || _gesture == Gesture.Resize || _gesture == Gesture.ColSize || _gesture == Gesture.RowSize;
+            if (moving) UpdateConnections();
             Refresh();
-            if (_gesture == Gesture.Move || _gesture == Gesture.Resize) Raise(ShapesChanged);
+            if (moving) Raise(ShapesChanged);
         }
 
         private void OnMouseUp(object sender, MouseButtonEventArgs e)
@@ -1157,7 +1221,13 @@ namespace DrawingEditor
                 return;
             }
 
+            // 表を動かさずに押して離したら、押したセルを選ぶ（表は、ドラッグで動かし、押すとセルに入る。2026-12-14）。
+            var up = e.GetPosition(_surface);
+            var enter = _gesture == Gesture.Move && !_undoPushed && (up - _downScreen).Length < 4 && !_cellActive
+                && (Keyboard.Modifiers & (ModifierKeys.Shift | ModifierKeys.Control)) == 0 ? SelectedTable : null;
+
             EndGesture(true);
+            if (enter != null) EnterCells(enter, ToModel(up), false);
         }
 
         /// <summary>
@@ -1191,6 +1261,8 @@ namespace DrawingEditor
             var gesture = _gesture;
             if (gesture == Gesture.None) return;
             _gesture = Gesture.None;
+            _gestureRedo = null;
+            _gestureDropped = null;
 
             if (commit && gesture == Gesture.Draw && _drawing != null)
             {
@@ -1262,6 +1334,13 @@ namespace DrawingEditor
                 {
                     _surface.Cursor = Cursors.Cross;
                 }
+                return;
+            }
+
+            var tableCursor = TableCursor(screen, model);
+            if (tableCursor != null)
+            {
+                _surface.Cursor = tableCursor;
                 return;
             }
 
@@ -1441,6 +1520,7 @@ namespace DrawingEditor
 
                 target.Start = new Point(left, top);
                 target.End = new Point(right, bottom);
+                target.FitTable(original);   // 表は、列の幅・行の高さを同じ割合で伸び縮みさせる
                 return;
             }
 
@@ -2019,6 +2099,13 @@ namespace DrawingEditor
         {
             if (_textShape != null) return;   // 文字を打っている間は、欄に任せる
 
+            // 表のセルを選んでいる間は、セルのキー（矢印で移る・そのまま打つ・F2 など。DrawingCanvas.Table.cs）。道具の 1 文字のキーは字として入る。
+            if (_cellActive)
+            {
+                OnCellKey(e);
+                return;
+            }
+
             var ctrl = (Keyboard.Modifiers & ModifierKeys.Control) != 0;
             var shift = (Keyboard.Modifiers & ModifierKeys.Shift) != 0;
             var handled = true;
@@ -2043,6 +2130,7 @@ namespace DrawingEditor
 
                 case Key.F2:
                     if (_selection.Count == 1 && (_selection[0].Type == Kinds.Text || _selection[0].IsBox)) BeginTextEdit(_selection[0], false);
+                    else if (SelectedTable != null) EnterCells(SelectedTable, 0, 0, true);   // 表は、左上のセルを打ち直す
                     break;
 
                 default:
@@ -2102,22 +2190,27 @@ namespace DrawingEditor
             if (_gesture == Gesture.Move && _moveOriginals != null)
             {
                 for (var i = 0; i < _selection.Count && i < _moveOriginals.Count; i++) Copy(_moveOriginals[i], _selection[i]);
-                if (_undoPushed && _undo.Count > 0) _undo.RemoveAt(_undo.Count - 1);
+                if (_undoPushed) DropGestureUndo();
             }
             else if (_gesture == Gesture.Resize && _resizeTarget != null)
             {
                 Copy(_resizeOriginal, _resizeTarget);
-                if (_undoPushed && _undo.Count > 0) _undo.RemoveAt(_undo.Count - 1);
+                if (_undoPushed) DropGestureUndo();
+            }
+            else if (_gesture == Gesture.ColSize || _gesture == Gesture.RowSize)
+            {
+                CancelSizing();
             }
             else if (_gesture == Gesture.Board)
             {
                 _board = _boardOriginal;
                 _unit = _unitOriginal;
-                if (_undoPushed && _undo.Count > 0) _undo.RemoveAt(_undo.Count - 1);
+                if (_undoPushed) DropGestureUndo();
                 Raise(BoardChanged);
             }
 
             _drawing = null;
+            UpdateConnections();   // 戻した図形に、つないだ線の端を合わせ直す（2026-12-14 のレビュー: 戻さないと、線の端が動かした先に残った）
             EndGesture(false);
         }
 
@@ -2349,6 +2442,8 @@ namespace DrawingEditor
         private void SetSelection(IEnumerable<Shape> shapes)
         {
             var list = shapes.ToList();
+            // 表のセルの選択は、その表だけを選んだままのときに限って残す
+            if (_cellActive && !(list.Count == 1 && _selection.Count == 1 && ReferenceEquals(list[0], _selection[0]))) DropCells();
             _selection.Clear();
             _selection.AddRange(list);
             Raise(SelectionChanged);
@@ -2460,9 +2555,29 @@ namespace DrawingEditor
 
         private void PushSnapshot(Snapshot snapshot)
         {
+            // つかんでいる間に覚えるなら、Esc でやめたときに戻せるように、消える「やり直し」と押し出される「元に戻す」を取っておく
+            // （2026-12-14 のレビュー: 列の幅をつかんで Esc でやめると、何も変えていないのに「やり直し」が消えた）。
+            var keep = _gesture != Gesture.None && _gestureRedo == null;
+            if (keep) _gestureRedo = _redo.ToList();
             _undo.Add(snapshot);
-            if (_undo.Count > UndoLimit) _undo.RemoveAt(0);
+            if (_undo.Count > UndoLimit)
+            {
+                if (keep) _gestureDropped = _undo[0];
+                _undo.RemoveAt(0);
+            }
             _redo.Clear();
+        }
+
+        /// <summary>つかんでいる間に覚えた分を無かったことにする（Esc）。「元に戻す」「やり直し」を、つかむ前のとおりにする。</summary>
+        private void DropGestureUndo()
+        {
+            if (_undo.Count > 0) _undo.RemoveAt(_undo.Count - 1);
+            if (_gestureRedo == null) return;
+            if (_gestureDropped != null) _undo.Insert(0, _gestureDropped);
+            _redo.Clear();
+            _redo.AddRange(_gestureRedo);
+            _gestureRedo = null;
+            _gestureDropped = null;
         }
 
         /// <summary>
@@ -2493,6 +2608,7 @@ namespace DrawingEditor
 
         private void Undo()
         {
+            if (_gesture != Gesture.None) return;   // つかんでいる途中は受けない（途中で積んだ段を取り出すと、Esc で別の段を捨てる）
             if (_undo.Count == 0) return;
 
             _redo.Add(Capture());
@@ -2502,6 +2618,7 @@ namespace DrawingEditor
 
         private void Redo()
         {
+            if (_gesture != Gesture.None) return;
             if (_redo.Count == 0) return;
 
             _undo.Add(Capture());
@@ -2511,13 +2628,24 @@ namespace DrawingEditor
 
         private void Restore(Snapshot snapshot)
         {
+            // 表のセルを選んでいたら、戻したあとも同じ表が選ばれていれば、セルを選んだままにする（図形は写しに入れ替わるので、選び直す）
+            EndCellEdit(false);
+            var cellsId = _cellActive && SelectedTable != null ? SelectedTable.Id : null;
+            DropCells();
             _shapes.Clear();
             _shapes.AddRange(snapshot.Shapes.Select(shape => shape.Clone()));
             _board = snapshot.Board;
             _unit = snapshot.Unit > 0 ? snapshot.Unit : _unit;
             Raise(BoardChanged);
             SetSelection(snapshot.Selected.Where(index => index < _shapes.Count).Select(index => _shapes[index]));
+            // 同じ表（同じ id）が選ばれているときだけ（2026-12-14 のレビュー: 見ないと、別の表を選んでいた段へ戻したときに、セルの選択がその表へ移った）
+            if (!string.IsNullOrEmpty(cellsId) && SelectedTable != null && SelectedTable.Id == cellsId)
+            {
+                KeepCells();
+                Raise(SelectionChanged);   // 右の欄を、セルの欄に作り直す
+            }
             Changed();
+            Raise(CellsChanged);
         }
 
         // =====================================================================

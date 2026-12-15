@@ -290,36 +290,37 @@ namespace Tsuzuri
                 }
                 catch (Exception)
                 {
-                    // 間に合わなかった等。前に書いた状態を渡す
+                    // 間に合わなかった等。この会話の前に書いた状態を渡す（無ければ、渡せないことだけ）
                 }
 
                 if (string.IsNullOrEmpty(context))
                 {
-                    var path = ContextPath;
+                    // その会話の分だけを渡す（2026-12-07 のレビュー）。無ければ・会話が見つからなければ、画面に1つの分（ほかの会話のために書いたものかもしれない）は渡さず、
+                    // 渡せないことだけを伝える（2026-12-15 のレビュー: 断りを付けても、ほかの会話のプロジェクトフォルダや文書が AI に渡っていた）。会話の一覧は画面のスレッドで見る
+                    string own = null;
                     try
                     {
-                        // その会話の分があれば、それを渡す（ほかの会話の分を渡さないように。2026-12-07 のレビュー）。会話の一覧は画面のスレッドで見る
                         var session = Text(input, "session_id");
-                        var own = (string)AppDispatcher.Invoke(new Func<string>(() =>
+                        own = (string)AppDispatcher.Invoke(new Func<string>(() =>
                         {
                             var asked = FindTab(null, session);
                             return asked != null ? TabContextPath(asked) : null;
                         }), TimeSpan.FromSeconds(2));
-                        if (own != null && File.Exists(own)) path = own;
                     }
                     catch (Exception)
                     {
-                        // 見つけられなければ、画面の分を渡す
+                        // 見つけられなければ、渡せないことだけを伝える
                     }
                     try
                     {
-                        // 前に書いた状態は、ほかのタブの会話のために書いたものかもしれない（2026-11-22）。固定・フォルダを信じないよう、頭に断る
-                        if (path != null && File.Exists(path))
-                            context = AiStaleNote + File.ReadAllText(path, Encoding.UTF8);   // 指示と同じ断りの文（パイプのフックとも同じ）
+                        // 前に書いた状態は前の時点のもの。今のものとして信じないよう、頭に断る
+                        if (own != null && File.Exists(own))
+                            context = AiStaleNote + File.ReadAllText(own, Encoding.UTF8);   // 指示と同じ断りの文（パイプのフックとも同じ）
                     }
                     catch (Exception)
                     {
                     }
+                    if (string.IsNullOrEmpty(context)) context = AiNoStateNote;
                 }
                 if (string.IsNullOrEmpty(context)) return null;
 

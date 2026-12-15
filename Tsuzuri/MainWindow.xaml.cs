@@ -248,6 +248,7 @@ namespace Tsuzuri
             RebuildStack(false);
 
             StartMailBadge();   // つまみ「メール」の未読の数（2026-12-01。アプリで一度だけ）
+            StartMattermostWatch();   // つまみ「Mattermost」の未読の数と新着の通知（2026-12-14。アプリで一度だけ）
             PerfLog.BootStep("画面" + _windowNumber + ":組み立て計", building);
 
             // 開けないときのダイアログをこのウィンドウに付けたいので、出てから開く。

@@ -125,5 +125,29 @@ namespace Tsuzuri.Mail
             }
             return from.Trim();
         }
+
+        /// <summary>宛先の名前（無ければアドレス）を「、」でつなぐ。読めなければ空の文字。</summary>
+        public static string ShortTo(string to)
+        {
+            if (string.IsNullOrWhiteSpace(to)) return string.Empty;
+            MimeKit.InternetAddressList list;
+            if (MimeKit.InternetAddressList.TryParse(to, out list))
+            {
+                var names = list.Mailboxes.Select(box => string.IsNullOrEmpty(box.Name) ? box.Address : box.Name).Where(name => !string.IsNullOrEmpty(name)).ToList();
+                if (names.Count > 0) return string.Join("、", names);
+            }
+            return to.Trim();
+        }
+
+        /// <summary>
+        /// 一覧の左の欄に出す相手。送信済みと下書きのフォルダでは差出人が自分なので、宛先を「宛先: 」を付けて出す（2026-12-15。利用者の希望）。
+        /// 宛先が無い（PST の写しが無いうちの一覧・宛先を書いていない下書き）ときは null を返し、呼ぶ側が差出人を出す。
+        /// </summary>
+        public static string ListRecipient(string role, string to)
+        {
+            if (role != "sent" && role != "drafts") return null;
+            var names = ShortTo(to);
+            return names.Length > 0 ? "宛先: " + names : null;
+        }
     }
 }

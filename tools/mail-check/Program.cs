@@ -1095,6 +1095,12 @@ public static class Program
         Check("通知: 後に届いた未読だけを知らせる（既読は知らせない）", got.Count == 1 && got[0].Subject == "新しい件名" && got[0].Account == "one", string.Join(",", got.Select(mail => mail.Subject)));
         Check("通知: 差出人を読む", got.Count == 1 && MailArrivals.ShortFrom(got[0].From) == "boss@example.invalid", got.Count == 1 ? got[0].From : "");
         Check("通知: 既読にしない", !fresh.Flags.Contains("\\Seen"));
+        // 一覧の左の欄: 送信済みと下書きは宛先（2026-12-15）
+        Check("一覧の相手: 送信済みは宛先の名前", MailArrivals.ListRecipient("sent", "\"Doe, John\" <john@example.invalid>") == "宛先: Doe, John", MailArrivals.ListRecipient("sent", "\"Doe, John\" <john@example.invalid>"));
+        Check("一覧の相手: 名前が無ければアドレス、何人かは「、」でつなぐ", MailArrivals.ListRecipient("sent", "a@example.invalid, B <b@example.invalid>") == "宛先: a@example.invalid、B", MailArrivals.ListRecipient("sent", "a@example.invalid, B <b@example.invalid>"));
+        Check("一覧の相手: 下書きも宛先", MailArrivals.ListRecipient("drafts", "a@example.invalid") == "宛先: a@example.invalid");
+        Check("一覧の相手: 宛先が無ければ差出人のまま（null）", MailArrivals.ListRecipient("sent", "") == null && MailArrivals.ListRecipient("sent", null) == null && MailArrivals.ListRecipient("drafts", "  ") == null);
+        Check("一覧の相手: 受信トレイとほかのフォルダは差出人のまま（null）", MailArrivals.ListRecipient("inbox", "a@example.invalid") == null && MailArrivals.ListRecipient(null, "a@example.invalid") == null && MailArrivals.ListRecipient("trash", "a@example.invalid") == null);
         Check("通知: 未読の数も数える（3）", second.Unread == 3, second.Unread.ToString());
 
         got = arrivals.Accept("one", check());

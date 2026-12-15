@@ -15,7 +15,7 @@ namespace Tsuzuri.Views
     // BrowserView の一部: タブ（2026-12-09。利用者の指摘: 新しいタブで開くリンクを押すと、どうしようもなくなった）。
     // ・タブごとに WebView2 を 1 つ持つ（作業フォルダ・ログイン・パスワードは全部のタブで同じ）。前に出ているタブだけを見せる
     // ・新しい窓で開くリンク・window.open は、新しいタブにして前に出す（開いたページとのつながり window.opener は残る。ログインの小窓が閉じれば、そのタブも閉じる）
-    // ・上の帯に Chrome の形のタブ（アイコン・題・×）と「+」。Ctrl+T で新しいタブ、Ctrl+W で閉じる、Ctrl+Tab・Ctrl+Shift+Tab で隣へ。最後のタブを閉じると、空のタブが 1 つ残る
+    // ・上の帯に Chrome の形のタブ（アイコン・題・×）と「+」。Ctrl+T で新しいタブ、Ctrl+W で閉じる、Ctrl+Tab・Ctrl+Shift+Tab で隣へ、Alt+Shift+Z で右側のタブをすべて閉じる（タブの右クリックにもある）。最後のタブを閉じると、空のタブが 1 つ残る
     // ・Claude が読む・押すのは前に出ているタブ（-Tabs で一覧、-Tab 番号で前に出す）。タブの番号は開いた順の通し番号で、閉じても詰めない
     public sealed partial class BrowserView
     {
@@ -140,6 +140,14 @@ namespace Tsuzuri.Views
             if (url == null) Dispatcher.BeginInvoke(new Action(() => Keyboard.Focus(_address)));
         }
 
+        /// <summary>その場所を新しいタブで開く（ほかの画面から。Mattermost のつまみの、新しい窓で開くリンクなど）。http(s) でなければ開かない。</summary>
+        public void OpenInNewTab(string url)
+        {
+            Uri parsed;
+            if (!Uri.TryCreate(url, UriKind.Absolute, out parsed) || (parsed.Scheme != Uri.UriSchemeHttp && parsed.Scheme != Uri.UriSchemeHttps)) return;
+            OpenTab(parsed.AbsoluteUri);
+        }
+
         /// <summary>タブの見た目と WebView2 を作って並べる（中身を始めるのは StartTab）。</summary>
         private Tab AddTab()
         {
@@ -189,6 +197,16 @@ namespace Tsuzuri.Views
                 CloseTab(tab);
                 e.Handled = true;
             };
+            // 右クリック: このタブ・右側のタブを閉じる（2026-12-14。利用者が Chrome で使っていた拡張 CloseRightTabs と同じことを、ここでもできるように）
+            var tabMenu = ChromeMenu();
+            var closeThis = new MenuItem { Header = "タブを閉じる（Ctrl+W）" };
+            closeThis.Click += delegate { CloseTab(tab); };
+            var closeRight = new MenuItem { Header = "右側のタブを閉じる（Alt+Shift+Z）" };
+            closeRight.Click += delegate { CloseTabsRightOf(tab); };
+            tabMenu.Items.Add(closeThis);
+            tabMenu.Items.Add(closeRight);
+            tabMenu.Opened += delegate { closeRight.IsEnabled = !tab.Closed && _tabs.IndexOf(tab) < _tabs.Count - 1; };
+            tab.Header.ContextMenu = tabMenu;
             tab.Header.MouseEnter += delegate { if (tab != _tab) tab.Header.Background = DarkUi.Res("HoverFill"); };
             tab.Header.MouseLeave += delegate { if (tab != _tab) tab.Header.Background = Brushes.Transparent; };
             var index = _tab != null ? _tabs.IndexOf(_tab) + 1 : _tabs.Count;
@@ -349,6 +367,18 @@ namespace Tsuzuri.Views
             FitTabs();
         }
 
+        /// <summary>そのタブより右のタブをすべて閉じる（そのタブと左は残す。前に出ているタブが右にあれば、そのタブが前に出る）。</summary>
+        private void CloseTabsRightOf(Tab tab)
+        {
+            if (tab == null || tab.Closed) return;
+            var index = _tabs.IndexOf(tab);
+            if (index < 0) return;
+            var right = _tabs.Skip(index + 1).ToList();
+            if (right.Count == 0) return;
+            if (right.Contains(_tab)) Activate(tab);   // 先に移しておく（閉じるたびに隣が前に出て、消すページを見せないように）
+            foreach (var each in right) CloseTab(each);
+        }
+
         private void TabChanged(Tab tab)
         {
             if (tab.Closed) return;
@@ -367,11 +397,17 @@ namespace Tsuzuri.Views
             tab.Icon.Visibility = tab.Icon.Source != null ? Visibility.Visible : Visibility.Collapsed;
         }
 
-        /// <summary>Ctrl+T・Ctrl+W・Ctrl+Tab・Ctrl+Shift+Tab（ページの中で押しても、WebView2 が WPF に渡す）。</summary>
+        /// <summary>Ctrl+T・Ctrl+W・Ctrl+Tab・Ctrl+Shift+Tab・Alt+Shift+Z（ページの中で押しても、WebView2 が WPF に渡す）。</summary>
         private void OnTabKeys(object sender, KeyEventArgs e)
         {
-            if ((Keyboard.Modifiers & ModifierKeys.Control) == 0) return;
             var key = e.Key == Key.System ? e.SystemKey : e.Key;
+            if (key == Key.Z && Keyboard.Modifiers == (ModifierKeys.Alt | ModifierKeys.Shift))
+            {
+                CloseTabsRightOf(_tab);   // 前に出ているタブより右を閉じる（Chrome の拡張 CloseRightTabs と同じキー）
+                e.Handled = true;
+                return;
+            }
+            if ((Keyboard.Modifiers & ModifierKeys.Control) == 0) return;
             if (key == Key.T && Keyboard.Modifiers == ModifierKeys.Control)
             {
                 OpenTab(null);

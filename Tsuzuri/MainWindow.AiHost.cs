@@ -462,6 +462,15 @@ namespace Tsuzuri
                             writer.Flush();
                             server.WaitForPipeDrain();
                         }
+                        else if (request != null && request.StartsWith("mattermost\t", StringComparison.Ordinal))
+                        {
+                            // Mattermost を読む・下書きを置く（2026-12-14。mattermost.ps1。MainWindow.Mattermost.cs）。答えは「ok・error」と Base64 で包んだ文の1行。API を呼ぶ間、パイプのスレッドで待つ
+                            var answer = ServeMattermost(request);
+                            var writer = new StreamWriter(server, new UTF8Encoding(false), 256, true);
+                            writer.WriteLine(answer);
+                            writer.Flush();
+                            server.WaitForPipeDrain();
+                        }
                         else if (request != null && request.StartsWith("net\t", StringComparison.Ordinal))
                         {
                             // 通信の解析（2026-12-12。net.ps1・MCP の net_*。MainWindow.Traffic.cs）。答えは「ok・error」と Base64 で包んだ文の1行。-Lan は 50 秒まで待つ
@@ -691,6 +700,7 @@ namespace Tsuzuri
                 var note = skipped == null ? null : "Tsuzuri は" + skipped + "ため、今回は保存していない（図エディタの図と、外で書き換わった文書も読み直していない）。";
                 if (drawingNote != null) note = note == null ? drawingNote : note + "\n" + drawingNote;
                 var context = WriteContext(note, tab);
+                if (tab != null) tab.PromptedAt = DateTime.UtcNow;   // 次の頼みで、このあとにウィンドウを触ったかを書く（TouchedSincePrompt）
                 ShowSummary(tab);
                 return context;
             }

@@ -118,6 +118,7 @@ namespace Tsuzuri
             Tabs.Add(tabs);
             owner.Closed += delegate { Tabs.Remove(tabs); };
             tabs.SetBadge(Tsuzuri.Mail.MailBadge.Label(Tsuzuri.Mail.MailBadge.Shared.Total));
+            tabs.SetChatBadge(_chatBadge);
             ApplyCounts(tabs);
             PaintTabs();
         }
@@ -149,6 +150,22 @@ namespace Tsuzuri
             foreach (var tabs in Tabs) tabs.SetBadge(label);
         }
 
+        /// <summary>Mattermost のつまみに今出している字（数か点。null なら出していない）。</summary>
+        private static string _chatBadge;
+
+        /// <summary>Mattermost の見回りがつながらないわけ（つまみの字が「!」のとき、説明に出す）。</summary>
+        private static string _chatProblem;
+
+        /// <summary>全部の画面の Mattermost のつまみに、自分宛ての数か未読の点を出す（2026-12-14。Mattermost の画面が知らせる）。</summary>
+        internal static void SetChatBadge(string label, string problem)
+        {
+            if (label == _chatBadge && problem == _chatProblem) return;
+            _chatBadge = label;
+            _chatProblem = problem;
+            foreach (var tabs in Tabs) tabs.SetChatBadge(label);
+            PaintTabs();   // 説明にも出す
+        }
+
         /// <summary>つまみで出すアプリの呼び名（つまみの説明に使う）。</summary>
         internal static string AppName(string key)
         {
@@ -163,6 +180,7 @@ namespace Tsuzuri
                 case "sessions": return "セッションの切り替え";
                 case "terminals": return "共通ターミナル";
                 case "browser": return "ブラウザ";
+                case "mattermost": return "Mattermost";
                 default: return key;
             }
         }
@@ -191,6 +209,8 @@ namespace Tsuzuri
             if (key == "editor" && _unsaved > 0) return tip + "。保存していない文書が " + _unsaved + " 件ある（右上の橙の点）";
             if (key == "sessions" && _sessionCount > 0) return tip + "。AI の会話 " + _sessionCount + " 件";
             if (key == "terminals" && _shellCount > 0) return tip + "。共通ターミナル " + _shellCount + " 個";
+            if (key == "mattermost" && _chatBadge == "!") return tip + "。未読の見回りが Mattermost につながらない（新着の通知も出ない。30 秒おきに試し直している）" + (string.IsNullOrEmpty(_chatProblem) ? string.Empty : ": " + _chatProblem);
+            if (key == "mattermost" && _chatBadge != null) return tip + (_chatBadge == "\u25CF" ? "。未読がある（自分宛てではない）" : "。自分宛て（メンションとダイレクトメッセージ）の未読 " + _chatBadge + " 件");
             return key == "mail" && key != owner ? tip + MainWindow.MailBadgeTip() : tip;
         }
 

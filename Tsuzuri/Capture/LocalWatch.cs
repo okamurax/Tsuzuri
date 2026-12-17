@@ -151,7 +151,7 @@ namespace Tsuzuri.Capture
 
         /// <summary>
         /// 見張りを始める。初めの画面（frame-1）を撮って書いてから返す。seconds が 0 なら、その 1 枚で済む（state は done・time）。
-        /// 撮れなければ false と、わけ（相手が無いなら「画面が見つからない」を含む）。間隔・長さ・コマの上限は Mac の受け口と同じに寄せる（200〜60000 ミリ秒・0〜3600 秒・1〜4000 枚。頼める上限は呼ぶ側 MainWindow.Watch.cs で決める）。
+        /// 撮れなければ false と、わけ（相手が無いなら「画面が見つからない」を含む）。間隔・長さ・コマの上限は Mac の受け口と同じに寄せる（200〜60000 ミリ秒・0〜3600 秒・1〜4000 枚。頼める上限は呼ぶ側 Capture/WatchHost.cs で決める）。
         /// allowed は、撮るたびに聞く「まだ許されているか」（false なら disallowed で済む）。label は、わけに書く撮る相手の名前。
         /// </summary>
         public static bool Start(string root, IFrameSource source, FrameSaver save, Func<bool> allowed, string label, int intervalMs, int seconds, int maxFrames, bool small, out LocalWatch watch, out string problem)

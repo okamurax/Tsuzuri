@@ -236,22 +236,14 @@
     <Compile Include="MainWindow.AppWindows.cs">
       <DependentUpon>MainWindow.xaml</DependentUpon>
     </Compile>
-    <Compile Include="MainWindow.Capture.cs">
-      <DependentUpon>MainWindow.xaml</DependentUpon>
-    </Compile>
+    <Compile Include="Capture\WatchHost.Pick.cs" />
     <Compile Include="Web\BrowserHost.cs" />
     <Compile Include="MainWindow.Notes.cs">
       <DependentUpon>MainWindow.xaml</DependentUpon>
     </Compile>
-    <Compile Include="MainWindow.ScreenGrant.cs">
-      <DependentUpon>MainWindow.xaml</DependentUpon>
-    </Compile>
-    <Compile Include="MainWindow.Watch.cs">
-      <DependentUpon>MainWindow.xaml</DependentUpon>
-    </Compile>
-    <Compile Include="MainWindow.WatchShot.cs">
-      <DependentUpon>MainWindow.xaml</DependentUpon>
-    </Compile>
+    <Compile Include="Capture\WatchHost.Grant.cs" />
+    <Compile Include="Capture\WatchHost.cs" />
+    <Compile Include="Capture\WatchHost.Shot.cs" />
     <Compile Include="Office\OutlookHost.cs" />
     <Compile Include="Chat\MattermostHost.cs" />
     <Compile Include="PdfHost.cs" />

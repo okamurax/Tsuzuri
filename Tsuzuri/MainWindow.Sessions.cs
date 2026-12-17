@@ -101,6 +101,18 @@ namespace Tsuzuri
             return AllAiTabs.FirstOrDefault(item => item.Id == id);
         }
 
+        /// <summary>アプリの中の会話を番号で探して、機能の側に渡す形（印と名前）で返す。無ければ null（画面のスレッドで）。</summary>
+        internal static AiTalk FindTalk(string id)
+        {
+            return TalkOf(FindAiTab(id));
+        }
+
+        /// <summary>今ある会話の印（画面のスレッドで。撮った絵の掃除が、閉じた会話の分を見分けるのに使う）。</summary>
+        internal static HashSet<string> LiveTalkIds()
+        {
+            return new HashSet<string>(AppAi.Tabs.Select(tab => tab.Id ?? string.Empty), StringComparer.Ordinal);
+        }
+
         /// <summary>
         /// 会話が許可待ちで止まっているのを通知で知らせる（2026-12-15。利用者の希望。Claude Code の Notification のフックから。MainWindow.AiHttp.cs）。
         /// セッションのウィンドウが前に出ていて、その会話の端末を出して触っている最中なら知らせない（見えているので。メーラー・Mattermost と同じ）。

@@ -255,7 +255,7 @@ namespace Tsuzuri
             internal void StartListener()
             {
                 if (_listener != null) return;
-                StartCaptureSweep();   // 撮った絵の掃除（起動のときと 1 時間ごと）
+                WatchHost.StartCaptureSweep();   // 撮った絵の掃除（起動のときと 1 時間ごと）
 
                 // 受け持ちを閉じたら（Stop）、待っている口を閉じてループを抜ける（2026-11-02）。前は止めず、スレッドが残っていた。
                 _listener = new Thread(delegate ()
@@ -513,8 +513,8 @@ namespace Tsuzuri
                         }
                         else if (request != null && request.StartsWith("watch-", StringComparison.Ordinal))
                         {
-                            // 画面の見張り（2026-12-09。watch.ps1。MainWindow.Watch.cs）。答えは「ok・run・error」と Base64 で包んだ文の1行
-                            var answer = ServeWatch(request);
+                            // 画面の見張り（2026-12-09。watch.ps1。Capture/WatchHost.cs）。答えは「ok・run・error」と Base64 で包んだ文の1行
+                            var answer = WatchHost.ServeWatch(request);
                             var writer = new StreamWriter(server, new UTF8Encoding(false), 256, true);
                             writer.WriteLine(answer);
                             writer.Flush();

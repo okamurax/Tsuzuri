@@ -523,7 +523,7 @@ Windows で `powershell -NoProfile -ExecutionPolicy Bypass -File tools\excel-gua
 ```
 Tsuzuri/
 ├ MainWindow.xaml(.cs)   画面の骨格。受け持ちごとに MainWindow.*.cs に分けている
-│                        （Stack: ページの並び／Outline: アウトライン／Overlays: ランチャー／Ai: AI に渡す指示と今の状態／AiHost: AI の会話の受け持ち／Sessions・SessionBar: セッションの切り替えの会話と下の段／SessionShells: 共通ターミナル／WordPress など。エディタの画面に頼らない機能は、MainWindow の外の static のクラス（〜Host）に切り出している: MeshHost・ExcelHost・SheetHost・ComAccess・OutlookHost・PdfHost・MattermostHost・TrafficHost・BrowserHost）
+│                        （Stack: ページの並び／Outline: アウトライン／Overlays: ランチャー／Ai: AI に渡す指示と今の状態／AiHost: AI の会話の受け持ち／Sessions・SessionBar: セッションの切り替えの会話と下の段／SessionShells: 共通ターミナル／WordPress など。エディタの画面に頼らない機能は、MainWindow の外の static のクラス（〜Host）に切り出している: MeshHost・ExcelHost・SheetHost・ComAccess・OutlookHost・PdfHost・MattermostHost・TrafficHost・BrowserHost・WatchHost）
 ├ AppCore.cs・AppCatalog.cs  アプリ全体の管理（アプリのウィンドウ・つまみ・設定）と、つまみで出すアプリの一覧（呼び名・つまみの絵・出し方・次の起動で出し直す順。アプリを足すときは AppCatalog に 1 行）
 ├ ScheduleNotifier.cs    カレンダーの予定の通知（Mac の受け口に渡す。渡せなければ Windows の通知）
 ├ NetDrive.cs           プロジェクトフォルダがネットワークのパスのときに、一時のドライブを割り当てて外す（決まりは NetDriveRules.cs）

@@ -1213,7 +1213,7 @@ namespace Tsuzuri
             ComAccess.ForgetCom(TalkOf(tab));   // その会話の許し（COM のオン・MeshCentral の端末）は、会話と一緒に消す（2026-12-15。会話ごと）
             MeshHost.ForgetMesh(TalkOf(tab));
             Tsuzuri.Chat.MattermostTool.Forget(tab.Id);   // この会話が置いた・この会話に知らせた Mattermost の下書きの覚えも
-            ForgetScreen(tab);   // 「ウィンドウを選ぶ」の画面の許しも（ブラウザ・図エディタのボタンの許しは会話のものではないので残る）
+            WatchHost.ForgetScreen(TalkOf(tab));   // 「ウィンドウを選ぶ」の画面の許しも（ブラウザ・図エディタのボタンの許しは会話のものではないので残る）
             if (_sessions != null) _sessions.Remove(tab.View);   // 先にセッションの切り替えのウィンドウから外す
             tab.View.Dispose();
             NetDrive.Close(tab.Id);   // この会話のために割り当てたドライブを、ほかの会話が使っていなければ外す（端末を閉じたあとで。2026-12-15）
@@ -2029,7 +2029,7 @@ namespace Tsuzuri
             AppendMailContext(text);   // 自前のメーラーの AI に渡すアカウント・開いているフォルダ・選んだメール（2026-11-29。MainWindow.Mail.cs）
             AppendMailFiles(text, tab);   // この会話のメーラーの下書きの作業ファイル
             AppendSessionShellsContext(text);   // 共通ターミナル（つまみの「共通ターミナル」のウィンドウに並ぶもの。MainWindow.SessionShells.cs）
-            AppendScreenContext(text, tab != null ? tab.Id : null);   // 画面を見る（利用者が許している間だけ。MainWindow.ScreenGrant.cs）
+            WatchHost.AppendScreenGrantContext(text, tab != null ? tab.Id : null);   // 画面を見る（利用者が許している間だけ。Capture/WatchHost.Grant.cs）
             BrowserHost.AppendBrowserContext(text);   // つまみのブラウザ（出しているときだけ。任せていなければ場所も題も書かない。Web/BrowserHost.cs）
             MeshHost.AppendMeshContext(text, tab != null ? tab.Id : null);   // MeshCentral の端末（利用者が許している間だけ。Remote/MeshHost.cs）
             AppendNotesContext(text, tab);   // 付箋と要約（この会話のターミナルの付箋のフォルダと一覧・ほかのターミナルの付箋。MainWindow.Notes.cs）

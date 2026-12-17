@@ -9,7 +9,7 @@ using Tsuzuri.Capture;
 
 namespace Tsuzuri
 {
-    // MainWindow の一部: Claude が画面を見る許し（2026-12-09。SPEC 19章）。
+    // WatchHost の一部（2026-12-18 に MainWindow から切り出した）: Claude が画面を見る許し（2026-12-09。SPEC 19章）。
     // 2026-12-10 から、見る・録画する（見張り）だけ（利用者の判断: Claude にマウスとキーボードを操作させるのはやめる。「範囲」で選ぶ・「キャプチャ画像を添付」もやめた）。
     //
     // 利用者が「ウィンドウを選ぶ」で選ぶと、その瞬間から「停止」を押すまで、Claude は、そのウィンドウを自分の好きなときに見る・しばらく録画する（watch.ps1）ことができる。
@@ -19,7 +19,7 @@ namespace Tsuzuri
     //
     // Mac のアプリのウィンドウを撮るのは Mac の受け口（tools/mac-capture。MacLink）。受け口は、Tsuzuri がつながりの上で「許している」と知らせ続けている間だけ、その番号の画面だけを撮る。
     // ブラウザ・図エディタのウィンドウは、Tsuzuri の中で撮る（2026-12-10。Capture/WindowSource.cs。受け口には許しを知らせないので、受け口の赤い枠は出ない。ページ・図の周りの赤い枠は、それぞれのウィンドウが出す）。
-    public partial class MainWindow
+    internal static partial class WatchHost
     {
         // 許しは 2 通り（2026-12-15。利用者の判断: 会話の側にボタンがあるものは会話ごと。会話にボタンが無いものは、会話を限らない）:
         // ・会話ごとの許し: 会話の端末の下の段の「ウィンドウを選ぶ」で選んだウィンドウ（Mac のアプリのウィンドウ）。選んだ会話だけが見られ、会話ごとに別のウィンドウを同時に持てる
@@ -46,7 +46,7 @@ namespace Tsuzuri
         private static string _screenApp;
 
         internal const string ScreenBrowser = "browser";
-        private const string ScreenDrawing = "drawing";
+        internal const string ScreenDrawing = "drawing";
 
         private static Window _screenNotice;
         private static TextBlock _screenNoticeText;
@@ -181,9 +181,9 @@ namespace Tsuzuri
                     // 入れ直す前の古い受け口は、2 つ目からの番号を受け付けず、並びごと断る（どの会話のウィンドウも撮れなくなる）。Claude への断りからは辿り着けないので、利用者に知らせる
                     _screenBeatWarned = true;
                     var why = problem;
-                    AppDispatcher.BeginInvoke(new Action(delegate
+                    Application.Current.Dispatcher.BeginInvoke(new Action(delegate
                     {
-                        SessionStatus("Mac の受け口が、" + ids.Count + " つのウィンドウの許しを受け付けませんでした（" + why + "）。受け口が古いと、2 つ目からのウィンドウを受け付けません。Mac のターミナルで bash tools/mac-capture/install.sh を動かし直してください");
+                        MainWindow.SessionStatus("Mac の受け口が、" + ids.Count + " つのウィンドウの許しを受け付けませんでした（" + why + "）。受け口が古いと、2 つ目からのウィンドウを受け付けません。Mac のターミナルで bash tools/mac-capture/install.sh を動かし直してください");
                     }));
                 }
             }
@@ -222,12 +222,12 @@ namespace Tsuzuri
             _screenAllowed = allowed;
             // 前の対象（ブラウザ・図エディタ）を撮っていた録画（見張り）は、止めたときも、替えたときも止める（前の対象を撮り続けない）。会話ごとのウィンドウの見張りは続く
             if (before != null) StopWatchesOn(before);
-            RefreshSessionBar();
+            MainWindow.RefreshSessionBar();
             RefreshScreenUi();
-            RefreshDrawingScreen();
-            if (allowed && app == ScreenDrawing) SessionStatus("図エディタを見せたので、Claude が図エディタのウィンドウを見る・録画することを許した（どの会話からも。「停止」を押すまで）");
-            else if (allowed && app == ScreenBrowser) SessionStatus("ブラウザを任せたので、Claude がブラウザのウィンドウを見る・録画することも許した（どの会話からも。「停止」を押すまで）");
-            else if (was) SessionStatus("Claude がブラウザ・図エディタの画面を見ることを、止めた");
+            MainWindow.RefreshDrawingScreen();
+            if (allowed && app == ScreenDrawing) MainWindow.SessionStatus("図エディタを見せたので、Claude が図エディタのウィンドウを見る・録画することを許した（どの会話からも。「停止」を押すまで）");
+            else if (allowed && app == ScreenBrowser) MainWindow.SessionStatus("ブラウザを任せたので、Claude がブラウザのウィンドウを見る・録画することも許した（どの会話からも。「停止」を押すまで）");
+            else if (was) MainWindow.SessionStatus("Claude がブラウザ・図エディタの画面を見ることを、止めた");
         }
 
         /// <summary>
@@ -236,7 +236,7 @@ namespace Tsuzuri
         /// </summary>
         /// <param name="ended">仕組みの側で切ったわけ（次に断るときに添える）。利用者が自分で選んだ・止めたなら null。</param>
         /// <param name="quiet">下の知らせを出さない（会話を閉じたとき）。</param>
-        private static void SetScreenWindow(AiTab tab, Capture.CaptureWindow window, string ended = null, bool quiet = false)
+        private static void SetScreenWindow(AiTalk tab, Capture.CaptureWindow window, string ended = null, bool quiet = false)
         {
             if (tab == null) return;
             bool had;
@@ -246,7 +246,7 @@ namespace Tsuzuri
                 if (window != null && !window.Local
                     && ScreenWindows.Where(pair => pair.Key != tab.Id && !pair.Value.Local).Select(pair => pair.Value.Id).Concat(new[] { window.Id }).Distinct().Count() > ScreenMacMax)
                 {
-                    SessionStatus("同時に選べるウィンドウは " + ScreenMacMax + " 個までなので、選んでいません（ほかの会話の「停止」で減らしてから選んでください）");
+                    MainWindow.SessionStatus("同時に選べるウィンドウは " + ScreenMacMax + " 個までなので、選んでいません（ほかの会話の「停止」で減らしてから選んでください）");
                     return;
                 }
                 had = ScreenWindows.Remove(tab.Id);
@@ -256,11 +256,11 @@ namespace Tsuzuri
             }
             StopWatchesOf(tab.Id);   // 対象が替わる（ブラウザ・図エディタの画面を撮っていた見張りも、選んだウィンドウに替わるので止める）
             BeatScreen();   // 許しているウィンドウの並びを、すぐ受け口に知らせる（切ったウィンドウの枠も消える）
-            RefreshSessionBar();
+            MainWindow.RefreshSessionBar();
             RefreshScreenUi();
             if (quiet) return;
-            if (window != null) SessionStatus("会話 " + tab.Name + " の Claude が「" + window.Label + "」を見る・録画することを許した（この会話だけ。「停止」を押すか、この会話を閉じるまで）");
-            else if (had) SessionStatus("会話 " + tab.Name + " の Claude が画面を見ることを、止めた" + (ended != null ? "（" + ended + "）" : string.Empty));
+            if (window != null) MainWindow.SessionStatus("会話 " + tab.Name + " の Claude が「" + window.Label + "」を見る・録画することを許した（この会話だけ。「停止」を押すか、この会話を閉じるまで）");
+            else if (had) MainWindow.SessionStatus("会話 " + tab.Name + " の Claude が画面を見ることを、止めた" + (ended != null ? "（" + ended + "）" : string.Empty));
         }
 
         /// <summary>仕組みの側で、会話を限らない許しを切る（画面のスレッドで。ブラウザ・図エディタのウィンドウが無くなった）。わけを覚えて、次に断るときに添える。</summary>
@@ -271,7 +271,7 @@ namespace Tsuzuri
             lock (ScreenGate) browser = _screenApp == ScreenBrowser;
             SetScreenAllowed(false);
             _screenEnded = why;
-            SessionStatus("Claude が画面を見る許しを切った（" + why + "）");
+            MainWindow.SessionStatus("Claude が画面を見る許しを切った（" + why + "）");
             if (browser) BrowserHost.SetBrowserHanded(false, "ブラウザのウィンドウが見つからなくなったので、Claude に任せるのをやめました");
         }
 
@@ -283,7 +283,7 @@ namespace Tsuzuri
         {
             if (ReferenceEquals(ScreenOwnWindow(owner), target))
             {
-                var tab = FindAiTab(owner);
+                var tab = MainWindow.FindTalk(owner);
                 if (tab != null) SetScreenWindow(tab, null, why);
                 return;
             }
@@ -291,7 +291,7 @@ namespace Tsuzuri
         }
 
         /// <summary>会話を閉じた（プロジェクトフォルダで起動し直したときも）。その会話の「ウィンドウを選ぶ」の許しを消す（ブラウザ・図エディタの許しは会話のものではないので残す）。</summary>
-        private static void ForgetScreen(AiTab tab)
+        internal static void ForgetScreen(AiTalk tab)
         {
             if (tab == null) return;
             SetScreenWindow(tab, null, null, true);   // その会話の見張りも止まる（ブラウザ・図エディタの画面を撮っていたものも）
@@ -302,7 +302,7 @@ namespace Tsuzuri
         /// 下の段の「停止」（出している会話の分。画面のスレッドで）: その会話で選んだウィンドウがあれば、その許しを切る。無ければ、会話を限らない許し（ブラウザ・図エディタ）を切る
         /// （ブラウザなら、任せるのもやめる）。ほかの会話の許しには触らない。
         /// </summary>
-        private static void StopScreenFor(AiTab tab)
+        internal static void StopScreenFor(AiTalk tab)
         {
             if (tab == null) return;
             if (ScreenOwnWindow(tab.Id) != null)
@@ -329,13 +329,13 @@ namespace Tsuzuri
             lock (ScreenGate) owners = ScreenWindows.Keys.ToList();
             foreach (var owner in owners)
             {
-                var tab = FindAiTab(owner);
+                var tab = MainWindow.FindTalk(owner);
                 if (tab != null) SetScreenWindow(tab, null);
                 else lock (ScreenGate) ScreenWindows.Remove(owner);
             }
             StopSharedScreenByUser("画面の「停止」を押したので、Claude に任せるのをやめました");
             BeatScreen();
-            RefreshSessionBar();
+            MainWindow.RefreshSessionBar();
             RefreshScreenUi();
         }
 
@@ -346,7 +346,7 @@ namespace Tsuzuri
         }
 
         /// <summary>会話を限らない許しが、図エディタの「AI に見せる」で付いたものか（どのスレッドからでも）。</summary>
-        private static bool ScreenIsDrawing()
+        internal static bool ScreenIsDrawing()
         {
             lock (ScreenGate) return _screenAllowed && _screenApp == ScreenDrawing;
         }
@@ -386,7 +386,7 @@ namespace Tsuzuri
             lock (ScreenGate) windows = ScreenWindows.ToList();
             foreach (var pair in windows)
             {
-                var tab = FindAiTab(pair.Key);
+                var tab = MainWindow.FindTalk(pair.Key);
                 parts.Add((tab != null ? tab.Name + " " : string.Empty) + pair.Value.Label);
             }
             if (ScreenIsBrowser()) parts.Add("ブラウザ（どの会話からも）");
@@ -398,7 +398,7 @@ namespace Tsuzuri
         }
 
         /// <summary>下の段の「画面」の行に出す一言（出している会話の分。その会話が見られる対象）。見られるものが無ければ null（画面のスレッドで）。</summary>
-        private static string ScreenLabelFor(AiTab tab)
+        internal static string ScreenLabelFor(AiTalk tab)
         {
             if (tab == null) return null;
             var own = ScreenOwnWindow(tab.Id);
@@ -420,7 +420,7 @@ namespace Tsuzuri
             }
             if (_screenTimer == null)
             {
-                _screenTimer = new DispatcherTimer(DispatcherPriority.Background, AppDispatcher) { Interval = TimeSpan.FromSeconds(5) };
+                _screenTimer = new DispatcherTimer(DispatcherPriority.Background, Application.Current.Dispatcher) { Interval = TimeSpan.FromSeconds(5) };
                 _screenTimer.Tick += delegate
                 {
                     RefreshScreenUi();
@@ -473,13 +473,13 @@ namespace Tsuzuri
             {
                 _screenNotice = null;
                 _screenNoticeText = null;
-                NoteUi("画面の許しの知らせを出せませんでした: " + ex.GetType().Name + " " + ex.Message);
+                MainWindow.NoteUi("画面の許しの知らせを出せませんでした: " + ex.GetType().Name + " " + ex.Message);
             }
         }
 
         /// <summary>今の状態に足す、画面を見る段（画面のスレッドで）。利用者が許している間だけ。</summary>
         /// <param name="owner">今の状態を渡す会話の印（動いている録画が、この会話のものかを書く）。</param>
-        private static void AppendScreenContext(StringBuilder text, string owner)
+        internal static void AppendScreenGrantContext(StringBuilder text, string owner)
         {
             if (owner == null)
             {

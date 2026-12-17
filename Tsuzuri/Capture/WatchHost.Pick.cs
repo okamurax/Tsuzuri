@@ -8,17 +8,17 @@ using Tsuzuri.Capture;
 
 namespace Tsuzuri
 {
-    // MainWindow の一部: Claude が見る画面を選ぶ（2026-12-03。SPEC 19章）。
+    // WatchHost の一部（2026-12-18 に MainWindow から切り出した）: Claude が見る画面を選ぶ（2026-12-03。SPEC 19章）。
     // 押すのはセッションの切り替えのウィンドウの、会話の端末の下の段の「画面」の行の「ウィンドウを選ぶ」（MainWindow.SessionBar.cs）。
     // Mac の受け口（tools/mac-capture。Capture/MacCapture.cs の MacLink）に画面の一覧を聞き、メニューで選ばせる。Coherence なら Windows のアプリの画面も Mac の画面として出ているので、
     // Mac と Windows の画面を同じ一覧から選べ、ほかの画面の裏にあっても撮れる（Dock にしまった・隠した・ほかの操作スペースの画面は撮れない。一覧に印を付ける）。
-    // 選んだ瞬間に、Claude が見る・録画するのを許す（MainWindow.ScreenGrant.cs）。Claude が撮る・見張るのは MainWindow.Watch.cs。
+    // 選んだ瞬間に、Claude が見る・録画するのを許す（Capture/WatchHost.Grant.cs）。Claude が撮る・見張るのは Capture/WatchHost.cs。
     // 2026-12-10 に、「ウィンドウ範囲を選ぶ」と「キャプチャ画像を添付」（撮って会話に付ける）をやめた（利用者の判断: 見るだけにする）。
     // 撮った画像は %LOCALAPPDATA%\Tsuzuri\ai\captures に置く（3 日で消す）。選んだ画面は、選んだ会話だけのもの（会話ごとに別の画面を持てる。2026-12-15）で、app.json には覚えない。
-    public partial class MainWindow
+    internal static partial class WatchHost
     {
         /// <summary>撮っている・一覧を聞いている最中（アプリで1つ）。</summary>
-        private static bool _captureBusy;
+        internal static bool _captureBusy;
 
         private static string CaptureFolder
         {
@@ -35,7 +35,7 @@ namespace Tsuzuri
 
         /// <summary>Mac の受け口に画面の一覧を聞き、メニューで選ばせる。選んだら、Claude が見る・録画するのを許す。</summary>
         /// <param name="placement">メニューを出す所（セッションの切り替えの下の段の「ウィンドウを選ぶ」）。status は知らせる先。</param>
-        private static void PickCaptureWindow(UIElement placement, Action<string> status)
+        internal static void PickCaptureWindow(UIElement placement, Action<string> status)
         {
             if (_captureBusy) return;
             _captureBusy = true;
@@ -44,7 +44,7 @@ namespace Tsuzuri
             {
                 string problem;
                 var list = Link.List(out problem);
-                AppDispatcher.BeginInvoke(new Action(delegate
+                Application.Current.Dispatcher.BeginInvoke(new Action(delegate
                 {
                     _captureBusy = false;
                     if (list == null)
@@ -63,7 +63,7 @@ namespace Tsuzuri
         }
 
         /// <summary>「ウィンドウを選ぶ」を押したときに出していた会話（選んだ画面は、この会話にだけ許す）。</summary>
-        private static AiTab _capturePickTab;
+        internal static AiTalk _capturePickTab;
 
         private static void ShowCaptureMenu(System.Collections.Generic.List<CaptureWindow> list, UIElement placement)
         {
@@ -85,10 +85,10 @@ namespace Tsuzuri
                     item.Click += delegate
                     {
                         // 許すのは、「ウィンドウを選ぶ」を押したときに出していた会話だけ（2026-12-15。一覧を読んでいる間に会話を替えた・閉じたら、許さない）
-                        var tab = SessionBarTab();
-                        if (tab == null || tab != _capturePickTab)
+                        var tab = MainWindow.SessionBarTalk();
+                        if (tab == null || !AiTalk.Same(tab, _capturePickTab))
                         {
-                            SessionStatus("一覧を出したあとで会話を替えたので、選んでいません（もう一度「ウィンドウを選ぶ」を押してください）");
+                            MainWindow.SessionStatus("一覧を出したあとで会話を替えたので、選んでいません（もう一度「ウィンドウを選ぶ」を押してください）");
                             return;
                         }
                         SetScreenWindow(tab, chosen);   // 選んだ瞬間に、この会話に許す（枠が出る。app.json には覚えない）

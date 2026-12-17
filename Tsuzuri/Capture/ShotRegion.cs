@@ -34,7 +34,7 @@ namespace Tsuzuri.Capture
     /// 撮って渡すエンジンの「範囲」（2026-12-10。利用者の考え: 撮って渡すエンジンは 1 つのまま、ブラウザもアプリも通し、そこを C# で改善していく。
     /// その最初の段として、1 枚撮った全体の絵から、指した範囲だけを切り出して渡す）。
     /// 範囲の指し方は 2 つ: 絵の上の四角（area。前に撮った全体の絵の画素）と、ブラウザの部品の番号（ref。ページの中の部品の場所を、画面の上の場所に直してから絵の上に移す）。
-    /// ここは画面にも Windows にも頼らない（tools/capture-check で確かめる）。切り出しそのもの（絵を読む・書く）は MainWindow.WatchShot.cs。
+    /// ここは画面にも Windows にも頼らない（tools/capture-check で確かめる）。切り出しそのもの（絵を読む・書く）は Capture/WatchHost.Shot.cs。
     /// </summary>
     public static class ShotRegion
     {

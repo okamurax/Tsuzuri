@@ -138,17 +138,17 @@ namespace Tsuzuri
             Grid.SetRow(buttons, 3);
             Grid.SetColumn(buttons, 1);
             grid.Children.Add(buttons);
-            // 並びは、ウィンドウを選ぶ → 停止（利用者の指示。2026-12-09: 印でなくボタンで。2026-12-10: 範囲・添付・操作をやめ、見るだけに。MainWindow.ScreenGrant.cs）
+            // 並びは、ウィンドウを選ぶ → 停止（利用者の指示。2026-12-09: 印でなくボタンで。2026-12-10: 範囲・添付・操作をやめ、見るだけに。Capture/WatchHost.Grant.cs）
             _sessionBarPick = button("ウィンドウを選ぶ", "Claude が見るウィンドウを選ぶ（Mac で開いている画面の一覧。Coherence の Windows の画面も出る）。\n選んだ瞬間から「停止」を押すまで、この会話の Claude は、そのウィンドウを自分の好きなときに見る・しばらく録画することができる（会話ごと。ほかの会話からは見られず、会話ごとに別のウィンドウを同時に選べる。会話を閉じると切れる。起動のたびに切）。マウスとキーボードの操作はさせない。\n対象は、そのウィンドウそのもの: 動いても・ほかの画面の裏に隠れても、そのウィンドウを追う（周りに赤い枠が出る）。そこから出たメニューやダイアログは、別の画面なので写らない", buttons);
             _sessionBarPick.Click += delegate
             {
                 if (SessionBarTab() == null) return;
-                if (!_captureBusy) _capturePickTab = SessionBarTab();   // 一覧を聞いている最中の押し直しでは替えない（出てくる一覧は、前に押した会話のもの）
-                PickCaptureWindow(_sessionBarPick, SessionStatus);
+                if (!WatchHost._captureBusy) WatchHost._capturePickTab = SessionBarTalk();   // 一覧を聞いている最中の押し直しでは替えない（出てくる一覧は、前に押した会話のもの）
+                WatchHost.PickCaptureWindow(_sessionBarPick, SessionStatus);
             };
             _sessionBarStop = button("停止", "この会話の Claude が画面を見る・録画することを、止める（枠が消える。この会話の動いている録画も止まる。ほかの会話で選んだウィンドウはそのまま）。もう一度許すには、「ウィンドウを選ぶ」で選び直す。\nこの会話でウィンドウを選んでいなくて、ブラウザ・図エディタを見せているときは、それを止める（どの会話からも見られなくなる）", buttons);
             _sessionBarStop.IsEnabled = false;
-            _sessionBarStop.Click += delegate { StopScreenFor(SessionBarTab()); };
+            _sessionBarStop.Click += delegate { WatchHost.StopScreenFor(SessionBarTalk()); };
 
             // COM（Excel・Outlook）のオン・オフ（2026-12-10。COM のエクスプローラの画面の代わり。オンは会話ごと（2026-12-15）。Office/ComAccess.cs）
             ComAccess.BuildSessionBarCom(grid, 1, label, button);
@@ -180,7 +180,7 @@ namespace Tsuzuri
         }
 
         /// <summary>段を、出している会話の分で出し直す（渡した・選んだ画面を替えた・プロジェクトフォルダを入れた・会話を替えた）。</summary>
-        private static void RefreshSessionBar()
+        internal static void RefreshSessionBar()
         {
             if (_sessionBar == null) return;
             var found = _sessionBarId != null ? FindAiTab(_sessionBarId) : null;
@@ -200,13 +200,13 @@ namespace Tsuzuri
         }
 
         /// <summary>「画面」の行だけを出し直す（見張りの間は、秒が進むたびに呼ぶ）。</summary>
-        private static void PaintSessionBarCapture()
+        internal static void PaintSessionBarCapture()
         {
             if (_sessionBar == null) return;
             var found = _sessionBarId != null ? FindAiTab(_sessionBarId) : null;
             // 出している会話が見られる対象だけを出す（その会話で選んだウィンドウ。無ければ、ブラウザ・図エディタの画面。ほかの会話で選んだウィンドウは出さない。2026-12-15）
-            var watching = found != null ? WatchingLabelFor(found.Id) : null;
-            var allowed = ScreenLabelFor(found);
+            var watching = found != null ? WatchHost.WatchingLabelFor(found.Id) : null;
+            var allowed = WatchHost.ScreenLabelFor(TalkOf(found));
             _sessionBarCapture.Text = watching ?? allowed ?? "未選択（「ウィンドウを選ぶ」で、この会話の Claude が見るウィンドウを選ぶ）";
             _sessionBarCapture.Foreground = BarBrush(allowed != null || watching != null ? "TextPrimary" : "TextMuted", Brushes.Gray);
             _sessionBarStop.IsEnabled = allowed != null;

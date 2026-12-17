@@ -353,8 +353,8 @@ namespace Tsuzuri
                 _appAi.Stop();
             }
             CloseSessionShells();
-            StopWatchQuietly();   // Claude の画面の見張りが動いていれば、止めさせる（MainWindow.Watch.cs）
-            StopScreenQuietly();   // Claude が画面を見る許しを切る（MainWindow.ScreenGrant.cs）
+            WatchHost.StopWatchQuietly();   // Claude の画面の見張りが動いていれば、止めさせる（Capture/WatchHost.cs）
+            WatchHost.StopScreenQuietly();   // Claude が画面を見る許しを切る（Capture/WatchHost.Grant.cs）
             if (OpenWindows.Count == 0 && Application.Current != null) Application.Current.Shutdown();
         }
 

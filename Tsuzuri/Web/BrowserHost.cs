@@ -125,9 +125,9 @@ namespace Tsuzuri
                 if (handed && !was) _browserWindow.Status("Claude に任せました。会話で頼んでください（やめるときは「停止」）");
                 else if (!handed && was) _browserWindow.Status(note ?? "Claude に任せるのをやめました");
             }
-            // 画面を見るのも、任せるのと一緒に（会話を限らない許し。図エディタとはどちらか 1 つ。MainWindow.ScreenGrant.cs の _screenApp）。やめたら、ブラウザの画面の許しも切る
+            // 画面を見るのも、任せるのと一緒に（会話を限らない許し。図エディタとはどちらか 1 つ。Capture/WatchHost.Grant.cs の _screenApp）。やめたら、ブラウザの画面の許しも切る
             if (handed && !was) AllowBrowserScreen();
-            else if (!handed && MainWindow.ScreenIsBrowser()) MainWindow.SetScreenAllowed(false);
+            else if (!handed && WatchHost.ScreenIsBrowser()) WatchHost.SetScreenAllowed(false);
         }
 
         /// <summary>
@@ -146,8 +146,8 @@ namespace Tsuzuri
                 _browserWindow.Status("Claude に任せました（ページを読む・押すだけ。ブラウザのウィンドウを撮る用意ができていなかったので、画面を見るのは付けていない。「停止」を押して任せ直す）");
                 return;
             }
-            var other = MainWindow.ScreenAllowed && !MainWindow.ScreenIsBrowser();
-            MainWindow.SetScreenAllowed(true, MainWindow.ScreenBrowser, new Capture.CaptureWindow { Handle = handle.ToInt64(), Owner = "Tsuzuri", Title = "ブラウザ" });
+            var other = WatchHost.ScreenAllowed && !WatchHost.ScreenIsBrowser();
+            WatchHost.SetScreenAllowed(true, WatchHost.ScreenBrowser, new Capture.CaptureWindow { Handle = handle.ToInt64(), Owner = "Tsuzuri", Title = "ブラウザ" });
             _browserWindow.Status("Claude に任せました。ページを読む・押すのと、ブラウザのウィンドウを見ることも（やめるときは「停止」）"
                                   + (other ? "。図エディタを見せていたのは、ブラウザに替えました" : string.Empty));
         }
@@ -268,8 +268,8 @@ namespace Tsuzuri
                 case "netshow":
                     return await view.NetShowAsync(number, start);
                 case "netsave":
-                    MainWindow.SweepCaptures();
-                    return await view.NetSaveAsync(number, MainWindow.CaptureSaveFolder);
+                    WatchHost.SweepCaptures();
+                    return await view.NetSaveAsync(number, WatchHost.CaptureSaveFolder);
                 case "netclear":
                     return view.NetClear();
                 case "console":

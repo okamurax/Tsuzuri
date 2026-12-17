@@ -28,7 +28,7 @@ namespace Tsuzuri
                 case "drawing": return DrawingShown;
                 case "table": return TableShown;
                 case "pdf": return PdfHost.PdfShown;
-                case "excel": return SheetShown;
+                case "excel": return SheetHost.SheetShown;
                 case "sessions": return SessionsShown;
                 case "terminals": return TerminalsShown;
                 case "browser": return BrowserShown;
@@ -51,7 +51,7 @@ namespace Tsuzuri
                 case "drawing": ShowDrawingWindow(); break;
                 case "table": ShowTableWindow(); break;
                 case "pdf": PdfHost.ShowPdfWindow(true); break;
-                case "excel": ShowSheetWindow(true); break;
+                case "excel": SheetHost.ShowSheetWindow(true); break;
                 case "sessions": ShowSessions(true); break;
                 case "terminals": ShowTerminals(true); break;
                 case "browser": ShowBrowser(true); break;
@@ -560,7 +560,7 @@ namespace Tsuzuri
             names.Enqueue("PDF ビューワー");
             steps.Enqueue(done => { PdfHost.EnsurePdfWindow(); Warm(PdfHost._pdfWindow); WarmShow(PdfHost._pdfWindow, done); });   // PDF ビューワーのウィンドウも同じ（PDF を読む部品は、PDF を開いたときに作る）
             names.Enqueue("Excel ビューワー");
-            steps.Enqueue(done => { EnsureSheetWindow(); Warm(_sheetWindow); WarmShow(_sheetWindow, done); });
+            steps.Enqueue(done => { SheetHost.EnsureSheetWindow(); Warm(SheetHost._sheetWindow); WarmShow(SheetHost._sheetWindow, done); });
             // Mattermost は、場所を設定してあるときだけ、見えないまま一度出して画面を読み込ませておく（つまみを押す前から、未読の数をつまみに出すため。2026-12-14）
             if (MattermostConfigured())
             {

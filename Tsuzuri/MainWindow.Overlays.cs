@@ -152,7 +152,7 @@ namespace Tsuzuri
                     }
                     else if (IsEditorFile(path)) WithEditor(front => front.OpenFromLauncher(path), _launcherWindow);
                     else if (PdfHost.IsPdfFile(path)) PdfHost.OpenPdf(path);   // PDF は PDF ビューワーで（2026-12-16）
-                    else if (IsSheetFile(path)) OpenSheetFile(path);   // Excel のファイル（.xlsx・.xlsm・.xls・.csv）は Excel ビューワーで（読むだけ。2026-12-16）
+                    else if (SheetHost.IsSheetFile(path)) SheetHost.OpenSheetFile(path);   // Excel のファイル（.xlsx・.xlsm・.xls・.csv）は Excel ビューワーで（読むだけ。2026-12-16）
                     else if (FilerView.IsScript(path)) RunScript(path, status);
                     else Launch(path, status);
                 },
@@ -234,7 +234,7 @@ namespace Tsuzuri
                     // スクリプトはエディタを出さずに動かす（2026-12-08。エディタをしまっていても出てこないように）
                     if (FilerView.IsScript(path)) RunScript(path, status);
                     else if (PdfHost.IsPdfFile(path)) PdfHost.OpenPdf(path);   // PDF は PDF ビューワーで（2026-12-16）
-                    else if (IsSheetFile(path)) OpenSheetFile(path);   // Excel のファイル（.xlsx・.xlsm・.xls・.csv）は Excel ビューワーで（読むだけ。2026-12-16）
+                    else if (SheetHost.IsSheetFile(path)) SheetHost.OpenSheetFile(path);   // Excel のファイル（.xlsx・.xlsm・.xls・.csv）は Excel ビューワーで（読むだけ。2026-12-16）
                     else WithEditor(front => front.OpenInApp(path), _launcherWindow);
                 },
                 path =>

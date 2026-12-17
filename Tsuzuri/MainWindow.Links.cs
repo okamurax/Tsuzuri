@@ -217,7 +217,7 @@ namespace Tsuzuri
                 // PDF は PDF ビューワーで開く（2026-12-16。開けなければ、いつものアプリに任せる）
                 if (PdfHost.IsPdfFile(path) && File.Exists(path) && PdfHost.OpenPdf(path)) return;
                 // Excel のファイル（.xlsx・.xlsm・.xls・.csv）は Excel ビューワーで開く（2026-12-16。読むだけ。Excel で開くのは、ビューワーの「Excel で開き直す」）
-                if (IsSheetFile(path) && File.Exists(path) && OpenSheetFile(path)) return;
+                if (SheetHost.IsSheetFile(path) && File.Exists(path) && SheetHost.OpenSheetFile(path)) return;
                 Launch(path);
                 return;
             }
@@ -532,7 +532,7 @@ namespace Tsuzuri
         }
 
         /// <summary>Windows に任せて開く・起動する（エディタの画面に頼らない。status は知らせる先）。</summary>
-        private static void Launch(string target, Action<string> status)
+        internal static void Launch(string target, Action<string> status)
         {
             try
             {

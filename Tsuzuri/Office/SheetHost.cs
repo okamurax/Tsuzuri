@@ -12,8 +12,9 @@ using Tsuzuri.Views;
 
 namespace Tsuzuri
 {
-    // MainWindow の一部: つまみの「Excel」（Excel ビューワー。2026-12-16。利用者の希望: Excel は COM だと遅い。セルと簡単な図形の資料なら、Tsuzuri の中で軽く開きたい。
+    // つまみの「Excel」（Excel ビューワー。2026-12-16。利用者の希望: Excel は COM だと遅い。セルと簡単な図形の資料なら、Tsuzuri の中で軽く開きたい。
     // 上書きできないよう読み取り専用で開き、Excel で開き直すボタンを付ける）。
+    // 2026-12-18 に MainWindow から切り出した（前は MainWindow.ExcelViewer.cs）。COM で開いている Excel を扱う ExcelHost とは別のもの（こちらは読むだけで、AI に渡さない）。
     //
     // PDF ビューワーと同じ形: つまみで出す独立したウィンドウ（Views/AppWindow。アプリに1つ。キーは "excel"）に、Excel のファイル（.xlsx・.xlsm・.xls・.csv）をタブでいくつでも開く。
     // ・中身は Views/SheetView（Office/XlsxFile が Excel を起動せずに読んだものを描く）。開くのは「開く…」・ファイラー・ランチャー・本文のリンクから
@@ -21,7 +22,7 @@ namespace Tsuzuri
     // ・「Excel で開き直す」: 見えているファイルを、Windows の既定のアプリ（Excel）で開く（書き換える・計算し直す・グラフを見るとき）
     // ・「図形を図エディタで開く」: 見えているシートの図形を、図エディタの新しい図に写す（Office/XlsxDrawing）
     // ・中身は AI に渡さない（今の状態に段は無く、最後に触ったウィンドウにも数えない。表エディタと同じ）。次の起動で出し直さない
-    public partial class MainWindow
+    internal static partial class SheetHost
     {
         /// <summary>Excel ビューワーで開いているファイル（タブ1つ）。</summary>
         private sealed class SheetSession
@@ -43,12 +44,12 @@ namespace Tsuzuri
         /// <summary>見えているファイル（選んでいるタブ）。開いていなければ null。</summary>
         private static SheetSession _sheetFile;
 
-        private static AppWindow _sheetWindow;
+        internal static AppWindow _sheetWindow;
         private static StackPanel _sheetStrip;
         private static Grid _sheetBody;
         private static TextBlock _sheetEmpty;
 
-        private static bool SheetShown
+        internal static bool SheetShown
         {
             get { return _sheetWindow != null && _sheetWindow.IsShown; }
         }
@@ -59,24 +60,24 @@ namespace Tsuzuri
             return XlsxFile.IsSheetFile(path);
         }
 
-        private static void ShowSheetWindow(bool activate)
+        internal static void ShowSheetWindow(bool activate)
         {
             EnsureSheetWindow();
             AppCore.ShowAppWindow(_sheetWindow, activate);
             if (activate && _sheetFile != null && _sheetFile.View != null) _sheetFile.View.FocusView();
         }
 
-        private static void EnsureSheetWindow()
+        internal static void EnsureSheetWindow()
         {
             if (_sheetWindow != null) return;
 
             _sheetStrip = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Bottom };
             var row = new StackPanel { Orientation = Orientation.Horizontal };
             row.Children.Add(_sheetStrip);
-            row.Children.Add(PdfHost.PdfButton("開く…", "Excel のファイル（.xlsx・.xlsm・.xls・.csv）を選んで、タブで開く（ファイラー・ランチャー・本文のリンクで開いても、ここに開く）。読むだけで、書き換えない", ChooseSheetFile));
-            row.Children.Add(PdfHost.PdfButton("Excel で開き直す", "見えているファイルを、Excel で開く（書き換える・計算し直す・グラフを見るとき）。ここのタブは開いたまま残る", ReopenInExcel));
-            row.Children.Add(PdfHost.PdfButton("図形を図エディタで開く", "見えているシートの図形（四角・丸・線・文字の箱）を、図エディタの新しい図に写して開く（Excel のファイルは変えない。画像とグラフの中身は写さない）", SheetShapesToDrawing));
-            row.Children.Add(PdfHost.PdfButton("読み直す", "見えているファイルを、ファイルから読み直す（Excel で書き換えて保存したとき）", ReloadSheetFile));
+            row.Children.Add(ViewerControls.ToolButton("開く…", "Excel のファイル（.xlsx・.xlsm・.xls・.csv）を選んで、タブで開く（ファイラー・ランチャー・本文のリンクで開いても、ここに開く）。読むだけで、書き換えない", ChooseSheetFile));
+            row.Children.Add(ViewerControls.ToolButton("Excel で開き直す", "見えているファイルを、Excel で開く（書き換える・計算し直す・グラフを見るとき）。ここのタブは開いたまま残る", ReopenInExcel));
+            row.Children.Add(ViewerControls.ToolButton("図形を図エディタで開く", "見えているシートの図形（四角・丸・線・文字の箱）を、図エディタの新しい図に写して開く（Excel のファイルは変えない。画像とグラフの中身は写さない）", SheetShapesToDrawing));
+            row.Children.Add(ViewerControls.ToolButton("読み直す", "見えているファイルを、ファイルから読み直す（Excel で書き換えて保存したとき）", ReloadSheetFile));
             var scroll = new ScrollViewer
             {
                 Content = row,
@@ -133,7 +134,7 @@ namespace Tsuzuri
                 var folder = System.IO.Path.GetDirectoryName(_sheetFile.Path);
                 if (!string.IsNullOrEmpty(folder) && Directory.Exists(folder)) dialog.InitialDirectory = folder;
             }
-            if (dialog.ShowDialog(DialogOwnerFor(_sheetWindow)) != true) return;
+            if (dialog.ShowDialog(MainWindow.DialogOwnerFor(_sheetWindow)) != true) return;
             foreach (var file in dialog.FileNames) OpenSheetFile(file);
         }
 
@@ -207,7 +208,7 @@ namespace Tsuzuri
                 {
                     problem = "読めませんでした（" + ex.Message + "）";
                 }
-                AppDispatcher.BeginInvoke(new Action(() =>
+                Application.Current.Dispatcher.BeginInvoke(new Action(() =>
                 {
                     if (!_sheetFiles.Contains(session) || session.Run != run) return;
                     if (book == null)
@@ -364,7 +365,7 @@ namespace Tsuzuri
                 return;
             }
             _sheetWindow.Status("Excel で開いています: " + _sheetFile.Path + "（Excel で保存したら、ここの「読み直す」で見直せます）");
-            Launch(_sheetFile.Path, message => _sheetWindow.Status(message));
+            MainWindow.Launch(_sheetFile.Path, message => _sheetWindow.Status(message));
         }
 
         /// <summary>「図形を図エディタで開く」: 見えているシートの図形を、図エディタの新しい図に写す。</summary>
@@ -384,12 +385,12 @@ namespace Tsuzuri
                 return;
             }
             string refusal;
-            if (!NewDrawingFrom(json, System.IO.Path.GetFileNameWithoutExtension(_sheetFile.Path) + " " + sheet.Name, out refusal))
+            if (!MainWindow.NewDrawingFrom(json, System.IO.Path.GetFileNameWithoutExtension(_sheetFile.Path) + " " + sheet.Name, out refusal))
             {
                 _sheetWindow.Status("図エディタで開けませんでした" + (refusal != null ? ": " + refusal : string.Empty));
                 return;
             }
-            if (images > 0 && _drawingWindow != null) _drawingWindow.Status("Excel の図形を写しました（画像 " + images + " 個は写していません）。「カーソル位置に挿入」で本文に入れられます");
+            if (images > 0 && MainWindow._drawingWindow != null) MainWindow._drawingWindow.Status("Excel の図形を写しました（画像 " + images + " 個は写していません）。「カーソル位置に挿入」で本文に入れられます");
         }
     }
 }

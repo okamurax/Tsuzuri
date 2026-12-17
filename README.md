@@ -530,7 +530,7 @@ Tsuzuri/
 ├ SafeFile.cs           ファイルを書くときはここを通す（一時ファイルから置き換える・中身が同じなら書かない・握られていたら待つ。Dropbox の中でも競合しにくく）
 ├ Markdown/              ページの読み書き（PageDocument）、Markdig による解析、変更の記録（DocumentHistory）、置換（SearchReplace）、カレンダーの予定（Schedule*）
 ├ Views/                 編集面（AvalonEdit の拡張）、ランチャー、ファイラー（git の印）、カレンダー、端末
-├ Office/                開いている Excel を読み書きする・Outlook のメールを探す・読む・下書きに保存する（COM を使うのはここだけ）。Excel ビューワーの読み取り（Xlsx*.cs。Excel を起動せずにファイルを読む。画面は Views/SheetView.cs、ウィンドウは MainWindow.ExcelViewer.cs）
+├ Office/                開いている Excel を読み書きする・Outlook のメールを探す・読む・下書きに保存する（COM を使うのはここだけ）。Excel ビューワーの読み取り（Xlsx*.cs。Excel を起動せずにファイルを読む。画面は Views/SheetView.cs、ウィンドウは SheetHost.cs）
 ├ Export/                Word への書き出し
 ├ WordPress/             WordPress の REST API、HTML → Markdown の変換、送る HTML（WordPressHtml）
 ├ Sync/                  Google カレンダーへ送る（ログイン・カレンダーの API・送る形）

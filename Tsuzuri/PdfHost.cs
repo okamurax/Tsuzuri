@@ -79,21 +79,6 @@ namespace Tsuzuri
             if (activate && _pdf != null) _pdf.View.FocusView();
         }
 
-        internal static Button PdfButton(string text, string tip, Action click)
-        {
-            var button = new Button
-            {
-                Content = text,
-                ToolTip = tip,
-                VerticalAlignment = VerticalAlignment.Center,
-                Margin = new Thickness(6, 0, 0, 2),
-                Focusable = false,
-                Style = Application.Current.TryFindResource("ToolButton") as Style,
-            };
-            button.Click += delegate { click(); };
-            return button;
-        }
-
         internal static void EnsurePdfWindow()
         {
             if (_pdfWindow != null) return;
@@ -102,10 +87,10 @@ namespace Tsuzuri
             _pdfStrip = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Bottom };
             var row = new StackPanel { Orientation = Orientation.Horizontal };
             row.Children.Add(_pdfStrip);
-            row.Children.Add(PdfButton("開く…", "PDF を選んで、タブで開く（ファイラー・ランチャー・本文のリンクで PDF を開いても、ここに開く）", ChoosePdf));
-            row.Children.Add(PdfButton("範囲を渡す", "見えている PDF の一部をドラッグで囲んで、Claude に渡す（囲んだ範囲の画像と、その中の文字。図・表・スキャンのページを指すときに。Esc でやめる）", StartPdfCut));
-            row.Children.Add(PdfButton("読み直す", "見えている PDF を、ファイルから読み直す（ほかのプログラムで書き換えたとき）", ReloadPdf));
-            row.Children.Add(PdfButton("関連付け…", "Windows で PDF をダブルクリックしたときに、Tsuzuri の PDF ビューワーで開くようにする（Tsuzuri を「プログラムから開く」の候補に足す。外すのもここ）", AssociatePdf));
+            row.Children.Add(ViewerControls.ToolButton("開く…", "PDF を選んで、タブで開く（ファイラー・ランチャー・本文のリンクで PDF を開いても、ここに開く）", ChoosePdf));
+            row.Children.Add(ViewerControls.ToolButton("範囲を渡す", "見えている PDF の一部をドラッグで囲んで、Claude に渡す（囲んだ範囲の画像と、その中の文字。図・表・スキャンのページを指すときに。Esc でやめる）", StartPdfCut));
+            row.Children.Add(ViewerControls.ToolButton("読み直す", "見えている PDF を、ファイルから読み直す（ほかのプログラムで書き換えたとき）", ReloadPdf));
+            row.Children.Add(ViewerControls.ToolButton("関連付け…", "Windows で PDF をダブルクリックしたときに、Tsuzuri の PDF ビューワーで開くようにする（Tsuzuri を「プログラムから開く」の候補に足す。外すのもここ）", AssociatePdf));
             var scroll = new ScrollViewer
             {
                 Content = row,

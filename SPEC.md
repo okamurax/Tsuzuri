@@ -3044,7 +3044,7 @@ WPF 標準のコントロールはそのままだと明るい前提の見た目�
       別のクラスへ切り出す、の 1 つ目（動きは変えない。移しただけ）。会話は、印と名前だけの `MeshTalk` で受け取り、会話そのもの（AiTab）には触らない。
       MainWindow に頼るのは、下の段に出している会話・知らせの行・ダイアログの持ち主・色・置き場・通信の解析だけ。パイプの答えの形（種類と Base64 の文）は `PipeAnswer.cs` に分けた
       同じ日に、同じやり方で、開いている Excel の読み書き（`MainWindow.Excel.cs` → `Office/ExcelHost.cs` の `ExcelHost`）と PDF ビューワー（`MainWindow.Pdf.cs` → `PdfHost.cs` の `PdfHost`。
-      `Pdf/` は中身を丸ごと出力に写すフォルダなので、コードは置かない）も切り出した。残りの見立て: 画面の見張り（Watch・WatchShot）は「画面を見せる許し」（ScreenGrant）と
+      `Pdf/` は中身を丸ごと出力に写すフォルダなので、コードは置かない）も切り出した。続けて Excel ビューワー（`Office/SheetHost.cs` の `SheetHost`）も切り出し、どの機能も使う部品を分けた（AI の置き場と会話ごとの作業ファイルの名前は `Ai/AiFiles.cs`、``` の囲みは `Ai/AiText.cs`、ビューワーのボタンは `Views/ViewerControls.cs`）。残りの見立て: 画面の見張り（Watch・WatchShot）は「画面を見せる許し」（ScreenGrant）と
       20 近い関数で行き来するので、まとめて 1 つに切り出す。付箋（Notes）は会話（AiTab）の中身（付箋の印・要約の印・題）に深く頼るので、先に会話を MainWindow の外の型にする
     - **コマンドの記録**（2026-12-10。利用者の考え: 選ばせるのではなく、全部残すほうが安全。`Remote/MeshLog.cs`）: Claude が送るコマンドは、送る前に、日時・会話・サーバーとユーザー（パスワードは書かない）・端末（名前と ID）・シェル・コマンドを記録に書き、**書けなければ送らない**（Claude には、記録に残せないので送らなかったと返す）。送れなかったらわけ、済んだら出力を全部（長くても切らない）、答えが届かなかったら（停止・選び直し・つながりが切れた）わけ、待ちきれなかったらそのことを、同じ番号で書く。
       置き場所は `%LOCALAPPDATA%\Tsuzuri\mesh-log\yyyy-MM-dd.log`（UTF-8。AI に渡す置き場所の外）。足していくだけで、Tsuzuri は消さない。1 件は「==== 日時 送る [番号]」の行で始まり、結果は「---- 日時 … [番号]」の行。コマンドと出力の行は頭に「  | 」を付け、中身に同じ形の行があっても区切りと取り違えない。ほかが開いていれば 5 回までやり直す。MCP の mesh_run も同じ道を通るので残る。下の段の「記録」でフォルダを開く。tools/mesh-check で確かめる
@@ -4171,7 +4171,7 @@ Outlook・Thunderbird・Apple Mail と同じ定番の3列（2026-11-28。利用�
 - **確かめ**: `bash tools/pdf-check.sh`（node と Chrome が要る）。Tsuzuri と同じ形（`/app/` がビューワー、`/doc/` が PDF）で出す小さなサーバーと頭の無い Chrome で、橋の知らせ・頼みの答え・範囲の切り出しを見る。WebView2 の側（`PdfView`）と画面は、Windows で手で確かめる。
 - **まだ無いもの**（使ってみてから）: 開いていたタブを次の起動で戻す、注釈を付けた写しの置き場所を選ぶ、Tsuzuri を終えるときに保存していない注釈を尋ねる、ビューワーのテーマをアプリの色に合わせる、メールの添付の PDF をここで開く、MCP の道具、Claude が PDF に注釈を付ける・ページを組み替える（別の部品が要る）。
 
-## 26. Excel ビューワー（2026-12-16。`MainWindow.ExcelViewer.cs`・`Views/SheetView.cs`・`Office/Xlsx*.cs`・`Office/CsvSheet.cs`）
+## 26. Excel ビューワー（2026-12-16。`Office/SheetHost.cs`・`Views/SheetView.cs`・`Office/Xlsx*.cs`・`Office/CsvSheet.cs`）
 
 利用者の希望: Excel（COM）は遅い。セルと簡単な図形の資料なら、Tsuzuri の中で軽く開きたい。上書きできないよう読み取り専用で開き、Excel で開き直すボタンを付ける。
 

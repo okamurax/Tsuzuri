@@ -261,9 +261,7 @@
       <DependentUpon>MainWindow.xaml</DependentUpon>
     </Compile>
     <Compile Include="PdfHost.cs" />
-    <Compile Include="MainWindow.ExcelViewer.cs">
-      <DependentUpon>MainWindow.xaml</DependentUpon>
-    </Compile>
+    <Compile Include="Office\SheetHost.cs" />
     <Compile Include="Office\XlsxFile.cs" />
     <Compile Include="Office\CsvSheet.cs" />
     <Compile Include="Office\XlsFile.cs" />
@@ -271,6 +269,7 @@
     <Compile Include="Office\XlsxDrawing.cs" />
     <Compile Include="Views\SheetView.cs" />
     <Compile Include="PipeAnswer.cs" />
+    <Compile Include="Views\ViewerControls.cs" />
     <Compile Include="Ai\AiFiles.cs" />
     <Compile Include="Ai\AiText.cs" />
     <Compile Include="Remote\MeshHost.cs" />

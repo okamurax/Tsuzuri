@@ -121,7 +121,7 @@ namespace Tsuzuri
         private static int _drawingNumber;
 
         /// <summary>図エディタのウィンドウ（初めて出すときに作る）。</summary>
-        private static AppWindow _drawingWindow;
+        internal static AppWindow _drawingWindow;
 
         /// <summary>図エディタのウィンドウの中身（上にタブの並び、その下に見えている図）。</summary>
         private static StackPanel _drawingStrip;
@@ -298,7 +298,7 @@ namespace Tsuzuri
         /// 中身のある新しい図をタブで開く（2026-12-16。Excel ビューワーの「図形を図エディタで開く」。json は図の中身）。新しい図と同じく作業用のフォルダに置き、
         /// 「カーソル位置に挿入」で文書に入れる。開けなければ false と、わけ。
         /// </summary>
-        private static bool NewDrawingFrom(string json, string name, out string refusal)
+        internal static bool NewDrawingFrom(string json, string name, out string refusal)
         {
             var view = DrawingEditor.DrawingEditorView.Create(json, out refusal);
             if (view == null) return false;

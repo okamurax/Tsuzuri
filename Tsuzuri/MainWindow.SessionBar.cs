@@ -221,7 +221,7 @@ namespace Tsuzuri
             var folder = !string.IsNullOrEmpty(tab.Folder) ? tab.Folder : AppSessionFolder();
             var tsuzuri = new List<KeyValuePair<string, string>>
             {
-                new KeyValuePair<string, string>("指示", Path.Combine(AiFolder, "instructions.md")),
+                new KeyValuePair<string, string>("指示", Path.Combine(AiFiles.Folder, "instructions.md")),
                 new KeyValuePair<string, string>("今の状態", host.TabContextPath(tab)),
                 new KeyValuePair<string, string>("図の書き方", AiDrawingFormat),
                 new KeyValuePair<string, string>("設定（フック）", host.SettingsPath),

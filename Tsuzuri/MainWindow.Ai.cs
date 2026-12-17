@@ -31,10 +31,6 @@ namespace Tsuzuri
     // 保存と状態の書き出しは、話しかけたときに頼まれてやる（前に出ているエディタの文書。MainWindow.Editor()）。
     public partial class MainWindow
     {
-        /// <summary>Claude Code に渡す設定・指示・今の状態を置くところ。Dropbox の外（同期を走らせない）。</summary>
-        internal static readonly string AiFolder = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Tsuzuri", "ai");
-
         /// <summary>
         /// AI の会話1つ（2026-10-26。2026-12-08 の組み替えの 3 から、セッションの切り替えのウィンドウのカードだけ。前はエディタの AI の欄のタブでもあった）。
         /// 会話ごとに別の PowerShell（と Claude Code）が動く。出していない会話も動き続ける。今の状態を渡す仕組み（フック・パイプ）は、どの会話の claude にも同じに効く。
@@ -169,7 +165,7 @@ namespace Tsuzuri
 
         /// <summary>
         /// 決まりのファイル（2026-12-07。利用者の判断: 指示が長いので、アプリごとの決まりは別のファイルにして、要るときだけ Claude に読ませる）。
-        /// 名前（AiFolder に書くファイル名）と中身。中身の {…} は AiInstructions と同じに埋める。基本の指示の「決まりのファイル」に並べる。
+        /// 名前（AiFiles.Folder に書くファイル名）と中身。中身の {…} は AiInstructions と同じに埋める。基本の指示の「決まりのファイル」に並べる。
         /// </summary>
         private static readonly KeyValuePair<string, string>[] AiRules =
         {
@@ -1272,24 +1268,24 @@ namespace Tsuzuri
                     .Replace("{ssh-source}", AiSshFolder)
                     .Replace("{ssh-exe}", AiSshExe)
                     .Replace("{ssh-askpass}", askpass)
-                    .Replace("{ssh-session}", Path.Combine(AiFolder, "ssh-session.ps1"))
-                    .Replace("{terminal}", Path.Combine(AiFolder, "terminal.ps1"))
-                    .Replace("{watch}", Path.Combine(AiFolder, "watch.ps1"))
-                    .Replace("{browser}", Path.Combine(AiFolder, "browser.ps1"))
-                    .Replace("{mesh}", Path.Combine(AiFolder, "mesh.ps1"))
-                    .Replace("{net}", Path.Combine(AiFolder, "net.ps1"))
-                    .Replace("{mesh-folder}", Path.Combine(AiFolder, "mesh"))
+                    .Replace("{ssh-session}", Path.Combine(AiFiles.Folder, "ssh-session.ps1"))
+                    .Replace("{terminal}", Path.Combine(AiFiles.Folder, "terminal.ps1"))
+                    .Replace("{watch}", Path.Combine(AiFiles.Folder, "watch.ps1"))
+                    .Replace("{browser}", Path.Combine(AiFiles.Folder, "browser.ps1"))
+                    .Replace("{mesh}", Path.Combine(AiFiles.Folder, "mesh.ps1"))
+                    .Replace("{net}", Path.Combine(AiFiles.Folder, "net.ps1"))
+                    .Replace("{mesh-folder}", Path.Combine(AiFiles.Folder, "mesh"))
                     .Replace("{browser-max}", BrowserReadMax.ToString(CultureInfo.InvariantCulture))
                     .Replace("{browser-keys}", Views.BrowserView.KeyNames)
-                    .Replace("{excel}", Path.Combine(AiFolder, "excel.ps1"))
-                    .Replace("{outlook}", Path.Combine(AiFolder, "outlook.ps1"))
-                    .Replace("{mail}", Path.Combine(AiFolder, "mail.ps1"))
-                    .Replace("{mattermost}", Path.Combine(AiFolder, "mattermost.ps1"))
-                    .Replace("{pdf}", Path.Combine(AiFolder, "pdf.ps1"))
-                    .Replace("{mattermost-draft}", Path.Combine(AiFolder, "mattermost-draft-"))
+                    .Replace("{excel}", Path.Combine(AiFiles.Folder, "excel.ps1"))
+                    .Replace("{outlook}", Path.Combine(AiFiles.Folder, "outlook.ps1"))
+                    .Replace("{mail}", Path.Combine(AiFiles.Folder, "mail.ps1"))
+                    .Replace("{mattermost}", Path.Combine(AiFiles.Folder, "mattermost.ps1"))
+                    .Replace("{pdf}", Path.Combine(AiFiles.Folder, "pdf.ps1"))
+                    .Replace("{mattermost-draft}", Path.Combine(AiFiles.Folder, "mattermost-draft-"))
                     .Replace("{mattermost-max}", Tsuzuri.Chat.MattermostTool.MaxSincePosts.ToString(CultureInfo.InvariantCulture))
                     .Replace("{schedule-file}", ScheduleFilePath);
-            foreach (var rule in AiRules) filled = filled.Replace("{" + rule.Key.Substring(0, rule.Key.Length - 3) + "}", Path.Combine(AiFolder, rule.Key));
+            foreach (var rule in AiRules) filled = filled.Replace("{" + rule.Key.Substring(0, rule.Key.Length - 3) + "}", Path.Combine(AiFiles.Folder, rule.Key));
             return filled;
         }
 
@@ -1342,8 +1338,8 @@ namespace Tsuzuri
         {
             try
             {
-                Tsuzuri.Office.OutlookLink.DeleteOld(AiFolder);   // Outlook の結果と、消せずに残った下書きの作業ファイル（2026-11-26）
-                Tsuzuri.Mail.MailAi.DeleteOld(AiFolder);   // 自前のメーラーの結果・保存した添付・消せずに残った下書きの作業ファイル（2026-11-29）
+                Tsuzuri.Office.OutlookLink.DeleteOld(AiFiles.Folder);   // Outlook の結果と、消せずに残った下書きの作業ファイル（2026-11-26）
+                Tsuzuri.Mail.MailAi.DeleteOld(AiFiles.Folder);   // 自前のメーラーの結果・保存した添付・消せずに残った下書きの作業ファイル（2026-11-29）
                 MeshHost.DeleteOldMeshFiles();   // MeshCentral のコマンドのファイルと出力（2026-12-10）
                 var self = Process.GetCurrentProcess();
 
@@ -1352,7 +1348,7 @@ namespace Tsuzuri
                                                 "excel-write.tsv", "excel-script.ps1",   // この行の 2 つは、会話ごとの名前にする前の名前（2026-11-25 まで）
                                                 "pdf-text-*.txt", "pdf-page-*.png", "pdf-cut-*.png", "pdf-cut-*.txt" })   // PDF ビューワーの道具が書いたもの・利用者が囲んだ範囲（2026-12-16）
                 {
-                    foreach (var old in Directory.GetFiles(AiFolder, pattern))
+                    foreach (var old in Directory.GetFiles(AiFiles.Folder, pattern))
                     {
                         try
                         {
@@ -1366,7 +1362,7 @@ namespace Tsuzuri
 
                 foreach (var pattern in new[] { "settings-*.json", "context-*.md", "terminal-*.txt", "sheets-*.txt", "mcp-*.json" })
                 {
-                    foreach (var path in Directory.GetFiles(AiFolder, pattern))
+                    foreach (var path in Directory.GetFiles(AiFiles.Folder, pattern))
                     {
                         // 名前は settings-プロセスの番号-画面の番号（2026-10-31。前は画面の番号が無かった）。プロセスの番号で見る。
                         var name = Path.GetFileNameWithoutExtension(path);
@@ -1497,18 +1493,18 @@ namespace Tsuzuri
                 ? "\"Notification\":[{\"matcher\":\"permission_prompt\",\"hooks\":[{\"type\":\"http\",\"url\":\"" + http + "notice\",\"timeout\":5}]}],"
                 : string.Empty;
 
-            // 決まりのファイル・作業ファイルを置く AiFolder を、会話を始めたフォルダの外でも許可を求めずに読めるようにする（2026-12-07。決まりのファイルを読むたびに尋ねられ、断られると読まずに進むため）
+            // 決まりのファイル・作業ファイルを置く AiFiles.Folder を、会話を始めたフォルダの外でも許可を求めずに読めるようにする（2026-12-07。決まりのファイルを読むたびに尋ねられ、断られると読まずに進むため）
             // 画面を見る台本（watch.ps1）は、許可を求めずに動かせるようにする（2026-12-10。利用者の判断: ウィンドウを選んで（ブラウザは任せて）いれば、Claude が見るのに都度の許可は要らない。
-            // 見るだけで、撮るかどうかは Tsuzuri と Mac の受け口が許しで決める。撮った絵は AiFolder の下なので、読むのも尋ねない）。指示に書いた呼び方そのものの頭で許す
+            // 見るだけで、撮るかどうかは Tsuzuri と Mac の受け口が許しで決める。撮った絵は AiFiles.Folder の下なので、読むのも尋ねない）。指示に書いた呼び方そのものの頭で許す
             // MCP の道具（TsuzuriMcp。2026-12-10 の試し）は、画面を見る道具と、ブラウザのページを変えない道具（読むだけのものと、ページの変化を取って解析する道具。2026-12-12）と、MeshCentral の道具（mesh.ps1 と同じく許しで決まる）だけを尋ねない（McpAllowed）。
             // 台本の browser.ps1 も、ページの変化の道具（-Snap・-Diff・-Record・-Changes で始まる呼び方）だけは尋ねない（利用者の考え: AI が自由に始め・止め・読む。ページは変えない）
             // ブラウザの押す・打つ・移るなどは、browser.ps1 のときと同じく Claude Code が尋ねる
             // MeshCentral の台本（mesh.ps1。2026-12-10）も、尋ねずに動かせるようにする（利用者の判断: 許している間は確かめずに。動かせるのは、利用者が「端末を選ぶ」で選んだ端末だけで、Tsuzuri が許しで決める）
-            var watchRule = "Bash(powershell -NoProfile -ExecutionPolicy Bypass -File \"" + Path.Combine(AiFolder, "watch.ps1") + "\":*)";
-            var meshRule = "Bash(powershell -NoProfile -ExecutionPolicy Bypass -File \"" + Path.Combine(AiFolder, "mesh.ps1") + "\":*)";
+            var watchRule = "Bash(powershell -NoProfile -ExecutionPolicy Bypass -File \"" + Path.Combine(AiFiles.Folder, "watch.ps1") + "\":*)";
+            var meshRule = "Bash(powershell -NoProfile -ExecutionPolicy Bypass -File \"" + Path.Combine(AiFiles.Folder, "mesh.ps1") + "\":*)";
             // 通信の解析の台本（net.ps1。2026-12-12）も尋ねない（利用者の考え: AI が自由に使う。パケットの中身は見ず、洗い出しはプライベートアドレスの /22 までに Tsuzuri が限る）
-            var netRule = "Bash(powershell -NoProfile -ExecutionPolicy Bypass -File \"" + Path.Combine(AiFolder, "net.ps1") + "\":*)";
-            var changeRules = new[] { "-Snap", "-Diff", "-Record", "-Changes" }.Select(mode => "Bash(powershell -NoProfile -ExecutionPolicy Bypass -File \"" + Path.Combine(AiFolder, "browser.ps1") + "\" " + mode + ":*)");
+            var netRule = "Bash(powershell -NoProfile -ExecutionPolicy Bypass -File \"" + Path.Combine(AiFiles.Folder, "net.ps1") + "\":*)";
+            var changeRules = new[] { "-Snap", "-Diff", "-Record", "-Changes" }.Select(mode => "Bash(powershell -NoProfile -ExecutionPolicy Bypass -File \"" + Path.Combine(AiFiles.Folder, "browser.ps1") + "\" " + mode + ":*)");
             // ターミナルごとの付箋のフォルダ（exe の隣の notes。2026-12-12）も、ほかのターミナルの付箋を尋ねずに読めるように足す（書くのは自分のターミナルの分だけを、PreToolUse のフックで許す）
             try
             {
@@ -1517,7 +1513,7 @@ namespace Tsuzuri
             catch (Exception)
             {
             }
-            var directories = string.Join(",", new[] { AiFolder, NotesRoot }.Select(folder => "\"" + folder.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\""));
+            var directories = string.Join(",", new[] { AiFiles.Folder, NotesRoot }.Select(folder => "\"" + folder.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\""));
             return "{\"permissions\":{\"additionalDirectories\":[" + directories + "]," +
                    "\"allow\":[" + string.Join(",", new[] { watchRule, meshRule, netRule }.Concat(changeRules).Select(rule => "\"" + rule.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\"")) + "," + string.Join(",", McpAllowed.Select(tool => "\"mcp__tsuzuri__" + tool + "\"")) + "]}," +
                    "\"hooks\":{" +
@@ -2011,7 +2007,7 @@ namespace Tsuzuri
                 // 選んでいる文字はいつも渡す（何を指すかは指示の表が最後に触ったウィンドウで決める）
                 var selected = view.SimpleSelectedText;
                 if (!string.IsNullOrEmpty(selected.Trim()))
-                    text.Append("選んでいる文字:\n").Append(Fenced(selected.Replace("\r\n", "\n")));
+                    text.Append("選んでいる文字:\n").Append(AiText.Fenced(selected.Replace("\r\n", "\n")));
             }
 
             if (hasView)
@@ -2383,22 +2379,6 @@ namespace Tsuzuri
             {
                 return ex.Message;
             }
-        }
-
-        /// <summary>
-        /// 中身を ``` で囲む（2026-11-22）。中に ``` があると囲みが途中で切れるので、中身のいちばん長い ` の並びより1つ長くする。
-        /// </summary>
-        internal static string Fenced(string content)
-        {
-            var longest = 0;
-            var run = 0;
-            foreach (var c in content)
-            {
-                run = c == '`' ? run + 1 : 0;
-                if (run > longest) longest = run;
-            }
-            var fence = new string('`', Math.Max(3, longest + 1));
-            return fence + "\n" + content + "\n" + fence + "\n";
         }
 
         /// <summary>

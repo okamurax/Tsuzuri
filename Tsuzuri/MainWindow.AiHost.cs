@@ -146,27 +146,27 @@ namespace Tsuzuri
                 string settings, instructions, mcp = null;
                 try
                 {
-                    Directory.CreateDirectory(AiFolder);
+                    Directory.CreateDirectory(AiFiles.Folder);
 
                     MaybeDeleteStaleAiFiles();
 
                     var id = Key;   // 受け持ちごとに分ける（プロセスの番号-画面の番号か、プロセスの番号-app）
-                    ContextPath = Path.Combine(AiFolder, "context-" + id + ".md");
-                    settings = Path.Combine(AiFolder, "settings-" + id + ".json");
-                    instructions = Path.Combine(AiFolder, "instructions.md");
+                    ContextPath = Path.Combine(AiFiles.Folder, "context-" + id + ".md");
+                    settings = Path.Combine(AiFiles.Folder, "settings-" + id + ".json");
+                    instructions = Path.Combine(AiFiles.Folder, "instructions.md");
                     SettingsPath = settings;
 
-                    var askpass = Path.Combine(AiFolder, "ssh-askpass.cmd");
+                    var askpass = Path.Combine(AiFiles.Folder, "ssh-askpass.cmd");
                     WriteIfChanged(askpass, AiSshAskpass);
                     foreach (var script in AiScripts)
                     {
                         var source = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Ai", script);
-                        if (File.Exists(source)) WriteIfChanged(Path.Combine(AiFolder, script), File.ReadAllText(source, Encoding.UTF8));
+                        if (File.Exists(source)) WriteIfChanged(Path.Combine(AiFiles.Folder, script), File.ReadAllText(source, Encoding.UTF8));
                     }
                     CopySshFolder(Status);
-                    Directory.CreateDirectory(Path.Combine(AiFolder, "mesh"));   // MeshCentral で動かすコマンドを Claude が書いておく所（rules-mesh.md の {mesh-folder}）
+                    Directory.CreateDirectory(Path.Combine(AiFiles.Folder, "mesh"));   // MeshCentral で動かすコマンドを Claude が書いておく所（rules-mesh.md の {mesh-folder}）
                     // 決まりのファイル（要るときだけ読ませる。2026-12-07）。「Excel・Outlook で AI にいつも伝えること」は 2026-12-10 にやめた（利用者の判断: 使わなかった）
-                    foreach (var rule in AiRules) WriteIfChanged(Path.Combine(AiFolder, rule.Key), FillAiInstructions(rule.Value, askpass));
+                    foreach (var rule in AiRules) WriteIfChanged(Path.Combine(AiFiles.Folder, rule.Key), FillAiInstructions(rule.Value, askpass));
                     WriteIfChanged(instructions, FillAiInstructions(AiInstructions, askpass));
                     // 中身は起動の間ずっと同じなので、変わっていなければ書かない（2026-12-08 のレビュー。前は会話を起動するたびに空にしてから書き直していて、
                     // 動いているほかの会話の claude が読み直す瞬間と重なると、フック（AI に渡さない場所の確かめも）が外れるおそれがあった）
@@ -186,9 +186,9 @@ namespace Tsuzuri
                 // 引数は -EncodedCommand にまとめる（引用符や $ を気にしなくて済む）。
                 // 起動したときに出していた claude の使い方の1行は外した（2026-10-30。タブが戻るので「続き」の案内は要らず、履歴は claude --resume）。
                 // TSUZURI_AI_PIPE は、Claude が共通ターミナルに文字を置く・画面を読む台本（terminal.ps1）が使う（2026-11-08）。
-                // TSUZURI_AI_NAME（tab1 など）: excel.ps1 が、この会話の作業ファイル（excel-write-tab1.tsv など）を選ぶのに使う（2026-11-25。Office/ExcelHost.cs の AiExcelFileSuffix）
+                // TSUZURI_AI_NAME（tab1 など）: excel.ps1 が、この会話の作業ファイル（excel-write-tab1.tsv など）を選ぶのに使う（2026-11-25。Ai/AiFiles.cs の AiFiles.TabSuffix）
                 var command = "$env:MDEDITOR_AI_TAB=" + Quote(tabId) + ";$env:TSUZURI_AI_PIPE=" + Quote(PipeName) + ";"
-                             + (string.IsNullOrEmpty(name) ? string.Empty : "$env:TSUZURI_AI_NAME=" + Quote(ExcelHost.AiExcelFileSuffix(name)) + ";")
+                             + (string.IsNullOrEmpty(name) ? string.Empty : "$env:TSUZURI_AI_NAME=" + Quote(AiFiles.TabSuffix(name)) + ";")
                              + "function claude { & " + Quote(claude) + " --settings " + Quote(settings)
                              + " --append-system-prompt-file " + Quote(instructions)
                              + (mcp == null ? string.Empty : " --mcp-config " + Quote(mcp))
@@ -778,7 +778,7 @@ namespace Tsuzuri
             internal string McpConfigPath(string tabId)
             {
                 if (ContextPath == null || string.IsNullOrEmpty(tabId)) return null;
-                return Path.Combine(AiFolder, "mcp-" + Key + "-" + tabId + ".json");
+                return Path.Combine(AiFiles.Folder, "mcp-" + Key + "-" + tabId + ".json");
             }
 
             /// <summary>タブごとの今の状態のファイル（パイプのフックが読む。2026-11-22）。claude を起動する前は null。</summary>

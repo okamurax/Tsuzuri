@@ -116,7 +116,7 @@ namespace Tsuzuri
         /// <summary>全部を書き出すファイル（共通ターミナルごと）。</summary>
         private static string SessionShellDumpPath(SharedTerminal shell)
         {
-            return Path.Combine(AiFolder, "terminal-" + Process.GetCurrentProcess().Id + "-app-" + shell.Name + ".txt");
+            return Path.Combine(AiFiles.Folder, "terminal-" + Process.GetCurrentProcess().Id + "-app-" + shell.Name + ".txt");
         }
 
         /// <summary>名前の一覧（「T1・T2」）。</summary>
@@ -288,7 +288,7 @@ namespace Tsuzuri
             {
                 if (shell.Ended) text.Append(shell.Label).Append(": 中の PowerShell が終わっている（タイルは残っている。画面は渡していない。使えないので、閉じるのは利用者がタイルの「閉じる」で）。").Append(shell.StoppedNote()).Append("\n");
                 else if (!shell.IsRunning) text.Append(shell.Label).Append(": まだ PowerShell が動き出していない（共通ターミナルのウィンドウを出すと動き出す。-Open で出せる）。\n");
-                else shell.AppendContext(text, TerminalsShown ? null : "今は共通ターミナルのウィンドウを出していない", Fenced);
+                else shell.AppendContext(text, TerminalsShown ? null : "今は共通ターミナルのウィンドウを出していない", AiText.Fenced);
             }
         }
     }

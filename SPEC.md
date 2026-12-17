@@ -2873,7 +2873,7 @@ WPF 標準のコントロールはそのままだと明るい前提の見た目�
     - 試験（`tools/capture-check`）: 許していなければ撮らない・別の画面の許しでは撮らない・許しを切ったら断る・古い版の受け口には頼まない、を足し、添付と操作の試験は消した。
     - **MCP の道具（2026-12-10。試し。利用者の判断: watch だけ MCP で試す）**: 「画面を見る」を Claude Code の MCP の道具にした（`TsuzuriMcp/`）。道具は `watch_shot`・`watch_start`（seconds・interval・small・no_wait）・`watch_status`・`watch_frame`（number・whole）・`watch_stop` で、働きと決まりは watch.ps1 と同じ。
       受け口は .NET Framework 4.8 の小さな exe（本体が参照して出力に並ぶ）。claude が会話ごとに起動し、標準入出力で MCP（JSON-RPC を 1 行ずつ。JSON は自前の小さな読み書き）を話して、Tsuzuri へは watch.ps1 と同じパイプで頼む（頼みの終わりに会話の印と `mcp`）。
-      Tsuzuri は、会話を起動するたびに `mcp-受け持ち-会話の印.json`（AiFolder。会話を閉じる・アプリを終えるときに消す。落ちて残ったものは settings と同じく消す）を書き、`--mcp-config` で渡す。パイプの名前と会話の印は引数で渡す（MCP の受け口に環境変数が受け継がれるかに頼らない）。exe が無ければ渡さない（watch.ps1 だけで動く）。
+      Tsuzuri は、会話を起動するたびに `mcp-受け持ち-会話の印.json`（AiFiles.Folder。会話を閉じる・アプリを終えるときに消す。落ちて残ったものは settings と同じく消す）を書き、`--mcp-config` で渡す。パイプの名前と会話の印は引数で渡す（MCP の受け口に環境変数が受け継がれるかに頼らない）。exe が無ければ渡さない（watch.ps1 だけで動く）。
       `mcp` の付いた頼みには、コマの絵を返す答え（1 枚撮る・コマ）の後ろに、画像のパスの欄（Base64）を足す。受け口はその画像を読んで、道具の答えに画像として付ける（Claude が Read で読み直す往復が要らない。読めなければ文で知らせ、Read で読ませる）。
       見張りを待つ（no_wait 無し）のは受け口の側（watch.ps1 と同じく 1 秒ごとに様子を聞き、長さ + 25 秒まで）。90 秒より長く待つ頼み・0 秒・番号の無いコマは、頼まずに断る。Tsuzuri の断りは `isError`。
       許可: 設定の `permissions.allow` に道具ごとに `mcp__tsuzuri__watch_shot` などを書く（尋ねない。watch.ps1 と同じわけ。下のブラウザの読むだけの道具と並べて `McpAllowed` に置く）。指示（rules-watch）は、道具があればそれを使い、答えの文の中の watch.ps1 の書き方は道具の名前に読み替える、とした（答えの文そのものは watch.ps1 と共通のまま）。

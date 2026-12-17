@@ -271,6 +271,8 @@
     <Compile Include="Office\XlsxDrawing.cs" />
     <Compile Include="Views\SheetView.cs" />
     <Compile Include="PipeAnswer.cs" />
+    <Compile Include="Ai\AiFiles.cs" />
+    <Compile Include="Ai\AiText.cs" />
     <Compile Include="Remote\MeshHost.cs" />
     <Compile Include="Remote\MeshHost.More.cs" />
     <Compile Include="MainWindow.Mail.cs">

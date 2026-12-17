@@ -17,7 +17,7 @@ namespace Tsuzuri
     // MeshCentral の端末で、Claude がコマンドを動かす（2026-12-10。SPEC 19章「MeshCentral の端末」）。
     // 2026-12-18 に MainWindow から切り出した（MainWindow が大きくなりすぎたので、まとまりごとに別のクラスへ分ける、の 1 つ目）。
     // MainWindow に頼るのは、次のものだけ: 下の段に出している会話（SessionBarTalk・HasAiTab。会話は印と名前の MeshTalk で受け取る）・
-    // セッションの切り替えのウィンドウの知らせの行とダイアログの持ち主（SessionStatus・SessionsDialogOwner）・色（BarBrush）・置き場（AiFolder）・
+    // セッションの切り替えのウィンドウの知らせの行とダイアログの持ち主（SessionStatus・SessionsDialogOwner）・色（BarBrush）・置き場（AiFiles.Folder）・
     // 通信の解析（Traffic。端末で LAN を調べた答えの読み方）。MainWindow から呼ぶのは internal の関数だけ
     // （ServeMesh・AppendMeshContext・ForgetMesh・DeleteOldMeshFiles・BuildSessionBarMesh・PaintSessionBarMesh）。
     // 利用者の判断: 許している間は確かめずに、1 回ずつの形で（コマンドを送って、済んだら出力を受け取る。対話するシェルは無い）。
@@ -579,7 +579,7 @@ namespace Tsuzuri
         /// <summary>mesh.ps1 の -CommandFile に使うファイルと、長い出力を置くフォルダ（3 日たったものは消す）。</summary>
         private static string MeshFolder
         {
-            get { return Path.Combine(MainWindow.AiFolder, "mesh"); }
+            get { return Path.Combine(AiFiles.Folder, "mesh"); }
         }
 
         /// <summary>MeshFolder の 3 日たった .txt（コマンドのファイル・出力）を消す。できる範囲で。</summary>

@@ -153,7 +153,7 @@ namespace Tsuzuri
         {
             try
             {
-                Directory.CreateDirectory(AiFolder);
+                Directory.CreateDirectory(AiFiles.Folder);
                 var info = new ProcessStartInfo(claude, arguments)
                 {
                     UseShellExecute = false,
@@ -163,7 +163,7 @@ namespace Tsuzuri
                     RedirectStandardError = true,
                     StandardOutputEncoding = new UTF8Encoding(false),
                     StandardErrorEncoding = new UTF8Encoding(false),
-                    WorkingDirectory = folder ?? AiFolder,
+                    WorkingDirectory = folder ?? AiFiles.Folder,
                 };
                 using (var process = Process.Start(info))
                 {

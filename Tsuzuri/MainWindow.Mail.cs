@@ -24,7 +24,7 @@ namespace Tsuzuri
             var ai = _mailAi;
             if (ai == null)
             {
-                ai = new MailAi(AiFolder, () =>
+                ai = new MailAi(AiFiles.Folder, () =>
                 {
                     string store, problem;
                     bool missing;
@@ -186,8 +186,8 @@ namespace Tsuzuri
                 text.Append("Tsuzuri のメーラーの作業ファイル: どの会話からの頼みか分からなかったので渡せていない（メーラーの下書きを作るのと、書いているメールを直すのはやめ、利用者に伝える。探す・読むのはよい）\n");
                 return;
             }
-            text.Append("Tsuzuri のメーラーの作業ファイル（この会話専用）: 下書きは「").Append(Path.Combine(AiFolder, "mail-draft-" + ExcelHost.AiExcelFileSuffix(tab.Name) + ".txt"))
-                .Append("」、書いているメールを直すのは「").Append(Path.Combine(AiFolder, "mail-compose-" + ExcelHost.AiExcelFileSuffix(tab.Name) + ".txt")).Append("」\n");
+            text.Append("Tsuzuri のメーラーの作業ファイル（この会話専用）: 下書きは「").Append(Path.Combine(AiFiles.Folder, "mail-draft-" + AiFiles.TabSuffix(tab.Name) + ".txt"))
+                .Append("」、書いているメールを直すのは「").Append(Path.Combine(AiFiles.Folder, "mail-compose-" + AiFiles.TabSuffix(tab.Name) + ".txt")).Append("」\n");
         }
     }
 }

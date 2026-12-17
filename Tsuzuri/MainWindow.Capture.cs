@@ -30,7 +30,7 @@ namespace Tsuzuri
 
         private static string CaptureSaveFolder
         {
-            get { return Path.Combine(AiFolder, "captures"); }
+            get { return Path.Combine(AiFiles.Folder, "captures"); }
         }
 
         /// <summary>Mac の受け口に画面の一覧を聞き、メニューで選ばせる。選んだら、Claude が見る・録画するのを許す。</summary>

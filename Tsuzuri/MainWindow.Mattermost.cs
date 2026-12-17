@@ -240,12 +240,12 @@ namespace Tsuzuri
                 {
                     string name;
                     args.TryGetValue("name", out name);
-                    if (!IsDraftName(name)) return WatchAnswer("error", "-Name は英数字と - _ だけ（40 字まで。何もしていない）。下書きの文を " + Path.Combine(AiFolder, "mattermost-draft-<名前>.txt") + " に書き、その <名前> を -Name に書く。");
-                    args["file"] = Path.Combine(AiFolder, "mattermost-draft-" + name + ".txt");
+                    if (!IsDraftName(name)) return WatchAnswer("error", "-Name は英数字と - _ だけ（40 字まで。何もしていない）。下書きの文を " + Path.Combine(AiFiles.Folder, "mattermost-draft-<名前>.txt") + " に書き、その <名前> を -Name に書く。");
+                    args["file"] = Path.Combine(AiFiles.Folder, "mattermost-draft-" + name + ".txt");
                     // 置けずに残った下書きのファイルは、3 日で消す（置けたものは、そのとき消している）
                     try
                     {
-                        foreach (var old in Directory.GetFiles(AiFolder, "mattermost-draft-*.txt"))
+                        foreach (var old in Directory.GetFiles(AiFiles.Folder, "mattermost-draft-*.txt"))
                             if (File.GetLastWriteTimeUtc(old) < DateTime.UtcNow.AddDays(-3)) File.Delete(old);
                     }
                     catch (Exception)
@@ -253,7 +253,7 @@ namespace Tsuzuri
                     }
                 }
                 var client = new MattermostClient(account.Url, account.Token);
-                return WatchAnswer("ok", MattermostTool.Handle(client, field(1), args, Path.Combine(AiFolder, "mattermost"), field(2), AiFolder));
+                return WatchAnswer("ok", MattermostTool.Handle(client, field(1), args, Path.Combine(AiFiles.Folder, "mattermost"), field(2), AiFiles.Folder));
             }
             catch (MattermostRefusal ex)
             {

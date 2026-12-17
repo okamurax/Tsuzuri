@@ -23,7 +23,7 @@ namespace Tsuzuri
         {
             get
             {
-                if (_outlook == null) _outlook = new OutlookLink(AiFolder, "Outlook の一覧", "Tsuzuri", () => { });
+                if (_outlook == null) _outlook = new OutlookLink(AiFiles.Folder, "Outlook の一覧", "Tsuzuri", () => { });
                 return _outlook;
             }
         }
@@ -242,7 +242,7 @@ namespace Tsuzuri
                 text.Append("Outlook の作業ファイル: どの会話からの頼みか分からなかったので渡せていない（Outlook の下書きを作るのはやめ、利用者に伝える。探す・読むのはよい）\n");
                 return;
             }
-            text.Append("Outlook の作業ファイル（この会話専用）: 下書きは「").Append(Path.Combine(AiFolder, "outlook-draft-" + ExcelHost.AiExcelFileSuffix(tab.Name) + ".txt")).Append("」\n");
+            text.Append("Outlook の作業ファイル（この会話専用）: 下書きは「").Append(Path.Combine(AiFiles.Folder, "outlook-draft-" + AiFiles.TabSuffix(tab.Name) + ".txt")).Append("」\n");
         }
 
         /// <summary>outlook.ps1 の頼みに答える（パイプのスレッドから）。その会話（tabId）で COM がオフなら断る。つなぎがまだ無ければ、画面のスレッドで作ってから。</summary>

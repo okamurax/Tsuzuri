@@ -11,7 +11,7 @@ using Tsuzuri.Views;
 
 namespace Tsuzuri
 {
-    // 2026-12-18 に MainWindow から切り出した（前は MainWindow.Excel.cs。動きは変えていない）。MainWindow に頼るのは、AI の置き場所（AiFolder）と COM のオン（ComOn）だけ。
+    // 2026-12-18 に MainWindow から切り出した（前は MainWindow.Excel.cs。動きは変えていない）。MainWindow に頼るのは、AI の置き場所（AiFiles.Folder）と COM のオン（ComOn）だけ。
     // 開いている Excel を読み書きする（2026-11-24。利用者の考え。SPEC 19章・4章）。
     // ・COM のオン・オフ（2026-12-10。利用者の判断: COM のエクスプローラの画面をやめ、Excel と Outlook をまとめて「オン」「オフ」だけにする。
     //   触ってほしいときは、対象のブックや Outlook を開いてから話しかける。ブックを選ぶ仕組みは要らない。MainWindow.Com.cs）。
@@ -63,7 +63,7 @@ namespace Tsuzuri
                 {
                     mark = string.Concat(sha.ComputeHash(Encoding.UTF8.GetBytes(content)).Take(6).Select(b => b.ToString("x2")));
                 }
-                var path = Path.Combine(MainWindow.AiFolder, ExcelSheetsPrefix(key) + mark + ".txt");
+                var path = Path.Combine(AiFiles.Folder, ExcelSheetsPrefix(key) + mark + ".txt");
                 if (File.Exists(path)) return path;
                 SafeFile.WriteAllText(path, content);   // 一時ファイルから置き換える（途中のファイルを読ませない）
                 return path;
@@ -79,8 +79,8 @@ namespace Tsuzuri
         {
             try
             {
-                if (!Directory.Exists(MainWindow.AiFolder)) return;
-                foreach (var path in Directory.GetFiles(MainWindow.AiFolder, ExcelSheetsPrefix(key) + "*.txt")) File.Delete(path);
+                if (!Directory.Exists(AiFiles.Folder)) return;
+                foreach (var path in Directory.GetFiles(AiFiles.Folder, ExcelSheetsPrefix(key) + "*.txt")) File.Delete(path);
             }
             catch (Exception)
             {
@@ -169,16 +169,6 @@ namespace Tsuzuri
         }
 
         /// <summary>
-        /// 会話の名前（#1）から、Excel の作業ファイルの名前に付ける形（tab1）を作る（2026-11-25）。会話の名前はアプリの中で重ならないので、
-        /// 会話ごと（窓をまたいでも）に別のファイルになる。会話が2つ以上あると、同じ名前のファイルを取り合い、別の会話の中身を書いてしまったため。
-        /// </summary>
-        internal static string AiExcelFileSuffix(string name)
-        {
-            // 数字だけを使う（app.json から戻した名前に \ や .. が入っていても、AI の置き場所の外を指さないように）
-            return "tab" + new string((name ?? string.Empty).Where(char.IsDigit).ToArray());
-        }
-
-        /// <summary>
         /// 今の状態に「Excel の作業ファイル」の段を書く（この会話が書く中身・台本を作るファイル。excel.ps1 は環境変数 TSUZURI_AI_NAME で同じ名前を選ぶ）。
         /// どの会話か分からなければ、書く・台本を動かすのはやめるよう書く。
         /// </summary>
@@ -189,9 +179,9 @@ namespace Tsuzuri
                 text.Append("Excel の作業ファイル: どの会話からの頼みか分からなかったので渡せていない（Excel に書く・台本を動かすのはやめ、利用者に伝える。読むのはよい）\n");
                 return;
             }
-            var suffix = AiExcelFileSuffix(talkName);
-            text.Append("Excel の作業ファイル（この会話専用）: 書く中身は「").Append(Path.Combine(MainWindow.AiFolder, "excel-write-" + suffix + ".tsv"))
-                .Append("」、台本は「").Append(Path.Combine(MainWindow.AiFolder, "excel-script-" + suffix + ".ps1")).Append("」\n");
+            var suffix = AiFiles.TabSuffix(talkName);
+            text.Append("Excel の作業ファイル（この会話専用）: 書く中身は「").Append(Path.Combine(AiFiles.Folder, "excel-write-" + suffix + ".tsv"))
+                .Append("」、台本は「").Append(Path.Combine(AiFiles.Folder, "excel-script-" + suffix + ".ps1")).Append("」\n");
         }
 
         /// <summary>
@@ -274,7 +264,7 @@ namespace Tsuzuri
                     .Append(grid.ColumnsTruncated ? "左の " + grid.ColumnsRead + " 列" : string.Empty)
                     .Append("だけ。続きは -Range で範囲を絞って読む）\n");
 
-            var file = Path.Combine(MainWindow.AiFolder, "excel-read-" + Guid.NewGuid().ToString("N").Substring(0, 12) + ".tsv");   // 頼みごとに別の名前（会話が2つ以上あっても、別の会話の結果で上書きしない。2026-11-25）
+            var file = Path.Combine(AiFiles.Folder, "excel-read-" + Guid.NewGuid().ToString("N").Substring(0, 12) + ".tsv");   // 頼みごとに別の名前（会話が2つ以上あっても、別の会話の結果で上書きしない。2026-11-25）
             try
             {
                 File.WriteAllText(file, output.ToString(), new UTF8Encoding(false));
@@ -311,9 +301,9 @@ namespace Tsuzuri
 
             string bookShown, sheetShown, problem;
             var mark = Guid.NewGuid().ToString("N").Substring(0, 12);   // 頼みごとに別の名前（会話が2つ以上あっても、別の会話の結果で上書きしない。2026-11-25）
-            var text = ExcelBridge.Overview(book, sheet, IsGuardedBook, Path.Combine(MainWindow.AiFolder, "excel-overview-" + mark + ".png"), 45000, out bookShown, out sheetShown, out problem);
+            var text = ExcelBridge.Overview(book, sheet, IsGuardedBook, Path.Combine(AiFiles.Folder, "excel-overview-" + mark + ".png"), 45000, out bookShown, out sheetShown, out problem);
             if (text == null) return "error\t" + (problem ?? "Excel を読めなかった。");
-            var file = Path.Combine(MainWindow.AiFolder, "excel-overview-" + mark + ".txt");
+            var file = Path.Combine(AiFiles.Folder, "excel-overview-" + mark + ".txt");
             try
             {
                 File.WriteAllText(file, text, new UTF8Encoding(false));
@@ -468,7 +458,7 @@ namespace Tsuzuri
             var forbidden = ExcelScriptWords.Find(script, out wholeFrom);
             if (forbidden != null) return ExcelScriptAnswer(false, ExcelScriptWords.Refusal(forbidden, wholeFrom));
             // AI に渡さない場所に触れる台本は動かさない（台本は Claude のツールのフックを通らないので、Bash のコマンドと同じ確かめをここでする）
-            var guard = AiGuard.Check("Bash", MainWindow.AiFolder, new[] { new KeyValuePair<string, string>("command", script) });
+            var guard = AiGuard.Check("Bash", AiFiles.Folder, new[] { new KeyValuePair<string, string>("command", script) });
             if (guard != null) return ExcelScriptAnswer(false, guard + "何もしていない");
 
             bool started;
@@ -495,7 +485,7 @@ namespace Tsuzuri
         private static string RunExcelScript(string script, int seconds)
         {
             var id = Guid.NewGuid().ToString("N");
-            var wrapper = Path.Combine(MainWindow.AiFolder, "excel-script-run-" + id + ".ps1");
+            var wrapper = Path.Combine(AiFiles.Folder, "excel-script-run-" + id + ".ps1");
             try
             {
                 // 書き方の確かめは包みの中に写す（置いたファイルを読み込まない）。台本の文字も包みに埋め、確かめたその文字をそのまま動かす（確かめたあとに差し替えられないように）

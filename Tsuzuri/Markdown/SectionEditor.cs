@@ -6,6 +6,22 @@ using System.Text.RegularExpressions;
 
 namespace Tsuzuri.Markdown
 {
+    /// <summary>アウトラインのドラッグで落とす位置の種類。どの見出しに対してか、と組みで使う。</summary>
+    internal enum OutlineDrop
+    {
+        /// <summary>その見出しの手前に、その見出しと同じレベルで（項目の上の3分の1）。</summary>
+        Before,
+
+        /// <summary>その見出しの節のすぐ後ろに、その見出しと同じレベルで（項目の下の3分の1）。</summary>
+        After,
+
+        /// <summary>その見出しの中の最後に、その見出しの1つ下のレベルで（項目のまん中）。</summary>
+        Into,
+
+        /// <summary>文書の最後に、文書の中で一番浅いレベルで（一番下の項目より下）。見出しは使わない。</summary>
+        End,
+    }
+
     /// <summary>
     /// 見出しの節を動かす・レベルを変える・同じ階層を回す・消す、の書き換えを決める所（SPEC 7章 アウトライン）。
     /// 文書は書き換えない: 今の本文と見出しの並びから、書き換えたあとの本文（か、消す範囲と跡に置く文字）を作って返す。書き換えるのは編集面（Views/MarkdownView.Sections.cs）。
@@ -454,6 +470,84 @@ namespace Tsuzuri.Markdown
 
             body = text.Substring(0, cut);
             gap = text.Substring(cut);
+        }
+
+        // ---------------------------------------------------------------
+        // アウトラインのドラッグ: 落とした場所（どの見出しの手前・後ろ・中・一番下）から、MoveSectionTo に渡す位置とレベルを決める
+        // （2026-12-18 に MainWindow.OutlineDrag.cs から移した。前は tools/struct-fuzz/Port.cs に写しがあった）。
+        // ---------------------------------------------------------------
+
+        /// <summary>
+        /// 落とす位置を、本文の見出しの番号で表す。beforeIndex の見出しの手前（entries.Count なら文書の最後）に、level で入る。
+        /// from は動かす見出しの番号、anchor は落とす先の見出しの番号（End では使わない）。
+        /// 自分の配下へ入る・並びもレベルも変わらない・レベルが 1〜6 に収まらないときは false。
+        /// </summary>
+        public static bool DropTarget(List<OutlineHeading> entries, int from, OutlineDrop kind, int anchor,
+            out int beforeIndex, out int level)
+        {
+            beforeIndex = entries.Count;
+            level = entries[from].Level;
+
+            var end = SectionEndIndex(entries, from);
+
+            switch (kind)
+            {
+                case OutlineDrop.Before:
+                    beforeIndex = anchor;
+                    level = entries[anchor].Level;
+                    break;
+                case OutlineDrop.After:
+                    if (anchor > from && anchor < end) return false;   // 自分の配下の後ろ
+                    beforeIndex = SectionEndIndex(entries, anchor);
+                    level = entries[anchor].Level;
+                    break;
+                case OutlineDrop.Into:
+                    if (anchor >= from && anchor < end) return false;  // 自分自身・自分の配下の中
+                    beforeIndex = SectionEndIndex(entries, anchor);
+                    level = entries[anchor].Level + 1;
+                    break;
+                default:
+                    level = ShallowestOutside(entries, from);
+                    break;
+            }
+
+            if (level < 1 || level > 6) return false;
+            if (beforeIndex > from && beforeIndex < end) return false;   // 自分の配下の手前
+
+            // 自分の手前・自分の節のすぐ後ろで、レベルも同じなら、何も変わらない。
+            if ((beforeIndex == from || beforeIndex == end) && level == entries[from].Level) return false;
+
+            return true;
+        }
+
+        /// <summary>index の見出しの節の終わり（同じかそれより浅い次の見出しの番号。無ければ entries.Count）。</summary>
+        public static int SectionEndIndex(List<OutlineHeading> entries, int index)
+        {
+            for (var k = index + 1; k < entries.Count; k++)
+            {
+                if (entries[k].Level <= entries[index].Level) return k;
+            }
+
+            return entries.Count;
+        }
+
+        /// <summary>動かす節（index とその配下）の外にある見出しのうち、一番浅いレベル。無ければ動かす見出しのレベル。</summary>
+        public static int ShallowestOutside(List<OutlineHeading> entries, int index)
+        {
+            var end = entries.Count;
+            for (var k = index + 1; k < entries.Count; k++)
+            {
+                if (entries[k].Level <= entries[index].Level) { end = k; break; }
+            }
+
+            var shallowest = 0;
+            for (var k = 0; k < entries.Count; k++)
+            {
+                if (k >= index && k < end) continue;
+                if (shallowest == 0 || entries[k].Level < shallowest) shallowest = entries[k].Level;
+            }
+
+            return shallowest == 0 ? entries[index].Level : shallowest;
         }
     }
 }

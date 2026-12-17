@@ -266,7 +266,7 @@ sealed class Op
     public string Kind;      // rotate, delete, move, level, raw
     public string Head;      // heading text
     public string Anchor;    // anchor heading text (move)
-    public Port.Drop Drop;
+    public OutlineDrop Drop;
     public bool Up;
     public int Delta;        // level op
     public int RawLevel;     // raw
@@ -405,13 +405,13 @@ static class Program
         int beforeLine; int newLevel; string intendedParent = null; bool inPlaceLevel = false;
         if (op.Kind == "move")
         {
-            int ai = op.Drop == Port.Drop.End ? -1 : hs.FindIndex(h => h.Text == op.Anchor);
-            if (op.Drop != Port.Drop.End && ai < 0) { code = -100; return fails; }
+            int ai = op.Drop == OutlineDrop.End ? -1 : hs.FindIndex(h => h.Text == op.Anchor);
+            if (op.Drop != OutlineDrop.End && ai < 0) { code = -100; return fails; }
             int bi, lv;
-            if (!Port.DropTarget(hs, hi, op.Drop, ai, out bi, out lv)) { code = -101; return fails; }
+            if (!SectionEditor.DropTarget(hs, hi, op.Drop, ai, out bi, out lv)) { code = -101; return fails; }
             beforeLine = bi < hs.Count ? hs[bi].Line : -1; newLevel = lv;
-            if (op.Drop == Port.Drop.Before || op.Drop == Port.Drop.After) intendedParent = A.Parent[hs[ai].Text];
-            else if (op.Drop == Port.Drop.Into) intendedParent = hs[ai].Text;
+            if (op.Drop == OutlineDrop.Before || op.Drop == OutlineDrop.After) intendedParent = A.Parent[hs[ai].Text];
+            else if (op.Drop == OutlineDrop.Into) intendedParent = hs[ai].Text;
             else intendedParent = "";
         }
         else if (op.Kind == "level")
@@ -549,7 +549,7 @@ static class Program
         {
             Demo("# A\n\n- item\n\n  ## Note\n\n  more text\n\n## Other\n", new Op { Kind = "rotate", Head = "Other", Up = true });
             Demo("# A\n\n- item\n\n  ## Note\n\n  more text\n\n## Other\n", new Op { Kind = "delete", Head = "Note" });
-            Demo("# A\n\n- item\n\n  ## Note\n\n  more text\n\n# B\n", new Op { Kind = "move", Head = "Note", Anchor = "B", Drop = Port.Drop.Into });
+            Demo("# A\n\n- item\n\n  ## Note\n\n  more text\n\n# B\n", new Op { Kind = "move", Head = "Note", Anchor = "B", Drop = OutlineDrop.Into });
             Demo("# A\n\n- item\n\n  ## Note\n\n  more text\n\n# B\n", new Op { Kind = "level", Head = "Note", Delta = 1 });
             Demo("# A\n\n- item\n\n# B\n\n  # C\n\ntext\n", new Op { Kind = "delete", Head = "B" });
             Demo("# A\n\n- item\n\n# B\n\n  # C\n\ntext\n", new Op { Kind = "rotate", Head = "C", Up = true });
@@ -582,7 +582,7 @@ static class Program
                 double x = rnd.NextDouble();
                 if (x < 0.3) op = new Op { Kind = "rotate", Head = h, Up = rnd.Next(2) == 0 };
                 else if (x < 0.45) op = new Op { Kind = "delete", Head = h };
-                else if (x < 0.8) op = new Op { Kind = "move", Head = h, Anchor = a, Drop = (Port.Drop)rnd.Next(4) };
+                else if (x < 0.8) op = new Op { Kind = "move", Head = h, Anchor = a, Drop = (OutlineDrop)rnd.Next(4) };
                 else if (x < 0.92) op = new Op { Kind = "level", Head = h, Delta = rnd.Next(2) == 0 ? -1 : 1 };
                 else op = new Op { Kind = "raw", Head = h, Anchor = rnd.Next(4) == 0 ? null : a, RawLevel = rnd.Next(0, 7) };
                 int code; string outp;

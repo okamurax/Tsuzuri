@@ -4,7 +4,7 @@
 // 区切りの中の位置は、その行のもの）と、編集面と同じ手順（見出しを読む → 決める → 当てる）で本体を呼ぶ包みだけ。
 // 編集面の EnsureOutline() の代わりに MarkdownParser.Headings(text) を使う（編集面の解析結果は、全体の解析か、parse-fuzz が全体の解析と同じだと確かめている継ぎ足し。
 // MarkdownParser.Headings は \n でだけ行を分けるので、\r だけの改行が無いかぎり AvalonEdit と合う。作る文書に \r だけの改行は出ない）。
-// 下の DropTarget・SectionEndIndex・ShallowestOutside は、まだ MainWindow.OutlineDrag.cs の写し（落とした場所から引数を決める所。本体を変えたら、ここも合わせる）。
+// 落とした場所から引数を決める所（DropTarget）も、本体（SectionEditor）のものを使う。
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -98,48 +98,4 @@ internal static class Port
     }
 
     public static int SectionEnd(List<OutlineHeading> entries, int index) { return SectionEditor.SectionEnd(entries, index); }
-
-    // ---- MainWindow.OutlineDrag.DropTarget / SectionEndIndex / ShallowestOutside (UI argument derivation) ----
-    public enum Drop { Before, After, Into, End }
-
-    public static bool DropTarget(List<OutlineHeading> entries, int from, Drop kind, int anchor, out int beforeIndex, out int level)
-    {
-        beforeIndex = entries.Count;
-        level = entries[from].Level;
-        var end = SectionEndIndex(entries, from);
-        switch (kind)
-        {
-            case Drop.Before: beforeIndex = anchor; level = entries[anchor].Level; break;
-            case Drop.After:
-                if (anchor > from && anchor < end) return false;
-                beforeIndex = SectionEndIndex(entries, anchor); level = entries[anchor].Level; break;
-            case Drop.Into:
-                if (anchor >= from && anchor < end) return false;
-                beforeIndex = SectionEndIndex(entries, anchor); level = entries[anchor].Level + 1; break;
-            default: level = ShallowestOutside(entries, from); break;
-        }
-        if (level < 1 || level > 6) return false;
-        if (beforeIndex > from && beforeIndex < end) return false;
-        if ((beforeIndex == from || beforeIndex == end) && level == entries[from].Level) return false;
-        return true;
-    }
-
-    public static int SectionEndIndex(List<OutlineHeading> entries, int index)
-    {
-        for (var k = index + 1; k < entries.Count; k++) if (entries[k].Level <= entries[index].Level) return k;
-        return entries.Count;
-    }
-
-    public static int ShallowestOutside(List<OutlineHeading> entries, int index)
-    {
-        var end = entries.Count;
-        for (var k = index + 1; k < entries.Count; k++) if (entries[k].Level <= entries[index].Level) { end = k; break; }
-        var shallowest = 0;
-        for (var k = 0; k < entries.Count; k++)
-        {
-            if (k >= index && k < end) continue;
-            if (shallowest == 0 || entries[k].Level < shallowest) shallowest = entries[k].Level;
-        }
-        return shallowest == 0 ? entries[index].Level : shallowest;
-    }
 }

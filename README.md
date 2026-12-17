@@ -458,7 +458,7 @@ Parallels Desktop の Windows の VM に Visual Studio を入れてあれば、M
 `bash tools/page-fuzz.sh` で、形の崩れた文書（閉じていないコードブロック・壊れた区切り・行き先の無いリンク・列のそろわない表など）でも、
 保存して開き直す・サブページを作成して解除する・孤立ページを探す・表エディタで書き戻すなどで本文が壊れないかを確かめます。
 `bash tools/page-fuzz.sh demo` で、名前を付けた例だけを出します。壊れが1つでもあれば NG で終わります（直せないものは known として数えるだけ。TODO.md）。
-`PageDocument.cs`・`TableModel.cs`・`MainWindow.Pages.cs` の作成と解除を変えたら回してください（コミットの前のフックも回します）。作成と解除は `tools/page-fuzz/Program.cs` に写してあるので、そちらも合わせます。
+`PageDocument.cs`・`TableModel.cs`・`MainWindow.Pages.cs` の作成と解除を変えたら回してください（コミットの前のフックも回します）。作成と解除の部品（リンクの文字・置き換えてページを消す所）は `PageDocument` にあり、試験も同じものを使います。手順（どこを切り出すか・親の探し方）は `tools/page-fuzz/Program.cs` がなぞっているので、手順を変えたらそちらも合わせます。
 
 `bash tools/capture-check.sh`（Mac で）で、AI の会話の「画面」の Mac の受け口（`tools/mac-capture`）を作業用のフォルダで動かし、本体の `Capture/MacCapture.cs`（`MacLink`）・`ScreenWatch.cs` でつないで、合言葉・画面の一覧・許していなければ撮らない・許した画面だけ撮る（本物の画面）・画面に出ていない画面や無い画面を断る・止まった受け口を断るか、範囲を指して撮るときの範囲の計算（`Capture/ShotRegion.cs`）、Tsuzuri の中で撮る見張り（`Capture/FrameDiff.cs`・`LocalWatch.cs`。決まった絵を返す偽の相手で、比べ方・コマ・止める・許しが切れる・相手が無くなる・上限。比べ方は受け口と同じ絵で同じ答えになるか）を確かめます。画面の見張り（受け口から届いた絵を Tsuzuri の中で比べる・コマ・記録の文・許しの知らせが途切れたら止まる・画面が無くなる・受け口が起動し直してもつなぎ直す）は、受け口をもう 1 つ、試験が書いた絵を画面として撮る形で動かして確かめます。`Tsuzuri/Capture/` か `tools/mac-capture/` を変えたら回してください。
 

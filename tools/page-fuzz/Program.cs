@@ -11,8 +11,9 @@
 //   table      表エディタで何も変えずに保存したとき（TableModel の Parse → ToExchange → ReplaceWith → Serialize）、表示（HTML）が変わらないか
 //
 // 本体のコードのうち、PageDocument・TableModel・MarkdownParser はそのままコンパイルする。
-// サブページ作成と解除は MainWindow（WPF）にあるので、ここに写してある（Extract・Restore）。
-// **MainWindow.Pages.cs の Extract_Click（63〜111行）・Inline_Click（171〜240行）を変えたら、ここの写しも合わせる。**
+// サブページ作成と解除は、画面の操作（選んだ範囲・元に戻す・ページを閉じる）が MainWindow（WPF）にあるので、ここでは同じ手順を文書に直にかける（Extract・Restore）。
+// リンクの文字（PageDocument.SubpageLink）と、置き換えてページを消す所（PageDocument.InlinePage）は本体のものを使う（2026-12-18。前はここに写していた）。
+// **MainWindow.Pages.cs の Extract_Click・Inline_Click の手順（どこを切り出すか・親の探し方）を変えたら、ここの手順も合わせる。**
 // 表の書き戻しは MarkdownView.EditTable（1650〜1700行）の、表エディタを開いて何も変えずに閉じたときの道筋の写し。
 //
 //   引数: [文書の数（既定 3000）] [乱数の種（既定 1）]   または  demo（名前を付けた例だけ）
@@ -278,30 +279,27 @@ static class Program
     }
 
     // ---------------------------------------------------------------
-    // サブページ作成・解除の写し（MainWindow.Pages.cs）
+    // サブページ作成・解除（手順は MainWindow.Pages.cs と同じ。部品は本体の PageDocument）
     // ---------------------------------------------------------------
 
-    /// <summary>Extract_Click（63〜111行）: 選んだ範囲をページにして、その場に [>>](#ID) を残す。</summary>
+    /// <summary>サブページ作成（MainWindow.Pages.cs の Extract_Click）と同じ手順: 選んだ範囲をページにして、その場に [>>](#ID) を残す。リンクの文字は本体（PageDocument.SubpageLink）のもの。</summary>
     static string Extract(PageDocument d, string pageId, int start, int length)
     {
         var text = d.TextOf(pageId);
         var body = text.Substring(start, length);
         var id = d.AddPage(body);
-        d.SetText(pageId, text.Substring(0, start) + "[>>](#" + id + ")" + text.Substring(start + length));
+        d.SetText(pageId, text.Substring(0, start) + PageDocument.SubpageLink(">>", id) + text.Substring(start + length));
         return id;
     }
 
-    /// <summary>Inline_Click（171〜240行）: 親（preferred を先に探す）のリンクを本文に置き換え、ページを消す。</summary>
+    /// <summary>サブページ解除（Inline_Click の、親を開いていないときの道）: 親（preferred を先に探す）のリンクを本文に置き換え、ページを消す。置き換えて消すのは本体（PageDocument.InlinePage）。</summary>
     static bool Restore(PageDocument d, string id, string preferred, out string parent)
     {
         int offset, length;
         if (!d.FindLinkTo(id, preferred, out parent, out offset, out length)) return false;
         var link = d.TextOf(parent).Substring(offset, length);
-        if (link != "[>>](#" + id + ")") Overreach = link;
-        var body = d.TextOf(id) ?? string.Empty;
-        if (!d.ReplaceIn(parent, offset, length, body)) return false;
-        d.RemovePage(id);
-        return true;
+        if (link != PageDocument.SubpageLink(">>", id)) Overreach = link;
+        return d.InlinePage(id, parent, offset, length);
     }
 
     // ---------------------------------------------------------------

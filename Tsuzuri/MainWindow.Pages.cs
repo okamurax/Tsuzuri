@@ -96,7 +96,7 @@ namespace Tsuzuri
             // 元に戻すときにページを消すのは、切り出したときのままのときだけ。
             // 切り出したあとにそのページを書き換えていたら、消さずに残す（孤立ページとして見つけられる）。
             var replaced = view.ReplaceRange(rangeStart, rangeLength,
-                "[" + label + "](#" + id + ")",
+                PageDocument.SubpageLink(label, id),
                 () => document.RestorePage(page, at),
                 () =>
                 {
@@ -241,8 +241,7 @@ namespace Tsuzuri
             }
             else
             {
-                replaced = document.ReplaceIn(parentId, offset, length, body);
-                if (replaced) document.RemovePage(id);
+                replaced = document.InlinePage(id, parentId, offset, length);
             }
 
             // 置き換えられなかったのにページだけ消すと、本文が失われる。

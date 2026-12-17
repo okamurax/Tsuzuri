@@ -943,6 +943,25 @@ namespace Tsuzuri.Markdown
                 + Regex.Escape(id) + @"(?![A-Za-z0-9_-])", RegexOptions.Multiline);
         }
 
+        /// <summary>サブページへのリンクの文字（[表示名](#ID)）。サブページ作成で、切り出した場所に残す（MainWindow.Pages.cs。tools/page-fuzz も同じものを使う）。</summary>
+        public static string SubpageLink(string label, string id)
+        {
+            return "[" + label + "](#" + id + ")";
+        }
+
+        /// <summary>
+        /// サブページ解除（親を開いていないとき）: 親のリンク（offset から length 字。FindLinkTo で探したもの）を、そのページの本文に置き換えて、ページを消す。
+        /// 置き換えられなければ、何も消さずに false（置き換えられなかったのにページだけ消すと、本文が失われる）。
+        /// 親を編集面で開いているときは、編集面の側で置き換える（元に戻すと一緒にするため。MainWindow.Pages.cs の Inline_Click）。
+        /// </summary>
+        public bool InlinePage(string id, string parentId, int offset, int length)
+        {
+            var body = TextOf(id) ?? string.Empty;
+            if (!ReplaceIn(parentId, offset, length, body)) return false;
+            RemovePage(id);
+            return true;
+        }
+
         /// <summary>開いていないページの一部を差し替える。差し替えられなければ false。</summary>
         public bool ReplaceIn(string pageId, int offset, int length, string text)
         {

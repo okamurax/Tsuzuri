@@ -871,6 +871,7 @@ namespace Tsuzuri
 
         private void OnViewTextChanged(object sender, EventArgs e)
         {
+            _editStamp++;   // しまっているタブの元に戻すの履歴を、出すときに捨てるかの目印（MainWindow.DocTabs.cs）
             ScheduleOutlineRefresh();
         }
 

@@ -353,6 +353,17 @@ namespace Tsuzuri
             if (model == null || !model.ReplaceWith(exchange)) return false;
             var markdown = model.Serialize(view.NewLine);
 
+            // 表を開いたページが、しまってあるタブ（同じ文書のタブ。MainWindow.DocTabs.cs）にあれば、そのタブを出してから書き戻す（出すときに、文書の今の中身に合わせる）
+            if (view != ComposeEditor)
+            {
+                foreach (var window in OpenWindows)
+                {
+                    var tab = window._otherTabs.FirstOrDefault(each => each.Views.Contains(view));
+                    if (tab == null) continue;
+                    window.ShowDocTab(tab);
+                    break;
+                }
+            }
             var alive = view == ComposeEditor || OpenWindows.Any(window => window._stack.Contains(view));
             if (alive && view == ComposeEditor && _compose != null && _compose.View.IsBusy)
             {

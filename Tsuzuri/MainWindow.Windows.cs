@@ -652,11 +652,20 @@ namespace Tsuzuri
         /// <summary>タブの並びで、隣の画面に切り替える（-1 で前、1 で次。端で反対の端へ回る）。</summary>
         private void SwitchWindow(int step)
         {
-            if (OpenWindows.Count < 2) return;
+            // タブの並びのとおりに回る: 画面ごとに、同じ文書のタブを左から（MainWindow.DocTabs.cs。出しているタブは null）
+            var tabs = new List<KeyValuePair<MainWindow, DocTab>>();
+            foreach (var window in OpenWindows)
+            {
+                foreach (var tab in window.TabOrder()) tabs.Add(new KeyValuePair<MainWindow, DocTab>(window, tab));
+            }
+            if (tabs.Count < 2) return;
 
-            var index = OpenWindows.IndexOf(this);
-            var next = OpenWindows[((index + step) % OpenWindows.Count + OpenWindows.Count) % OpenWindows.Count];
-            next.BringForward(this);
+            var index = tabs.FindIndex(tab => ReferenceEquals(tab.Key, this) && tab.Value == null);
+            var next = tabs[((index + step) % tabs.Count + tabs.Count) % tabs.Count];
+            // 先にタブを出してから、画面を前に出す。逆だと、前に出た画面に、前に出していたタブが一瞬見えてから入れ替わる
+            // （左から回ってきたのに、右のタブが先に出たように見える。2026-12-18）
+            if (next.Value != null && !next.Key.ShowDocTab(next.Value)) return;
+            if (!ReferenceEquals(next.Key, this)) next.Key.BringForward(this);
         }
 
         /// <summary>
@@ -729,7 +738,7 @@ namespace Tsuzuri
         private void BuildWindowList()
         {
             var labels = OpenWindows.Select(window => window.WindowLabel()).ToList();
-            var signature = string.Join("\n", labels) + "\n" + OpenWindows.IndexOf(this);
+            var signature = string.Join("\n", OpenWindows.Select((window, i) => labels[i] + "\t" + window.DocTabSignature())) + "\n" + OpenWindows.IndexOf(this);
             if (signature == _windowListSignature) return;
 
             _windowListSignature = signature;
@@ -738,15 +747,23 @@ namespace Tsuzuri
             // タブの右に区切りの縦線（2026-11-10）。左右に付けると隣どうしで重なるので、右だけ。
             for (var i = 0; i < OpenWindows.Count; i++)
             {
-                WindowList.Children.Add(CreateWindowTab(OpenWindows[i], labels[i], OpenWindows.Count > 1));
-                WindowList.Children.Add(new Border
+                var window = OpenWindows[i];
+
+                // 同じ文書のタブ（MainWindow.DocTabs.cs）も、ほかのタブと同じ形で並べる（枠で囲むのを試して、利用者の判断でやめた。2026-12-18）
+                foreach (var tab in window.TabOrder())
                 {
-                    Width = WindowTabSeparatorWidth,
-                    Height = 16,
-                    Margin = new Thickness(0, 0, WindowTabSeparatorMargin, 0),
-                    VerticalAlignment = VerticalAlignment.Center,
-                    Background = (Brush)FindResource("BorderBrushSoft"),
-                });
+                    WindowList.Children.Add(tab == null
+                        ? CreateWindowTab(window, labels[i], OpenWindows.Count > 1 || window._otherTabs.Count > 0)
+                        : CreateDocTabHeader(window, tab, labels[i]));
+                    WindowList.Children.Add(new Border
+                    {
+                        Width = WindowTabSeparatorWidth,
+                        Height = 16,
+                        Margin = new Thickness(0, 0, WindowTabSeparatorMargin, 0),
+                        VerticalAlignment = VerticalAlignment.Center,
+                        Background = (Brush)FindResource("BorderBrushSoft"),
+                    });
+                }
             }
 
             var add = new Button
@@ -787,7 +804,7 @@ namespace Tsuzuri
                 var close = new Button
                 {
                     Content = "\uE711",
-                    ToolTip = "この画面を閉じる（ほかの画面はそのまま。未保存なら保存するか尋ねる）",
+                    ToolTip = window._otherTabs.Count > 0 ? "このタブを閉じる（同じ文書のほかのタブは残る。文書は開いたまま）" : "この画面を閉じる（ほかの画面はそのまま。未保存なら保存するか尋ねる）",
                     FontFamily = IconFont,
                     FontSize = 9,
                     Width = 20,
@@ -798,7 +815,7 @@ namespace Tsuzuri
                     VerticalAlignment = VerticalAlignment.Center,
                     Style = (Style)FindResource("ToolButton"),
                 };
-                close.Click += delegate { window.CloseShowingFirst(); };
+                close.Click += delegate { if (!window.CloseShownDocTab()) window.CloseShowingFirst(); };   // 同じ文書のほかのタブがあれば、このタブだけを閉じる
                 DockPanel.SetDock(close, Dock.Right);
                 panel.Children.Add(close);
             }
@@ -815,8 +832,17 @@ namespace Tsuzuri
                 Cursor = System.Windows.Input.Cursors.Hand,
                 VerticalAlignment = VerticalAlignment.Center,
                 Background = self ? (Brush)FindResource("AccentFill") : Brushes.Transparent,
-                ToolTip = window.WindowTip(),
+                ToolTip = window.WindowTip() + "\nダブルクリックで、同じ文書をもう 1 つのタブで開く（別の所を見ながら書ける）",
             };
+            var tabMenu = new ContextMenu();
+            var duplicate = new MenuItem { Header = "同じ文書をもう 1 つのタブで開く" };
+            duplicate.Click += delegate
+            {
+                window.BringForward(this);
+                window.AddDocTab();
+            };
+            tabMenu.Items.Add(duplicate);
+            tab.ContextMenu = tabMenu;
 
             // 押して離したら切り替える。掴んで横に動かしたら並べ替え（2026-11-10）。
             // 段の空いているところはウィンドウを動かすので、ここで受け止めて段に回さない（× のボタンは自分で受け取る）。
@@ -827,6 +853,15 @@ namespace Tsuzuri
             tab.MouseLeftButtonDown += (sender, e) =>
             {
                 e.Handled = true;
+                if (e.ClickCount > 2) return;   // 3 回目からは何もしない（続けてタブを増やさない）
+                if (e.ClickCount == 2)
+                {
+                    // ダブルクリック: 同じ文書をもう 1 つのタブで開く（1 回目の押しで、この画面はもう前に出ている）
+                    grabbed = null;
+                    window.BringForward(this);
+                    window.AddDocTab();
+                    return;
+                }
                 grabbed = e.GetPosition(WindowList);
                 dragging = false;
                 tab.CaptureMouse();
@@ -865,7 +900,14 @@ namespace Tsuzuri
 
                 // 元の場所に戻してから動かす。
                 shift.X = 0;
-                if (steps != 0) MoveWindowTab(window, steps);
+                if (steps != 0) MoveWindowTab(window, WindowSteps(window, steps));
+            };
+            // 同じ文書のタブがほかにあれば、真ん中のボタンでこのタブだけを閉じる（出していないタブと同じ）
+            tab.MouseDown += (sender, e) =>
+            {
+                if (e.ChangedButton != System.Windows.Input.MouseButton.Middle || window._otherTabs.Count == 0) return;
+                e.Handled = true;
+                window.CloseShownDocTab();
             };
             tab.LostMouseCapture += delegate
             {
@@ -877,6 +919,105 @@ namespace Tsuzuri
             };
             tab.MouseEnter += delegate { if (!self) tab.Background = (Brush)FindResource("HoverFill"); };
             tab.MouseLeave += delegate { if (!self) tab.Background = Brushes.Transparent; };
+            return tab;
+        }
+
+        /// <summary>
+        /// タブで数えた動かす数を、画面で数えた数に直す。同じ文書のタブは 1 つの画面なので、まとめて動く。
+        /// 隣の画面のタブの半分より先まで動かしたら、その画面を越える。
+        /// </summary>
+        private static int WindowSteps(MainWindow window, int tabSteps)
+        {
+            var index = OpenWindows.IndexOf(window);
+            if (index < 0) return 0;
+            var direction = Math.Sign(tabSteps);
+
+            // 動かす向きにある、自分の画面のタブの分は数えない（その上を通っても、画面は動かない。2026-12-18 のレビュー）
+            var left = Math.Abs(tabSteps) - (direction > 0 ? window._otherTabs.Count - window._tabIndex : window._tabIndex);
+            if (left <= 0) return 0;
+            var crossed = 0;
+            for (var i = index + direction; i >= 0 && i < OpenWindows.Count; i += direction)
+            {
+                var cost = 1 + OpenWindows[i]._otherTabs.Count;
+                if (left * 2 < cost) break;
+                left -= cost;
+                crossed++;
+            }
+            return crossed * direction;
+        }
+
+        /// <summary>同じ文書のタブの数と、どれを出しているか（タブの段を組み直すかを決めるのに使う）。</summary>
+        private string DocTabSignature()
+        {
+            return _otherTabs.Count + "@" + _tabIndex;
+        }
+
+        /// <summary>
+        /// 同じ文書の、出していないタブ（MainWindow.DocTabs.cs）。押すとそのタブを出す（そこで編集できる）。× か真ん中のボタンで閉じる。
+        /// </summary>
+        private Border CreateDocTabHeader(MainWindow window, DocTab docTab, string label)
+        {
+            var panel = new DockPanel { LastChildFill = true };
+            var close = new Button
+            {
+                Content = "\uE711",
+                ToolTip = "このタブを閉じる（同じ文書のほかのタブは残る。文書は開いたまま）",
+                FontFamily = IconFont,
+                FontSize = 9,
+                Width = 20,
+                Height = 20,
+                Padding = new Thickness(0),
+                Margin = new Thickness(6, 0, 0, 0),
+                Focusable = false,
+                VerticalAlignment = VerticalAlignment.Center,
+                Style = (Style)FindResource("ToolButton"),
+            };
+            close.Click += delegate { window.CloseDocTab(docTab); };
+            DockPanel.SetDock(close, Dock.Right);
+            panel.Children.Add(close);
+            panel.Children.Add(new TextBlock
+            {
+                Text = label,
+                TextTrimming = TextTrimming.CharacterEllipsis,
+                VerticalAlignment = VerticalAlignment.Center,
+                Foreground = (Brush)FindResource("TextMuted"),
+            });
+
+            var tab = new Border
+            {
+                Child = panel,
+                Width = WindowTabWidth,
+                Height = 26,
+                CornerRadius = new CornerRadius(4),
+                Padding = new Thickness(10, 0, 3, 0),
+                Margin = new Thickness(0, 0, 4, 0),
+                Cursor = System.Windows.Input.Cursors.Hand,
+                VerticalAlignment = VerticalAlignment.Center,
+                Background = Brushes.Transparent,
+                ToolTip = window.WindowTip() + "\n同じ文書の、もう 1 つのタブ（押すと、このタブを出して、そこで編集できる）",
+            };
+            var menu = new ContextMenu();
+            var shut = new MenuItem { Header = "このタブを閉じる" };
+            shut.Click += delegate { window.CloseDocTab(docTab); };
+            menu.Items.Add(shut);
+            tab.ContextMenu = menu;
+
+            // 段の空いているところはウィンドウを動かすので、ここで受け止めて段に回さない（ほかのタブと同じ）
+            tab.MouseLeftButtonDown += (sender, e) =>
+            {
+                e.Handled = true;
+                if (e.ClickCount > 1) return;   // 2 回目は、出したあとのタブが受ける（ダブルクリックで、もう 1 つ増やす）
+                window.BringForward(this);
+                window.ShowDocTab(docTab);
+            };
+            tab.MouseDown += (sender, e) =>
+            {
+                if (e.ChangedButton != System.Windows.Input.MouseButton.Middle) return;
+                e.Handled = true;
+                window.CloseDocTab(docTab);
+            };
+            tab.MouseEnter += delegate { tab.Background = (Brush)FindResource("HoverFill"); };
+            tab.MouseLeave += delegate { tab.Background = Brushes.Transparent; };
             return tab;
         }
 

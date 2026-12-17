@@ -2560,7 +2560,8 @@ namespace Tsuzuri
                 lost = -1;   // 閉じない。無くなったページは、打てば行き先の無いページの扱いになる（別名で書き出す）
             }
 
-            foreach (var view in _stack)
+            // 出していないタブのページも入れ直す（同じ文書のタブ。中身が同じでも、元に戻すの履歴は捨てる決まり。ReloadFromOwner）
+            foreach (var view in AllViews.ToList())
             {
                 if (reloaded.Contains(view.Owner)) view.ReloadFromOwner();
             }

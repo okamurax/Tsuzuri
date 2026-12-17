@@ -91,6 +91,18 @@ namespace Tsuzuri.Views
             RebuildLineMarks();
         }
 
+        /// <summary>
+        /// 覚えている印（state.json の手元の一覧）から、このページの印を付け直す（2026-12-17）。しまっていたタブを出すときに、
+        /// ほかのタブのページが覚えた今の印に合わせる（自分の古い印を残さない）。まだ 1 度も読み込んでいなければ、出たときに読むので何もしない。
+        /// </summary>
+        public void ReloadLineMarks()
+        {
+            if (!_markedLoaded) return;
+            _marked.Clear();
+            _markedLoaded = false;
+            LoadLineMarks();
+        }
+
         /// <summary>中身を入れ替える前に、今の印を控える（行番号とその行の文字。まだ読み込んでいなければ null）。</summary>
         private List<LineMark> SaveLineMarksForReload()
         {
@@ -188,6 +200,7 @@ namespace Tsuzuri.Views
         /// <summary>このページの印を、state.json の一覧（手元のもの）に書き写す。変わったら true（書くのは受け手）。</summary>
         public bool StoreLineMarks()
         {
+            if (IsMirror) return false;   // 出していないタブの写しの印は覚えない（覚えるのは、出しているタブのページの分。写しの古い印で上書きしない）
             if (!_markedLoaded) return false;   // まだ読み込んでいない（読む前の空の印で、覚えていたものを消さない）
             var list = LineMarksSource == null ? null : LineMarksSource();
             if (list == null) return false;

@@ -308,6 +308,9 @@
     <Compile Include="MainWindow.Screen.cs">
       <DependentUpon>MainWindow.xaml</DependentUpon>
     </Compile>
+    <Compile Include="MainWindow.DocTabs.cs">
+      <DependentUpon>MainWindow.xaml</DependentUpon>
+    </Compile>
     <Compile Include="MainWindow.WordPress.cs">
       <DependentUpon>MainWindow.xaml</DependentUpon>
     </Compile>

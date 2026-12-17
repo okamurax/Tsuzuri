@@ -96,7 +96,12 @@ namespace Tsuzuri
 
             // 見出しの構成が変わったときだけ組み直す。入力のたびに開閉状態が
             // 飛ばないようにするため。
-            if (signature != _outlineSignature)
+            if (signature != _outlineSignature && AdoptOutline(Active, signature))
+            {
+                // 同じ文書のタブを切り替えた（同じページ・同じ見出しの構成）: 今の木をそのまま使う
+                SyncOutlineLines(snapshot.Entries);
+            }
+            else if (signature != _outlineSignature)
             {
                 // ページを移ったときは、今の木を元のページの分としてしまい、移った先の木がしまってあればそれを戻す（2026-11-05）。
                 // 前は移るたびに作り直していて、2万行の本体（見出しが数千）からサブページを開いて戻るたびに、本体の木を全部作り直して遅かった。
@@ -194,7 +199,7 @@ namespace Tsuzuri
             var owner = _outlineOwner;
             var tree = OutlineTree;
 
-            if (owner != null && _outlineBuiltSignature != null && _stack.Contains(owner))
+            if (owner != null && _outlineBuiltSignature != null && AllViews.Contains(owner))   // 同じ文書のしまったタブのページの分も、しまっておく
             {
                 RememberCollapsed();
                 tree.Visibility = Visibility.Collapsed;
@@ -230,7 +235,8 @@ namespace Tsuzuri
         /// </summary>
         private bool RestoreOutline(MarkdownView owner, string signature)
         {
-            foreach (var gone in _outlineStashes.Where(pair => !_stack.Contains(pair.Key)).ToList())
+            var all = AllViews.ToList();
+            foreach (var gone in _outlineStashes.Where(pair => !all.Contains(pair.Key)).ToList())
             {
                 DropOutlineTree(gone.Value.Tree);
                 _outlineStashes.Remove(gone.Key);
@@ -268,6 +274,39 @@ namespace Tsuzuri
             }
 
             return true;
+        }
+
+        /// <summary>
+        /// 今の木が、同じファイルの同じページを見ている別のエディタ（同じ文書のもう 1 つのタブ。MainWindow.DocTabs.cs）のもので、見出しの構成も同じなら、
+        /// 木をそのまま今のページのものにする。作り直すと、見出しの多い文書で、タブを切り替えるたびに 0.1 秒と、そのあとの並べ直しに 0.5 秒ほどかかった（2026-12-18）。
+        /// 木の項目は見出しの番号と行を持つだけで、エディタを指していないので、持ち主を替えるだけで済む。そうしたら true。
+        /// </summary>
+        private bool AdoptOutline(MarkdownView owner, string signature)
+        {
+            if (owner == null || _outlineOwner == null || ReferenceEquals(owner, _outlineOwner)) return false;
+            if (_outlineBuiltSignature != signature || OutlineRootPath(owner) != OutlineRootPath(_outlineOwner)) return false;
+
+            OutlineStash stale;
+            if (_outlineStashes.TryGetValue(owner, out stale))
+            {
+                DropOutlineTree(stale.Tree);
+                _outlineStashes.Remove(owner);
+            }
+            _outlineOwner = owner;
+            _outlineSignature = signature;
+            return true;
+        }
+
+        /// <summary>閉じたタブのページの分の、しまった木を捨てる（MainWindow.DocTabs.cs）。</summary>
+        private void DropOutlineStashesOf(IEnumerable<MarkdownView> views)
+        {
+            foreach (var view in views)
+            {
+                OutlineStash stash;
+                if (!_outlineStashes.TryGetValue(view, out stash)) continue;
+                DropOutlineTree(stash.Tree);
+                _outlineStashes.Remove(view);
+            }
         }
 
         private void DropOutlineStashes()

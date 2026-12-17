@@ -42,6 +42,16 @@ namespace Tsuzuri.Markdown
 
         [DataMember(Name = "wordpressPost", EmitDefaultValue = false)]
         public int WordPressPost { get; set; }
+
+        /// <summary>
+        /// 同じ文書の、出していないタブ（2026-12-17。それぞれのページの並び。タブの並びの順。MainWindow.DocTabs.cs）。終了したときの画面にだけ覚える（ブックマークには覚えない）。無ければ null。
+        /// </summary>
+        [DataMember(Name = "subs", EmitDefaultValue = false)]
+        public List<ScreenState> Subs { get; set; }
+
+        /// <summary>タブの並びの中の、出していたタブの場所（Subs の何番目の前か。0 ならいちばん左）。</summary>
+        [DataMember(Name = "mainTab", EmitDefaultValue = false)]
+        public int MainTab { get; set; }
     }
 
     /// <summary>開いていた1ページぶん。</summary>

@@ -42,19 +42,25 @@ namespace Tsuzuri
 
         private ScreenState CaptureScreen()
         {
+            return CaptureScreen(_stack, Active);
+        }
+
+        /// <summary>そのページの並びの状態（出していないタブの並びも。MainWindow.DocTabs.cs）。</summary>
+        private ScreenState CaptureScreen(List<MarkdownView> stack, MarkdownView active)
+        {
             var screen = new ScreenState
             {
                 Pages = new List<PageState>(),
-                Focus = Math.Max(0, _stack.IndexOf(Active)),
+                Focus = Math.Max(0, stack.IndexOf(active)),
                 Launcher = false,   // ランチャーは 2026-12-04 から独立したウィンドウで、出していたかは app.json の appWindows に覚える
                 SideTab = OpenSideTab(),
             };
 
-            foreach (var view in _stack)
+            foreach (var view in stack)
             {
                 // ファイルから消えたページから右は、戻しても開けないので覚えない。
                 // 添付フォルダ無しで開いた文書（Claude が読むファイルのボタンから。2026-11-08）も覚えない。戻すとフォルダを作るか尋ねてしまう。
-                if (string.IsNullOrEmpty(view.FilePath) || view.IsReadOnly || (Attachments.IsBare(view.FilePath) && !Attachments.IsPlainText(view.FilePath))) break;
+                if (string.IsNullOrEmpty(view.FilePath) || view.IsLost || (Attachments.IsBare(view.FilePath) && !Attachments.IsPlainText(view.FilePath))) break;
 
                 screen.Pages.Add(new PageState
                 {
@@ -250,6 +256,8 @@ namespace Tsuzuri
             if (result == ScreenRestored)
             {
                 RestoreSideTab(screen);
+                // 同じ文書のほかのタブも戻す（今のタブのカーソルとスクロールを置いたあとで。MainWindow.DocTabs.cs）
+                if (screen.Subs != null) Dispatcher.BeginInvoke(new Action(() => RestoreDocTabs(screen)), DispatcherPriority.Loaded);
                 return true;
             }
 
@@ -319,6 +327,8 @@ namespace Tsuzuri
             if (_keepSavedScreen && !HasDocument) return;
 
             var screen = CaptureScreen();
+            screen.Subs = CaptureDocTabs();   // 同じ文書の、出していないタブ（MainWindow.DocTabs.cs）
+            screen.MainTab = _otherTabs.Count == 0 ? 0 : _tabIndex;
 
             // WordPress の記事は一時ファイルなので、ページの並びではなく記事を覚える（起動したときに読み込み直す。2026-10-31）。
             var link = _stack.Count > 0 ? WordPressLinkOf(_stack[0]) : null;

@@ -157,8 +157,8 @@
                     Background="{StaticResource PageBackground}">
                 <Grid>
                     <!-- 左に帯（横スクロールの入れ物。ページに幅を残すところまで）、残りにページ（SPEC 6章。2026-10-27） -->
-                    <DockPanel x:Name="StackPanelHost" LastChildFill="True"
-                               SizeChanged="StackPanelHost_SizeChanged" />
+                    <!-- 入れ物は、同じ文書のタブごとに 1 つ。出していないタブの分は、隠したまま並べておく（MainWindow.DocTabs.cs の StackPanelHost。2026-12-18） -->
+                    <Grid x:Name="StackHosts" />
 
                     <!-- カレンダー（CalendarHost）は 2026-12-04 から独立したウィンドウ（MainWindow.Calendar.cs） -->
                 </Grid>

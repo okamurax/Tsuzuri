@@ -687,7 +687,7 @@ namespace Tsuzuri
         private static void RefreshDrawingImages()
         {
             foreach (var window in OpenWindows)
-                foreach (var view in window._stack) view.RefreshImages();
+                foreach (var view in window.AllViews.ToList()) view.RefreshImages();
             if (ComposeEditor != null) ComposeEditor.RefreshImages();
         }
 

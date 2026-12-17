@@ -142,7 +142,10 @@ namespace Tsuzuri
             _settings.ImageLinkTextOnly = !_settings.ImageLinkTextOnly;
             _settings.Save();
 
-            foreach (var view in _stack) view.SetLinkTextOnly(_settings.ImageLinkTextOnly);
+            foreach (var window in OpenWindows)
+            {
+                foreach (var view in window.AllViews.ToList()) view.SetLinkTextOnly(_settings.ImageLinkTextOnly);
+            }
         }
 
         /// <summary>
@@ -156,7 +159,7 @@ namespace Tsuzuri
 
             foreach (var window in OpenWindows)
             {
-                foreach (var view in window._stack) view.SetResultAreaHeight(height);
+                foreach (var view in window.AllViews.ToList()) view.SetResultAreaHeight(height);
             }
         }
 
@@ -698,6 +701,7 @@ namespace Tsuzuri
 
         private void AfterStackChanged()
         {
+            DropStaleTabs();   // 別のファイルを開いたら、同じ文書のほかのタブは閉じる（MainWindow.DocTabs.cs）
             var started = PerfLog.Start();
             SyncHeadingBookmarks();
             PerfLog.Step("見出しのブックマーク", started);

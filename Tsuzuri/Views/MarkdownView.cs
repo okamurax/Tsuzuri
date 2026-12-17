@@ -182,6 +182,44 @@ namespace Tsuzuri.Views
         public event EventHandler PageLost;
 
         /// <summary>
+        /// 出していないタブの写しのページか（2026-12-17。同じ文書のタブ。MainWindow.DocTabs.cs）。同じページを、出しているタブのページが別に持つので、
+        /// こちらは読み取り専用で、打った中身を文書へ渡さない（IsReadOnly の間は OnTextChanged が文書に書かない）。中身は、出すたびに文書から入れ直す（ReloadFromOwner）。
+        /// </summary>
+        public bool IsMirror { get; private set; }
+
+        /// <summary>ページがファイルから消えて読み取り専用になっているか（出していないタブの写しの読み取り専用とは別）。</summary>
+        public bool IsLost
+        {
+            get { return IsReadOnly && !IsMirror; }
+        }
+
+        /// <summary>
+        /// 写しのページにする（タブをしまう）・編集できるページに戻す（タブを出す）。写しにする前に、打った中身を文書へ渡しておく（文書がこのページから取り出す形のまま、読み取り専用にしない）。
+        /// 戻すときは、文書の今の中身を入れ直してから打てるようにする（ページがファイルから消えていれば、読み取り専用のまま）。
+        /// </summary>
+        public void SetMirror(bool mirror)
+        {
+            if (IsMirror == mirror) return;
+            if (mirror)
+            {
+                FlushPending();
+                IsMirror = true;
+                IsReadOnly = true;
+                return;
+            }
+            if (_owner == null || !_owner.Contains(_pageId))
+            {
+                IsMirror = false;
+                return;
+            }
+            // 入れ直すのは、まだ写しの間に（入れ直しは自分の古い行の印を付け直して覚えようとする。写しなら覚えないので、ほかのタブが覚えた今の印を古い印で上書きしない。2026-12-17 のレビュー）
+            if (_owner.TextOf(_pageId) != Text) ReloadFromOwner();
+            IsMirror = false;
+            IsReadOnly = false;
+            ReloadLineMarks();   // 行の印は、しまっている間にほかのタブのページが覚えたものに合わせる
+        }
+
+        /// <summary>
         /// 検索欄の「画像」「リンク」を押した。画像の行の見せ方を切り替える（SPEC 9章）。
         /// アプリ全体で1つの状態なので、受け手が全部のページに配り、覚える。
         /// </summary>
@@ -739,7 +777,7 @@ namespace Tsuzuri.Views
             _owner = owner;
             _pageId = pageId ?? PageDocument.RootId;
 
-            IsReadOnly = false;
+            IsReadOnly = IsMirror;   // 出していないタブの写しは、いつも読み取り専用
             _lineMarks = null;   // 別のページなので、前の行の目印とは比べない（全部を描き直す）
             _loading = true;
             try
@@ -3405,7 +3443,7 @@ namespace Tsuzuri.Views
         private void RecomputeOtherPages()
         {
             _otherHits.Clear();
-            if (_search == null || _owner == null || IsReadOnly || !_owner.Contains(_pageId))
+            if (_search == null || _owner == null || IsLost || !_owner.Contains(_pageId))
             {
                 _otherCache.Clear();
                 return;

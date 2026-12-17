@@ -519,9 +519,10 @@ namespace Tsuzuri
         internal static void PrewarmApps()
         {
             // 段は、済んだら done を呼ぶ（見えないまま一度出す段は、描き終えて隠してから呼ぶ。AppWindow.WarmShow）
-            var steps = new Queue<Action<Action>>();
-            var names = new Queue<string>(new[] { "エディタ", "ランチャー", "カレンダー", "メーラー", "COM", "セッションの切り替え", "図エディタ", "メーラーの一覧" });
-            steps.Enqueue(done =>
+            // 名前（perf.log に出す）と段を 1 つの並びで持つ（2026-12-18。前は別々の並びで、段を足し引きするうちに名前が 1 つずれ、セッションの切り替えの時間が「COM」と出ていた）
+            var steps = new Queue<KeyValuePair<string, Action<Action>>>();
+            Action<string, Action<Action>> add = (name, step) => steps.Enqueue(new KeyValuePair<string, Action<Action>>(name, step));
+            add("エディタ", done =>
             {
                 if (OpenWindows.Count == 0)
                 {
@@ -534,10 +535,10 @@ namespace Tsuzuri
                 }
                 done();
             });
-            steps.Enqueue(done => { EnsureLauncherWindow(); Warm(_launcherWindow); WarmShow(_launcherWindow, done); });
+            add("ランチャー", done => { EnsureLauncherWindow(); Warm(_launcherWindow); WarmShow(_launcherWindow, done); });
             // カレンダーは、見えないまま出すことはしない（初めて出したときに今週へ合わせる処理が Loaded にあり、見えないまま走らせると、あとで出す大きさと合わない恐れがある。2026-12-08 のレビュー）
-            steps.Enqueue(done => { EnsureCalendar(); Warm(_calendarWindow); done(); });
-            steps.Enqueue(done =>
+            add("カレンダー", done => { EnsureCalendar(); Warm(_calendarWindow); done(); });
+            add("メーラー", done =>
             {
                 EnsureMail();
                 // 初めの読み込み（手元の一覧を出す・サーバーに合わせ始める）も済ませておく（尋ねることがあるときはしない。そのときは今までどおり、出したときに読む）
@@ -545,27 +546,22 @@ namespace Tsuzuri
                 Warm(_mailWindow);
                 done();
             });
-            steps.Enqueue(done => { EnsureSessions(); Warm(_sessionsWindow); WarmShow(_sessionsWindow, done); });
+            add("セッションの切り替え", done => { EnsureSessions(); Warm(_sessionsWindow); WarmShow(_sessionsWindow, done); });
             // 図エディタは、見えないまま出すことはしない（図を開いていないと出せないウィンドウ。出しているかで「図を開いている」を見る所がある）
-            steps.Enqueue(done => { EnsureDrawingWindow(); Warm(_drawingWindow); done(); });
+            add("図エディタ", done => { EnsureDrawingWindow(); Warm(_drawingWindow); done(); });
             // 表エディタも同じく、見えないまま出すことはしない（表を開いていないと出せないウィンドウ）
-            steps.Enqueue(done => { EnsureTableWindow(); Warm(_tableWindow); done(); });
-            steps.Enqueue(done => { Warm(_mailWindow); WarmShow(_mailWindow, done); });   // 読み込んだ一覧の行も済ませてから、見えないまま一度出す
+            add("表エディタ", done => { EnsureTableWindow(); Warm(_tableWindow); done(); });
+            add("メーラーの一覧", done => { Warm(_mailWindow); WarmShow(_mailWindow, done); });   // 読み込んだ一覧の行も済ませてから、見えないまま一度出す
             // Excel ビューワーも、見えないまま一度出しておく（2026-12-16。利用者の指摘: つまみで替えたときに少しちらついた。ファイルを開いていなくても出せるウィンドウ）
             // 共通ターミナルとブラウザのウィンドウも（2026-12-16。利用者の希望: つまみで替えたときのちらつきを無くす。ブラウザは、ページを出す部品（WebView2）もここで起きる）
-            names.Enqueue("共通ターミナル");
-            steps.Enqueue(done => { EnsureTerminals(); Warm(_terminalsWindow); WarmShow(_terminalsWindow, done); });
-            names.Enqueue("ブラウザ");
-            steps.Enqueue(done => { EnsureBrowser(); Warm(_browserWindow); WarmShow(_browserWindow, done); });
-            names.Enqueue("PDF ビューワー");
-            steps.Enqueue(done => { PdfHost.EnsurePdfWindow(); Warm(PdfHost._pdfWindow); WarmShow(PdfHost._pdfWindow, done); });   // PDF ビューワーのウィンドウも同じ（PDF を読む部品は、PDF を開いたときに作る）
-            names.Enqueue("Excel ビューワー");
-            steps.Enqueue(done => { SheetHost.EnsureSheetWindow(); Warm(SheetHost._sheetWindow); WarmShow(SheetHost._sheetWindow, done); });
+            add("共通ターミナル", done => { EnsureTerminals(); Warm(_terminalsWindow); WarmShow(_terminalsWindow, done); });
+            add("ブラウザ", done => { EnsureBrowser(); Warm(_browserWindow); WarmShow(_browserWindow, done); });
+            add("PDF ビューワー", done => { PdfHost.EnsurePdfWindow(); Warm(PdfHost._pdfWindow); WarmShow(PdfHost._pdfWindow, done); });   // PDF ビューワーのウィンドウも同じ（PDF を読む部品は、PDF を開いたときに作る）
+            add("Excel ビューワー", done => { SheetHost.EnsureSheetWindow(); Warm(SheetHost._sheetWindow); WarmShow(SheetHost._sheetWindow, done); });
             // Mattermost は、場所を設定してあるときだけ、見えないまま一度出して画面を読み込ませておく（つまみを押す前から、未読の数をつまみに出すため。2026-12-14）
             if (MattermostHost.MattermostConfigured())
             {
-                names.Enqueue("Mattermost");
-                steps.Enqueue(done => { MattermostHost.EnsureMattermost(); Warm(MattermostHost._mattermostWindow); WarmShow(MattermostHost._mattermostWindow, done); });
+                add("Mattermost", done => { MattermostHost.EnsureMattermost(); Warm(MattermostHost._mattermostWindow); WarmShow(MattermostHost._mattermostWindow, done); });
             }
 
             PrewarmLeft = steps.Count;
@@ -578,8 +574,9 @@ namespace Tsuzuri
                     EndBoot();   // 起動が落ち着いた。ここから操作を受け付ける（MainWindow.Boot.cs）
                     return;
                 }
-                var step = steps.Dequeue();
-                var name = names.Dequeue();
+                var entry = steps.Dequeue();
+                var step = entry.Value;
+                var name = entry.Key;
                 var started = PerfLog.Start();
                 var finished = false;
                 Action done = delegate

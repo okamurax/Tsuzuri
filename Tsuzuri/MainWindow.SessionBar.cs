@@ -35,7 +35,30 @@ namespace Tsuzuri
             return found;
         }
 
-        private static Brush BarBrush(string key, Brush fallback)
+        /// <summary>下の段に出している会話の、MeshCentral の所（Remote/MeshHost.cs）に渡す分（印と名前）。無ければ null。</summary>
+        internal static MeshHost.MeshTalk SessionBarTalk()
+        {
+            return MeshTalkOf(SessionBarTab());
+        }
+
+        private static MeshHost.MeshTalk MeshTalkOf(AiTab tab)
+        {
+            return tab != null ? new MeshHost.MeshTalk(tab.Id, tab.Name) : null;
+        }
+
+        /// <summary>セッションの切り替えのウィンドウから出すダイアログの持ち主（MeshCentral の設定・証明書の確かめ）。</summary>
+        internal static Window SessionsDialogOwner()
+        {
+            return DialogOwnerFor(_sessionsWindow);
+        }
+
+        /// <summary>その印の会話が、まだ開いているか。</summary>
+        internal static bool HasAiTab(string id)
+        {
+            return FindAiTab(id) != null;
+        }
+
+        internal static Brush BarBrush(string key, Brush fallback)
         {
             return (Application.Current != null ? Application.Current.TryFindResource(key) as Brush : null) ?? fallback;
         }
@@ -130,8 +153,8 @@ namespace Tsuzuri
             // COM（Excel・Outlook）のオン・オフ（2026-12-10。COM のエクスプローラの画面の代わり。オンは会話ごと（2026-12-15）。MainWindow.Com.cs）
             BuildSessionBarCom(grid, 1, label, button);
 
-            // MeshCentral の端末（Claude がコマンドを動かす端末。許しは会話ごと（2026-12-15）。2026-12-10。MainWindow.Mesh.cs）
-            BuildSessionBarMesh(grid, 4, label, button);
+            // MeshCentral の端末（Claude がコマンドを動かす端末。許しは会話ごと（2026-12-15）。2026-12-10。Remote/MeshHost.cs）
+            MeshHost.BuildSessionBarMesh(grid, 4, label, button);
 
             _sessionBar = new Border
             {
@@ -144,7 +167,7 @@ namespace Tsuzuri
             return _sessionBar;
         }
 
-        private static void SessionStatus(string message)
+        internal static void SessionStatus(string message)
         {
             if (_sessionsWindow != null) _sessionsWindow.Status(message);
         }
@@ -173,7 +196,7 @@ namespace Tsuzuri
 
             PaintSessionBarCapture();
             PaintSessionBarCom();    // COM・MeshCentral は会話ごと（2026-12-15）。出している会話の分を出す
-            PaintSessionBarMesh();
+            MeshHost.PaintSessionBarMesh();
         }
 
         /// <summary>「画面」の行だけを出し直す（見張りの間は、秒が進むたびに呼ぶ）。</summary>

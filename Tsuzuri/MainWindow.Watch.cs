@@ -112,7 +112,7 @@ namespace Tsuzuri
 
         private static string WatchAnswer(string kind, string message)
         {
-            return kind + "\t" + Convert.ToBase64String(Encoding.UTF8.GetBytes(message ?? string.Empty));
+            return PipeAnswer.Make(kind, message);
         }
 
         /// <summary>

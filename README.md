@@ -535,7 +535,7 @@ Tsuzuri/
 ├ WordPress/             WordPress の REST API、HTML → Markdown の変換、送る HTML（WordPressHtml）
 ├ Sync/                  Google カレンダーへ送る（ログイン・カレンダーの API・送る形）
 ├ Capture/               AI の会話の「画面」で撮って比べるエンジン。Mac のアプリの画面は Mac の受け口に撮ってもらい（VM とだけつながる網か、Mac の LAN のアドレスで。Mac 自身からの接続だけを受ける）、Windows のウィンドウ（ブラウザ）は中で撮る
-├ Remote/                MeshCentral の端末でコマンドを動かす（MeshCentral の Web の画面と同じ口に WebSocket でつなぐ。mesh.json の読み書き）
+├ Remote/                MeshCentral の端末でコマンドを動かす（MeshCentral の Web の画面と同じ口に WebSocket でつなぐ。mesh.json の読み書き。Claude の頼みを受ける所・会話ごとの許し・「MeshCentral」の行は MeshHost.cs（2026-12-18 に MainWindow から切り出した）、答えの形は PipeAnswer.cs）
 ├ Chat/                  Mattermost の API を呼ぶ（読む・下書きを置くだけ。投稿する呼び出しは作らない）・Claude の頼みに答える（mattermost.ps1）・mattermost.json の読み書き
 ├ Traffic/               通信の解析（LAN の洗い出し・名乗りの読み方・知らせを聞く・接続の記録・ページの通信のまとめ・宛先の見分け。Windows に頼る所は WinNet.cs）
 ├ Web/                   ブラウザのページの変化の解析（PageTree）

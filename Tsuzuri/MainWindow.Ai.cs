@@ -32,7 +32,7 @@ namespace Tsuzuri
     public partial class MainWindow
     {
         /// <summary>Claude Code に渡す設定・指示・今の状態を置くところ。Dropbox の外（同期を走らせない）。</summary>
-        private static readonly string AiFolder = Path.Combine(
+        internal static readonly string AiFolder = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Tsuzuri", "ai");
 
         /// <summary>
@@ -1215,7 +1215,7 @@ namespace Tsuzuri
         {
             var host = tab.Host;
             ForgetCom(tab);   // その会話の許し（COM のオン・MeshCentral の端末）は、会話と一緒に消す（2026-12-15。会話ごと）
-            ForgetMesh(tab);
+            MeshHost.ForgetMesh(MeshTalkOf(tab));
             Tsuzuri.Chat.MattermostTool.Forget(tab.Id);   // この会話が置いた・この会話に知らせた Mattermost の下書きの覚えも
             ForgetScreen(tab);   // 「ウィンドウを選ぶ」の画面の許しも（ブラウザ・図エディタのボタンの許しは会話のものではないので残る）
             if (_sessions != null) _sessions.Remove(tab.View);   // 先にセッションの切り替えのウィンドウから外す
@@ -1344,7 +1344,7 @@ namespace Tsuzuri
             {
                 Tsuzuri.Office.OutlookLink.DeleteOld(AiFolder);   // Outlook の結果と、消せずに残った下書きの作業ファイル（2026-11-26）
                 Tsuzuri.Mail.MailAi.DeleteOld(AiFolder);   // 自前のメーラーの結果・保存した添付・消せずに残った下書きの作業ファイル（2026-11-29）
-                DeleteOldMeshFiles();   // MeshCentral のコマンドのファイルと出力（2026-12-10）
+                MeshHost.DeleteOldMeshFiles();   // MeshCentral のコマンドのファイルと出力（2026-12-10）
                 var self = Process.GetCurrentProcess();
 
                 // 頼みごとの名前で書いた Excel の結果・台本は、半日より古いものを消す（どの起動のものかは名前から分からないので、古さで見る。2026-11-25）
@@ -2035,7 +2035,7 @@ namespace Tsuzuri
             AppendSessionShellsContext(text);   // 共通ターミナル（つまみの「共通ターミナル」のウィンドウに並ぶもの。MainWindow.SessionShells.cs）
             AppendScreenContext(text, tab != null ? tab.Id : null);   // 画面を見る（利用者が許している間だけ。MainWindow.ScreenGrant.cs）
             AppendBrowserContext(text);   // つまみのブラウザ（出しているときだけ。任せていなければ場所も題も書かない。MainWindow.Browser.cs）
-            AppendMeshContext(text, tab != null ? tab.Id : null);   // MeshCentral の端末（利用者が許している間だけ。MainWindow.Mesh.cs）
+            MeshHost.AppendMeshContext(text, tab != null ? tab.Id : null);   // MeshCentral の端末（利用者が許している間だけ。Remote/MeshHost.cs）
             AppendNotesContext(text, tab);   // 付箋と要約（この会話のターミナルの付箋のフォルダと一覧・ほかのターミナルの付箋。MainWindow.Notes.cs）
 
             // 図の頼みは、最初の指示に書くだけでは罫線で描かれた（2026-11-01）。話しかけるたびに1行だけ念を押す（書き方そのものは渡さない）。

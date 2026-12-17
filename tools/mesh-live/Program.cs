@@ -633,7 +633,7 @@ internal static class Program
         Note("ログインしている人のセッションでの利用者（エージェントの版による）: " + (lines.Length >= 2 ? lines[1].Trim() : "?"));
     }
 
-    /// <summary>MainWindow.Mesh.cs と同じ形で、1 回ずつ動かす。</summary>
+    /// <summary>Remote/MeshHost.cs と同じ形で、1 回ずつ動かす。</summary>
     private static string Step(MeshRun op, string script, bool asUser, bool cleanup, out string why)
     {
         why = null;

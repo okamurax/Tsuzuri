@@ -272,12 +272,9 @@
     <Compile Include="Office\XlsxFormat.cs" />
     <Compile Include="Office\XlsxDrawing.cs" />
     <Compile Include="Views\SheetView.cs" />
-    <Compile Include="MainWindow.Mesh.cs">
-      <DependentUpon>MainWindow.xaml</DependentUpon>
-    </Compile>
-    <Compile Include="MainWindow.MeshMore.cs">
-      <DependentUpon>MainWindow.xaml</DependentUpon>
-    </Compile>
+    <Compile Include="PipeAnswer.cs" />
+    <Compile Include="Remote\MeshHost.cs" />
+    <Compile Include="Remote\MeshHost.More.cs" />
     <Compile Include="MainWindow.Mail.cs">
       <DependentUpon>MainWindow.xaml</DependentUpon>
     </Compile>

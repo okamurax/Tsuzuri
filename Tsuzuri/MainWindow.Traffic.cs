@@ -16,7 +16,7 @@ namespace Tsuzuri
         private static TrafficHub _traffic;
         private static readonly object TrafficGate = new object();
 
-        private static TrafficHub Traffic
+        internal static TrafficHub Traffic
         {
             get
             {

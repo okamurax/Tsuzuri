@@ -5,7 +5,7 @@ using System.Linq;
 namespace Tsuzuri.Remote
 {
     /// <summary>
-    /// 送ったコマンドの帳面（2026-12-10。MainWindow.Mesh.cs が持つ。画面には頼らないので tools/mesh-check で確かめる）。
+    /// 送ったコマンドの帳面（2026-12-10。Remote/MeshHost.cs が持つ。画面には頼らないので tools/mesh-check で確かめる）。
     /// 答えを待っているものと、済んだのに頼んだ会話へまだ渡していないもの（遅れて済んだ・台本が先に切れた）を持つ。渡し終えたものは除く。
     /// 端末は一度に 1 つしか動かさず、動いている間に届いたものは黙って捨てる（MeshCentral の agents/meshcore.js）ので、答えを待っている端末には次を送らせない。
     /// どのメソッドもスレッドをまたいで呼んでよい。

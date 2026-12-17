@@ -502,9 +502,9 @@ namespace Tsuzuri
                         }
                         else if (request != null && request.StartsWith("mesh-", StringComparison.Ordinal))
                         {
-                            // MeshCentral の端末でコマンドを動かす（2026-12-10。mesh.ps1。MainWindow.Mesh.cs）。答えは「ok・run・error」と Base64 で包んだ文の1行。済むまで待つ（540 秒まで）
+                            // MeshCentral の端末でコマンドを動かす（2026-12-10。mesh.ps1。Remote/MeshHost.cs）。答えは「ok・run・error」と Base64 で包んだ文の1行。済むまで待つ（540 秒まで）
                             Action delivered;
-                            var answer = ServeMesh(request, out delivered);
+                            var answer = MeshHost.ServeMesh(request, out delivered);
                             var writer = new StreamWriter(server, new UTF8Encoding(false), 256, true);
                             writer.WriteLine(answer);
                             writer.Flush();

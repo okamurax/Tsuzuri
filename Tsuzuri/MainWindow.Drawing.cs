@@ -146,13 +146,13 @@ namespace Tsuzuri
         }
 
         /// <summary>図エディタのウィンドウを出しているか。</summary>
-        private static bool DrawingShown
+        internal static bool DrawingShown
         {
             get { return _drawingWindow != null && _drawingWindow.IsShown; }
         }
 
         /// <summary>図エディタのウィンドウを出して前に出す（図を1つも開いていなければ、新しい図を1つ開く。2026-12-07）。</summary>
-        private static void ShowDrawingWindow()
+        internal static void ShowDrawingWindow()
         {
             EnsureDrawingWindow();
             if (_drawings.Count == 0)

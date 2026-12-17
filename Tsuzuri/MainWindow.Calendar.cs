@@ -65,7 +65,7 @@ namespace Tsuzuri
         /// カレンダーのウィンドウを出す（2026-12-04 から独立したウィンドウ。アプリに1つ。前は本文の場所に重ね、COM のエクスプローラ・メーラーとはどれか1つだけ、図エディタの間は出せなかった）。
         /// activate が false なら前に出さない（起動したときに戻す）。
         /// </summary>
-        private static void ShowCalendarWindow(bool activate)
+        internal static void ShowCalendarWindow(bool activate)
         {
             EnsureCalendar();
             _calendar = _calendarKept;

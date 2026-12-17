@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Collections.Generic;
 using System.Windows;
 using System.Windows.Controls;
@@ -74,18 +75,7 @@ namespace Tsuzuri.Views
             Effect = new DropShadowEffect { BlurRadius = 12, ShadowDepth = 2, Direction = 270, Opacity = 0.35, Color = Colors.Black };
             var stack = new StackPanel();
             Child = stack;
-            Add(stack, "editor", "");
-            Add(stack, "mail", "");
-            Add(stack, "calendar", "");
-            Add(stack, "launcher", "");
-            Add(stack, "drawing", "");
-            Add(stack, "table", "");   // 表エディタ（2026-12-11。表の格子の形）
-            Add(stack, "sessions", "");
-            Add(stack, "terminals", "");   // 共通ターミナル（2026-12-09。前はセッションの切り替えのウィンドウの右の列）
-            Add(stack, "browser", "");   // ブラウザ（2026-12-09。地球の形）
-            Add(stack, "mattermost", "\uE716");   // Mattermost（2026-12-14。人が 2 人の形。初めは吹き出しの形で、セッションの切り替えと同じだった）
-            Add(stack, "pdf", "\uEA90");   // PDF ビューワー（2026-12-16。PDF の形）
-            Add(stack, "excel", "\uE9F9");   // Excel ビューワー（2026-12-16。表の載った紙の形）
+            foreach (var app in AppCatalog.All) Add(stack, app.Key, app.Icon);   // アプリの並び・絵は AppCatalog.cs（2026-12-18）
             // 線を挟んで「別のウィンドウで開く」（アプリのつまみだけの小さな板を出し、押したアプリを別のウィンドウで開く。ShowApart。2026-12-09。前は、つまみだけの空のウィンドウを開いた）と「終了」（アプリではなく、どのウィンドウにも共通の機能なので分ける）
             stack.Children.Add(new Border { Height = 1, Margin = new Thickness(4, 6, 4, 2), Background = DarkUi.Res("BorderBrushSoft") });
             Add(stack, "newframe", "");
@@ -255,7 +245,7 @@ namespace Tsuzuri.Views
         }
 
         /// <summary>アプリのつまみ（「別のウィンドウで開く」の板に並べるもの。線より上のもの）。</summary>
-        private static readonly string[] AppKeys = { "editor", "mail", "calendar", "launcher", "drawing", "table", "sessions", "terminals", "browser", "mattermost", "pdf", "excel" };
+        private static readonly string[] AppKeys = AppCatalog.All.Select(app => app.Key).ToArray();
 
         private System.Windows.Controls.Primitives.Popup _apart;
 

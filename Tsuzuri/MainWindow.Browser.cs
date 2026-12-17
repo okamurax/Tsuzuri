@@ -41,7 +41,7 @@ namespace Tsuzuri
         /// <summary>1 回の読みで渡す本文の長さ（字）。</summary>
         private const int BrowserReadMax = 20000;
 
-        private static bool BrowserShown
+        internal static bool BrowserShown
         {
             get { return _browserWindow != null && _browserWindow.IsShown && _browserWindow.WindowState != WindowState.Minimized; }
         }
@@ -70,7 +70,7 @@ namespace Tsuzuri
             if (_browserView != null) _browserView.OpenInNewTab(url);
         }
 
-        private static void ShowBrowser(bool activate)
+        internal static void ShowBrowser(bool activate)
         {
             EnsureBrowser();
             AppCore.ShowAppWindow(_browserWindow, activate);

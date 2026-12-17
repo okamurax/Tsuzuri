@@ -26,7 +26,7 @@ namespace Tsuzuri
         private static AppWindow _terminalsWindow;
         private static SharedTerminalsView _terminals;
 
-        private static bool TerminalsShown
+        internal static bool TerminalsShown
         {
             get { return _terminalsWindow != null && _terminalsWindow.IsShown && _terminalsWindow.WindowState != WindowState.Minimized; }
         }
@@ -43,7 +43,7 @@ namespace Tsuzuri
             return _terminals;
         }
 
-        private static void ShowTerminals(bool activate)
+        internal static void ShowTerminals(bool activate)
         {
             EnsureTerminals();
             AppCore.ShowAppWindow(_terminalsWindow, activate);

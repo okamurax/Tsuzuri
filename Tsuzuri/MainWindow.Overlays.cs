@@ -63,13 +63,13 @@ namespace Tsuzuri
         private static bool _filerBusy;
 
         /// <summary>ランチャーのウィンドウを出しているか（しまっていても出しているうち）。</summary>
-        private static bool LauncherShown
+        internal static bool LauncherShown
         {
             get { return _launcherWindow != null && _launcherWindow.IsShown; }
         }
 
         /// <summary>ランチャーのウィンドウを出す。activate が false なら前に出さない（起動したときに戻す）。</summary>
-        private static void ShowLauncherWindow(bool activate)
+        internal static void ShowLauncherWindow(bool activate)
         {
             var created = _launcherWindow == null;
             if (created) MeasureSideTab("ランチャー（作る）");

@@ -170,22 +170,8 @@ namespace Tsuzuri
         /// <summary>つまみで出すアプリの呼び名（つまみの説明に使う）。</summary>
         internal static string AppName(string key)
         {
-            switch (key)
-            {
-                case "editor": return "エディタ";
-                case "mail": return "メール";
-                case "calendar": return "カレンダー";
-                case "launcher": return "ランチャー";
-                case "drawing": return "図エディタ";
-                case "table": return "表エディタ";
-                case "pdf": return "PDF ビューワー";
-                case "excel": return "Excel ビューワー";
-                case "sessions": return "セッションの切り替え";
-                case "terminals": return "共通ターミナル";
-                case "browser": return "ブラウザ";
-                case "mattermost": return "Mattermost";
-                default: return key;
-            }
+            var app = AppCatalog.Find(key);
+            return app != null ? app.Name : key;
         }
 
         /// <summary>どのウィンドウのつまみも塗り直す（出した・隠した・マウスが載った）。</summary>

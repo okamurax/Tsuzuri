@@ -19,44 +19,24 @@ namespace Tsuzuri
         /// <summary>そのアプリのウィンドウを出しているか（エディタのつまみの色と同じ見分け）。</summary>
         internal static bool AppShown(string key)
         {
-            switch (key)
-            {
-                case "editor": return OpenWindows.Any(window => window.IsOnScreen && window.WindowState != WindowState.Minimized);
-                case "mail": return MailOpen;
-                case "calendar": return CalendarOnTop;
-                case "launcher": return LauncherShown;
-                case "drawing": return DrawingShown;
-                case "table": return TableShown;
-                case "pdf": return PdfHost.PdfShown;
-                case "excel": return SheetHost.SheetShown;
-                case "sessions": return SessionsShown;
-                case "terminals": return TerminalsShown;
-                case "browser": return BrowserShown;
-                case "mattermost": return MattermostHost.MattermostShown;
-                default: return false;
-            }
+            var app = AppCatalog.Find(key);
+            return app != null && app.IsShown();
+        }
+
+        /// <summary>エディタの画面を出しているか（AppCatalog のエディタの行）。</summary>
+        internal static bool EditorShown()
+        {
+            return OpenWindows.Any(window => window.IsOnScreen && window.WindowState != WindowState.Minimized);
         }
 
         /// <summary>
         /// つまみで出すアプリのウィンドウを出して前に出す（AppCore.Summon から。位置は呼ぶ前に合わせてある）。
-        /// どのアプリもエディタの画面に頼らずに作る（2026-12-08。組み替えの 1b）。
+        /// どのアプリもエディタの画面に頼らずに作る（2026-12-08。組み替えの 1b）。出し方は AppCatalog.cs（エディタの行は出し方を持たない）。
         /// </summary>
         internal static void ShowApp(string key)
         {
-            switch (key)
-            {
-                case "mail": ShowMail(true); break;
-                case "calendar": ShowCalendarWindow(true); break;
-                case "launcher": ShowLauncherWindow(true); break;
-                case "drawing": ShowDrawingWindow(); break;
-                case "table": ShowTableWindow(); break;
-                case "pdf": PdfHost.ShowPdfWindow(true); break;
-                case "excel": SheetHost.ShowSheetWindow(true); break;
-                case "sessions": ShowSessions(true); break;
-                case "terminals": ShowTerminals(true); break;
-                case "browser": ShowBrowser(true); break;
-                case "mattermost": MattermostHost.ShowMattermost(true); break;
-            }
+            var app = AppCatalog.Find(key);
+            if (app != null && app.Show != null) app.Show(true);
         }
 
         /// <summary>
@@ -493,7 +473,7 @@ namespace Tsuzuri
         {
             var settings = AppCore.Settings;
             if (settings.EditorShown) return false;
-            var keys = new[] { "launcher", "calendar", "mail", "sessions", "browser", "mattermost", "pdf" };
+            var keys = AppCatalog.Restored.Select(app => app.Key).ToArray();   // 次の起動で出し直すアプリ（AppCatalog.cs）
             var anything = settings.AppWindows != null && settings.AppWindows.Any(state => state != null && state.Open && (state.Key == "frame" || keys.Contains(state.Key)));
             if (!anything) return false;
             StartMailBadge();
@@ -654,13 +634,7 @@ namespace Tsuzuri
             AppDispatcher.BeginInvoke(new Action(delegate
             {
                 var settings = AppCore.Settings;
-                if (settings.AppWindowOf("launcher").Open) ShowLauncherWindow(false);
-                if (settings.AppWindowOf("calendar").Open) ShowCalendarWindow(false);
-                if (settings.AppWindowOf("mail").Open) ShowMail(false);
-                if (settings.AppWindowOf("sessions").Open) ShowSessions(false);
-                if (settings.AppWindowOf("browser").Open) ShowBrowser(false);
-                if (settings.AppWindowOf("mattermost").Open) MattermostHost.ShowMattermost(false);
-                if (settings.AppWindowOf("pdf").Open) PdfHost.ShowPdfWindow(false);
+                foreach (var app in AppCatalog.Restored) if (settings.AppWindowOf(app.Key).Open) app.Show(false);   // 出し直すものと順は AppCatalog.cs
             }), DispatcherPriority.ApplicationIdle);
         }
 

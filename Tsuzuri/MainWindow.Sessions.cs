@@ -23,12 +23,12 @@ namespace Tsuzuri
 
         private static SessionSwitcherView _sessions;
 
-        private static bool SessionsShown
+        internal static bool SessionsShown
         {
             get { return _sessionsWindow != null && _sessionsWindow.IsShown && _sessionsWindow.WindowState != WindowState.Minimized; }
         }
 
-        private static void ShowSessions(bool activate)
+        internal static void ShowSessions(bool activate)
         {
             EnsureSessions();
             AppCore.ShowAppWindow(_sessionsWindow, activate);

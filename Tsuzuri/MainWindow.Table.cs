@@ -80,13 +80,13 @@ namespace Tsuzuri
         }
 
         /// <summary>表エディタのウィンドウを出しているか。</summary>
-        private static bool TableShown
+        internal static bool TableShown
         {
             get { return _tableWindow != null && _tableWindow.IsShown; }
         }
 
         /// <summary>表エディタのウィンドウを出して前に出す（表を1つも開いていなければ、新しい表を1つ開く）。</summary>
-        private static void ShowTableWindow()
+        internal static void ShowTableWindow()
         {
             EnsureTableWindow();
             if (_tables.Count == 0)

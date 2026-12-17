@@ -32,7 +32,7 @@ namespace Tsuzuri
         private static object _mailTouched;
 
         /// <summary>メーラーのウィンドウを出しているか（しまっていても出しているうち）。</summary>
-        private static bool MailOpen
+        internal static bool MailOpen
         {
             get { return _mailWindow != null && _mailWindow.IsShown; }
         }
@@ -40,7 +40,7 @@ namespace Tsuzuri
         /// <summary>自前のメーラー（2026-11-28。SPEC 23章。2026-11-29 からつまみ（2026-12-07 から上から2つ目））。初めて出したときに作る。</summary>
         private static Tsuzuri.Mail.MailLink Mail;   // アプリに1つ（2026-12-04 から独立したウィンドウ）
 
-        private static void ShowMail(bool activate)
+        internal static void ShowMail(bool activate)
         {
             var created = Mail == null;
             if (created) MeasureSideTab("メーラー（作る）");

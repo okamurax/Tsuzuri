@@ -897,7 +897,7 @@ B のリンクを踏む            [A帯][B帯][C]
 - どれも1回の書き換えで、書き換えたあとの文書を読み直し、見出しの顔ぶれ（レベル・名前・置き場所）が思ったとおりでなければ取りやめて知らせる
   （閉じていないコードブロックがほかの見出しを巻き込む等）
 - **確かめの道具は `tools/struct-fuzz.sh`**（2026-11-07）。でたらめな文書に、回す・動かす（アウトラインのドラッグと同じ引数）・消す・レベルを変えるをかけ、
-  見出しの並び・親・置き場所・ほかのブロック（段落・リスト・引用…）が崩れないかを見る。`MarkdownView.Sections.cs` は WPF に依存しているので、`tools/struct-fuzz/Port.cs` に写してある
+  見出しの並び・親・置き場所・ほかのブロック（段落・リスト・引用…）が崩れないかを見る。書き換えを決める所（`Markdown/SectionEditor.cs`）は、本体のコードをそのままコンパイルして動かす（2026-12-18。前は `MarkdownView.Sections.cs` の中にあって WPF に依存していたので、`tools/struct-fuzz/Port.cs` に写していた。移すときに、前の写しと本体で、30,000 文書の出力が 1 字も違わないのを確かめた。編集面には、決まった書き換えを文書に当てる所だけが残る）
 - エディタの元に戻す1回で戻る
 
 ### 見出しのブックマーク
@@ -2422,7 +2422,7 @@ Tsuzuri/
 │  ├ Export/                     … Word への書き出し（SPEC 13章）
 │  ├ WordPress/                  … WordPress の接続先・REST・HTML → Markdown（SPEC 20章）
 │  ├ Views/MarkdownView.cs       … エディタ本体（表示・入力・検索）
-│  ├ Views/MarkdownView.Sections.cs … 見出しの節を動かす・レベル・追加・削除・名前の変更（partial）
+│  ├ Views/MarkdownView.Sections.cs … 見出しの節を動かす・レベル・回す・削除を、文書に当てる所（partial。書き換えを決めるのは Markdown/SectionEditor.cs）
 │  ├ Views/LauncherView.cs・FilerView.cs … ランチャー（4章）・ファイラー（9章）。FilerGit.cs … ファイラーの git の印（4章）
 │  ├ Views/ShellIcons.cs・ShellActions.cs … Windows のアイコン・右クリックの共通の操作
 │  ├ Views/TerminalView.cs・PseudoConsole.cs … 端末（AI の会話・共通ターミナル。19章）。SessionSwitcherView.cs … セッションの切り替えの画面（4章）

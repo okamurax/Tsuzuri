@@ -453,7 +453,7 @@ Parallels Desktop の Windows の VM に Visual Studio を入れてあれば、M
 
 `bash tools/struct-fuzz.sh` で、アウトラインの操作（見出しを回す・動かす・消す・レベルを変える）が文書の形を崩さないかを確かめます
 （でたらめな文書に操作をかけ、見出しの並び・親・リストや引用の中か・ほかの段落が変わらないかを見る。既定 30000 文書で十数秒）。
-`MarkdownView.Sections.cs` や `Tsuzuri/Markdown/` を変えたら回してください。`Sections.cs` は `tools/struct-fuzz/Port.cs` に写してあるので、そちらも合わせます。
+`Tsuzuri/Markdown/`（書き換えを決める所は `SectionEditor.cs`）を変えたら回してください。試験は本体のコードをそのままコンパイルして動かします（落とした場所から引数を決める `MainWindow.OutlineDrag.cs` の一部だけ、まだ `tools/struct-fuzz/Port.cs` に写しがあります）。
 
 `bash tools/page-fuzz.sh` で、形の崩れた文書（閉じていないコードブロック・壊れた区切り・行き先の無いリンク・列のそろわない表など）でも、
 保存して開き直す・サブページを作成して解除する・孤立ページを探す・表エディタで書き戻すなどで本文が壊れないかを確かめます。

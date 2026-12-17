@@ -330,7 +330,7 @@ static class Program
 
         if (op.Kind == "rotate")
         {
-            Port.RotateInfo info;
+            SectionEditor.RotatePlan info;
             code = Port.RotateSiblings(text, hs[hi].Line, op.Up, out output, out info);
             Bump(stats, "rotate rc=" + code);
             if (code == -2) F("rotate:INFO-refused-MoveChangesMeaning", "");
@@ -353,7 +353,7 @@ static class Program
             CheckEol(output, "rotate");
             // inverse
             var hl2 = LineOfHead(B.Heads, op.Head);
-            string back; Port.RotateInfo i2;
+            string back; SectionEditor.RotatePlan i2;
             var c2 = Port.RotateSiblings(output, hl2, !op.Up, out back, out i2);
             if (c2 < 0) F("rotate:inverse-refused", "rc=" + c2);
             else if (back != text)

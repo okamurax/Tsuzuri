@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# 見出しの節を動かす・回す・消す（MarkdownView.Sections.cs）の確かめ（2026-11-07）。
+# 見出しの節を動かす・回す・消す（Tsuzuri/Markdown/SectionEditor.cs）の確かめ（2026-11-07）。
 # でたらめな文書にアウトラインの操作をかけ、見出しの並び・親・置き場所（リスト・引用の中か）・ほかのブロックが崩れないかを見る。
-# 崩れが1つでもあれば終了コード 1。Sections.cs を変えたら tools/struct-fuzz/Port.cs の写しを合わせて回す。
+# 崩れが1つでもあれば終了コード 1。SectionEditor.cs を変えたら回す（本体のコードをそのまま動かす。2026-12-18）。
 #
 #   bash tools/struct-fuzz.sh [文書の数（既定 30000）] [乱数の種（既定 1）]
 #   bash tools/struct-fuzz.sh demo      # 名前を付けた例だけ

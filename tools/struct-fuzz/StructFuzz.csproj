@@ -15,6 +15,8 @@
     <Compile Include="../../Tsuzuri/Markdown/LineInfo.cs" />
     <Compile Include="../../Tsuzuri/Markdown/LineKind.cs" />
     <Compile Include="../../Tsuzuri/Markdown/MarkdownParser.cs" />
+    <Compile Include="../../Tsuzuri/Markdown/IncrementalParser.cs" />
+    <Compile Include="../../Tsuzuri/Markdown/SectionEditor.cs" />
     <Compile Include="../../Tsuzuri/Markdown/TableModel.cs" />
     <!-- 本体の Tsuzuri.csproj と同じ版にする -->
     <PackageReference Include="Markdig" Version="0.33.0" />

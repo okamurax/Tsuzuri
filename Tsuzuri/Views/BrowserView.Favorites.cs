@@ -22,7 +22,7 @@ namespace Tsuzuri.Views
     // ・サイトは 1 回押すと今のタブで開く。フォルダは 1 回押すと開く・閉じる（開き方はファイルに覚える）。押したものが選んだもの（削除・追加の場所）
     // ・並べ替え: つかんで動かす（行の上の端・下の端は、その前・後ろへ。フォルダの真ん中は、その中へ。何もない所は一番下へ）。
     //   右クリックで名前・場所を変える・この中にフォルダを作る・このページを追加・削除。何もない所の右クリックで、フォルダを作る・Chrome のブックマークを取り込む
-    // ・列の幅は境をつかんで変えられ、app.json に覚える（FavoritesWidthChanged → MainWindow.Browser.cs）
+    // ・列の幅は境をつかんで変えられ、app.json に覚える（FavoritesWidthChanged → Web/BrowserHost.cs）
     // ・アドレスバーの右の ☆ でも今のページを足せる（もう入っていれば ★ で、押すと外すかを尋ねる）
     // ・保存先: app.json の隣の browser-favorites.json。読めなければ上書きしない（直せなくする）。アイコンは小さな PNG にして中に入れる
     // ・Claude には渡さない（利用者の道具。今の状態にも出さない）
@@ -62,7 +62,7 @@ namespace Tsuzuri.Views
 
         private const double FavoritesDefaultWidth = 260, FavoritesMinWidth = 160, FavoritesMaxWidth = 640;
 
-        /// <summary>お気に入りの列の幅を変えた（境を離したとき。覚えるのは MainWindow.Browser.cs）。</summary>
+        /// <summary>お気に入りの列の幅を変えた（境を離したとき。覚えるのは Web/BrowserHost.cs）。</summary>
         public event Action<double> FavoritesWidthChanged;
 
         /// <summary>お気に入りの列の幅（覚えていた幅。0 なら標準）。</summary>

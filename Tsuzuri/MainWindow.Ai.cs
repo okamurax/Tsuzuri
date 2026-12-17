@@ -1275,7 +1275,7 @@ namespace Tsuzuri
                     .Replace("{mesh}", Path.Combine(AiFiles.Folder, "mesh.ps1"))
                     .Replace("{net}", Path.Combine(AiFiles.Folder, "net.ps1"))
                     .Replace("{mesh-folder}", Path.Combine(AiFiles.Folder, "mesh"))
-                    .Replace("{browser-max}", BrowserReadMax.ToString(CultureInfo.InvariantCulture))
+                    .Replace("{browser-max}", BrowserHost.BrowserReadMax.ToString(CultureInfo.InvariantCulture))
                     .Replace("{browser-keys}", Views.BrowserView.KeyNames)
                     .Replace("{excel}", Path.Combine(AiFiles.Folder, "excel.ps1"))
                     .Replace("{outlook}", Path.Combine(AiFiles.Folder, "outlook.ps1"))
@@ -2030,7 +2030,7 @@ namespace Tsuzuri
             AppendMailFiles(text, tab);   // この会話のメーラーの下書きの作業ファイル
             AppendSessionShellsContext(text);   // 共通ターミナル（つまみの「共通ターミナル」のウィンドウに並ぶもの。MainWindow.SessionShells.cs）
             AppendScreenContext(text, tab != null ? tab.Id : null);   // 画面を見る（利用者が許している間だけ。MainWindow.ScreenGrant.cs）
-            AppendBrowserContext(text);   // つまみのブラウザ（出しているときだけ。任せていなければ場所も題も書かない。MainWindow.Browser.cs）
+            BrowserHost.AppendBrowserContext(text);   // つまみのブラウザ（出しているときだけ。任せていなければ場所も題も書かない。Web/BrowserHost.cs）
             MeshHost.AppendMeshContext(text, tab != null ? tab.Id : null);   // MeshCentral の端末（利用者が許している間だけ。Remote/MeshHost.cs）
             AppendNotesContext(text, tab);   // 付箋と要約（この会話のターミナルの付箋のフォルダと一覧・ほかのターミナルの付箋。MainWindow.Notes.cs）
 

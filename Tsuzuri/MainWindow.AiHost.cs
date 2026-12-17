@@ -466,8 +466,8 @@ namespace Tsuzuri
                         }
                         else if (request != null && request.StartsWith("browser\t", StringComparison.Ordinal))
                         {
-                            // つまみのブラウザ（2026-12-09。browser.ps1。MainWindow.Browser.cs）。答えは「ok・error」と Base64 で包んだ文の1行
-                            var answer = ServeBrowser(request);
+                            // つまみのブラウザ（2026-12-09。browser.ps1。Web/BrowserHost.cs）。答えは「ok・error」と Base64 で包んだ文の1行
+                            var answer = BrowserHost.ServeBrowser(request);
                             var writer = new StreamWriter(server, new UTF8Encoding(false), 256, true);
                             writer.WriteLine(answer);
                             writer.Flush();

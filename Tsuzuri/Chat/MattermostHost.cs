@@ -52,7 +52,7 @@ namespace Tsuzuri
                 _mattermostView = new MattermostView
                 {
                     // 新しい窓で開くリンクは、つまみのブラウザで開く
-                    OpenLink = MainWindow.OpenInBrowser,
+                    OpenLink = BrowserHost.OpenInBrowser,
                     Test = TestMattermost,
                 };
                 // 最後に触ったものには数えない（AI に頼む相手を決める材料ではない）

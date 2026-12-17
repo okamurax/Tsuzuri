@@ -88,7 +88,7 @@ namespace Tsuzuri.Views
             _worldMaking.Clear();
         }
 
-        // ---- AI の頼み（MainWindow.Browser.cs から。画面のスレッドで）
+        // ---- AI の頼み（Web/BrowserHost.cs から。画面のスレッドで）
 
         /// <summary>-Snap: 前に出ているタブの木を取っておく。</summary>
         public async Task<string> SnapCommand(string owner, string selector)

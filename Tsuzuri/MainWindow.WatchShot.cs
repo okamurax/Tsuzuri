@@ -40,22 +40,22 @@ namespace Tsuzuri
                 var unread = false;
                 var reached = AppDispatcher.Invoke(new Func<bool>(delegate
                 {
-                    if (!_browserHanded || !BrowserShown || _browserView == null) return true;
+                    if (!BrowserHost._browserHanded || !BrowserHost.BrowserShown || BrowserHost._browserView == null) return true;
                     // 番号は、この会話が最後に読んだ一覧のものだけ（ほかの会話や利用者の操作で読み直された・タブが替わったなら、番号の指す部品が違う）
-                    if (!HoldsRead(owner, _browserView))
+                    if (!BrowserHost.HoldsRead(owner, BrowserHost._browserView))
                     {
                         unread = true;
                         return true;
                     }
-                    frame = VisibleFrame(_browserWindow);
-                    measuring = _browserView.PartScreenRectAsync(reference);
+                    frame = VisibleFrame(BrowserHost._browserWindow);
+                    measuring = BrowserHost._browserView.PartScreenRectAsync(reference);
                     return true;
                 }), TimeSpan.FromSeconds(10)) is bool;
                 if (!reached) return WatchAnswer("error", "Tsuzuri の画面が忙しく、部品の場所を測れなかった（撮っていない）。少しおいて頼み直す。");
                 if (unread)
                     return WatchAnswer("error", "この会話は、前に出ているタブの今の部品の番号を持っていない（撮っていない。この会話がまだ読んでいない・そのあとタブが替わった・ほかの会話か利用者の操作で読み直された）。"
                                                 + "ブラウザの -Read（道具なら browser_read）で読んでから、その一覧の番号で頼む。");
-                if (measuring == null) return WatchAnswer("error", BrowserNotHanded);
+                if (measuring == null) return WatchAnswer("error", BrowserHost.BrowserNotHanded);
                 try
                 {
                     if (!measuring.Wait(TimeSpan.FromSeconds(10))) return WatchAnswer("error", "部品の場所を測れなかった（ページが答えない。撮っていない）。少しおいて頼み直す。");
@@ -79,7 +79,7 @@ namespace Tsuzuri
             if (reference > 0)
             {
                 // 部品の場所を測ってから撮るまでの間に、タブが替わった・読み直されたなら、測った場所には別のものが写っている（同じウィンドウの中なので、上の確かめは通る。2026-12-14 のレビュー）
-                var still = AppDispatcher.Invoke(new Func<bool>(() => _browserHanded && BrowserShown && _browserView != null && HoldsRead(owner, _browserView)), TimeSpan.FromSeconds(10));
+                var still = AppDispatcher.Invoke(new Func<bool>(() => BrowserHost._browserHanded && BrowserHost.BrowserShown && BrowserHost._browserView != null && BrowserHost.HoldsRead(owner, BrowserHost._browserView)), TimeSpan.FromSeconds(10));
                 if (!(still is bool) || !(bool)still)
                     return WatchAnswer("error", "撮っている間に、ブラウザのタブが替わったか、部品の一覧が読み直された（ほかの会話か利用者の操作。切り出していない。測った場所に、別のものが写っているかもしれない）。ブラウザの -Read（道具なら browser_read）で読んでから、その一覧の番号で頼み直す。");
             }

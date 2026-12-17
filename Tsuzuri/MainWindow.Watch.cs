@@ -89,7 +89,7 @@ namespace Tsuzuri
         }
 
         /// <summary>撮った絵の掃除。会話ごとの最後の見張り（まだ記録とコマを読める）のフォルダは消さない。</summary>
-        private static void SweepCaptures()
+        internal static void SweepCaptures()
         {
             // 閉じた会話の見張りは、もう読めないので守らない（一覧からも外す）。会話の一覧は画面のスレッドで読む（読めなければ、今回は外さない）
             HashSet<string> live = null;

@@ -19,7 +19,7 @@ namespace Tsuzuri.Views
     /// <summary>
     /// つまみの「ブラウザ」の中身（2026-12-09。利用者の考え: 利用者がページを開いて要る所まで進めたら、Claude に引き継ぐ。画面を撮って座標で押すより、
     /// ページの中身を直接読んで、部品を指して押せるので確か）。上にアドレスバーと「AI に任せる」「停止」、下にページ（WebView2。Edge と同じ Chromium で、更新は Windows が持つ）。
-    /// Claude が読む・押す・打つのは、利用者が「AI に任せる」を押してから「停止」を押すまで（許しは MainWindow.Browser.cs が持つ。ここは見た目と、ページへの働きかけだけ）。
+    /// Claude が読む・押す・打つのは、利用者が「AI に任せる」を押してから「停止」を押すまで（許しは Web/BrowserHost.cs が持つ。ここは見た目と、ページへの働きかけだけ）。
     /// 任せている間は、ページの周りに赤い枠を出す。タブは BrowserView.Tabs.cs、ダウンロードは BrowserView.Downloads.cs。
     /// WebView2 の作業フォルダは端末・メールとは別（%LOCALAPPDATA%\Tsuzuri\WebView2-browser）で、ログインなどはここに残る。
     /// </summary>
@@ -297,7 +297,7 @@ namespace Tsuzuri.Views
             if (changed != null) changed();
         }
 
-        // ---- Claude からの働きかけ（画面のスレッドで。MainWindow.Browser.cs から）
+        // ---- Claude からの働きかけ（画面のスレッドで。Web/BrowserHost.cs から）
 
         /// <summary>今の読みの番号（-Read のたびに増える。部品の番号はこの読みのもの）。</summary>
         public int ReadSerial { get; private set; }
@@ -485,7 +485,7 @@ namespace Tsuzuri.Views
         }
 
         /// <summary>
-        /// ページの出ている所（タブ・アドレスバー・ボタンを除く）。ブラウザを任せたとき、画面の操作で押せるのをここだけにする（MainWindow.Browser.cs。
+        /// ページの出ている所（タブ・アドレスバー・ボタンを除く）。ブラウザを任せたとき、画面の操作で押せるのをここだけにする（Web/BrowserHost.cs。
         /// 画面を撮って Claude に渡すのは、ほかの画面と同じ仕組み（watch.ps1・Capture/LocalWatch.cs。見るだけ）。ブラウザで別に撮る道は持たない。利用者の指示 2026-12-09）。
         /// </summary>
         public FrameworkElement PageArea
@@ -493,7 +493,7 @@ namespace Tsuzuri.Views
             get { return _pages; }
         }
 
-        /// <summary>今も Claude に任せているか（MainWindow.Browser.cs が渡す）。ページへ入力を送る直前ごとに確かめる（待っている間に「停止」を押されたら、そこで止める。2026-12-09 のレビュー）。</summary>
+        /// <summary>今も Claude に任せているか（Web/BrowserHost.cs が渡す）。ページへ入力を送る直前ごとに確かめる（待っている間に「停止」を押されたら、そこで止める。2026-12-09 のレビュー）。</summary>
         public Func<bool> Allowed;
 
         /// <summary>release は、押したものを離す後半（keyUp・mouseReleased）。操作で新しいタブが開いたあとも、元のタブへ送って押しかけを終える。新しく押すものは止める。</summary>

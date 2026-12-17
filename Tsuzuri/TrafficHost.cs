@@ -32,7 +32,7 @@ namespace Tsuzuri
                         Connections = WinNet.Connections,
                         ProcessName = WinNet.ProcessName,
                         TerminalPids = TrafficTerminalPids,
-                        Browser = MainWindow.BrowserTrafficSnapshot,
+                        Browser = BrowserHost.BrowserTrafficSnapshot,
                     };
                     return _traffic;
                 }

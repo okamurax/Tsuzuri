@@ -477,7 +477,7 @@ namespace Tsuzuri.Views
             }
         }
 
-        // ---- Claude からの頼み（画面のスレッドで。MainWindow.Browser.cs から）
+        // ---- Claude からの頼み（画面のスレッドで。Web/BrowserHost.cs から）
 
         /// <summary>記録した通信の一覧（filter は場所・種類・MIME・方式に含まれる字。from は何行目から）。</summary>
         public string NetList(string filter, int from)

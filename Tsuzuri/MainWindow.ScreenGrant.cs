@@ -14,7 +14,7 @@ namespace Tsuzuri
     //
     // 利用者が「ウィンドウを選ぶ」で選ぶと、その瞬間から「停止」を押すまで、Claude は、そのウィンドウを自分の好きなときに見る・しばらく録画する（watch.ps1）ことができる。
     // 対象は、そのウィンドウそのもの（動いても・裏に隠れても追う）。周りに赤い枠が出る（Mac の受け口が出す）。回数や時間の上限は無い（起動のたびに切）。
-    // ブラウザの「AI に任せる」でも、Tsuzuri のブラウザのウィンドウを対象に許す（MainWindow.Browser.cs。ページの中身を読む・押すのは browser.ps1 で、ブラウザだけの働き）。
+    // ブラウザの「AI に任せる」でも、Tsuzuri のブラウザのウィンドウを対象に許す（Web/BrowserHost.cs。ページの中身を読む・押すのは browser.ps1 で、ブラウザだけの働き）。
     // 図エディタの「AI に見せる」でも、図エディタのウィンドウを対象に許す（2026-12-13。MainWindow.DrawingScreen.cs。利用者の考え: 図エディタも Claude が自分で画面を見られるように）。
     //
     // Mac のアプリのウィンドウを撮るのは Mac の受け口（tools/mac-capture。MacLink）。受け口は、Tsuzuri がつながりの上で「許している」と知らせ続けている間だけ、その番号の画面だけを撮る。
@@ -40,12 +40,12 @@ namespace Tsuzuri
 
         /// <summary>
         /// 会話を限らない許しが、どのボタンで付いたか（ScreenBrowser・ScreenDrawing。無ければ null）。ScreenGate の中で触る。
-        /// ブラウザは「AI に任せる」で付き、ブラウザの「停止」・隠す・しまう・閉じると切れる（MainWindow.Browser.cs）。画面の右上の「停止」を押すと、ブラウザを任せるのもやめる。
+        /// ブラウザは「AI に任せる」で付き、ブラウザの「停止」・隠す・しまう・閉じると切れる（Web/BrowserHost.cs）。画面の右上の「停止」を押すと、ブラウザを任せるのもやめる。
         /// 図エディタは「AI に見せる」で付き、図エディタの「停止」・隠す・しまうと切れる（MainWindow.DrawingScreen.cs）。
         /// </summary>
         private static string _screenApp;
 
-        private const string ScreenBrowser = "browser";
+        internal const string ScreenBrowser = "browser";
         private const string ScreenDrawing = "drawing";
 
         private static Window _screenNotice;
@@ -118,7 +118,7 @@ namespace Tsuzuri
         }
 
         /// <summary>今、会話を限らない許し（ブラウザ・図エディタ）があるか（どのスレッドからでも）。</summary>
-        private static bool ScreenAllowed
+        internal static bool ScreenAllowed
         {
             get { return _screenAllowed && AppCore.Settings.CaptureWindow != null; }
         }
@@ -206,7 +206,7 @@ namespace Tsuzuri
         /// </summary>
         /// <param name="app">どのボタンで許したか（ScreenBrowser: ブラウザの「AI に任せる」。ScreenDrawing: 図エディタの「AI に見せる」）。止めるときは null。</param>
         /// <param name="window">許す Tsuzuri のウィンドウ（止めるときは null）。</param>
-        private static void SetScreenAllowed(bool allowed, string app = null, Capture.CaptureWindow window = null)
+        internal static void SetScreenAllowed(bool allowed, string app = null, Capture.CaptureWindow window = null)
         {
             if (allowed && (window == null || app == null)) allowed = false;
             var was = _screenAllowed;
@@ -272,7 +272,7 @@ namespace Tsuzuri
             SetScreenAllowed(false);
             _screenEnded = why;
             SessionStatus("Claude が画面を見る許しを切った（" + why + "）");
-            if (browser) SetBrowserHanded(false, "ブラウザのウィンドウが見つからなくなったので、Claude に任せるのをやめました");
+            if (browser) BrowserHost.SetBrowserHanded(false, "ブラウザのウィンドウが見つからなくなったので、Claude に任せるのをやめました");
         }
 
         /// <summary>
@@ -319,7 +319,7 @@ namespace Tsuzuri
             bool browser;
             lock (ScreenGate) browser = _screenApp == ScreenBrowser && _screenAllowed;
             if (_screenAllowed) SetScreenAllowed(false);
-            if (browser) SetBrowserHanded(false, browserNote);
+            if (browser) BrowserHost.SetBrowserHanded(false, browserNote);
         }
 
         /// <summary>利用者が右上の知らせの「停止」を押した: 全部の許しを切る（どの会話のウィンドウも、ブラウザ・図エディタも。ブラウザなら、任せるのもやめる）。</summary>
@@ -340,7 +340,7 @@ namespace Tsuzuri
         }
 
         /// <summary>会話を限らない許しが、ブラウザを任せて付いたものか（どのスレッドからでも）。</summary>
-        private static bool ScreenIsBrowser()
+        internal static bool ScreenIsBrowser()
         {
             lock (ScreenGate) return _screenAllowed && _screenApp == ScreenBrowser;
         }

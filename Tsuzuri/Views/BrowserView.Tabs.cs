@@ -445,7 +445,7 @@ namespace Tsuzuri.Views
             }
         }
 
-        // ---- Claude から（MainWindow.Browser.cs）
+        // ---- Claude から（Web/BrowserHost.cs）
 
         /// <summary>タブの一覧（番号・題・場所。前に出ているものに印）。</summary>
         public string TabList()

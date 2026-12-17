@@ -42,7 +42,7 @@ namespace Tsuzuri
             new AppDefinition { Key = "table", Name = "表エディタ", Icon = "\uE80A", IsShown = () => MainWindow.TableShown, Show = activate => MainWindow.ShowTableWindow(), Restore = 0 },   // 表エディタ（2026-12-11。表の格子の形）
             new AppDefinition { Key = "sessions", Name = "セッションの切り替え", Icon = "\uE8BD", IsShown = () => MainWindow.SessionsShown, Show = MainWindow.ShowSessions, Restore = 4 },
             new AppDefinition { Key = "terminals", Name = "共通ターミナル", Icon = "\uE756", IsShown = () => MainWindow.TerminalsShown, Show = MainWindow.ShowTerminals, Restore = 0 },   // 共通ターミナル（2026-12-09。前はセッションの切り替えのウィンドウの右の列）
-            new AppDefinition { Key = "browser", Name = "ブラウザ", Icon = "\uE774", IsShown = () => MainWindow.BrowserShown, Show = MainWindow.ShowBrowser, Restore = 5 },   // ブラウザ（2026-12-09。地球の形）
+            new AppDefinition { Key = "browser", Name = "ブラウザ", Icon = "\uE774", IsShown = () => BrowserHost.BrowserShown, Show = BrowserHost.ShowBrowser, Restore = 5 },   // ブラウザ（2026-12-09。地球の形）
             new AppDefinition { Key = "mattermost", Name = "Mattermost", Icon = "\uE716", IsShown = () => MattermostHost.MattermostShown, Show = MattermostHost.ShowMattermost, Restore = 6 },   // Mattermost（2026-12-14。人が 2 人の形。初めは吹き出しの形で、セッションの切り替えと同じだった）
             new AppDefinition { Key = "pdf", Name = "PDF ビューワー", Icon = "\uEA90", IsShown = () => PdfHost.PdfShown, Show = PdfHost.ShowPdfWindow, Restore = 7 },   // PDF ビューワー（2026-12-16。PDF の形）
             new AppDefinition { Key = "excel", Name = "Excel ビューワー", Icon = "\uE9F9", IsShown = () => SheetHost.SheetShown, Show = SheetHost.ShowSheetWindow, Restore = 0 },   // Excel ビューワー（2026-12-16。表の載った紙の形）

@@ -28,7 +28,7 @@ namespace Tsuzuri
         /// <summary>Mac の受け口とのつながり（1 本を使い回す。待ち受けの場所と合言葉は、受け口のフォルダの link.txt）。</summary>
         private static readonly MacLink Link = new MacLink(() => CaptureFolder);
 
-        private static string CaptureSaveFolder
+        internal static string CaptureSaveFolder
         {
             get { return Path.Combine(AiFiles.Folder, "captures"); }
         }

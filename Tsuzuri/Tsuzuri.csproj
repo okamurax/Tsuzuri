@@ -239,9 +239,7 @@
     <Compile Include="MainWindow.Capture.cs">
       <DependentUpon>MainWindow.xaml</DependentUpon>
     </Compile>
-    <Compile Include="MainWindow.Browser.cs">
-      <DependentUpon>MainWindow.xaml</DependentUpon>
-    </Compile>
+    <Compile Include="Web\BrowserHost.cs" />
     <Compile Include="MainWindow.Notes.cs">
       <DependentUpon>MainWindow.xaml</DependentUpon>
     </Compile>

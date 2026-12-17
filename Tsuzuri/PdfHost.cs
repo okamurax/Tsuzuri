@@ -279,7 +279,7 @@ namespace Tsuzuri
                 session.View.LinkRequested += url =>
                 {
                     // PDF の中のリンク（http・https）は、つまみのブラウザで開く
-                    MainWindow.OpenInBrowser(url);
+                    BrowserHost.OpenInBrowser(url);
                 };
                 _pdfs.Add(session);
                 MakePdfTab(session);

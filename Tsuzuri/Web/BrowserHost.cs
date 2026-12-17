@@ -13,17 +13,17 @@ using Tsuzuri.Capture;
 
 namespace Tsuzuri
 {
-    // MainWindow の一部: つまみの「ブラウザ」（2026-12-09。利用者の考え: 利用者がページを開いて要る所まで進めたら、Claude に引き継ぐ）。
+    // つまみの「ブラウザ」（2026-12-18 に MainWindow から切り出した。初めは 2026-12-09。利用者の考え: 利用者がページを開いて要る所まで進めたら、Claude に引き継ぐ）。
     // 画面は Views/BrowserView（アドレスバーとページ。WebView2）。Claude は browser.ps1 → パイプ（browser→…）で、ページを読む・部品を押す・入力欄に打つ。
     // 許しは、利用者がブラウザの「AI に任せる」を押してから「停止」を押すまで（どの会話からも）。ウィンドウを隠した・閉じたら切る。
     // 任せていない間は、ページの場所も題も Claude に渡さない（今の状態の段にも出さない）。
-    public partial class MainWindow
+    internal static partial class BrowserHost
     {
-        private static AppWindow _browserWindow;
-        private static BrowserView _browserView;
+        internal static AppWindow _browserWindow;
+        internal static BrowserView _browserView;
 
         /// <summary>利用者が Claude に任せているか（画面のスレッドで読み書きする）。</summary>
-        private static bool _browserHanded;
+        internal static bool _browserHanded;
 
         /// <summary>今のページの題と場所（ページが変わるたびに覚える。今の状態に書くとき WebView2 に触れないため）。</summary>
         private static volatile string _browserTitle = string.Empty;
@@ -39,7 +39,7 @@ namespace Tsuzuri
         private static readonly Dictionary<string, int> _browserActivations = new Dictionary<string, int>(StringComparer.Ordinal);
 
         /// <summary>1 回の読みで渡す本文の長さ（字）。</summary>
-        private const int BrowserReadMax = 20000;
+        internal const int BrowserReadMax = 20000;
 
         internal static bool BrowserShown
         {
@@ -51,7 +51,7 @@ namespace Tsuzuri
         {
             try
             {
-                return AppDispatcher.Invoke(new Func<BrowserSnapshot>(() =>
+                return Application.Current.Dispatcher.Invoke(new Func<BrowserSnapshot>(() =>
                 {
                     if (!_browserHanded || !BrowserShown || _browserView == null) return new BrowserSnapshot { Refusal = BrowserNotHanded };
                     return _browserView.TrafficSnapshot();
@@ -77,7 +77,7 @@ namespace Tsuzuri
         }
 
         /// <summary>ブラウザのウィンドウを作る（まだなら。出さない）。起動のあとの下ごしらえ（PrewarmApps）からも呼ぶ。</summary>
-        private static void EnsureBrowser()
+        internal static void EnsureBrowser()
         {
             if (_browserWindow == null)
             {
@@ -107,7 +107,7 @@ namespace Tsuzuri
             }
         }
 
-        private static void SetBrowserHanded(bool handed, string note)
+        internal static void SetBrowserHanded(bool handed, string note)
         {
             if (handed && (!BrowserShown || _browserView == null || !_browserView.Ready))
             {
@@ -127,7 +127,7 @@ namespace Tsuzuri
             }
             // 画面を見るのも、任せるのと一緒に（会話を限らない許し。図エディタとはどちらか 1 つ。MainWindow.ScreenGrant.cs の _screenApp）。やめたら、ブラウザの画面の許しも切る
             if (handed && !was) AllowBrowserScreen();
-            else if (!handed && ScreenIsBrowser()) SetScreenAllowed(false);
+            else if (!handed && MainWindow.ScreenIsBrowser()) MainWindow.SetScreenAllowed(false);
         }
 
         /// <summary>
@@ -146,16 +146,16 @@ namespace Tsuzuri
                 _browserWindow.Status("Claude に任せました（ページを読む・押すだけ。ブラウザのウィンドウを撮る用意ができていなかったので、画面を見るのは付けていない。「停止」を押して任せ直す）");
                 return;
             }
-            var other = ScreenAllowed && !ScreenIsBrowser();
-            SetScreenAllowed(true, ScreenBrowser, new Capture.CaptureWindow { Handle = handle.ToInt64(), Owner = "Tsuzuri", Title = "ブラウザ" });
+            var other = MainWindow.ScreenAllowed && !MainWindow.ScreenIsBrowser();
+            MainWindow.SetScreenAllowed(true, MainWindow.ScreenBrowser, new Capture.CaptureWindow { Handle = handle.ToInt64(), Owner = "Tsuzuri", Title = "ブラウザ" });
             _browserWindow.Status("Claude に任せました。ページを読む・押すのと、ブラウザのウィンドウを見ることも（やめるときは「停止」）"
                                   + (other ? "。図エディタを見せていたのは、ブラウザに替えました" : string.Empty));
         }
 
-        private const string BrowserNotHanded = "ブラウザは、今、利用者が Claude に任せていない（何もしていない）。利用者に、つまみの「ブラウザ」のウィンドウで要るページを開いてから、アドレスバーの右の「AI に任せる」を押してもらい、頼み直す（押すのは利用者。こちらからはできない）。";
+        internal const string BrowserNotHanded = "ブラウザは、今、利用者が Claude に任せていない（何もしていない）。利用者に、つまみの「ブラウザ」のウィンドウで要るページを開いてから、アドレスバーの右の「AI に任せる」を押してもらい、頼み直す（押すのは利用者。こちらからはできない）。";
 
         /// <summary>browser.ps1 の頼み（パイプのスレッドで）。形は browser→種類→会話の番号→引数（Base64）…。答えは「ok・error」と Base64 で包んだ文。</summary>
-        private static string ServeBrowser(string request)
+        internal static string ServeBrowser(string request)
         {
             var fields = request.Split('\t');
             Func<int, string> field = index => fields.Length > index ? fields[index] : string.Empty;
@@ -175,24 +175,24 @@ namespace Tsuzuri
             try
             {
                 Task<string> task = null;
-                AppDispatcher.Invoke(new Action(delegate { task = BrowserAct(kind, owner, text(3), field(4)); }));
-                if (task == null) return WatchAnswer("error", "頼みを扱えなかった（何もしていない）。");
+                Application.Current.Dispatcher.Invoke(new Action(delegate { task = BrowserAct(kind, owner, text(3), field(4)); }));
+                if (task == null) return PipeAnswer.Make("error", "頼みを扱えなかった（何もしていない）。");
                 if (!task.Wait(TimeSpan.FromSeconds(40)))
-                    return WatchAnswer("error", ChangeKinds.Contains(kind)
+                    return PipeAnswer.Make("error", ChangeKinds.Contains(kind)
                         ? "40 秒のうちに済まなかった（済んだかどうか分からない。ページは変えていない。スナップや記録が取れていたかは -Changes で見る）。"
                         : "40 秒のうちに済まなかった（済んだかどうか分からない。-Read で今のページを見て確かめてから続ける）。");
-                return WatchAnswer("ok", task.Result);
+                return PipeAnswer.Make("ok", task.Result);
             }
             catch (AggregateException ex)
             {
                 var inner = ex.InnerException;
-                if (inner is BrowserRefusal) return WatchAnswer("error", inner.Message);
-                return WatchAnswer("error", "ページへの働きかけに失敗した（" + (inner != null ? inner.GetType().Name + " " + inner.Message : ex.Message) + "）。"
+                if (inner is BrowserRefusal) return PipeAnswer.Make("error", inner.Message);
+                return PipeAnswer.Make("error", "ページへの働きかけに失敗した（" + (inner != null ? inner.GetType().Name + " " + inner.Message : ex.Message) + "）。"
                     + (ChangeKinds.Contains(kind) ? "ページは変えていない。スナップや変化の記録が取れていたかは -Changes で見る。" : "済んだかどうか分からないので、-Read で確かめてから続ける。"));
             }
             catch (Exception ex)
             {
-                return WatchAnswer("error", "ブラウザの頼みを扱えなかった（" + ex.GetType().Name + " " + ex.Message + "）。済んだかどうか分からないので、-Read で確かめてから続ける。");
+                return PipeAnswer.Make("error", "ブラウザの頼みを扱えなかった（" + ex.GetType().Name + " " + ex.Message + "）。済んだかどうか分からないので、-Read で確かめてから続ける。");
             }
         }
 
@@ -230,7 +230,7 @@ namespace Tsuzuri
         /// この会話が、前に出ているタブを読んだあと、そのタブがそのままで、この会話の読みの番号が今の番号か（画面のスレッドで）。
         /// 部品の番号は、この会話が最後に読んだ一覧のものだけを使わせる（ほかの会話が読み直すと、番号の指す部品が変わる）。watch_shot の ref もこれで見る。
         /// </summary>
-        private static bool HoldsRead(string owner, BrowserView view)
+        internal static bool HoldsRead(string owner, BrowserView view)
         {
             int lastTab, lastActivation, known;
             return _browserTabs.TryGetValue(owner, out lastTab) && lastTab == view.TabId
@@ -268,8 +268,8 @@ namespace Tsuzuri
                 case "netshow":
                     return await view.NetShowAsync(number, start);
                 case "netsave":
-                    SweepCaptures();
-                    return await view.NetSaveAsync(number, CaptureSaveFolder);
+                    MainWindow.SweepCaptures();
+                    return await view.NetSaveAsync(number, MainWindow.CaptureSaveFolder);
                 case "netclear":
                     return view.NetClear();
                 case "console":
@@ -391,7 +391,7 @@ namespace Tsuzuri
         }
 
         /// <summary>今の状態の「ブラウザ」の段（ウィンドウを出しているときだけ。任せていなければ、場所も題も書かない）。</summary>
-        private static void AppendBrowserContext(StringBuilder text)
+        internal static void AppendBrowserContext(StringBuilder text)
         {
             if (!BrowserShown || _browserView == null) return;
             text.Append("\n## ブラウザ\n");

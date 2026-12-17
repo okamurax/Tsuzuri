@@ -254,9 +254,7 @@
     <Compile Include="MainWindow.WatchShot.cs">
       <DependentUpon>MainWindow.xaml</DependentUpon>
     </Compile>
-    <Compile Include="MainWindow.Outlook.cs">
-      <DependentUpon>MainWindow.xaml</DependentUpon>
-    </Compile>
+    <Compile Include="Office\OutlookHost.cs" />
     <Compile Include="Chat\MattermostHost.cs" />
     <Compile Include="PdfHost.cs" />
     <Compile Include="Office\SheetHost.cs" />
@@ -289,9 +287,7 @@
       <DependentUpon>MainWindow.xaml</DependentUpon>
     </Compile>
     <Compile Include="Office\ExcelHost.cs" />
-    <Compile Include="MainWindow.Com.cs">
-      <DependentUpon>MainWindow.xaml</DependentUpon>
-    </Compile>
+    <Compile Include="Office\ComAccess.cs" />
     <Compile Include="MainWindow.SideTabs.cs">
       <DependentUpon>MainWindow.xaml</DependentUpon>
     </Compile>

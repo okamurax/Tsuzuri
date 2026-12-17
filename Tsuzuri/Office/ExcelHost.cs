@@ -14,7 +14,7 @@ namespace Tsuzuri
     // 2026-12-18 に MainWindow から切り出した（前は MainWindow.Excel.cs。動きは変えていない）。MainWindow に頼るのは、AI の置き場所（AiFiles.Folder）と COM のオン（ComOn）だけ。
     // 開いている Excel を読み書きする（2026-11-24。利用者の考え。SPEC 19章・4章）。
     // ・COM のオン・オフ（2026-12-10。利用者の判断: COM のエクスプローラの画面をやめ、Excel と Outlook をまとめて「オン」「オフ」だけにする。
-    //   触ってほしいときは、対象のブックや Outlook を開いてから話しかける。ブックを選ぶ仕組みは要らない。MainWindow.Com.cs）。
+    //   触ってほしいときは、対象のブックや Outlook を開いてから話しかける。ブックを選ぶ仕組みは要らない。Office/ComAccess.cs）。
     //   オンの間、Claude は開いているブックのどのシートも読める・書ける・COM の台本で操作できる。オフなら excel.ps1 の頼みを断る。
     //   AI に渡さない場所・https:// などの URL の場所・隠れたブックは扱わない（LAN の共有フォルダ・NAS は扱う）。書く前に、Claude が利用者の許可を取る（AI に渡す文で指示する）。保存は利用者がする。
     // ・今の状態の「Excel」の段に、開いているブックとシートの名前と、Excel で前に出ているブック・シートを書く（どのブックの話かを Claude が決められるように。
@@ -89,7 +89,7 @@ namespace Tsuzuri
         }
 
         /// <summary>
-        /// 今の状態に「Excel」の段を書く（COM がオンのときだけ。MainWindow.Com.cs の AppendComContext から）。Excel は呼ばず、裏で読んだ最後の一覧を使う。
+        /// 今の状態に「Excel」の段を書く（COM がオンのときだけ。Office/ComAccess.cs の AppendComContext から）。Excel は呼ばず、裏で読んだ最後の一覧を使う。
         /// 開いているブック（AI に渡さない場所のブックは数だけ）とシートの名前、Excel で前に出ているブックとシート。シートが多ければ、名前はファイルに書いてそのパスを添える。
         /// </summary>
         internal static void AppendExcelContext(StringBuilder text, string key)
@@ -653,7 +653,7 @@ namespace Tsuzuri
         /// <summary>一覧を読み直す（裏で。COM がオフなら何もしない）。</summary>
         internal static void RefreshExcelList()
         {
-            if (!MainWindow.ComOn) return;
+            if (!ComAccess.ComOn) return;
             if (_excelListing)
             {
                 _excelListPending = true;
@@ -680,7 +680,7 @@ namespace Tsuzuri
                     return;
                 }
                 // 読んでいる途中で COM をオフにしたなら、読めた一覧を書き戻さない（次にオンにしたとき、オフの前の一覧を渡さない。2026-12-10 のレビュー）
-                if (!MainWindow.ComOn) return;
+                if (!ComAccess.ComOn) return;
                 var books = task.IsFaulted ? null : task.Result;
                 if (books != null)
                 {

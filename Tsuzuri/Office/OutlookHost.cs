@@ -9,12 +9,12 @@ using Tsuzuri.Office;
 
 namespace Tsuzuri
 {
-    // MainWindow の一部: Outlook（classic）を AI に扱わせるつなぎ（2026-11-26。利用者の考え）。
+    // Outlook（classic）を AI に扱わせるつなぎ（2026-12-18 に MainWindow から切り出した。初めは 2026-11-26。利用者の考え）。
     // 中身（outlook.ps1 の頼みに答える所）は Office/OutlookLink.cs。ここは Tsuzuri に置く所だけ。
-    // 2026-12-10 から、Tsuzuri には Outlook の一覧（COM のエクスプローラ）を出さない（利用者の判断）。COM がオンの間だけ答える（MainWindow.Com.cs）。
+    // 2026-12-10 から、Tsuzuri には Outlook の一覧（COM のエクスプローラ）を出さない（利用者の判断）。COM がオンの間だけ答える（Office/ComAccess.cs）。
     // フォルダやメールを一覧で選ぶ仕組みは無い。代わりに、Outlook で前に出ている窓のフォルダと、開いている・選んでいるメールを、オンの間は裏で読んで今の状態に書く
     // （利用者の考え: 扱ってほしいメールを Outlook で開いてから話しかける）。
-    public partial class MainWindow
+    internal static partial class OutlookHost
     {
         private static OutlookLink _outlook;   // アプリに1つ
 
@@ -39,10 +39,10 @@ namespace Tsuzuri
         /// <summary>最後に読めた読み直しを始めた時刻。</summary>
         private static DateTime _outlookFrontReadFrom = DateTime.MinValue;
 
-        /// <summary>Outlook で前に出ているものを読み直す（裏で。COM がオフなら何もしない。MainWindow.Com.cs が数秒ごとに呼び、Outlook から離れたときにも呼ぶ）。</summary>
-        private static void RefreshOutlookFront()
+        /// <summary>Outlook で前に出ているものを読み直す（裏で。COM がオフなら何もしない。Office/ComAccess.cs が数秒ごとに呼び、Outlook から離れたときにも呼ぶ）。</summary>
+        internal static void RefreshOutlookFront()
         {
-            if (!ComOn) return;
+            if (!ComAccess.ComOn) return;
             if (_outlookFrontReading) return;
             _outlookFrontReading = true;
             _outlookFrontStarted = DateTime.UtcNow;
@@ -50,7 +50,7 @@ namespace Tsuzuri
             Task.Run(() => OutlookBridge.Front(5000, out problem)).ContinueWith(task =>
             {
                 _outlookFrontReading = false;
-                if (!ComOn) return;
+                if (!ComAccess.ComOn) return;
                 _outlookFront = task.IsFaulted ? null : task.Result;
                 _outlookFrontProblem = task.IsFaulted ? task.Exception.GetBaseException().Message : problem;
                 _outlookFrontAt = DateTime.UtcNow;
@@ -63,7 +63,7 @@ namespace Tsuzuri
             }, TaskScheduler.FromCurrentSynchronizationContext());
         }
 
-        private static void ForgetOutlookFront()
+        internal static void ForgetOutlookFront()
         {
             _outlookFront = null;
             _outlookFrontProblem = null;
@@ -95,8 +95,8 @@ namespace Tsuzuri
         /// <summary>COM をオンにした時刻。オンにする前は見張っていないので、そのあと Tsuzuri のウィンドウを触るまでは、Outlook を前に出したかは分からない（2026-12-10 のレビュー）。</summary>
         private static DateTime _comOnAt = DateTime.MinValue;
 
-        /// <summary>COM をオンにしたとき（MainWindow.Com.cs）。</summary>
-        private static void NoteComTurnedOn()
+        /// <summary>COM をオンにしたとき（Office/ComAccess.cs）。</summary>
+        internal static void NoteComTurnedOn()
         {
             _comOnAt = DateTime.UtcNow;
         }
@@ -109,7 +109,7 @@ namespace Tsuzuri
         [DllImport("user32.dll")]
         private static extern uint GetWindowThreadProcessId(IntPtr window, out uint processId);
 
-        private static void StartOutlookWatch()
+        internal static void StartOutlookWatch()
         {
             if (_outlookWatch == null)
             {
@@ -120,7 +120,7 @@ namespace Tsuzuri
             WatchOutlookForeground();
         }
 
-        private static void StopOutlookWatch()
+        internal static void StopOutlookWatch()
         {
             if (_outlookWatch != null) _outlookWatch.Stop();
             _foregroundWindow = IntPtr.Zero;
@@ -171,8 +171,8 @@ namespace Tsuzuri
             return note;
         }
 
-        /// <summary>今の状態の「Outlook」の段（COM がオンのときだけ。MainWindow.Com.cs の AppendComContext から）。Outlook は呼ばず、裏で読んだ最後のものを使う。</summary>
-        private static void AppendOutlookContext(StringBuilder text)
+        /// <summary>今の状態の「Outlook」の段（COM がオンのときだけ。Office/ComAccess.cs の AppendComContext から）。Outlook は呼ばず、裏で読んだ最後のものを使う。</summary>
+        internal static void AppendOutlookContext(StringBuilder text)
         {
             text.Append("Outlook: 開いている Outlook（classic）のどのフォルダも、outlook.ps1 で探す・読む・添付を保存して読む・下書きに保存できる。");
             var front = _outlookFront;
@@ -235,7 +235,7 @@ namespace Tsuzuri
         }
 
         /// <summary>今の状態の「Outlook の作業ファイル」の段（この会話が下書きの中身を書くファイル。outlook.ps1 は環境変数 TSUZURI_AI_NAME で同じ名前を選ぶ）。</summary>
-        private static void AppendOutlookFiles(StringBuilder text, AiTab tab)
+        internal static void AppendOutlookFiles(StringBuilder text, AiTalk tab)
         {
             if (tab == null || string.IsNullOrEmpty(tab.Name))
             {
@@ -246,10 +246,10 @@ namespace Tsuzuri
         }
 
         /// <summary>outlook.ps1 の頼みに答える（パイプのスレッドから）。その会話（tabId）で COM がオフなら断る。つなぎがまだ無ければ、画面のスレッドで作ってから。</summary>
-        private static string ServeOutlook(string request, string tabId)
+        internal static string ServeOutlook(string request, string tabId)
         {
-            if (!ComOnFor(tabId)) return "error\t" + ComRefusal("Outlook", tabId);
-            var outlook = _outlook ?? AppDispatcher.Invoke(new Func<OutlookLink>(() => Outlook), TimeSpan.FromSeconds(10)) as OutlookLink;
+            if (!ComAccess.ComOnFor(tabId)) return "error\t" + ComAccess.ComRefusal("Outlook", tabId);
+            var outlook = _outlook ?? System.Windows.Application.Current.Dispatcher.Invoke(new Func<OutlookLink>(() => Outlook), TimeSpan.FromSeconds(10)) as OutlookLink;
             if (outlook == null) return "error\t画面が応えないので、Outlook を扱えなかった。少し待ってからやり直す";
             return outlook.Serve(request);
         }

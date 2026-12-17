@@ -104,7 +104,7 @@ namespace Tsuzuri
             private void ShowSummary(AiTab tab)
             {
                 if (tab == null) return;
-                tab.Summary = tab.Name + " に渡した状態  " + ContextSummaryPart() + ExcelSummaryPart(tab) + "  " + DateTime.Now.ToString("HH:mm:ss");
+                tab.Summary = tab.Name + " に渡した状態  " + ContextSummaryPart() + ComAccess.ExcelSummaryPart(TalkOf(tab)) + "  " + DateTime.Now.ToString("HH:mm:ss");
                 RefreshSessionBar();
             }
 
@@ -525,9 +525,9 @@ namespace Tsuzuri
                         {
                             // Excel を範囲を指定して読む・書く・COM の台本を動かす（2026-11-24・25。excel.ps1。Office/ExcelHost.cs）。画面のスレッドは使わない
                             MaybeDeleteStaleAiFiles();
-                            // その会話で COM がオフなら断る（2026-12-10。2026-12-15 から会話ごと: 頼みの終わりの「tab=会話の印」で見分ける。MainWindow.Com.cs。台本の答えだけは中身を Base64 で包む形）
-                            var comTab = TakeComTab(ref request);
-                            var answer = !ComOnFor(comTab) ? (request.StartsWith("excel-script\t", StringComparison.Ordinal) ? ExcelHost.ExcelScriptAnswer(false, ComRefusal("Excel", comTab)) : "error\t" + ComRefusal("Excel", comTab))
+                            // その会話で COM がオフなら断る（2026-12-10。2026-12-15 から会話ごと: 頼みの終わりの「tab=会話の印」で見分ける。Office/ComAccess.cs。台本の答えだけは中身を Base64 で包む形）
+                            var comTab = ComAccess.TakeComTab(ref request);
+                            var answer = !ComAccess.ComOnFor(comTab) ? (request.StartsWith("excel-script\t", StringComparison.Ordinal) ? ExcelHost.ExcelScriptAnswer(false, ComAccess.ComRefusal("Excel", comTab)) : "error\t" + ComAccess.ComRefusal("Excel", comTab))
                                          : request.StartsWith("excel-read\t", StringComparison.Ordinal) ? ExcelHost.ServeExcelRead(request)
                                          : request.StartsWith("excel-write\t", StringComparison.Ordinal) ? ExcelHost.ServeExcelWrite(request, Status)
                                          : request.StartsWith("excel-overview\t", StringComparison.Ordinal) ? ExcelHost.ServeExcelOverview(request) : ExcelHost.ServeExcelScript(request, Status);
@@ -547,9 +547,9 @@ namespace Tsuzuri
                         }
                         else if (Tsuzuri.Office.OutlookLink.Handles(request))
                         {
-                            // Outlook を探す・読む・下書きに保存する（2026-11-26。outlook.ps1。MainWindow.Outlook.cs・Office/OutlookLink.cs）。画面のスレッドは使わない
-                            var comTab = TakeComTab(ref request);
-                            var answer = ServeOutlook(request, comTab);
+                            // Outlook を探す・読む・下書きに保存する（2026-11-26。outlook.ps1。Office/OutlookHost.cs・Office/OutlookLink.cs）。画面のスレッドは使わない
+                            var comTab = ComAccess.TakeComTab(ref request);
+                            var answer = OutlookHost.ServeOutlook(request, comTab);
                             var writer = new StreamWriter(server, new UTF8Encoding(false), 256, true);
                             writer.WriteLine(answer.Replace("\r", " ").Replace("\n", " "));
                             writer.Flush();

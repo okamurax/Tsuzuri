@@ -57,7 +57,7 @@ namespace Tsuzuri
 
         /// <summary>
         /// 利用者が最後に Tsuzuri のウィンドウ（最後に触ったウィンドウに数えるもの）を触った時刻（2026-12-10）。Outlook で前に出ているものが、これより後に変わったかを
-        /// 今の状態に書くため（Outlook は Tsuzuri の外なので、Outlook でメールを開いても最後に触ったウィンドウは変わらない。MainWindow.Outlook.cs）。
+        /// 今の状態に書くため（Outlook は Tsuzuri の外なので、Outlook でメールを開いても最後に触ったウィンドウは変わらない。Office/OutlookHost.cs）。
         /// 利用者がマウスかキーで触ったときだけ進める（Outlook の窓を閉じたときなどに Windows が前に出しただけでは進めない。2026-12-10 のレビュー）。時計の合わせ直しに左右されないよう UTC。
         /// </summary>
         internal static DateTime LastTouchedAt = DateTime.MinValue;

@@ -1210,7 +1210,7 @@ namespace Tsuzuri
         private static void DisposeAiTab(AiTab tab)
         {
             var host = tab.Host;
-            ForgetCom(tab);   // その会話の許し（COM のオン・MeshCentral の端末）は、会話と一緒に消す（2026-12-15。会話ごと）
+            ComAccess.ForgetCom(TalkOf(tab));   // その会話の許し（COM のオン・MeshCentral の端末）は、会話と一緒に消す（2026-12-15。会話ごと）
             MeshHost.ForgetMesh(TalkOf(tab));
             Tsuzuri.Chat.MattermostTool.Forget(tab.Id);   // この会話が置いた・この会話に知らせた Mattermost の下書きの覚えも
             ForgetScreen(tab);   // 「ウィンドウを選ぶ」の画面の許しも（ブラウザ・図エディタのボタンの許しは会話のものではないので残る）
@@ -2025,7 +2025,7 @@ namespace Tsuzuri
             AppendCalendarContext(text);  // カレンダーを開いていれば、出している週・選んでいる日（2026-11-21）
             AppendDrawingContext(text, tab == null);   // 図エディタを出していれば、図のファイル・選んでいる図形（2026-11-23。MainWindow.Drawing.cs）
             PdfHost.AppendPdfContext(text);   // PDF ビューワーで開いている PDF（見えているタブのファイル・ページ・選んでいる文字・囲んだ範囲。2026-12-16。PdfHost.cs）
-            AppendComContext(text, AppAi.Key, tab);   // COM（Excel・Outlook）のオン・オフと、オンなら開いているブック・Outlook・作業ファイル（2026-12-10。MainWindow.Com.cs）
+            ComAccess.AppendComContext(text, AppAi.Key, TalkOf(tab));   // COM（Excel・Outlook）のオン・オフと、オンなら開いているブック・Outlook・作業ファイル（2026-12-10。Office/ComAccess.cs）
             AppendMailContext(text);   // 自前のメーラーの AI に渡すアカウント・開いているフォルダ・選んだメール（2026-11-29。MainWindow.Mail.cs）
             AppendMailFiles(text, tab);   // この会話のメーラーの下書きの作業ファイル
             AppendSessionShellsContext(text);   // 共通ターミナル（つまみの「共通ターミナル」のウィンドウに並ぶもの。MainWindow.SessionShells.cs）
@@ -2474,7 +2474,7 @@ namespace Tsuzuri
 
             if (_calendar != null) _calendar.ReloadIfChanged();   // Claude が予定を書き換えたら出し直す（2026-11-21）
             if (LauncherShown) ReloadFilersIfChanged();   // ランチャーのウィンドウのファイラーの一覧も、フォルダの中身が変わっていれば読み直す（2026-11-24）
-            if (ComOn) ExcelHost.RefreshExcelListSoon();   // 開いているブックの一覧も（2026-11-24。COM がオンのときだけ。Office/ExcelHost.cs）。続けて来る分は 1.5 秒まとめる（2026-11-26 のレビュー）
+            if (ComAccess.ComOn) ExcelHost.RefreshExcelListSoon();   // 開いているブックの一覧も（2026-11-24。COM がオンのときだけ。Office/ExcelHost.cs）。続けて来る分は 1.5 秒まとめる（2026-11-26 のレビュー）
             foreach (var view in _stack) view.RecheckImages();      // 画像は、ここでだけ確かめ直す（スクロールでは確かめない。2026-11-23）
             ReloadDrawingIfChanged();   // 図エディタで開いている図を Claude などが書き換えたら、図エディタに読み込む（2026-11-23）
 

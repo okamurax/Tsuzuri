@@ -150,8 +150,8 @@ namespace Tsuzuri
             _sessionBarStop.IsEnabled = false;
             _sessionBarStop.Click += delegate { StopScreenFor(SessionBarTab()); };
 
-            // COM（Excel・Outlook）のオン・オフ（2026-12-10。COM のエクスプローラの画面の代わり。オンは会話ごと（2026-12-15）。MainWindow.Com.cs）
-            BuildSessionBarCom(grid, 1, label, button);
+            // COM（Excel・Outlook）のオン・オフ（2026-12-10。COM のエクスプローラの画面の代わり。オンは会話ごと（2026-12-15）。Office/ComAccess.cs）
+            ComAccess.BuildSessionBarCom(grid, 1, label, button);
 
             // MeshCentral の端末（Claude がコマンドを動かす端末。許しは会話ごと（2026-12-15）。2026-12-10。Remote/MeshHost.cs）
             MeshHost.BuildSessionBarMesh(grid, 4, label, button);
@@ -195,7 +195,7 @@ namespace Tsuzuri
             _sessionBarProjectClear.Visibility = project != null ? Visibility.Visible : Visibility.Collapsed;
 
             PaintSessionBarCapture();
-            PaintSessionBarCom();    // COM・MeshCentral は会話ごと（2026-12-15）。出している会話の分を出す
+            ComAccess.PaintSessionBarCom();    // COM・MeshCentral は会話ごと（2026-12-15）。出している会話の分を出す
             MeshHost.PaintSessionBarMesh();
         }
 

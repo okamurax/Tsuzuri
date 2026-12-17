@@ -20,7 +20,7 @@ namespace Tsuzuri
     public partial class MainWindow
     {
         /// <summary>共通ターミナル（名前の順とは限らない）。</summary>
-        private static readonly List<SharedTerminal> SessionShells = new List<SharedTerminal>();
+        internal static readonly List<SharedTerminal> SessionShells = new List<SharedTerminal>();
 
         /// <summary>つまみの「共通ターミナル」のウィンドウ（アプリに1つ）と、その中身。</summary>
         private static AppWindow _terminalsWindow;

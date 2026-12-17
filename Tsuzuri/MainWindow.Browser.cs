@@ -7,6 +7,7 @@ using System.Text;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Threading;
+using Tsuzuri.Traffic;
 using Tsuzuri.Views;
 using Tsuzuri.Capture;
 
@@ -43,6 +44,23 @@ namespace Tsuzuri
         private static bool BrowserShown
         {
             get { return _browserWindow != null && _browserWindow.IsShown && _browserWindow.WindowState != WindowState.Minimized; }
+        }
+
+        /// <summary>ブラウザの通信の記録の写し（通信の解析の道具へ。任せていなければ断る文。パイプのスレッドから。TrafficHost.cs）。</summary>
+        internal static BrowserSnapshot BrowserTrafficSnapshot()
+        {
+            try
+            {
+                return AppDispatcher.Invoke(new Func<BrowserSnapshot>(() =>
+                {
+                    if (!_browserHanded || !BrowserShown || _browserView == null) return new BrowserSnapshot { Refusal = BrowserNotHanded };
+                    return _browserView.TrafficSnapshot();
+                }), TimeSpan.FromSeconds(10)) as BrowserSnapshot;
+            }
+            catch (Exception ex)
+            {
+                return new BrowserSnapshot { Refusal = "ブラウザの記録を読めなかった（" + ex.GetType().Name + "。何もしていない）。" };
+            }
         }
 
         /// <summary>つまみのブラウザを前に出して、その場所を新しいタブで開く（PDF の中のリンク・Mattermost のリンクなど）。</summary>

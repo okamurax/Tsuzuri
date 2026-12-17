@@ -363,7 +363,7 @@
     <Compile Include="Traffic\TrafficData.cs" />
     <Compile Include="Traffic\TrafficHub.cs" />
     <Compile Include="Traffic\WinNet.cs" />
-    <Compile Include="MainWindow.Traffic.cs" />
+    <Compile Include="TrafficHost.cs" />
     <Compile Include="Views\BrowserView.Traffic.cs" />
     <Compile Include="Office\OutlookBridge.cs" />
     <Compile Include="Office\ZipUnpacker.cs" />

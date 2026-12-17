@@ -507,7 +507,7 @@ namespace Tsuzuri
                     : "（-Subnet なしで頼んだので、範囲は端末のサブネット。分けるときは、-Run の ipconfig などで、端末のデフォルトゲートウェイのあるアダプタのサブネットを確かめてから -Subnet を付ける）"));
                 return;
             }
-            var answer = MainWindow.Traffic.RemoteLanAnswer(output, device, plan, started, out problem);
+            var answer = TrafficHost.Hub.RemoteLanAnswer(output, device, plan, started, out problem);
             op.Finish(answer, problem);
         }
 

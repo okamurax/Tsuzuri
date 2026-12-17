@@ -3,20 +3,21 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Windows;
 using Tsuzuri.Traffic;
 
 namespace Tsuzuri
 {
-    // MainWindow の一部: 通信の解析（2026-12-12。net.ps1 → パイプ（net→…）・MCP の net_*。中身は Traffic/TrafficHub.cs）。
+    // 通信の解析の受け口（2026-12-18 に MainWindow から切り出した。前は MainWindow.Traffic.cs。Traffic/ は試験がまるごとコンパイルする、画面に頼らない部品の置き場なので、ここには置かない。2026-12-12。net.ps1 → パイプ（net→…）・MCP の net_*。中身は Traffic/TrafficHub.cs）。
     // 利用者の考え: 社内 SE の仕事で、LAN にどんな機器がいるか・ブラウザのページや共通ターミナルのコマンドがどこと通信しているかを解析する。
     // パケットの中身までは見ない（管理者の権限・ドライバは使わない）。AI は自分でコマンドを組んで解析してもよく、この道具を使ってもよい。
     // ブラウザの通信は、利用者が「AI に任せる」を押している間の記録だけ（BrowserView.DevTools.cs。任せていなければ断る）。
-    public partial class MainWindow
+    internal static partial class TrafficHost
     {
         private static TrafficHub _traffic;
         private static readonly object TrafficGate = new object();
 
-        internal static TrafficHub Traffic
+        internal static TrafficHub Hub
         {
             get
             {
@@ -31,7 +32,7 @@ namespace Tsuzuri
                         Connections = WinNet.Connections,
                         ProcessName = WinNet.ProcessName,
                         TerminalPids = TrafficTerminalPids,
-                        Browser = TrafficBrowser,
+                        Browser = MainWindow.BrowserTrafficSnapshot,
                     };
                     return _traffic;
                 }
@@ -64,7 +65,7 @@ namespace Tsuzuri
             {
                 try
                 {
-                    shells = AppDispatcher.Invoke(new Func<List<SharedTerminal>>(() => SessionShells.ToList()), TimeSpan.FromSeconds(5)) as List<SharedTerminal>;
+                    shells = Application.Current.Dispatcher.Invoke(new Func<List<SharedTerminal>>(() => MainWindow.SessionShells.ToList()), TimeSpan.FromSeconds(5)) as List<SharedTerminal>;
                 }
                 catch (Exception)
                 {
@@ -92,25 +93,8 @@ namespace Tsuzuri
             return pids;
         }
 
-        /// <summary>ブラウザの通信の記録の写し（任せていなければ断る文。パイプのスレッドから）。</summary>
-        private static BrowserSnapshot TrafficBrowser()
-        {
-            try
-            {
-                return AppDispatcher.Invoke(new Func<BrowserSnapshot>(() =>
-                {
-                    if (!_browserHanded || !BrowserShown || _browserView == null) return new BrowserSnapshot { Refusal = BrowserNotHanded };
-                    return _browserView.TrafficSnapshot();
-                }), TimeSpan.FromSeconds(10)) as BrowserSnapshot;
-            }
-            catch (Exception ex)
-            {
-                return new BrowserSnapshot { Refusal = "ブラウザの記録を読めなかった（" + ex.GetType().Name + "。何もしていない）。" };
-            }
-        }
-
         /// <summary>net.ps1 の頼み（パイプのスレッドで）。形は net→種類→会話の番号→引数（Base64）→数。答えは「ok・error」と Base64 で包んだ文。</summary>
-        private static string ServeTraffic(string request)
+        internal static string ServeTraffic(string request)
         {
             var fields = request.Split('\t');
             Func<int, string> field = index => fields.Length > index ? fields[index] : string.Empty;
@@ -121,19 +105,19 @@ namespace Tsuzuri
             }
             catch (FormatException)
             {
-                return WatchAnswer("error", "頼みを読めなかった（何もしていない）。");
+                return PipeAnswer.Make("error", "頼みを読めなかった（何もしていない）。");
             }
             try
             {
-                return WatchAnswer("ok", Traffic.Handle(field(1), field(2), argument, field(4)));
+                return PipeAnswer.Make("ok", Hub.Handle(field(1), field(2), argument, field(4)));
             }
             catch (TrafficRefusal ex)
             {
-                return WatchAnswer("error", ex.Message);
+                return PipeAnswer.Make("error", ex.Message);
             }
             catch (Exception ex)
             {
-                return WatchAnswer("error", "通信の解析の頼みを扱えなかった（" + ex.GetType().Name + " " + ex.Message + "）。-List で様子を見てから続ける。");
+                return PipeAnswer.Make("error", "通信の解析の頼みを扱えなかった（" + ex.GetType().Name + " " + ex.Message + "）。-List で様子を見てから続ける。");
             }
         }
     }

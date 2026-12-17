@@ -45,7 +45,7 @@ namespace Tsuzuri
             get { return _browserWindow != null && _browserWindow.IsShown && _browserWindow.WindowState != WindowState.Minimized; }
         }
 
-        /// <summary>つまみのブラウザを前に出して、その場所を新しいタブで開く（PDF の中のリンクなど。PdfHost.cs）。</summary>
+        /// <summary>つまみのブラウザを前に出して、その場所を新しいタブで開く（PDF の中のリンク・Mattermost のリンクなど）。</summary>
         internal static void OpenInBrowser(string url)
         {
             ShowBrowser(true);

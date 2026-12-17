@@ -14,7 +14,7 @@ namespace Tsuzuri.Views
     /// つまみの「Mattermost」（2026-12-14。SPEC 24章。利用者の考え: 画面は Mattermost の Web 版をそのまま使い、Claude は裏で API を呼ぶ）。
     /// 設定（exe の隣の mattermost.json）の場所の Web 版を、WebView2 でそのまま出す。読む・書く・通知・未読は Mattermost の画面に任せる。
     /// ログインなどを覚える場所は、つまみのブラウザと分ける（ブラウザの「閲覧履歴・キャッシュを消す」でログアウトしないように）。
-    /// Claude はこの画面を読まない・操作しない（Claude の道具は mattermost.ps1 → MainWindow.Mattermost.cs → Chat/MattermostClient.cs で、API を呼ぶ）。
+    /// Claude はこの画面を読まない・操作しない（Claude の道具は mattermost.ps1 → Chat/MattermostHost.cs → Chat/MattermostClient.cs で、API を呼ぶ）。
     /// 場所が決まっていなければ、設定の欄を出す（場所・個人アクセストークン・Claude に渡すか）。
     /// </summary>
     public sealed class MattermostView : Grid
@@ -29,10 +29,10 @@ namespace Tsuzuri.Views
         /// <summary>見えないまま（起動の下ごしらえ）読み込んだので、「保存済みのメッセージ」を開くのを、ウィンドウが出るまで待っている。</summary>
         private bool _savedPending;
 
-        /// <summary>ウィンドウを利用者に出しているか（下ごしらえで見えないまま出している間は false。MainWindow.Mattermost.cs が入れる）。</summary>
+        /// <summary>ウィンドウを利用者に出しているか（下ごしらえで見えないまま出している間は false。Chat/MattermostHost.cs が入れる）。</summary>
         public Func<bool> IsShown;
 
-        /// <summary>ウィンドウを出した（MainWindow.Mattermost.cs から）。待たせていた「保存済みのメッセージ」を開く。</summary>
+        /// <summary>ウィンドウを出した（Chat/MattermostHost.cs から）。待たせていた「保存済みのメッセージ」を開く。</summary>
         public void WindowShown()
         {
             if (!_savedPending) return;

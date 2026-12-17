@@ -8,29 +8,29 @@ using Tsuzuri.Views;
 
 namespace Tsuzuri
 {
-    // MainWindow の一部: つまみの「Mattermost」（2026-12-14。SPEC 24章。利用者の考え: 画面は Mattermost の Web 版をそのまま使い、Claude は裏で API を呼ぶ）。
+    // つまみの「Mattermost」（2026-12-18 に MainWindow から切り出した。前は MainWindow.Mattermost.cs。2026-12-14。SPEC 24章。利用者の考え: 画面は Mattermost の Web 版をそのまま使い、Claude は裏で API を呼ぶ）。
     // 画面は Views/MattermostView（設定の場所の Web 版。WebView2）。Claude はこの画面を読まない・操作しない。
     // Claude の道具は mattermost.ps1 → パイプ（mattermost→…）→ Chat/MattermostClient.cs（個人アクセストークンで REST API を呼ぶ）: チャンネルと DM を読む・返信の下書きを置く。
     // 投稿する・消す・直す呼び出しは作っていない（送るのは利用者）。利用者が設定で「Claude に読ませる・下書きを置かせる」を入れていなければ断る。
     // 画面を出していなくても道具は動く（API を呼ぶだけ）。設定は頼みのたびに mattermost.json から読む。
-    public partial class MainWindow
+    internal static partial class MattermostHost
     {
-        private static AppWindow _mattermostWindow;
+        internal static AppWindow _mattermostWindow;
         private static MattermostView _mattermostView;
 
-        private static bool MattermostShown
+        internal static bool MattermostShown
         {
             get { return _mattermostWindow != null && _mattermostWindow.IsShown && _mattermostWindow.WindowState != WindowState.Minimized; }
         }
 
-        private static void ShowMattermost(bool activate)
+        internal static void ShowMattermost(bool activate)
         {
             EnsureMattermost();
             AppCore.ShowAppWindow(_mattermostWindow, activate);
         }
 
         /// <summary>場所（サーバー）を設定してあるか（起動のときに、見えないまま画面を用意しておくかを決める。未読の数をつまみに出すため）。</summary>
-        private static bool MattermostConfigured()
+        internal static bool MattermostConfigured()
         {
             try
             {
@@ -45,18 +45,14 @@ namespace Tsuzuri
         }
 
         /// <summary>Mattermost のウィンドウを作る（出さない）。</summary>
-        private static void EnsureMattermost()
+        internal static void EnsureMattermost()
         {
             if (_mattermostWindow == null)
             {
                 _mattermostView = new MattermostView
                 {
                     // 新しい窓で開くリンクは、つまみのブラウザで開く
-                    OpenLink = url =>
-                    {
-                        ShowBrowser(true);
-                        if (_browserView != null) _browserView.OpenInNewTab(url);
-                    },
+                    OpenLink = MainWindow.OpenInBrowser,
                     Test = TestMattermost,
                 };
                 // 最後に触ったものには数えない（AI に頼む相手を決める材料ではない）
@@ -84,11 +80,11 @@ namespace Tsuzuri
         private static string _mattermostProblem;
 
         /// <summary>起動のとき: 見回りを始める（アプリで一度だけ）。</summary>
-        private static void StartMattermostWatch()
+        internal static void StartMattermostWatch()
         {
             if (_mattermostTimer != null) return;
             // 起動の邪魔をしないよう、初めは少し待ってから
-            _mattermostTimer = new System.Windows.Threading.DispatcherTimer(System.Windows.Threading.DispatcherPriority.Background, AppDispatcher) { Interval = TimeSpan.FromSeconds(15) };
+            _mattermostTimer = new System.Windows.Threading.DispatcherTimer(System.Windows.Threading.DispatcherPriority.Background, Application.Current.Dispatcher) { Interval = TimeSpan.FromSeconds(15) };
             _mattermostTimer.Tick += delegate
             {
                 _mattermostTimer.Interval = MattermostWatchInterval;
@@ -106,7 +102,7 @@ namespace Tsuzuri
 
         private static void WatchMattermost()
         {
-            if (_mattermostBusy || ExitingApp) return;
+            if (_mattermostBusy || MainWindow.ExitingApp) return;
             MattermostAccount account = null;
             try
             {
@@ -153,7 +149,7 @@ namespace Tsuzuri
                 {
                     failure = ex.GetType().Name + " " + ex.Message;
                 }
-                AppDispatcher.BeginInvoke(new Action(delegate
+                Application.Current.Dispatcher.BeginInvoke(new Action(delegate
                 {
                     _mattermostBusy = false;
                     if (!ReferenceEquals(watch, _mattermostWatch)) return;   // 問い合わせの間に設定が替わった
@@ -210,7 +206,7 @@ namespace Tsuzuri
         /// <summary>
         /// mattermost.ps1 の頼み（パイプのスレッドで。画面のスレッドは使わない）。形は mattermost→種類→会話の番号→引数（「名前=値」の行を Base64）。答えは「ok・error」と Base64 で包んだ文。
         /// </summary>
-        private static string ServeMattermost(string request)
+        internal static string ServeMattermost(string request)
         {
             var fields = request.Split('\t');
             Func<int, string> field = index => fields.Length > index ? fields[index] : string.Empty;
@@ -225,22 +221,22 @@ namespace Tsuzuri
             }
             catch (FormatException)
             {
-                return WatchAnswer("error", "頼みを読めなかった（何もしていない）。");
+                return PipeAnswer.Make("error", "頼みを読めなかった（何もしていない）。");
             }
             var draft = field(1) == "draft";
             try
             {
                 string problem;
                 var account = MattermostSettings.Load(out problem);
-                if (account == null) return WatchAnswer("error", "Mattermost の設定を読めなかった（" + problem + "。何もしていない）。利用者に、つまみの「Mattermost」の「設定…」で保存し直してもらう。");
-                if (!account.Ai || !MattermostText.IsUsableUrl(account.Url) || account.Token.Length == 0) return WatchAnswer("error", MattermostNotAllowed);
+                if (account == null) return PipeAnswer.Make("error", "Mattermost の設定を読めなかった（" + problem + "。何もしていない）。利用者に、つまみの「Mattermost」の「設定…」で保存し直してもらう。");
+                if (!account.Ai || !MattermostText.IsUsableUrl(account.Url) || account.Token.Length == 0) return PipeAnswer.Make("error", MattermostNotAllowed);
 
                 // 下書きの文は、AI の置き場所の「mattermost-draft-<名前>.txt」からだけ読む（名前は英数字と - _。ほかのファイルを指せないように）
                 if (draft)
                 {
                     string name;
                     args.TryGetValue("name", out name);
-                    if (!IsDraftName(name)) return WatchAnswer("error", "-Name は英数字と - _ だけ（40 字まで。何もしていない）。下書きの文を " + Path.Combine(AiFiles.Folder, "mattermost-draft-<名前>.txt") + " に書き、その <名前> を -Name に書く。");
+                    if (!IsDraftName(name)) return PipeAnswer.Make("error", "-Name は英数字と - _ だけ（40 字まで。何もしていない）。下書きの文を " + Path.Combine(AiFiles.Folder, "mattermost-draft-<名前>.txt") + " に書き、その <名前> を -Name に書く。");
                     args["file"] = Path.Combine(AiFiles.Folder, "mattermost-draft-" + name + ".txt");
                     // 置けずに残った下書きのファイルは、3 日で消す（置けたものは、そのとき消している）
                     try
@@ -253,15 +249,15 @@ namespace Tsuzuri
                     }
                 }
                 var client = new MattermostClient(account.Url, account.Token);
-                return WatchAnswer("ok", MattermostTool.Handle(client, field(1), args, Path.Combine(AiFiles.Folder, "mattermost"), field(2), AiFiles.Folder));
+                return PipeAnswer.Make("ok", MattermostTool.Handle(client, field(1), args, Path.Combine(AiFiles.Folder, "mattermost"), field(2), AiFiles.Folder));
             }
             catch (MattermostRefusal ex)
             {
-                return WatchAnswer("error", ex.Message);
+                return PipeAnswer.Make("error", ex.Message);
             }
             catch (Exception ex)
             {
-                return WatchAnswer("error", "Mattermost の頼みを扱えなかった（" + ex.GetType().Name + " " + ex.Message + "。" + (draft ? "下書きを置けたかは分からない。利用者に、Mattermost の「下書き」で確かめてもらう" : "何も変えていない") + "）。");
+                return PipeAnswer.Make("error", "Mattermost の頼みを扱えなかった（" + ex.GetType().Name + " " + ex.Message + "。" + (draft ? "下書きを置けたかは分からない。利用者に、Mattermost の「下書き」で確かめてもらう" : "何も変えていない") + "）。");
             }
         }
 

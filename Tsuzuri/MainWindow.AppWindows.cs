@@ -32,7 +32,7 @@ namespace Tsuzuri
                 case "sessions": return SessionsShown;
                 case "terminals": return TerminalsShown;
                 case "browser": return BrowserShown;
-                case "mattermost": return MattermostShown;
+                case "mattermost": return MattermostHost.MattermostShown;
                 default: return false;
             }
         }
@@ -55,7 +55,7 @@ namespace Tsuzuri
                 case "sessions": ShowSessions(true); break;
                 case "terminals": ShowTerminals(true); break;
                 case "browser": ShowBrowser(true); break;
-                case "mattermost": ShowMattermost(true); break;
+                case "mattermost": MattermostHost.ShowMattermost(true); break;
             }
         }
 
@@ -110,7 +110,7 @@ namespace Tsuzuri
         }
 
         /// <summary>アプリを終える流れの最中か（尋ねている・全部を閉じている）。</summary>
-        private static bool ExitingApp
+        internal static bool ExitingApp
         {
             get { return _exiting || _closingAll; }
         }
@@ -497,7 +497,7 @@ namespace Tsuzuri
             var anything = settings.AppWindows != null && settings.AppWindows.Any(state => state != null && state.Open && (state.Key == "frame" || keys.Contains(state.Key)));
             if (!anything) return false;
             StartMailBadge();
-            StartMattermostWatch();
+            MattermostHost.StartMattermostWatch();
             RestoreAppWindows();
             AppDispatcher.BeginInvoke(new Action(RestoreSessionTabs), DispatcherPriority.ApplicationIdle);
             // 戻すはずのものが1つも出なかったら（覚えだけが残っていた等）、エディタを出す（見えないまま動き続けないように。2026-12-08 のレビュー）
@@ -562,10 +562,10 @@ namespace Tsuzuri
             names.Enqueue("Excel ビューワー");
             steps.Enqueue(done => { SheetHost.EnsureSheetWindow(); Warm(SheetHost._sheetWindow); WarmShow(SheetHost._sheetWindow, done); });
             // Mattermost は、場所を設定してあるときだけ、見えないまま一度出して画面を読み込ませておく（つまみを押す前から、未読の数をつまみに出すため。2026-12-14）
-            if (MattermostConfigured())
+            if (MattermostHost.MattermostConfigured())
             {
                 names.Enqueue("Mattermost");
-                steps.Enqueue(done => { EnsureMattermost(); Warm(_mattermostWindow); WarmShow(_mattermostWindow, done); });
+                steps.Enqueue(done => { MattermostHost.EnsureMattermost(); Warm(MattermostHost._mattermostWindow); WarmShow(MattermostHost._mattermostWindow, done); });
             }
 
             PrewarmLeft = steps.Count;
@@ -662,7 +662,7 @@ namespace Tsuzuri
                 if (settings.AppWindowOf("mail").Open) ShowMail(false);
                 if (settings.AppWindowOf("sessions").Open) ShowSessions(false);
                 if (settings.AppWindowOf("browser").Open) ShowBrowser(false);
-                if (settings.AppWindowOf("mattermost").Open) ShowMattermost(false);
+                if (settings.AppWindowOf("mattermost").Open) MattermostHost.ShowMattermost(false);
                 if (settings.AppWindowOf("pdf").Open) PdfHost.ShowPdfWindow(false);
             }), DispatcherPriority.ApplicationIdle);
         }

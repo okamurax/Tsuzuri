@@ -484,8 +484,8 @@ namespace Tsuzuri
                         }
                         else if (request != null && request.StartsWith("mattermost\t", StringComparison.Ordinal))
                         {
-                            // Mattermost を読む・下書きを置く（2026-12-14。mattermost.ps1。MainWindow.Mattermost.cs）。答えは「ok・error」と Base64 で包んだ文の1行。API を呼ぶ間、パイプのスレッドで待つ
-                            var answer = ServeMattermost(request);
+                            // Mattermost を読む・下書きを置く（2026-12-14。mattermost.ps1。Chat/MattermostHost.cs）。答えは「ok・error」と Base64 で包んだ文の1行。API を呼ぶ間、パイプのスレッドで待つ
+                            var answer = MattermostHost.ServeMattermost(request);
                             var writer = new StreamWriter(server, new UTF8Encoding(false), 256, true);
                             writer.WriteLine(answer);
                             writer.Flush();

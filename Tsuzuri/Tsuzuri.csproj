@@ -257,9 +257,7 @@
     <Compile Include="MainWindow.Outlook.cs">
       <DependentUpon>MainWindow.xaml</DependentUpon>
     </Compile>
-    <Compile Include="MainWindow.Mattermost.cs">
-      <DependentUpon>MainWindow.xaml</DependentUpon>
-    </Compile>
+    <Compile Include="Chat\MattermostHost.cs" />
     <Compile Include="PdfHost.cs" />
     <Compile Include="Office\SheetHost.cs" />
     <Compile Include="Office\XlsxFile.cs" />

@@ -4081,7 +4081,7 @@ Outlook・Thunderbird・Apple Mail と同じ定番の3列（2026-11-28。利用�
   確かめ: `tools/mail-check/PstCheck.cs`（偽の PST の木で、フォルダの並び・役・一覧・読む・手元に貯める・本文の頭・探す・書く操作を全部断るか・AI の探す・読む・下書きを断る・ファイルが変わったとき・無い・壊れたファイル・RTF）。本物の PST での確かめは、利用者の手元で。
 - まだ無いもの: AI が書く画面の添付・差出人を変える、落ちたときに残った書きかけを戻す、新しいメールをすぐ知る（IDLE）、フォルダを作る・名前を変える・消す。
 
-## 24. Mattermost（2026-12-14。`MainWindow.Mattermost.cs`・`Views/MattermostView.cs`・`Chat/`）
+## 24. Mattermost（2026-12-14。`Chat/MattermostHost.cs`・`Views/MattermostView.cs`・`Chat/`）
 
 利用者の考え: Mattermost（社内のチャット）を Tsuzuri の中で使い、Claude に、やり取りを遡って読ませる・返信の下書きを書かせる。画面は Mattermost の Web 版をそのまま使う（自前の画面を作るより手間が無く、機能も公式と同じ）。Claude は画面を操作せず、裏で API を呼ぶ（速く、取りこぼさない）。Claude が置いた下書きは Mattermost の「下書き」に出るので、結果の残る場所も Mattermost の画面で足りる（AI の会話だけでやり取りすると、結果が流れて埋もれる）。
 
@@ -4093,7 +4093,7 @@ Outlook・Thunderbird・Apple Mail と同じ定番の3列（2026-11-28。利用�
   **「保存済みのメッセージ」を開いておく**（2026-12-14。利用者の希望: Mattermost は右の欄を開いていたことを覚えず、起動のたびに閉じている）: 設定の `openSaved` を入れると、画面を読み込むたび（`NavigationCompleted`）に、
   上の段の「保存済みのメッセージ」のボタンを台本で 1 回押す（ボタンが出るまで 1 秒おきに 5 分まで待つ。ログインの画面をはさむため。id `channelHeaderFlagButton` か、説明の文「保存済み」「Saved messages / posts」で探す。もう開いていれば押さない）。Mattermost の版でボタンの作りが変わると効かなくなる。起動の下ごしらえで見えないまま読み込んだときは、そこでは押さず、ウィンドウを初めて出したときに押す（2026-12-17。利用者の指摘: 起動のときに開かない。見えない間に押しても、出すまでに閉じていて、押したあとの見張りは終わっている。`MattermostView.WindowShown`）。
   起動のときだけ開かなかった（2026-12-15。推測: ボタンが出た直後に押すと、そのあとチームとチャンネルを読み込むときに Mattermost が右の欄を閉じ直す）ので、チャンネルの画面が出る（か、ボタンが出てから 5 秒たつ）のを待ってから押し、押したあと 20 秒は見ていて、開いたのを見たあとで閉じられたら押し直す（3 回まで。開いたのを一度も見分けられなければ押し直さない: 押し直して閉じないように。押したあとで利用者がページを触ったら（マウスを押した・キーを打った）、そこで見るのをやめる: 利用者が自分で閉じた欄を開き直さない。同じ日のレビュー）。
-  **未読の見回りと通知**（2026-12-14。`Chat/MattermostWatch.cs`・`MainWindow.Mattermost.cs`。利用者の判断: 通知を Mattermost の画面（Web の通知）にも WebSocket にも頼らない。WebSocket は切れたまま戻らないことがあり、
+  **未読の見回りと通知**（2026-12-14。`Chat/MattermostWatch.cs`・`Chat/MattermostHost.cs`。利用者の判断: 通知を Mattermost の画面（Web の通知）にも WebSocket にも頼らない。WebSocket は切れたまま戻らないことがあり、
   切れている間の投稿は取りこぼす。決まった間隔の問い合わせなら、毎回が独立していて、1 回失敗しても次の回で追いつく）:
   場所と個人アクセストークンがあれば（「Claude に読ませる」とは別。Claude には何も渡さない）、30 秒おきに API へ問い合わせる（起動から 15 秒後に初めの回）。
   - 引くもの: `GET /users/me/channels`（チャンネルの `total_msg_count`・`last_post_at`）と `GET /users/me/channel_members`（200 件ずつ。チャンネルごとの `msg_count`・`mention_count`・`notify_props`）。

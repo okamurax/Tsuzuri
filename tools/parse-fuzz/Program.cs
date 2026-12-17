@@ -1,13 +1,13 @@
 // 部分解析の確かめ（SPEC 8.6）。tools/parse-fuzz.sh から動かす。
 //
-// 編集画面（MarkdownView）は、打った段落だけを Markdig で解析し直して、文書全体の解析結果に継ぎ足す（TryPatchModel・TryPatchLines）。
+// 編集画面（MarkdownView）は、打った段落だけを Markdig で解析し直して、文書全体の解析結果に継ぎ足す（Markdown/IncrementalParser.cs）。
 // 守るべき約束は「継ぎ足した結果が、全体を解析し直した結果と必ず同じ」こと。Markdown は離れた行どうしが影響し合う
 // （リンクの定義・空行をまたぐ HTML・段落を割り込めない箇条書きなど）ので、例を試すだけでは取りこぼす。
 // そこで、名前を付けた例（Case・LCase）を試したあと、文書をでたらめに書き換えては両者を比べることを何十万回も繰り返す。
 //
-// 解析そのもの（Tsuzuri/Markdown/）は本体のコードをそのままコンパイルする。継ぎ足しの判断は MarkdownView が WPF・AvalonEdit に
-// 依存していて持ってこられないので、ここに写してある（Patch が同じ行の中の編集、PatchLines が行の数が変わる編集）。
-// **MarkdownView の TryPatchModel・TryPatchLines・ParseBlock・MayNotInterrupt を変えたら、ここの写しも合わせて変える。**
+// 解析（Tsuzuri/Markdown/）も、継ぎ足しの判断（IncrementalParser）も、本体のコードをそのままコンパイルして動かす
+// （2026-12-18。前は、継ぎ足しの判断が MarkdownView の中にあって持ってこられず、ここに写しを置いていた。写しと本体が食い違うと、試験が通っても本体を確かめたことにならなかった）。
+// ここにあるのは、行の並びを文書として見せる部品（Doc）と、編集を本体に届く形に直す所だけ。
 //
 //   引数: [でたらめに書き換える回数（既定 3000）] [確かめる .md ファイル（省略可。その文書の中で1文字打つのを500回試す）]
 //   食い違いが1つでもあれば終了コード 1。
@@ -15,74 +15,37 @@ using System; using System.Collections.Generic; using System.Linq; using System.
 class P {
   static DocumentModel Full(List<string> lines){ var t=string.Join("\n",lines); var offs=new List<int>(); int o=0; foreach(var l in lines){offs.Add(o);o+=l.Length+1;} return MarkdownParser.Parse(t,lines,offs); }
   static bool BlankT(string s){ foreach(var c in s) if(c!=' '&&c!='\t') return false; return true; }
-  static bool Ind(string t){ return t.Length>0&&(t[0]==' '||t[0]=='\t'); }
-  // MarkdownView.TryPatchModel の同じ行の中の編集の写し。oldLine は書き換える前のその行。
-  static bool Patch(DocumentModel model, List<string> lines, int line, string oldLine){
-    if (model.Fragile || model.Lines.Length!=lines.Count) return false;
-    bool blankChanged = BlankT(lines[line])!=BlankT(oldLine) || BlankT(lines[line]);
-    int count=lines.Count; int from=line, to=line;
-    while(from>0 && !BlankT(lines[from-1])){from--; if(line-from>400) return false;}
-    while(to<count-1 && !BlankT(lines[to+1])){to++; if(to-line>400) return false;}
-    var texts=new List<string>(); var offs=new List<int>(); var sb=new StringBuilder();
-    for(int n=from;n<=to;n++){ offs.Add(sb.Length); texts.Add(lines[n]); sb.Append(lines[n]); if(n<to) sb.Append('\n'); }
-    for(int n=from;n<=to;n++){ var now=texts[n-from]; var bef= n==line?oldLine:now; bool sn= n==from || BlankT(texts[n-1-from]); bool sB= n==from || BlankT(n-1==line?oldLine:texts[n-1-from]); if((sn&&Ind(now))||(sB&&Ind(bef))) return false; }
-    if (Touch(model,from-1,-1)||Touch(model,to+1,1)) return false;
-    if (model.TouchesHtml(from,to+2)) return false;
-    if (MNI(texts[0]) || (line==from && MNI(oldLine))) return false;
-    if (blankChanged){ string below=""; for(int n=to+1;n<model.Lines.Length;n++){ if(!BlankT(model.Lines[n].Source)){ below=model.Lines[n].Source; break; } } if(Ind(below)) return false; }
-    var patch=PB(lines,from,to); if(patch==null) return false;
-    bool shape=blankChanged;
-    for(int i=0;i<patch.Lines.Length;i++){ var b=model.Lines[from+i]; var a=patch.Lines[i]; if(b.Kind!=a.Kind||b.Level!=a.Level||b.ContinuesHeading!=a.ContinuesHeading) shape=true; }
-    if (model.Lines[line].Marker!=patch.Lines[line-from].Marker) shape=true;
-    if (shape && !(Only(model.Lines,from,patch.Lines.Length)&&Only(patch.Lines,0,patch.Lines.Length))) return false;
-    if (shape && MNI(Below(model,to))) return false;
-    for(int i=0;i<patch.Lines.Length;i++){ patch.Lines[i].Depth=model.Lines[from+i].Depth; model.Lines[from+i]=patch.Lines[i]; model.Inlines[from+i]=patch.Inlines[i]; }
-    if (shape) { model.RecomputeDepths(); shapeCount++; }
-    return true;
+  // 本体の部分解析（Tsuzuri/Markdown/IncrementalParser.cs）に、行の並びを文書として見せる（改行は \n。行は 1 から）。
+  sealed class Doc : ILineText {
+    readonly List<string> lines; readonly List<int> offs=new List<int>(); readonly string text;
+    public Doc(List<string> l){ lines=l; int o=0; foreach(var x in l){ offs.Add(o); o+=x.Length+1; } text=string.Join("\n",l); }
+    public int LineCount { get { return lines.Count; } }
+    public int TextLength { get { return text.Length; } }
+    public string LineText(int number){ return lines[number-1]; }
+    public int LineOffset(int number){ return offs[number-1]; }
+    public int LineAt(int offset){ int lo=0,hi=offs.Count-1; while(lo<hi){ int m=(lo+hi+1)/2; if(offs[m]<=offset) lo=m; else hi=m-1; } return lo+1; }
+    public string Text(int offset,int length){ return text.Substring(offset,length); }
   }
-
-  static int LineOf(List<int> offs,int o){ int lo=0,hi=offs.Count-1; while(lo<hi){ int m=(lo+hi+1)/2; if(offs[m]<=o) lo=m; else hi=m-1;} return lo; }
+  // 編集面（MarkdownView.OnDocumentChanged）と同じ見分け: 消した・足した文字に改行があれば、行をまたぐ書き換え。
+  static bool Spans(string removed,string inserted){ return removed.IndexOfAny(new[]{'\r','\n'})>=0 || inserted.IndexOfAny(new[]{'\r','\n'})>=0; }
+  static bool Real(ref DocumentModel model, List<string> lines, int off, string removed, string inserted){
+    int from,to; bool depths,shifted;
+    var ok=IncrementalParser.TryPatch(ref model,new Doc(lines),off,removed,inserted,Spans(removed,inserted),out from,out to,out depths,out shifted);
+    if(ok){ if(shifted) linePatches++; else if(depths) shapeCount++; }
+    return ok;
+  }
+  // 同じ行の中の編集（行 line を oldLine から今の文字に書き換えた）。編集面に届く形（位置・消した文字・足した文字）に直して、本体に渡す。
+  static bool Patch(ref DocumentModel model, List<string> lines, int line, string oldLine){
+    var now=lines[line]; int pre=0; while(pre<now.Length&&pre<oldLine.Length&&now[pre]==oldLine[pre]) pre++;
+    int suf=0; while(suf<now.Length-pre&&suf<oldLine.Length-pre&&now[now.Length-1-suf]==oldLine[oldLine.Length-1-suf]) suf++;
+    int off=0; for(int i=0;i<line;i++) off+=lines[i].Length+1;
+    return Real(ref model,lines,off+pre,oldLine.Substring(pre,oldLine.Length-pre-suf),now.Substring(pre,now.Length-pre-suf));
+  }
   static int LineOf2(List<string> ls,int off){ int o=0; for(int i=0;i<ls.Count;i++){ if(off<=o+ls[i].Length) return i; o+=ls[i].Length+1;} return ls.Count-1; }
-  static DocumentModel PB(List<string> lines,int from,int to){ int lead=from>0?1:0, trail=to<lines.Count-1?1:0; var all=lines.GetRange(from-lead,to-from+1+lead+trail); var offs=new List<int>(); var sb=new StringBuilder(); for(int i=0;i<all.Count;i++){ offs.Add(sb.Length); sb.Append(all[i]); if(i<all.Count-1) sb.Append('\n'); }
-    var p=MarkdownParser.Parse(sb.ToString(),all,offs); if(p.Fragile||p.HtmlRanges.Count>0||p.Lines.Length!=all.Count) return null; int n=to-from+1; var l=new LineInfo[n]; var ii=new InlineScan[n]; Array.Copy(p.Lines,lead,l,0,n); Array.Copy(p.Inlines,lead,ii,0,n); return new DocumentModel(l,ii,0); }
-  static readonly System.Text.RegularExpressions.Regex IS=new System.Text.RegularExpressions.Regex(@"^ {0,3}(?:[-+*]|[0-9]{1,9}[.)])(?:[ \t]|$)|^ {0,3}<");
-  static bool MNI(string t){ return IS.IsMatch(t); }
-  static string Below(DocumentModel m,int to){ for(int n=to+1;n<m.Lines.Length;n++) if(!BlankT(m.Lines[n].Source)) return m.Lines[n].Source; return ""; }
   static int linePatches=0;
-  // MarkdownView.TryPatchLines の写し（行は 0 から数える）。lines は書き換えたあとの行。
+  // 改行を足した・消した編集（off の位置で removed を消して inserted を足した。lines は書き換えたあと）。改行が無ければ、本体は同じ行の中の編集として扱う。
   static bool PatchLines(ref DocumentModel model, List<string> lines, int off, string removed, string inserted){
-    if (model.Fragile) return false;
-    var old=model.Lines; int count=lines.Count; int delta=count-old.Length; int end=off+inserted.Length;
-    var offs=new List<int>(); int o=0; foreach(var l in lines){offs.Add(o);o+=l.Length+1;} int total=o-1;
-    if(off<0||end>total) return false;
-    int first=LineOf(offs,off), last=LineOf(offs,end);
-    int from=first; while(from>0&&!BlankT(lines[from-1])){from--; if(first-from>400) return false;}
-    int to=last; while(to<count-1&&!BlankT(lines[to+1])){to++; if(to-last>400) return false;}
-    int oldTo=to-delta; if(oldTo<from||oldTo>old.Length-1) return false;
-    int start=offs[from], stop=offs[to]+lines[to].Length; if(off<start||end>stop) return false;
-    var joined=string.Join("\n",lines);
-    var restored=joined.Substring(start,off-start)+removed+joined.Substring(end,stop-end);
-    var oldText=new StringBuilder(); for(int n=from;n<=oldTo;n++){ if(n>from) oldText.Append('\n'); oldText.Append(old[n].Source);} 
-    if(restored!=oldText.ToString()) return false;
-    if(from>0&&lines[from-1]!=old[from-1].Source) return false;
-    if(to<count-1&&lines[to+1]!=old[oldTo+1].Source) return false;
-    var texts=new List<string>(); var toffs=new List<int>(); var sb=new StringBuilder();
-    for(int n=from;n<=to;n++){ toffs.Add(sb.Length); texts.Add(lines[n]); sb.Append(lines[n]); if(n<to) sb.Append('\n'); }
-    for(int i=0;i<texts.Count;i++) if((i==0||BlankT(texts[i-1]))&&Ind(texts[i])) return false;
-    for(int n=from;n<=oldTo;n++) if((n==from||BlankT(old[n-1].Source))&&Ind(old[n].Source)) return false;
-    if(Touch(model,from-1,-1)||Touch(model,oldTo+1,1)) return false;
-    if(model.TouchesHtml(from,oldTo+2)) return false;
-    if(MNI(texts[0])||MNI(old[from].Source)) return false;
-    { string below=""; for(int n=oldTo+1;n<old.Length;n++){ if(!BlankT(old[n].Source)){ below=old[n].Source; break; } } if(Ind(below)) return false; }
-    var patch=PB(lines,from,to); if(patch==null) return false;
-    if(!Only(old,from,oldTo-from+1)||!Only(patch.Lines,0,patch.Lines.Length)) return false;
-    if(MNI(Below(model,oldTo))) return false;
-    var nl=new LineInfo[count]; var ni=new InlineScan[count];
-    Array.Copy(old,0,nl,0,from); Array.Copy(model.Inlines,0,ni,0,from);
-    Array.Copy(patch.Lines,0,nl,from,patch.Lines.Length); Array.Copy(patch.Inlines,0,ni,from,patch.Inlines.Length);
-    Array.Copy(old,oldTo+1,nl,to+1,old.Length-oldTo-1); Array.Copy(model.Inlines,oldTo+1,ni,to+1,old.Length-oldTo-1);
-    var m=new DocumentModel(nl,ni,0); m.RecomputeDepths(); foreach(var r in model.HtmlRanges) m.HtmlRanges.Add(r.Key>oldTo? new KeyValuePair<int,int>(r.Key+delta,r.Value+delta):r); model=m; linePatches++;
-    return true;
+    return Real(ref model,lines,off,removed,inserted);
   }
   static int lcase=0;
   static void LCase(string name,string[] doc,int off,int remLen,string ins){
@@ -92,9 +55,6 @@ class P {
     Console.WriteLine((d!=-1?"BAD  ":"ok   ")+(ok?"patched ":"full    ")+name+(d!=-1?" line "+d:"")); if(d!=-1) lcase++;
   }
   static int shapeCount=0;
-  static bool Touch(DocumentModel m,int st,int step){ for(int n=st;n>=0&&n<m.Lines.Length;n+=step){ var k=m.Lines[n].Kind; if(k==LineKind.Code||k==LineKind.Fence) return true; if(!BlankT(m.Lines[n].Source)) return false; } return false; }
-  static readonly System.Text.RegularExpressions.Regex Atx=new System.Text.RegularExpressions.Regex(@"^ {0,3}#{1,6}(?:[ \t]|$)");
-  static bool Only(LineInfo[] l,int st,int c){ for(int i=st;i<st+c;i++){ var k=l[i].Kind; if(k==LineKind.Heading&&!l[i].ContinuesHeading&&Atx.IsMatch(l[i].Source)) continue; if(k==LineKind.Paragraph||k==LineKind.Blank) continue; return false;} return true; }
   static string Sig(LineInfo l, InlineScan s){ var sb=new StringBuilder(); sb.Append(l.Kind).Append('|').Append(l.Level).Append('|').Append(l.Depth).Append('|').Append(l.Marker).Append('|').Append(l.Content).Append('|').Append(l.IsChecked).Append('|').Append(l.ContinuesHeading);
     foreach(var x in s.Spans) sb.Append(';').Append(x.Start).Append(',').Append(x.Length).Append(',').Append(x.Kind);
     foreach(var x in s.Links) sb.Append(';').Append(x.Start).Append(',').Append(x.Length).Append(',').Append(x.Target).Append(',').Append(x.IsImage);
@@ -104,7 +64,7 @@ class P {
   static void Case(string name, string[] doc, int ln, string newText){
     var lines=doc.ToList(); var model=Full(lines); var old=lines[ln]; lines[ln]=newText;
     if(old.Contains('\n')||newText.Contains('\n')) return;
-    var ok=Patch(model,lines,ln,old); var full=Full(lines); int d=ok?Diff(model,full):-1;
+    var ok=Patch(ref model,lines,ln,old); var full=Full(lines); int d=ok?Diff(model,full):-1;
     Console.WriteLine((d!=-1?"BAD  ":"ok   ")+(ok?"patched ":"full    ")+name+(d!=-1?" line "+d:""));
     if(d!=-1) caseBad++;
   }
@@ -112,7 +72,7 @@ class P {
     int rounds=args.Length>0?int.Parse(args[0]):3000;
     var logmd=args.Length>1?args[1]:null;
     if(logmd!=null){ var ls=System.IO.File.ReadAllText(logmd).Replace("\r\n","\n").Split('\n').ToList(); var m=Full(ls); Console.WriteLine("lines="+ls.Count+" fragile="+m.Fragile+" htmlRanges="+m.HtmlRanges.Count);
-      var r=new Random(3); int ok=0,ng=0,bd=0; for(int k=0;k<500;k++){ int ln=r.Next(ls.Count); if(BlankT(ls[ln])) continue; var old=ls[ln]; ls[ln]=old+"テ"; if(Patch(m,ls,ln,old)) ok++; else { ng++; m=Full(ls);} var f=Full(ls); if(Diff(m,f)!=-1){bd++; m=f;} }
+      var r=new Random(3); int ok=0,ng=0,bd=0; for(int k=0;k<500;k++){ int ln=r.Next(ls.Count); if(BlankT(ls[ln])) continue; var old=ls[ln]; ls[ln]=old+"テ"; if(Patch(ref m,ls,ln,old)) ok++; else { ng++; m=Full(ls);} var f=Full(ls); if(Diff(m,f)!=-1){bd++; m=f;} }
       Console.WriteLine("patched="+ok+" full="+ng+" bad="+bd); if(bd>0) return 1; }
     Case("fence in item dedent close", new[]{"- a","","  ```","  code","  ```","","para","","# H"}, 4, " ```");
     Case("fence in item dedent close0", new[]{"- a","","  ```","  code","  ```","","para","","# H"}, 4, "```");
@@ -203,7 +163,7 @@ class P {
         else if(mode==10){ s="　"; }
         else { int p=rnd.Next(s.Length+1); s=s.Insert(p, chars[rnd.Next(chars.Length)].ToString()); }
         lines[ln]=s;
-        if(Patch(model,lines,ln,old)) patched++; else { fallback++; model=Full(lines); }
+        if(Patch(ref model,lines,ln,old)) patched++; else { fallback++; model=Full(lines); }
         var full=Full(lines); int d=Diff(model,full);
         if(d!=-1){ bad++; if(bad<=6){ Console.WriteLine("MISMATCH round "+round+" step "+step+" edit line "+ln+" at "+d+" old='"+old+"' new='"+s+"'"); if(d>=0){Console.WriteLine("  patched: "+Sig(model.Lines[d],model.Inlines[d])+"\n  full:    "+Sig(full.Lines[d],full.Inlines[d])); for(int j=Math.Max(0,ln-8);j<Math.Min(lines.Count,d+3);j++) Console.WriteLine("    "+j+" ["+full.Lines[j].Kind+"/"+model.Lines[j].Kind+"] '"+lines[j]+"'");} }
           model=full; }

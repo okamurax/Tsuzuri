@@ -449,7 +449,7 @@ Parallels Desktop の Windows の VM に Visual Studio を入れてあれば、M
 
 `bash tools/parse-fuzz.sh` で、編集画面が打った段落だけを解析し直した結果が、全体を解析し直した結果と同じかを確かめます
 （名前を付けた例と、文書をでたらめに書き換えては比べるのを繰り返す。既定 3000 回で2〜3分）。
-`Tsuzuri/Markdown/` や、`MarkdownView` の部分解析を変えたら回してください。部分解析の判断は `tools/parse-fuzz/Program.cs` に写してあるので、そちらも合わせます。
+`Tsuzuri/Markdown/`（部分解析の判断は `IncrementalParser.cs`）を変えたら回してください。試験は本体のコードをそのままコンパイルして動かします（写しはありません）。
 
 `bash tools/struct-fuzz.sh` で、アウトラインの操作（見出しを回す・動かす・消す・レベルを変える）が文書の形を崩さないかを確かめます
 （でたらめな文書に操作をかけ、見出しの並び・親・リストや引用の中か・ほかの段落が変わらないかを見る。既定 30000 文書で十数秒）。

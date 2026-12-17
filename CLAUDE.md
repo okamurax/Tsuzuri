@@ -6,7 +6,7 @@
 - コンパイルの確認は Mac で `bash tools/check-build.sh`。XAML は Windows のビルドでしか確かめられない
 - **コードを変えたら、最後に `bash tools/win-build.sh` で Windows の VM の中でもビルドしておく**。利用者が Visual Studio で毎回ビルドしなくて済むように（利用者の希望。2026-12-05）。ビルドできたら起動まで行う（利用者の希望）。Tsuzuri が動いていて断られたら、閉じてもらってからもう一度（こちらで勝手に閉じない。書きかけがあるかもしれない）
 - **WordPress の変換（`Tsuzuri/WordPress/`）を変えたら、`bash tools/wp-check.sh` を回し、OK でなければコミットしない。** サイトの全記事で、送る HTML の見える文字が元と同じか・往復で変わらないかを見る。問題の出た記事と例だけで「確かめた」としない（それで何度も取りこぼした。2026-10-31）。コミットの前のフック（`tools/git-hooks/pre-commit`）も同じものを回す。消すか残すかを決めるのは、出力の「HTML のまま残る」一覧を見てから。効果があるか分からないものは、思い込みで消さずに利用者に尋ねる
-- 解析（`Tsuzuri/Markdown/`）や MarkdownView の部分解析（`TryPatchModel`・`TryPatchLines` など）を変えたら、`tools/parse-fuzz/Program.cs` の写しを合わせ、`bash tools/parse-fuzz.sh` が OK になってからコミットする
+- 解析（`Tsuzuri/Markdown/`）や部分解析（`Tsuzuri/Markdown/IncrementalParser.cs`。打った段落だけを解析し直す判断）を変えたら、`bash tools/parse-fuzz.sh` が OK になってからコミットする（試験は本体のコードをそのまま動かす。2026-12-18 から写しは無い。部分解析の判断を画面の側（MarkdownView）に戻さない）
 - アウトラインの操作（`MarkdownView.Sections.cs`）や解析を変えたら、`tools/struct-fuzz/Port.cs` の写しを合わせ、`bash tools/struct-fuzz.sh` が OK になってからコミットする。見出しの並びだけでなく、親子・リストや引用の中か・ほかの段落が崩れないかを見る（並びの確かめだけで通して、文書の形を壊したことがある。2026-11-07）
 - カレンダーの予定の保存先と繰り返し（`Tsuzuri/Markdown/Schedule*.cs`）を変えたら、`bash tools/schedule-file.sh` と `bash tools/schedule-fuzz.sh` が OK になってからコミットする
 - 自前のメーラー（`Tsuzuri/Mail/`）を変えたら、`bash tools/mail-check.sh` が OK になってからコミットする（コミットの前のフックも回す）。偽の IMAP・SMTP のサーバーと本物の MailKit で、本体の MailClient・MailStore・MailCounts をそのまま動かす。レビューや不具合で見つかった場面は、直す前にまずこの試験に足して NG になるのを確かめ、直して OK にする（コードを読むだけで直したつもりになり、別のスレッドのレビューで同じ所を何度も指摘された。2026-11-29）。画面（MailLink）の決まりは、画面に頼らない部品（MailCounts など）に分けてから試験に足す

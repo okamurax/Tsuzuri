@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # 部分解析の確かめ（SPEC 8.6）。打った段落だけを解析し直した結果が、全体を解析し直した結果と同じかを、
 # 名前を付けた例と、でたらめな書き換えの繰り返しで見る。食い違いが1つでもあれば終了コード 1。
-# 解析（Tsuzuri/Markdown/）や、MarkdownView の部分解析（TryPatchModel・TryPatchLines など）を変えたら回す。
+# 解析（Tsuzuri/Markdown/）や、部分解析（Tsuzuri/Markdown/IncrementalParser.cs）を変えたら回す。
 #
 #   bash tools/parse-fuzz.sh [回数（既定 3000）] [確かめる .md ファイル]
 #

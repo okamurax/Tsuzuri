@@ -417,6 +417,32 @@ namespace Tsuzuri.Views
                 Text = "（読んでいます…）",
             };
             var head = new DockPanel();
+
+            // カードの ×: 端末を出さなくても、この会話を閉じられる（2026-12-18。利用者の希望）。確かめは「この会話を閉じる」と同じ（作業中・付箋があるときに尋ねる）
+            var close = new Button
+            {
+                Content = "\uE711",
+                FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"),
+                FontSize = 9,
+                Width = 20,
+                Height = 20,
+                Padding = new Thickness(0),
+                Margin = new Thickness(6, -2, -4, 0),
+                Focusable = false,
+                Cursor = Cursors.Arrow,
+                VerticalAlignment = VerticalAlignment.Top,
+                Foreground = Brush("TextMuted"),
+                ToolTip = "この会話を閉じる（中の PowerShell と Claude Code も終わる。端末を出さなくても閉じられる）",
+                Style = Application.Current != null ? Application.Current.TryFindResource("ToolButton") as Style : null,
+            };
+            close.Click += delegate
+            {
+                if (CloseSession == null) return;
+                CloseSession(card.Info.Id);
+                Reload();
+            };
+            DockPanel.SetDock(close, Dock.Right);
+            head.Children.Add(close);
             DockPanel.SetDock(card.State, Dock.Right);
             head.Children.Add(card.State);
             head.Children.Add(card.Title);

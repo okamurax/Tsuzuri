@@ -77,7 +77,8 @@ public static class TopicCheck
         var tags = escaped == null ? -1 : System.Text.RegularExpressions.Regex.Matches(escaped, @"<\s*/?\s*conversation\b[^>]*>", System.Text.RegularExpressions.RegexOptions.IgnoreCase).Count;
         check("抜き書き: 文の中の囲みの印（大文字・空白・属性の違いも）で囲みを開け閉めさせない", tags == 2 && escaped.EndsWith("\n</conversation>", StringComparison.Ordinal), escaped);
 
-        // 長い会話: 最近のやり取りを新しい方から目安まで、最初の頼みは頭に足す
+        // 長い会話: 最近のやり取りを新しい方から目安まで、最初の頼みは頭に足し、間に、全体から間を空けて拾った途中の頼みを入れる
+        // （2026-12-18。利用者の指摘: 最後の話の中身だけで題が付く。前は最初の頼みと最近のやり取りだけだった）
         var many = new List<string> { User("一番初めの頼み") };
         for (var i = 1; i <= 200; i++)
         {
@@ -86,12 +87,34 @@ public static class TopicCheck
         }
         var cut = AiTopicText.Excerpt(null, many);
         check("抜き書き: 長い会話は最近のやり取りと、頭に最初の頼み",
-              cut != null && cut.Contains("[利用者・最初の頼み] 一番初めの頼み\n（中略）\n") && cut.Contains("答え 200") && !cut.Contains("頼み 1 ") && cut.Length < AiTopicText.RecentChars + 1500, cut == null ? null : cut.Length.ToString());
+              cut != null && cut.Contains("[利用者・最初の頼み] 一番初めの頼み\n（途中の利用者の頼み。古い順。間は略）\n") && cut.Contains("（中略。ここから最近のやり取り。会話の終わりの一部）\n[") && cut.Contains("答え 200")
+              && cut.Length < AiTopicText.RecentChars + AiTopicText.MiddlePrompts * 200 + 1500, cut == null ? null : cut.Length.ToString());
+        var between = cut == null ? new List<string>() : cut.Split('\n').Where(line => line.StartsWith("[利用者・途中] ", StringComparison.Ordinal)).ToList();
+        var numbers = between.Select(line => int.Parse(line.Split(' ')[2])).ToList();
+        check("抜き書き: 途中の頼みは、会話の全体から間を空けて、古い順に（頭・真ん中・終わりの近くのどれも入る。最近のやり取りに入ったものは重ねない）",
+              between.Count == AiTopicText.MiddlePrompts && numbers.SequenceEqual(numbers.OrderBy(n => n)) && numbers.Distinct().Count() == numbers.Count
+              && numbers[0] == 1 && numbers.Any(n => n > 80 && n < 120) && numbers[numbers.Count - 1] > 150
+              && numbers.All(n => !cut.Contains("\n[利用者] 頼み " + n + " ")), string.Join(",", numbers));
+        var recentPart = cut == null ? string.Empty : cut.Substring(cut.IndexOf("（中略。", StringComparison.Ordinal));
+        check("抜き書き: 長い会話（途中の頼みが多い）では、最近のやり取りを短くする（最近の話だけで題が付かないように）",
+              recentPart.Length < AiTopicText.RecentCharsLong + 600 && recentPart.Contains("答え 200"), recentPart.Length.ToString());
+        check("抜き書き: 途中に入れるのは利用者の頼みだけ（AI の答えは入れない）・1 つは短く切る",
+              between.Count > 0 && between.All(line => line.Contains("頼み ") && line.Length < 200) && !cut.Contains("[利用者・途中] 答え"), between.Count > 0 ? between[0] : null);
+
+        // 短い相づち（「OK」など）は、ほかに足りていれば選ばない
+        var chatty = new List<string> { User("一番初めの頼み") };
+        for (var i = 1; i <= 100; i++)
+        {
+            chatty.Add(User(i % 2 == 0 ? "OK " + i : "中身のある頼みの文 " + i + " " + new string('あ', 100)));
+            chatty.Add(Assistant(Block("text", "text", "答え " + i + " " + new string('い', 200))));
+        }
+        var chattyCut = AiTopicText.Excerpt(null, chatty);
+        check("抜き書き: 短い相づちは途中の頼みに選ばない", chattyCut != null && chattyCut.Contains("[利用者・途中] 中身のある頼みの文") && !chattyCut.Contains("[利用者・途中] OK"), null);
 
         var longOne = AiTopicText.Excerpt(null, new[] { User(new string('い', 2000)) });
         check("抜き書き: 1 つの発言は切る", longOne != null && longOne.Length < 700, longOne == null ? null : longOne.Length.ToString());
 
-        // 大きな記録のファイル: 頭と終わりだけを読む（間の行は読まない。切れた行は捨てる）
+        // 大きな記録のファイル: 頭と終わりと、間を読む（切れた行は捨てる）
         var path = Path.Combine(Path.GetTempPath(), "topic-check-" + Guid.NewGuid().ToString("N") + ".jsonl");
         try
         {
@@ -116,12 +139,48 @@ public static class TopicCheck
                 writer.Write(Assistant(Block("text", "text", "最後の答え")) + "\n");
             }
             var fromFile = AiTopicText.ExcerptFromFile(path);
-            check("記録のファイル: 大きな記録は頭の最初の頼みと終わりのやり取りだけ（真ん中は読まない）",
-                  fromFile != null && fromFile.Contains("[利用者・最初の頼み] ファイルの最初の頼み") && fromFile.Contains("[利用者] 最後の頼み\n[AI] 最後の答え\n") && !fromFile.Contains("真ん中の頼み"), fromFile);
+            check("記録のファイル: 大きな記録は頭の最初の頼みと、間の頼みと、終わりのやり取り",
+                  fromFile != null && fromFile.Contains("[利用者・最初の頼み] ファイルの最初の頼み") && fromFile.Contains("[利用者] 最後の頼み\n[AI] 最後の答え\n") && fromFile.Contains("[利用者・途中] 真ん中の頼み"), fromFile);
         }
         finally
         {
             File.Delete(path);
+        }
+        // もっと大きな記録: 間は全部は読まず、間を空けた切れ端から拾う（会話の前のほう・真ん中・後ろのほうのどれも入る）
+        var big = Path.Combine(Path.GetTempPath(), "topic-check-" + Guid.NewGuid().ToString("N") + ".jsonl");
+        try
+        {
+            long middleSize = (long)AiTopicText.MiddleChunks * AiTopicText.MiddleChunkBytes * 2;
+            using (var writer = new StreamWriter(big, false, new UTF8Encoding(false)))
+            {
+                writer.Write(User("大きな記録の最初の頼み") + "\n");
+                var filler = Assistant(Block("tool_use", "name", new string('x', 1000))) + "\n";
+                long size = 0, next = AiTopicText.HeadBytes;
+                var n = 0;
+                while (size < AiTopicText.HeadBytes + middleSize + AiTopicText.TailBytes)
+                {
+                    writer.Write(filler);
+                    size += filler.Length;
+                    if (size >= next && size < AiTopicText.HeadBytes + middleSize)
+                    {
+                        writer.Write(User("間の頼みの番号 " + (++n) + " ここまで") + "\n");
+                        next += 100 * 1024;
+                    }
+                }
+                writer.Write(User("最後の頼み") + "\n");
+            }
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            var fromBig = AiTopicText.ExcerptFromFile(big);
+            var picked = fromBig == null ? new List<int>() : fromBig.Split('\n').Where(line => line.StartsWith("[利用者・途中] 間の頼みの番号 ", StringComparison.Ordinal)).Select(line => int.Parse(line.Split(' ')[2])).ToList();
+            var all = (int)(middleSize / (100 * 1024));
+            check("記録のファイル: もっと大きな記録は、間を空けた切れ端から、前のほう・真ん中・後ろのほうの頼みを拾う（古い順）",
+                  fromBig != null && fromBig.Contains("[利用者・最初の頼み] 大きな記録の最初の頼み") && picked.Count >= AiTopicText.MiddlePrompts * 2 / 3 && picked.Count <= AiTopicText.MiddlePrompts && picked.SequenceEqual(picked.OrderBy(i => i))
+                  && picked[0] < all / 6 && picked.Any(i => i > all * 2 / 5 && i < all * 3 / 5) && picked[picked.Count - 1] > all * 5 / 6, string.Join(",", picked) + " / " + all);
+            check("記録のファイル: もっと大きな記録でも、すぐ済む（全部は読まない）", watch.ElapsedMilliseconds < 5000, watch.ElapsedMilliseconds + " ms");
+        }
+        finally
+        {
+            File.Delete(big);
         }
         check("記録のファイル: 無ければ null", AiTopicText.ExcerptFromFile(Path.Combine(Path.GetTempPath(), "no-such-" + Guid.NewGuid().ToString("N") + ".jsonl")) == null, null);
 

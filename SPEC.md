@@ -3041,7 +3041,7 @@ WPF 標準のコントロールはそのままだと明るい前提の見た目�
   - **MeshCentral**（2026-12-10。利用者の考え: MeshCentral を入れた PC があり、MeshCentral の Web の画面の端末は AI から操作できない。Tsuzuri で完結させたい（Node.js の meshctrl に頼らない）。「許している間は確かめずに、1 回ずつの形で」。`Remote/MeshHost.cs`・`Remote/MeshClient.cs`・`Remote/MeshSettings.cs`・`Ai/mesh.ps1`・`TsuzuriMcp/MeshTools.cs`）。
     - **置き場**（2026-12-18）: Claude の頼みを受ける所・会話ごとの許し・セッションの切り替えの「MeshCentral」の行は `Remote/MeshHost.cs`・`MeshHost.More.cs`（static のクラス `MeshHost`）。
       前は MainWindow の一部（`MainWindow.Mesh.cs`・`MainWindow.MeshMore.cs`。約 2,000 行）だった。MainWindow が大きくなりすぎた（全部で約 2.7 万行）ので、まとまりごとに
-      別のクラスへ切り出す、の 1 つ目（動きは変えない。移しただけ）。会話は、印と名前だけの `MeshTalk` で受け取り、会話そのもの（AiTab）には触らない。
+      別のクラスへ切り出す、の 1 つ目（動きは変えない。移しただけ）。会話は、印と名前だけの `AiTalk`（`Ai/AiTalk.cs`。初めは `MeshTalk`）で受け取り、会話そのもの（AiTab）には触らない。
       MainWindow に頼るのは、下の段に出している会話・知らせの行・ダイアログの持ち主・色・置き場・通信の解析だけ。パイプの答えの形（種類と Base64 の文）は `PipeAnswer.cs` に分けた
       同じ日に、同じやり方で、開いている Excel の読み書き（`MainWindow.Excel.cs` → `Office/ExcelHost.cs` の `ExcelHost`）と PDF ビューワー（`MainWindow.Pdf.cs` → `PdfHost.cs` の `PdfHost`。
       `Pdf/` は中身を丸ごと出力に写すフォルダなので、コードは置かない）も切り出した。続けて Excel ビューワー（`Office/SheetHost.cs` の `SheetHost`）も切り出し、どの機能も使う部品を分けた（AI の置き場と会話ごとの作業ファイルの名前は `Ai/AiFiles.cs`、``` の囲みは `Ai/AiText.cs`、ビューワーのボタンは `Views/ViewerControls.cs`）。残りの見立て: 画面の見張り（Watch・WatchShot）は「画面を見せる許し」（ScreenGrant）と

@@ -1211,7 +1211,7 @@ namespace Tsuzuri
         {
             var host = tab.Host;
             ForgetCom(tab);   // その会話の許し（COM のオン・MeshCentral の端末）は、会話と一緒に消す（2026-12-15。会話ごと）
-            MeshHost.ForgetMesh(MeshTalkOf(tab));
+            MeshHost.ForgetMesh(TalkOf(tab));
             Tsuzuri.Chat.MattermostTool.Forget(tab.Id);   // この会話が置いた・この会話に知らせた Mattermost の下書きの覚えも
             ForgetScreen(tab);   // 「ウィンドウを選ぶ」の画面の許しも（ブラウザ・図エディタのボタンの許しは会話のものではないので残る）
             if (_sessions != null) _sessions.Remove(tab.View);   // 先にセッションの切り替えのウィンドウから外す

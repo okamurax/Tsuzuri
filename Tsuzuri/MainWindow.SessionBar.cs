@@ -36,14 +36,14 @@ namespace Tsuzuri
         }
 
         /// <summary>下の段に出している会話の、MeshCentral の所（Remote/MeshHost.cs）に渡す分（印と名前）。無ければ null。</summary>
-        internal static MeshHost.MeshTalk SessionBarTalk()
+        internal static AiTalk SessionBarTalk()
         {
-            return MeshTalkOf(SessionBarTab());
+            return TalkOf(SessionBarTab());
         }
 
-        private static MeshHost.MeshTalk MeshTalkOf(AiTab tab)
+        private static AiTalk TalkOf(AiTab tab)
         {
-            return tab != null ? new MeshHost.MeshTalk(tab.Id, tab.Name) : null;
+            return tab != null ? new AiTalk(tab.Id, tab.Name) : null;
         }
 
         /// <summary>セッションの切り替えのウィンドウから出すダイアログの持ち主（MeshCentral の設定・証明書の確かめ）。</summary>

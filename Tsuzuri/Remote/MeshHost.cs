@@ -16,7 +16,7 @@ namespace Tsuzuri
 {
     // MeshCentral の端末で、Claude がコマンドを動かす（2026-12-10。SPEC 19章「MeshCentral の端末」）。
     // 2026-12-18 に MainWindow から切り出した（MainWindow が大きくなりすぎたので、まとまりごとに別のクラスへ分ける、の 1 つ目）。
-    // MainWindow に頼るのは、次のものだけ: 下の段に出している会話（SessionBarTalk・HasAiTab。会話は印と名前の MeshTalk で受け取る）・
+    // MainWindow に頼るのは、次のものだけ: 下の段に出している会話（SessionBarTalk・HasAiTab。会話は印と名前の AiTalk で受け取る）・
     // セッションの切り替えのウィンドウの知らせの行とダイアログの持ち主（SessionStatus・SessionsDialogOwner）・色（BarBrush）・置き場（AiFiles.Folder）・
     // 通信の解析（Traffic。端末で LAN を調べた答えの読み方）。MainWindow から呼ぶのは internal の関数だけ
     // （ServeMesh・AppendMeshContext・ForgetMesh・DeleteOldMeshFiles・BuildSessionBarMesh・PaintSessionBarMesh）。
@@ -30,27 +30,6 @@ namespace Tsuzuri
     // 端末では、エージェントの権限（Windows は LocalSystem・ほかは root）で動く。止めるのは、エージェントのコンソールで動いているプロセスを終わらせる（-Cancel。MeshClient.RunningCommand）。
     internal static partial class MeshHost
     {
-        /// <summary>
-        /// 会話（AI ターミナルのタブ）の、ここで要る分だけ（印と名前）。会話そのもの（MainWindow の AiTab）は、ここからは触らない。
-        /// </summary>
-        internal sealed class MeshTalk
-        {
-            public readonly string Id;
-            public readonly string Name;
-
-            public MeshTalk(string id, string name)
-            {
-                Id = id;
-                Name = name;
-            }
-
-            /// <summary>同じ会話か（印は会話ごとに 1 つ）。どちらかが無ければ false。</summary>
-            public static bool Same(MeshTalk one, MeshTalk other)
-            {
-                return one != null && other != null && one.Id == other.Id;
-            }
-        }
-
         /// <summary>会話ごとの許し（会話の印 → 利用者が許している端末と、前の許しが仕組みの側で切れたわけ）。パイプのスレッドからも読むので、錠の中で触る。</summary>
         private sealed class MeshGrant
         {
@@ -787,7 +766,7 @@ namespace Tsuzuri
         /// 外すと、その会話がその端末で答えを待っているコマンドは待つのをやめ、開いている対話の端末は閉じる（外して選び直すと、ふさがった端末が戻る）。
         /// ほかの会話の許しと、ほかの会話が待っているコマンドには触らない。
         /// </summary>
-        private static void ToggleMeshDevice(MeshTalk tab, MeshDevice device)
+        private static void ToggleMeshDevice(AiTalk tab, MeshDevice device)
         {
             if (tab == null || device == null) return;
             MeshDevice removed;
@@ -814,7 +793,7 @@ namespace Tsuzuri
         }
 
         /// <summary>その会話の許しを全部止める（「停止」）。その会話が答えを待っているコマンドは待つのをやめ、開いている対話の端末は閉じる。</summary>
-        private static void StopMesh(MeshTalk tab, string ended = null)
+        private static void StopMesh(AiTalk tab, string ended = null)
         {
             if (tab == null) return;
             bool had;
@@ -835,7 +814,7 @@ namespace Tsuzuri
         }
 
         /// <summary>会話を閉じた（プロジェクトフォルダで起動し直したときも）。その会話の許しを消し、その会話が待っているコマンドは待つのをやめ、開いている対話の端末は閉じる（端末では、1 回ずつのコマンドは動き続けることがある。記録には残る）。</summary>
-        internal static void ForgetMesh(MeshTalk tab)
+        internal static void ForgetMesh(AiTalk tab)
         {
             bool had;
             lock (MeshGrants) had = MeshGrants.Remove(tab.Id);
@@ -974,7 +953,7 @@ namespace Tsuzuri
                         return;
                     }
                     MainWindow.SessionStatus(string.Empty);
-                    if (!MeshTalk.Same(MainWindow.SessionBarTalk(), tab)) return;   // 一覧を読んでいる間に会話を替えた・閉じた（ほかの会話に許さない）
+                    if (!AiTalk.Same(MainWindow.SessionBarTalk(), tab)) return;   // 一覧を読んでいる間に会話を替えた・閉じた（ほかの会話に許さない）
                     ShowMeshPicker(anchor, tab, list);
                 }));
             });
@@ -984,7 +963,7 @@ namespace Tsuzuri
         /// 端末の一覧を、絞り込みの欄つきで出す（2026-12-15。利用者の希望: 端末が多いので、打った字で絞りたい。前はメニューだった）。
         /// 欄に打つたびに絞る（合うかは MeshDevice.Matches）。↑↓ で選び、Enter か押して決める。Esc・ほかを押すと閉じる。
         /// </summary>
-        private static void ShowMeshPicker(Button anchor, MeshTalk tab, List<MeshDevice> list)
+        private static void ShowMeshPicker(Button anchor, AiTalk tab, List<MeshDevice> list)
         {
             var app = Application.Current;
 
@@ -1091,7 +1070,7 @@ namespace Tsuzuri
             {
                 if (item == null) return;
                 // 選んでいる間に会話を閉じた・替えたら、許さない（ほかの会話に許さない）
-                if (!MainWindow.HasAiTab(tab.Id) || !MeshTalk.Same(MainWindow.SessionBarTalk(), tab))
+                if (!MainWindow.HasAiTab(tab.Id) || !AiTalk.Same(MainWindow.SessionBarTalk(), tab))
                 {
                     popup.IsOpen = false;
                     return;

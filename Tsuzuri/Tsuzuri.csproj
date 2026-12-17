@@ -270,6 +270,7 @@
     <Compile Include="Views\ViewerControls.cs" />
     <Compile Include="Ai\AiFiles.cs" />
     <Compile Include="Ai\AiText.cs" />
+    <Compile Include="Ai\AiTalk.cs" />
     <Compile Include="Remote\MeshHost.cs" />
     <Compile Include="Remote\MeshHost.More.cs" />
     <Compile Include="MainWindow.Mail.cs">

@@ -215,7 +215,7 @@ namespace Tsuzuri
             if (!isMarkdown && !Attachments.IsPlainText(path))   // .txt はこのエディタで開く（2026-11-21）
             {
                 // PDF は PDF ビューワーで開く（2026-12-16。開けなければ、いつものアプリに任せる）
-                if (IsPdfFile(path) && File.Exists(path) && OpenPdf(path)) return;
+                if (PdfHost.IsPdfFile(path) && File.Exists(path) && PdfHost.OpenPdf(path)) return;
                 // Excel のファイル（.xlsx・.xlsm・.xls・.csv）は Excel ビューワーで開く（2026-12-16。読むだけ。Excel で開くのは、ビューワーの「Excel で開き直す」）
                 if (IsSheetFile(path) && File.Exists(path) && OpenSheetFile(path)) return;
                 Launch(path);

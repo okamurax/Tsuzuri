@@ -27,7 +27,7 @@ namespace Tsuzuri
                 case "launcher": return LauncherShown;
                 case "drawing": return DrawingShown;
                 case "table": return TableShown;
-                case "pdf": return PdfShown;
+                case "pdf": return PdfHost.PdfShown;
                 case "excel": return SheetShown;
                 case "sessions": return SessionsShown;
                 case "terminals": return TerminalsShown;
@@ -50,7 +50,7 @@ namespace Tsuzuri
                 case "launcher": ShowLauncherWindow(true); break;
                 case "drawing": ShowDrawingWindow(); break;
                 case "table": ShowTableWindow(); break;
-                case "pdf": ShowPdfWindow(true); break;
+                case "pdf": PdfHost.ShowPdfWindow(true); break;
                 case "excel": ShowSheetWindow(true); break;
                 case "sessions": ShowSessions(true); break;
                 case "terminals": ShowTerminals(true); break;
@@ -94,7 +94,7 @@ namespace Tsuzuri
         }
 
         /// <summary>アプリのウィンドウから出すダイアログの持ち主（そのウィンドウを出していればそれ、無ければ見えているウィンドウ。しまったエディタを持ち主にすると、ダイアログが見えなくなる）。</summary>
-        private static Window DialogOwnerFor(AppWindow window)
+        internal static Window DialogOwnerFor(AppWindow window)
         {
             return window != null && window.IsShown ? window : VisibleOwner();
         }
@@ -558,7 +558,7 @@ namespace Tsuzuri
             names.Enqueue("ブラウザ");
             steps.Enqueue(done => { EnsureBrowser(); Warm(_browserWindow); WarmShow(_browserWindow, done); });
             names.Enqueue("PDF ビューワー");
-            steps.Enqueue(done => { EnsurePdfWindow(); Warm(_pdfWindow); WarmShow(_pdfWindow, done); });   // PDF ビューワーのウィンドウも同じ（PDF を読む部品は、PDF を開いたときに作る）
+            steps.Enqueue(done => { PdfHost.EnsurePdfWindow(); Warm(PdfHost._pdfWindow); WarmShow(PdfHost._pdfWindow, done); });   // PDF ビューワーのウィンドウも同じ（PDF を読む部品は、PDF を開いたときに作る）
             names.Enqueue("Excel ビューワー");
             steps.Enqueue(done => { EnsureSheetWindow(); Warm(_sheetWindow); WarmShow(_sheetWindow, done); });
             // Mattermost は、場所を設定してあるときだけ、見えないまま一度出して画面を読み込ませておく（つまみを押す前から、未読の数をつまみに出すため。2026-12-14）
@@ -663,7 +663,7 @@ namespace Tsuzuri
                 if (settings.AppWindowOf("sessions").Open) ShowSessions(false);
                 if (settings.AppWindowOf("browser").Open) ShowBrowser(false);
                 if (settings.AppWindowOf("mattermost").Open) ShowMattermost(false);
-                if (settings.AppWindowOf("pdf").Open) ShowPdfWindow(false);
+                if (settings.AppWindowOf("pdf").Open) PdfHost.ShowPdfWindow(false);
             }), DispatcherPriority.ApplicationIdle);
         }
 

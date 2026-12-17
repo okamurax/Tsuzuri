@@ -148,7 +148,7 @@ namespace Tsuzuri
             {
                 try
                 {
-                    if (!Tsuzuri.MainWindow.IsPdfFile(arg)) continue;
+                    if (!Tsuzuri.PdfHost.IsPdfFile(arg)) continue;
                     var full = Path.GetFullPath(arg);
                     if (File.Exists(full)) found.Add(full);
                 }
@@ -219,7 +219,7 @@ namespace Tsuzuri
             {
                 try
                 {
-                    Tsuzuri.MainWindow.OpenPdf(path);
+                    Tsuzuri.PdfHost.OpenPdf(path);
                 }
                 catch (Exception ex)
                 {

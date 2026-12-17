@@ -186,8 +186,8 @@ namespace Tsuzuri
                 text.Append("Tsuzuri のメーラーの作業ファイル: どの会話からの頼みか分からなかったので渡せていない（メーラーの下書きを作るのと、書いているメールを直すのはやめ、利用者に伝える。探す・読むのはよい）\n");
                 return;
             }
-            text.Append("Tsuzuri のメーラーの作業ファイル（この会話専用）: 下書きは「").Append(Path.Combine(AiFolder, "mail-draft-" + AiExcelFileSuffix(tab.Name) + ".txt"))
-                .Append("」、書いているメールを直すのは「").Append(Path.Combine(AiFolder, "mail-compose-" + AiExcelFileSuffix(tab.Name) + ".txt")).Append("」\n");
+            text.Append("Tsuzuri のメーラーの作業ファイル（この会話専用）: 下書きは「").Append(Path.Combine(AiFolder, "mail-draft-" + ExcelHost.AiExcelFileSuffix(tab.Name) + ".txt"))
+                .Append("」、書いているメールを直すのは「").Append(Path.Combine(AiFolder, "mail-compose-" + ExcelHost.AiExcelFileSuffix(tab.Name) + ".txt")).Append("」\n");
         }
     }
 }

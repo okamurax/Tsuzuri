@@ -539,7 +539,7 @@ Tsuzuri/
 ├ Chat/                  Mattermost の API を呼ぶ（読む・下書きを置くだけ。投稿する呼び出しは作らない）・Claude の頼みに答える（mattermost.ps1）・mattermost.json の読み書き
 ├ Traffic/               通信の解析（LAN の洗い出し・名乗りの読み方・知らせを聞く・接続の記録・ページの通信のまとめ・宛先の見分け。Windows に頼る所は WinNet.cs）
 ├ Web/                   ブラウザのページの変化の解析（PageTree）
-├ Pdf/                   PDF ビューワーの中身（PDF.js の標準のビューワー（build・web）と、Tsuzuri とつなぐ台本 tsuzuri-bridge.js。画面は Views/PdfView.cs、ウィンドウと Claude の道具は MainWindow.Pdf.cs）
+├ Pdf/                   PDF ビューワーの中身（PDF.js の標準のビューワー（build・web）と、Tsuzuri とつなぐ台本 tsuzuri-bridge.js。画面は Views/PdfView.cs、ウィンドウと Claude の道具は PdfHost.cs）
 ├ Mail/                  自前のメーラー（IMAP でつなぐ・手元に貯める・画面とのやり取り・AI の頼みに答える（mail.ps1）・PST ファイルを見るだけのアカウント。MailKit・XstReader）
 ├ Ai/                    AI に読ませる図の書き方（drawing-format.md）と、AI が使う台本（SSH の askpass・ネットワーク機器への入り方・共通ターミナル・画面の見張り・ブラウザ・MeshCentral の端末・Excel を読み書きする・通信の解析・PDF ビューワーの PDF を読む）
 ├ Terminal/              AI の会話・共通ターミナルの端末の画面（xterm.js）

@@ -18,7 +18,7 @@ namespace Tsuzuri
         private static readonly System.Collections.Generic.HashSet<string> ComTabs = new System.Collections.Generic.HashSet<string>(StringComparer.Ordinal);
 
         /// <summary>どれかの会話で COM がオンか（ブックの一覧・Outlook の見張りを動かすか。パイプのスレッドからも読む）。</summary>
-        private static bool ComOn
+        internal static bool ComOn
         {
             get { lock (ComTabs) return ComTabs.Count > 0; }
         }
@@ -78,19 +78,19 @@ namespace Tsuzuri
                 if (_comPoll == null)
                 {
                     _comPoll = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
-                    _comPoll.Tick += delegate { RefreshExcelList(); RefreshOutlookFront(); };
+                    _comPoll.Tick += delegate { ExcelHost.RefreshExcelList(); RefreshOutlookFront(); };
                 }
                 _comPoll.Start();
                 NoteComTurnedOn();
                 StartOutlookWatch();
-                RefreshExcelList();
+                ExcelHost.RefreshExcelList();
                 RefreshOutlookFront();
             }
             else if (!any)
             {
                 if (_comPoll != null) _comPoll.Stop();
                 StopOutlookWatch();
-                ForgetExcelList();
+                ExcelHost.ForgetExcelList();
                 ForgetOutlookFront();
             }
             SessionStatus(on
@@ -112,7 +112,7 @@ namespace Tsuzuri
             {
                 if (_comPoll != null) _comPoll.Stop();
                 StopOutlookWatch();
-                ForgetExcelList();
+                ExcelHost.ForgetExcelList();
                 ForgetOutlookFront();
             }
             PaintSessionBarCom();
@@ -166,8 +166,8 @@ namespace Tsuzuri
                 return;
             }
             text.Append("COM（Excel・Outlook）: オン（この会話で、利用者が「オフ」を押すまで、開いている Excel のブックと、開いている Outlook を扱える）\n");
-            AppendExcelContext(text, key);
-            AppendExcelFiles(text, tab);
+            ExcelHost.AppendExcelContext(text, key);
+            ExcelHost.AppendExcelFiles(text, tab != null ? tab.Name : null);
             AppendOutlookContext(text);
             AppendOutlookFiles(text, tab);
         }

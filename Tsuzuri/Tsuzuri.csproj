@@ -260,9 +260,7 @@
     <Compile Include="MainWindow.Mattermost.cs">
       <DependentUpon>MainWindow.xaml</DependentUpon>
     </Compile>
-    <Compile Include="MainWindow.Pdf.cs">
-      <DependentUpon>MainWindow.xaml</DependentUpon>
-    </Compile>
+    <Compile Include="PdfHost.cs" />
     <Compile Include="MainWindow.ExcelViewer.cs">
       <DependentUpon>MainWindow.xaml</DependentUpon>
     </Compile>
@@ -290,9 +288,7 @@
     <Compile Include="MainWindow.ScheduleMail.cs">
       <DependentUpon>MainWindow.xaml</DependentUpon>
     </Compile>
-    <Compile Include="MainWindow.Excel.cs">
-      <DependentUpon>MainWindow.xaml</DependentUpon>
-    </Compile>
+    <Compile Include="Office\ExcelHost.cs" />
     <Compile Include="MainWindow.Com.cs">
       <DependentUpon>MainWindow.xaml</DependentUpon>
     </Compile>

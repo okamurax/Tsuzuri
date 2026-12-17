@@ -73,10 +73,10 @@ namespace Tsuzuri
             _sheetStrip = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Bottom };
             var row = new StackPanel { Orientation = Orientation.Horizontal };
             row.Children.Add(_sheetStrip);
-            row.Children.Add(PdfButton("開く…", "Excel のファイル（.xlsx・.xlsm・.xls・.csv）を選んで、タブで開く（ファイラー・ランチャー・本文のリンクで開いても、ここに開く）。読むだけで、書き換えない", ChooseSheetFile));
-            row.Children.Add(PdfButton("Excel で開き直す", "見えているファイルを、Excel で開く（書き換える・計算し直す・グラフを見るとき）。ここのタブは開いたまま残る", ReopenInExcel));
-            row.Children.Add(PdfButton("図形を図エディタで開く", "見えているシートの図形（四角・丸・線・文字の箱）を、図エディタの新しい図に写して開く（Excel のファイルは変えない。画像とグラフの中身は写さない）", SheetShapesToDrawing));
-            row.Children.Add(PdfButton("読み直す", "見えているファイルを、ファイルから読み直す（Excel で書き換えて保存したとき）", ReloadSheetFile));
+            row.Children.Add(PdfHost.PdfButton("開く…", "Excel のファイル（.xlsx・.xlsm・.xls・.csv）を選んで、タブで開く（ファイラー・ランチャー・本文のリンクで開いても、ここに開く）。読むだけで、書き換えない", ChooseSheetFile));
+            row.Children.Add(PdfHost.PdfButton("Excel で開き直す", "見えているファイルを、Excel で開く（書き換える・計算し直す・グラフを見るとき）。ここのタブは開いたまま残る", ReopenInExcel));
+            row.Children.Add(PdfHost.PdfButton("図形を図エディタで開く", "見えているシートの図形（四角・丸・線・文字の箱）を、図エディタの新しい図に写して開く（Excel のファイルは変えない。画像とグラフの中身は写さない）", SheetShapesToDrawing));
+            row.Children.Add(PdfHost.PdfButton("読み直す", "見えているファイルを、ファイルから読み直す（Excel で書き換えて保存したとき）", ReloadSheetFile));
             var scroll = new ScrollViewer
             {
                 Content = row,

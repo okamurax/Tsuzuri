@@ -2028,7 +2028,7 @@ namespace Tsuzuri
             if (editor != null) editor.AppendOtherDocuments(text, hasView && !viewGuarded ? view.Owner : null);
             AppendCalendarContext(text);  // カレンダーを開いていれば、出している週・選んでいる日（2026-11-21）
             AppendDrawingContext(text, tab == null);   // 図エディタを出していれば、図のファイル・選んでいる図形（2026-11-23。MainWindow.Drawing.cs）
-            AppendPdfContext(text);   // PDF ビューワーで開いている PDF（見えているタブのファイル・ページ・選んでいる文字・囲んだ範囲。2026-12-16。MainWindow.Pdf.cs）
+            PdfHost.AppendPdfContext(text);   // PDF ビューワーで開いている PDF（見えているタブのファイル・ページ・選んでいる文字・囲んだ範囲。2026-12-16。PdfHost.cs）
             AppendComContext(text, AppAi.Key, tab);   // COM（Excel・Outlook）のオン・オフと、オンなら開いているブック・Outlook・作業ファイル（2026-12-10。MainWindow.Com.cs）
             AppendMailContext(text);   // 自前のメーラーの AI に渡すアカウント・開いているフォルダ・選んだメール（2026-11-29。MainWindow.Mail.cs）
             AppendMailFiles(text, tab);   // この会話のメーラーの下書きの作業ファイル
@@ -2195,7 +2195,7 @@ namespace Tsuzuri
                 case "calendar": return CalendarOnTop ? "カレンダー" : "エディタ";
                 case "launcher": return LauncherShown ? "ランチャー" : "エディタ";
                 case "drawing": return DrawingShown ? "図エディタ" : "エディタ";
-                case "pdf": return PdfShown ? "PDF ビューワー" : "エディタ";
+                case "pdf": return PdfHost.PdfShown ? "PDF ビューワー" : "エディタ";
                 default: return "エディタ";
             }
         }
@@ -2234,8 +2234,8 @@ namespace Tsuzuri
             // 図エディタ
             text.Append("- 図エディタ: ").Append(!DrawingShown ? "出していない" : _drawing != null ? "出している（図をタブで " + _drawings.Count + " 個開いている。中身は「図エディタ」の段）" : "出している（図は開いていない）").Append("\n");
 
-            // PDF ビューワー（2026-12-16。MainWindow.Pdf.cs）
-            AppendPdfWindowLine(text);
+            // PDF ビューワー（2026-12-16。PdfHost.cs）
+            PdfHost.AppendPdfWindowLine(text);
 
             // ランチャー
             AppendAiAppWindows(text);
@@ -2388,7 +2388,7 @@ namespace Tsuzuri
         /// <summary>
         /// 中身を ``` で囲む（2026-11-22）。中に ``` があると囲みが途中で切れるので、中身のいちばん長い ` の並びより1つ長くする。
         /// </summary>
-        private static string Fenced(string content)
+        internal static string Fenced(string content)
         {
             var longest = 0;
             var run = 0;
@@ -2494,7 +2494,7 @@ namespace Tsuzuri
 
             if (_calendar != null) _calendar.ReloadIfChanged();   // Claude が予定を書き換えたら出し直す（2026-11-21）
             if (LauncherShown) ReloadFilersIfChanged();   // ランチャーのウィンドウのファイラーの一覧も、フォルダの中身が変わっていれば読み直す（2026-11-24）
-            if (ComOn) RefreshExcelListSoon();   // 開いているブックの一覧も（2026-11-24。COM がオンのときだけ。MainWindow.Excel.cs）。続けて来る分は 1.5 秒まとめる（2026-11-26 のレビュー）
+            if (ComOn) ExcelHost.RefreshExcelListSoon();   // 開いているブックの一覧も（2026-11-24。COM がオンのときだけ。Office/ExcelHost.cs）。続けて来る分は 1.5 秒まとめる（2026-11-26 のレビュー）
             foreach (var view in _stack) view.RecheckImages();      // 画像は、ここでだけ確かめ直す（スクロールでは確かめない。2026-11-23）
             ReloadDrawingIfChanged();   // 図エディタで開いている図を Claude などが書き換えたら、図エディタに読み込む（2026-11-23）
 

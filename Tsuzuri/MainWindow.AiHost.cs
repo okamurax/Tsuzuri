@@ -186,9 +186,9 @@ namespace Tsuzuri
                 // 引数は -EncodedCommand にまとめる（引用符や $ を気にしなくて済む）。
                 // 起動したときに出していた claude の使い方の1行は外した（2026-10-30。タブが戻るので「続き」の案内は要らず、履歴は claude --resume）。
                 // TSUZURI_AI_PIPE は、Claude が共通ターミナルに文字を置く・画面を読む台本（terminal.ps1）が使う（2026-11-08）。
-                // TSUZURI_AI_NAME（tab1 など）: excel.ps1 が、この会話の作業ファイル（excel-write-tab1.tsv など）を選ぶのに使う（2026-11-25。MainWindow.Excel.cs の AiExcelFileSuffix）
+                // TSUZURI_AI_NAME（tab1 など）: excel.ps1 が、この会話の作業ファイル（excel-write-tab1.tsv など）を選ぶのに使う（2026-11-25。Office/ExcelHost.cs の AiExcelFileSuffix）
                 var command = "$env:MDEDITOR_AI_TAB=" + Quote(tabId) + ";$env:TSUZURI_AI_PIPE=" + Quote(PipeName) + ";"
-                             + (string.IsNullOrEmpty(name) ? string.Empty : "$env:TSUZURI_AI_NAME=" + Quote(AiExcelFileSuffix(name)) + ";")
+                             + (string.IsNullOrEmpty(name) ? string.Empty : "$env:TSUZURI_AI_NAME=" + Quote(ExcelHost.AiExcelFileSuffix(name)) + ";")
                              + "function claude { & " + Quote(claude) + " --settings " + Quote(settings)
                              + " --append-system-prompt-file " + Quote(instructions)
                              + (mcp == null ? string.Empty : " --mcp-config " + Quote(mcp))
@@ -241,7 +241,7 @@ namespace Tsuzuri
                     }
                 }
 
-                DeleteExcelSheets(Key);
+                ExcelHost.DeleteExcelSheets(Key);
                 Tabs.Clear();
                 ContextPath = null;
                 SettingsPath = null;
@@ -475,8 +475,8 @@ namespace Tsuzuri
                         }
                         else if (request != null && request.StartsWith("pdf\t", StringComparison.Ordinal))
                         {
-                            // PDF ビューワーで開いている PDF のページの文字・画像（2026-12-16。pdf.ps1。MainWindow.Pdf.cs）。答えは「ok・error」と Base64 で包んだ文の1行
-                            var answer = ServePdf(request);
+                            // PDF ビューワーで開いている PDF のページの文字・画像（2026-12-16。pdf.ps1。PdfHost.cs）。答えは「ok・error」と Base64 で包んだ文の1行
+                            var answer = PdfHost.ServePdf(request);
                             var writer = new StreamWriter(server, new UTF8Encoding(false), 256, true);
                             writer.WriteLine(answer);
                             writer.Flush();
@@ -523,14 +523,14 @@ namespace Tsuzuri
                         else if (request != null && (request.StartsWith("excel-read\t", StringComparison.Ordinal) || request.StartsWith("excel-write\t", StringComparison.Ordinal)
                                                      || request.StartsWith("excel-script\t", StringComparison.Ordinal) || request.StartsWith("excel-overview\t", StringComparison.Ordinal)))
                         {
-                            // Excel を範囲を指定して読む・書く・COM の台本を動かす（2026-11-24・25。excel.ps1。MainWindow.Excel.cs）。画面のスレッドは使わない
+                            // Excel を範囲を指定して読む・書く・COM の台本を動かす（2026-11-24・25。excel.ps1。Office/ExcelHost.cs）。画面のスレッドは使わない
                             MaybeDeleteStaleAiFiles();
                             // その会話で COM がオフなら断る（2026-12-10。2026-12-15 から会話ごと: 頼みの終わりの「tab=会話の印」で見分ける。MainWindow.Com.cs。台本の答えだけは中身を Base64 で包む形）
                             var comTab = TakeComTab(ref request);
-                            var answer = !ComOnFor(comTab) ? (request.StartsWith("excel-script\t", StringComparison.Ordinal) ? ExcelScriptAnswer(false, ComRefusal("Excel", comTab)) : "error\t" + ComRefusal("Excel", comTab))
-                                         : request.StartsWith("excel-read\t", StringComparison.Ordinal) ? ServeExcelRead(request)
-                                         : request.StartsWith("excel-write\t", StringComparison.Ordinal) ? ServeExcelWrite(request, Status)
-                                         : request.StartsWith("excel-overview\t", StringComparison.Ordinal) ? ServeExcelOverview(request) : ServeExcelScript(request, Status);
+                            var answer = !ComOnFor(comTab) ? (request.StartsWith("excel-script\t", StringComparison.Ordinal) ? ExcelHost.ExcelScriptAnswer(false, ComRefusal("Excel", comTab)) : "error\t" + ComRefusal("Excel", comTab))
+                                         : request.StartsWith("excel-read\t", StringComparison.Ordinal) ? ExcelHost.ServeExcelRead(request)
+                                         : request.StartsWith("excel-write\t", StringComparison.Ordinal) ? ExcelHost.ServeExcelWrite(request, Status)
+                                         : request.StartsWith("excel-overview\t", StringComparison.Ordinal) ? ExcelHost.ServeExcelOverview(request) : ExcelHost.ServeExcelScript(request, Status);
                             var writer = new StreamWriter(server, new UTF8Encoding(false), 256, true);
                             writer.WriteLine(answer.Replace("\r", " ").Replace("\n", " "));
                             writer.Flush();

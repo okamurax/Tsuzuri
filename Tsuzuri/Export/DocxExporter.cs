@@ -1355,35 +1355,7 @@ namespace Tsuzuri.Export
         /// </summary>
         private static string Resolve(string documentPath, string target, out string fragment)
         {
-            fragment = string.Empty;
-            if (string.IsNullOrEmpty(documentPath)) return null;
-
-            var cleaned = target;
-
-            var anchor = cleaned.IndexOf('#');
-            if (anchor >= 0)
-            {
-                fragment = cleaned.Substring(anchor + 1);
-                cleaned = cleaned.Substring(0, anchor);
-            }
-
-            if (cleaned.Length == 0) return null;
-
-            string decoded = null;
-            try
-            {
-                decoded = Attachments.Combine(documentPath, Uri.UnescapeDataString(cleaned));
-            }
-            catch (ArgumentException)
-            {
-            }
-
-            if (decoded != null && File.Exists(decoded)) return decoded;
-
-            var raw = Attachments.Combine(documentPath, cleaned);
-            if (raw != null && File.Exists(raw)) return raw;
-
-            return decoded ?? raw;
+            return Attachments.ResolveLink(documentPath, target, out fragment);
         }
 
         /// <summary>リンクの表示名を1行の文字列にする。</summary>

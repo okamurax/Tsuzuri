@@ -32,6 +32,7 @@ mesh.json
 mesh-password.dat
 # ブラウザのお気に入り（exe の隣。見ているサイトの場所を含む）
 browser-favorites.json
+browser-favorite-notes.json
 
 # Google カレンダーへ送る（OAuth クライアントの ID と秘密・ログインの鍵。exe の隣。SPEC 22章）
 google.json

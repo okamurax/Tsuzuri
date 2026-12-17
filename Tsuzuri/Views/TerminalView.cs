@@ -87,7 +87,12 @@ namespace Tsuzuri.Views
             _folder = folder;
 
             Background = ResourceBrush("PageBackground");
-            IsVisibleChanged += delegate { _visibleForOutput = IsVisible; };
+            IsVisibleChanged += delegate
+            {
+                _visibleForOutput = IsVisible;
+                // 見えなくなった端末には、流れの制御をしない（ページの動きが遅くされるので、中のプログラムを待たせない）。渡すのをやめていた分を渡す
+                if (!IsVisible && _flow.Holding) FlushOutput();
+            };
 
             Child = _web;
 
@@ -482,7 +487,11 @@ namespace Tsuzuri.Views
                 case "ready":
                     ReadSize(message);
                     _ready = true;
-                    if (ShiftEnterNewline && _core != null) _core.PostWebMessageAsJson("{\"type\":\"options\",\"shiftEnterNewline\":true}");
+                    // ページを読み込み直した: ページの中の描いていない出力は無くなったので、流れの制御を数え直す（数え直さないと、知らせが来ず、渡すのをやめたままになる）
+                    if (_flow.Reset()) Dispatcher.BeginInvoke(new Action(FlushOutput), DispatcherPriority.Background);
+                    if (_core != null)
+                        _core.PostWebMessageAsJson("{\"type\":\"options\",\"shiftEnterNewline\":" + (ShiftEnterNewline ? "true" : "false")
+                            + ",\"windowsPty\":{\"backend\":\"conpty\",\"buildNumber\":" + PseudoConsole.BuildNumber.ToString(System.Globalization.CultureInfo.InvariantCulture) + "}}");
 
                     if (_reloading)
                     {
@@ -534,8 +543,16 @@ namespace Tsuzuri.Views
                     break;
 
                 case "resize":
-                    ReadSize(message);
-                    if (_console != null) _console.Resize(_columns, _rows);
+                    // 小さすぎる大きさ（隠れている・畳まれている間に測った値）は ReadSize が捨てる。捨てたら、ConPTY にも伝えない
+                    // （伝えると、中の Claude Code がその狭い幅で画面を描き直し、描き直しの残骸がさかのぼった所にたまる）
+                    if (ReadSize(message) && _console != null) _console.Resize(_columns, _rows);
+                    break;
+
+                case "ack":
+                    // ページが、渡した出力を描き終えた字の数（2026-12-15。流れの制御。TerminalFlow）
+                    object chars;
+                    _lastAck.Restart();
+                    if (message.TryGetValue("chars", out chars) && chars is int && _flow.Acked((int)chars)) FlushOutput();
                     break;
 
                 case "input":
@@ -561,11 +578,19 @@ namespace Tsuzuri.Views
             else if (text.Contains("\r")) StartSession();   // 終わったあとの Enter で、新しく起動する
         }
 
-        private void ReadSize(Dictionary<string, object> message)
+        /// <summary>これより小さい大きさは、本当の大きさと見ない（隠れている・畳まれている間に測ると、2 桁 1 行などになる。terminal.html も同じ数で捨てる）。</summary>
+        private const int MinColumns = 20;
+        private const int MinRows = 4;
+
+        /// <summary>ページが知らせた大きさを覚える。小さすぎるもの・読めないものは捨てて false（前の大きさのまま）。</summary>
+        private bool ReadSize(Dictionary<string, object> message)
         {
-            object value;
-            if (message.TryGetValue("cols", out value) && value is int) _columns = (int)value;
-            if (message.TryGetValue("rows", out value) && value is int) _rows = (int)value;
+            object cols, rows;
+            if (!message.TryGetValue("cols", out cols) || !(cols is int) || !message.TryGetValue("rows", out rows) || !(rows is int)) return false;
+            if ((int)cols < MinColumns || (int)rows < MinRows) return false;
+            _columns = (int)cols;
+            _rows = (int)rows;
+            return true;
         }
 
         private void StartSession()
@@ -643,8 +668,48 @@ namespace Tsuzuri.Views
             Dispatcher.BeginInvoke(new Action(FlushOutput), urgent ? DispatcherPriority.Normal : DispatcherPriority.Background);
         }
 
-        /// <summary>ためておく出力の上限（字。これを超えたら、読むスレッドを待たせる）。</summary>
-        private const int MaxPendingOutput = 2 * 1024 * 1024;
+        /// <summary>
+        /// ためておく出力の上限（字。これを超えたら、読むスレッドを待たせる）。2026-12-15 に 2M 字から減らした: 流れの制御で渡すのをやめている間はここにたまるので、
+        /// 大きいと、止めた（Ctrl+C）あともたまった分が流れ続ける。
+        /// </summary>
+        private const int MaxPendingOutput = 256 * 1024;
+
+        /// <summary>端末のページが描き終えた分だけ渡す（2026-12-15。TerminalFlow。画面のスレッドでだけ触る）。</summary>
+        private readonly TerminalFlow _flow = new TerminalFlow();
+
+        /// <summary>前に、描き終えた知らせが来てから（渡すのをやめたときも測り直す）。</summary>
+        private readonly System.Diagnostics.Stopwatch _lastAck = System.Diagnostics.Stopwatch.StartNew();
+
+        /// <summary>渡すのをやめている間の見回り（知らせが長く来なければ、数え直して渡す。止まったままにしない）。</summary>
+        private DispatcherTimer _flowWatch;
+
+        /// <summary>知らせがこれだけ来なければ、ページの側で数が合わなくなったと見て、数え直す。</summary>
+        private static readonly TimeSpan FlowGiveUp = TimeSpan.FromSeconds(5);
+
+        private void WatchFlow()
+        {
+            if (_flowWatch == null)
+            {
+                _flowWatch = new DispatcherTimer(DispatcherPriority.Background, Dispatcher) { Interval = TimeSpan.FromSeconds(1) };
+                _flowWatch.Tick += delegate
+                {
+                    if (_disposed || !_flow.Holding)
+                    {
+                        _flowWatch.Stop();
+                        return;
+                    }
+                    if (_lastAck.Elapsed < FlowGiveUp) return;
+                    _flow.Reset();
+                    _lastAck.Restart();
+                    FlushOutput();
+                };
+            }
+            if (!_flowWatch.IsEnabled)
+            {
+                _lastAck.Restart();
+                _flowWatch.Start();
+            }
+        }
 
         /// <summary>端末に1回で渡す大きさ（字。大きな塊を1通で渡さない）。</summary>
         private const int MaxPostChunk = 256 * 1024;
@@ -660,19 +725,44 @@ namespace Tsuzuri.Views
         {
             string text;
             PseudoConsole console;
+            bool more;
             lock (_outputGate)
             {
                 _flushQueued = false;
                 if (_output.Length == 0) return;
 
-                text = _output.ToString();
                 console = _outputConsole;
-                _output.Clear();
+                // 端末のページが描き終えていない分が上限に届いていたら、渡さない（2026-12-15。TerminalFlow）。描き終えた知らせ（ack）が来たら、そこからまた呼ばれる。
+                // その間に届く出力では渡す頼みを出さないよう、頼みは出ていることにしておく。見えていない端末は制御しない
+                var room = ReferenceEquals(console, _console) && !_disposed ? _flow.Room(_visibleForOutput) : int.MaxValue;
+                if (room == 0)
+                {
+                    _flushQueued = true;
+                    WatchFlow();
+                    return;
+                }
+                var take = Math.Min(room, _output.Length);
+                // サロゲートの組の途中では切らない（組の前半で終わるなら、後半まで入れる。1 字だけ上限を超えてよい）
+                if (take < _output.Length && char.IsHighSurrogate(_output[take - 1])) take++;
+                text = _output.ToString(0, take);
+                _output.Remove(0, take);
+                more = _output.Length > 0;
+                if (more) _flushQueued = true;   // 残りは、下でもう一度頼むか、知らせを待つ
                 _sinceFlush.Restart();
                 System.Threading.Monitor.PulseAll(_outputGate);   // 上限で待っている読むスレッドを起こす
             }
 
-            if (!ReferenceEquals(console, _console)) return;
+            if (!ReferenceEquals(console, _console))
+            {
+                if (more) Dispatcher.BeginInvoke(new Action(FlushOutput), DispatcherPriority.Background);
+                return;
+            }
+            _flow.Posted(text.Length);
+            if (more)
+            {
+                if (_flow.Room(_visibleForOutput) > 0) Dispatcher.BeginInvoke(new Action(FlushOutput), DispatcherPriority.Background);
+                else WatchFlow();
+            }
             // 大きな塊は切って渡す（サロゲートの組の途中では切らない）
             for (var at = 0; at < text.Length;)
             {

@@ -78,9 +78,12 @@ namespace TableEditor
         {
             get
             {
+                var first = true;
                 foreach (var line in Exchange().Replace("\r\n", "\n").Split('\n'))
                 {
-                    if (line.StartsWith("#align", StringComparison.Ordinal)) continue;
+                    var head = first;
+                    first = false;
+                    if (head && (line == "#align" || line.StartsWith("#align\t", StringComparison.Ordinal))) continue;   // そろえ方の行は 1 行目だけ（「#align」で始まるセルは字）
                     if (line.Replace("\t", string.Empty).Trim().Length > 0) return false;
                 }
                 return true;

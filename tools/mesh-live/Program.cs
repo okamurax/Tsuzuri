@@ -92,6 +92,13 @@ internal static class Program
             return 0;
         }
 
+        // 中継の口（対話の端末・ファイルの口・画面の操作・電源・情報。2026-12-15）だけを確かめる
+        if (args.Contains("--tunnel"))
+        {
+            Tunnel();
+            return Finish();
+        }
+
         Basic();
         Text();
         Scripts();
@@ -109,6 +116,204 @@ internal static class Program
         PlacedScript();
         if (!skipStdin) Stdin();
         return Finish();
+    }
+
+    private static string ReadAll(MeshTerminal terminal, int seconds, string until = null)
+    {
+        string waited;
+        long dropped;
+        List<string> notes;
+        var text = terminal.Read(TimeSpan.FromSeconds(seconds), TimeSpan.FromMilliseconds(1500), until, out waited, out dropped, out notes);
+        if (notes.Count > 0) Note("エージェントの知らせ: " + string.Join(" / ", notes));
+        return text + "〔" + waited + "〕";
+    }
+
+    /// <summary>中継の口（2026-12-15）: 対話の端末・ファイルの口・画面の大きさと動かすだけの操作・情報。再起動などの電源の操作は送らない（起こす合図だけ）。</summary>
+    private static void Tunnel()
+    {
+        string problem, fingerprint;
+        // 対話の端末（PowerShell・LocalSystem）
+        var watch = Stopwatch.StartNew();
+        var shell = MeshTerminal.Open(_account, _device, "powershell", false, 200, 50, "mesh-live", out problem, out fingerprint);
+        Expect("対話の端末（powershell）を開ける", shell != null, problem);
+        if (shell != null)
+        {
+            Note("開くまで " + watch.ElapsedMilliseconds + " ms");
+            var first = ReadAll(shell, 15);
+            Expect("初めにプロンプトが出る", first.Contains("PS ") && first.Contains(">"), Short(first, 300));
+            shell.Send("whoami; 'mark-' + (6*7)", true);
+            var who = ReadAll(shell, 15, "mark-42");
+            Expect("打った行の出力を読める", who.Contains("mark-42") && who.Contains("〔until〕"), Short(who, 400));
+            Expect("LocalSystem で動く", who.IndexOf("system", StringComparison.OrdinalIgnoreCase) >= 0, Short(who, 400));
+            shell.Send("Write-Output 'こんにちは 端末'", true);
+            var japanese = ReadAll(shell, 15);
+            Expect("日本語の出力", japanese.Contains("こんにちは 端末"), Short(japanese, 400));
+            shell.Send("$x = 5; 1..3 | ForEach-Object { Start-Sleep -Milliseconds 700; \"tick $_\" }; \"x=$x\"", true);
+            var ticks = ReadAll(shell, 20, "x=5");
+            Expect("続く出力を、待つ文が出るまで読む", ticks.Contains("tick 3") && ticks.Contains("x=5"), Short(ticks, 400));
+            shell.Send("Start-Sleep -Seconds 60", true);
+            Thread.Sleep(1500);
+            shell.Send("\u0003", false);
+            var broke = ReadAll(shell, 10);
+            shell.Send("'after-' + 'break'", true);
+            var after = ReadAll(shell, 10, "after-break");
+            Expect("Ctrl+C で止めて、続けて打てる", after.Contains("after-break"), Short(broke + " / " + after, 400));
+            shell.Close("試験で閉じた");
+            Expect("閉じられる", shell.Ended != null);
+        }
+        // 対話の端末（cmd）
+        var cmd = MeshTerminal.Open(_account, _device, "cmd", false, 120, 30, "mesh-live", out problem, out fingerprint);
+        Expect("対話の端末（cmd）を開ける", cmd != null, problem);
+        if (cmd != null)
+        {
+            ReadAll(cmd, 15);
+            cmd.Send("echo cmd-ok & ver", true);
+            var text = ReadAll(cmd, 15);
+            Expect("cmd の出力", text.Contains("cmd-ok") && text.Contains("Windows"), Short(text, 400));
+            cmd.Send("exit", true);
+            var end = ReadAll(cmd, 10);
+            Expect("exit で切れたと分かる", end.Contains("〔ended〕") || cmd.Ended != null, Short(end, 200));
+            cmd.Close("試験で閉じた");
+        }
+        // ログインしている人として
+        var user = MeshTerminal.Open(_account, _device, "powershell", true, 200, 50, "mesh-live", out problem, out fingerprint);
+        if (user == null) Note("ログインしている人の対話の端末は開けなかった（だれもログインしていない、など）: " + problem);
+        else
+        {
+            ReadAll(user, 15);
+            user.Send("whoami; 'user-' + 'mark'", true);
+            var who = ReadAll(user, 15, "user-mark");
+            Expect("ログインしている人として動く", who.Contains("user-mark") && who.IndexOf("nt authority\\system", StringComparison.OrdinalIgnoreCase) < 0, Short(who.Replace(Environment.UserName, "（名前）"), 60).Length > 0 ? "（名前は出さない）" : null);
+            user.Close("試験で閉じた");
+        }
+
+        // ファイルの口
+        var none = CancellationToken.None;
+        var tunnel = MeshFileTunnel.Open(_account, _device, out problem, out fingerprint);
+        Expect("ファイルの口を開ける", tunnel != null, problem);
+        if (tunnel != null)
+        {
+            using (tunnel)
+            {
+                var drives = MeshFileTunnel.List(tunnel, string.Empty, none, out problem);
+                Expect("ドライブの一覧", drives != null && drives.Any(entry => entry.Kind == 1 && entry.Name.StartsWith("C", StringComparison.OrdinalIgnoreCase)), problem + " " + (drives != null ? string.Join(",", drives.Select(entry => entry.Name + ":" + entry.Kind)) : string.Empty));
+                var folder = "C:\\Windows\\Temp";
+                var listed = MeshFileTunnel.List(tunnel, folder, none, out problem);
+                Expect("フォルダの一覧", listed != null, problem);
+                if (listed != null) Note("C:\\Windows\\Temp に " + listed.Count + " 個。日付の形の例: " + (listed.FirstOrDefault(entry => entry.Date.Length > 0)?.Date ?? "無し"));
+                Expect("無いフォルダは読めない", MeshFileTunnel.List(tunnel, "C:\\tsuzuri-no-such-folder", none, out problem) == null, problem);
+
+                var local = Path.Combine(Path.GetTempPath(), "tsuzuri-live-" + Guid.NewGuid().ToString("N").Substring(0, 8) + ".bin");
+                var back = local + ".back";
+                var content = new byte[3 * 1024 * 1024 + 123];
+                new Random(11).NextBytes(content);
+                content[0] = (byte)'{';
+                content[65000] = 0;
+                File.WriteAllBytes(local, content);
+                try
+                {
+                    var name = "tsuzuri-live-tunnel-" + Guid.NewGuid().ToString("N").Substring(0, 6) + ".bin";
+                    watch.Restart();
+                    var sent = MeshFileTunnel.Upload(tunnel, local, folder, name + ".part", none, null, out problem);
+                    Expect("3 MB を送る", sent, problem);
+                    Note("送るのに " + watch.ElapsedMilliseconds + " ms");
+                    string localHash;
+                    using (var stream = File.OpenRead(local)) localHash = MeshFileTunnel.Sha384(stream);
+                    var remoteHash = MeshFileTunnel.Hash(tunnel, folder, name + ".part", none, out problem);
+                    Expect("端末のハッシュ（SHA-384）が同じ", remoteHash == localHash, problem + " " + remoteHash);
+                    MeshFileTunnel.Tell(tunnel, new Dictionary<string, object> { { "action", "rename" }, { "reqid", "x" }, { "path", folder }, { "oldname", name + ".part" }, { "newname", name } });
+                    var placed = MeshFileTunnel.Find(tunnel, folder, name, true, none, out problem);
+                    Expect("名前を変えて、一覧で確かめる", placed != null && placed.Size == content.Length && MeshFileTunnel.Find(tunnel, folder, name + ".part", true, none, out problem) == null, problem);
+                    watch.Restart();
+                    long length;
+                    var got = MeshFileTunnel.Download(tunnel, folder + "\\" + name, back, none, null, out length, out problem);
+                    Expect("3 MB を受け取る", got && length == content.Length, problem + " " + length);
+                    Note("受け取るのに " + watch.ElapsedMilliseconds + " ms");
+                    Expect("受け取った中身が同じ", got && File.ReadAllBytes(back).SequenceEqual(content));
+                    long ignored;
+                    var missing = MeshFileTunnel.Download(tunnel, folder + "\\tsuzuri-no-such-file.bin", back + ".none", none, null, out ignored, out problem);
+                    Expect("無いファイルは受け取れない", !missing, problem);
+                    Note("無いファイルの断り: " + problem);
+                    // 同じ名前があるときの名前の変更（上書きしないはず）
+                    MeshFileTunnel.Tell(tunnel, new Dictionary<string, object> { { "action", "mkdir" }, { "reqid", "x" }, { "path", folder + "\\" + name + ".dir" } });
+                    var dir = MeshFileTunnel.Find(tunnel, folder, name + ".dir", true, none, out problem);
+                    Expect("フォルダを作る", dir != null && dir.Kind == 2, problem);
+                    MeshFileTunnel.Tell(tunnel, new Dictionary<string, object> { { "action", "copy" }, { "reqid", "x" }, { "scpath", folder }, { "dspath", folder + "\\" + name + ".dir" }, { "names", new List<object> { name } } });
+                    var copied = MeshFileTunnel.Find(tunnel, folder + "\\" + name + ".dir", name, true, none, out problem);
+                    Expect("写す", copied != null && copied.Size == content.Length, problem);
+                    MeshFileTunnel.Tell(tunnel, new Dictionary<string, object> { { "action", "rm" }, { "reqid", "x" }, { "path", folder }, { "delfiles", new List<object> { name + ".dir" } }, { "rec", false } });
+                    var still = MeshFileTunnel.Find(tunnel, folder, name + ".dir", true, none, out problem);
+                    Note("中身のあるフォルダを、中身ごとでなく消す: " + (still != null ? "残った（消えない）" : "消えた"));
+                    MeshFileTunnel.Tell(tunnel, new Dictionary<string, object> { { "action", "rm" }, { "reqid", "x" }, { "path", folder }, { "delfiles", new List<object> { name + ".dir", name } }, { "rec", true } });
+                    Expect("消す（中身ごと）", MeshFileTunnel.Find(tunnel, folder, name, true, none, out problem) == null && MeshFileTunnel.Find(tunnel, folder, name + ".dir", true, none, out problem) == null, problem);
+                }
+                finally
+                {
+                    try { File.Delete(local); File.Delete(back); File.Delete(back + ".none"); } catch (Exception) { }
+                }
+            }
+        }
+
+        // 端末を変える決まり（MeshFileOps。2026-12-15 のレビュー）: 置く・上書き（前のファイルを退かしてから置く）・写す・移す・名前を変える・消す
+        var ops = MeshFileTunnel.Open(_account, _device, out problem, out fingerprint);
+        Expect("ファイルの口を開ける（決まり）", ops != null, problem);
+        if (ops != null)
+        {
+            using (ops)
+            {
+                var folder = "C:\\Windows\\Temp";
+                var name = "tsuzuri-live-ops-" + Guid.NewGuid().ToString("N").Substring(0, 6) + ".txt";
+                var sub = name + ".dir";
+                var first = Path.Combine(Path.GetTempPath(), "tsuzuri-live-a-" + Guid.NewGuid().ToString("N").Substring(0, 6) + ".txt");
+                var second = first + ".2";
+                File.WriteAllText(first, "OLD-" + new string('a', 5000));
+                File.WriteAllText(second, "NEW-" + new string('b', 5000));
+                try
+                {
+                    string result;
+                    Func<string> left = () =>
+                    {
+                        string why;
+                        var list = MeshFileTunnel.List(ops, folder, none, out why);
+                        return list == null ? "?" : string.Join(",", list.Where(entry => entry.Name.StartsWith(name, StringComparison.OrdinalIgnoreCase)).Select(entry => entry.Name.Substring(name.Length) + ":" + entry.Size));
+                    };
+                    Expect("置く（新しいファイル）", MeshFileOps.Put(ops, true, first, folder, name, false, null, none, null, null, out result) && left() == ":5004", result + " / " + left());
+                    Expect("もうあれば、上書きを付けないと断る", !MeshFileOps.Put(ops, true, second, folder, name, false, null, none, null, null, out result) && result.Contains("もうファイルがある"), result);
+                    Expect("上書き（退かした写しも書きかけも残らない）", MeshFileOps.Put(ops, true, second, folder, name, true, null, none, null, null, out result) && left() == ":5004" && result.Contains("前のファイルは置き換えた"), result + " / " + left());
+                    string localHash;
+                    using (var stream = File.OpenRead(second)) localHash = MeshFileTunnel.Sha384(stream);
+                    Expect("上書きしたあとの中身は、新しいファイル", MeshFileTunnel.Hash(ops, folder, name, none, out problem) == localHash, problem);
+                    Expect("フォルダを作る", MeshFileOps.Quick(ops, true, "mkdir", folder + "\\" + sub, folder, sub, string.Empty, false, () => true, none, out result), result);
+                    Expect("写す（中身を比べる）", MeshFileOps.Quick(ops, true, "copy", folder + "\\" + name, folder, name, folder + "\\" + sub, false, () => true, none, out result), result);
+                    Expect("名前を変える", MeshFileOps.Quick(ops, true, "rename", folder + "\\" + name, folder, name, name + ".renamed", false, () => true, none, out result), result);
+                    Expect("同じ名前が先にあれば、移さない", !MeshFileOps.Quick(ops, true, "move", folder + "\\" + sub + "\\" + name, folder + "\\" + sub, name, folder + "\\" + sub, false, () => true, none, out result), result);
+                    Expect("移す（元が消えたのを確かめる）", MeshFileOps.Quick(ops, true, "move", folder + "\\" + sub + "\\" + name, folder + "\\" + sub, name, folder, false, () => true, none, out result), result);
+                    Expect("許しが無ければ、消す頼みを送らない", !MeshFileOps.Quick(ops, true, "rm", folder + "\\" + name, folder, name, string.Empty, false, () => false, none, out result) && result.Contains("送らなかった") && left().Contains(":5004"), result);
+                    Expect("消す（ファイル）", MeshFileOps.Quick(ops, true, "rm", folder + "\\" + name, folder, name, string.Empty, false, () => true, none, out result), result);
+                    Expect("消す（名前を変えたもの）", MeshFileOps.Quick(ops, true, "rm", folder + "\\" + name + ".renamed", folder, name + ".renamed", string.Empty, false, () => true, none, out result), result);
+                    Expect("消す（空のフォルダ）", MeshFileOps.Quick(ops, true, "rm", folder + "\\" + sub, folder, sub, string.Empty, false, () => true, none, out result) && left().Length == 0, result + " / " + left());
+                }
+                finally
+                {
+                    try { File.Delete(first); File.Delete(second); } catch (Exception) { }
+                }
+            }
+        }
+
+        // 画面: 大きさの知らせを待って、マウスを動かすだけ（押さない・打たない）
+        var steps = MeshDesktop.Parse("move 40 40\nwait 200\nmove 60 60", out problem);
+        var done = MeshDesktop.Run(_account, _device, steps, 0, 0, none, out problem, out fingerprint);
+        Expect("画面につないで、マウスを動かす", done != null, problem);
+        if (done != null) Note("画面: " + done);
+
+        // 情報
+        var info = MeshClient.Info(_account, _device, out problem, out fingerprint);
+        Expect("端末の情報を読める", info != null && info.Count > 0, problem);
+        if (info != null) Note("情報: " + string.Join("・", info.Select(pair => pair.Key + "（" + TsuzuriMcp.Json.Write(pair.Value).Length + " 字）")));
+
+        // 電源: つながっている端末に、起こす合図だけ（害が無い）。再起動・切るは送らない
+        var wake = MeshClient.Power(_account, _device, "wake", out fingerprint);
+        Note("起こす合図: " + (wake ?? "MeshCentral が受けた"));
     }
 
     /// <summary>調べる: JSON の頼み（"$NODE" を試す端末の番号に替える）を送り、seconds 秒の間に届いた知らせを出す（アカウントの中身の知らせは、名前だけ）。</summary>

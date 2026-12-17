@@ -61,6 +61,8 @@ namespace Tsuzuri
                 };
                 // 最後に触ったものには数えない（AI に頼む相手を決める材料ではない）
                 _mattermostWindow = AppCore.CreateAppWindow("Mattermost — Tsuzuri", _mattermostView, "mattermost", false);
+                _mattermostView.IsShown = () => _mattermostWindow != null && _mattermostWindow.IsShown;
+                _mattermostWindow.ShownChanged += delegate { if (_mattermostWindow.IsShown) _mattermostView.WindowShown(); };   // 見えないまま読み込んだ分の「保存済みのメッセージ」を、出したときに開く
                 _mattermostView.Notice += text => { if (_mattermostWindow != null && _mattermostWindow.IsShown) _mattermostWindow.Status(text); };
                 _mattermostView.UnreadChanged += delegate { PaintMattermostBadge(); };   // つまみの右上の数・点（見回りが動いていない間だけ、画面から読んだものを出す）
             }
@@ -178,7 +180,7 @@ namespace Tsuzuri
             if (notice == null) return;
             if (_mattermostWindow != null && _mattermostWindow.IsShown && _mattermostWindow.IsActive && _mattermostWindow.WindowState != WindowState.Minimized) return;
             var post = notice.PostId;
-            ScheduleNotifier.Notify(notice.Title, notice.Text, delegate
+            ScheduleNotifier.Notify("mattermost", notice.Title, notice.Text, delegate
             {
                 ShowMattermost(true);
                 if (post != null && _mattermostView != null) _mattermostView.OpenPost(url, post);

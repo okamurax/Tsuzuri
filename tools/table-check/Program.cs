@@ -15,6 +15,18 @@ internal static class Program
         if (!ok) _ng++;
     }
 
+    private static string Fill(string[] source, int count, bool backward)
+    {
+        try
+        {
+            return string.Join(",", FillSeries.Extend(source, count, backward));
+        }
+        catch (Exception ex)
+        {
+            return "!" + ex.GetType().Name;
+        }
+    }
+
     private static int Main()
     {
         Console.OutputEncoding = new UTF8Encoding(false);
@@ -45,6 +57,21 @@ internal static class Program
         Check("上限より大きな表: 最後の行・最後の列の字が書き戻しに残る",
               back.Contains("v" + (rows - 1) + "_0") && back.Contains("v0_" + (columns - 1)) && back.Contains("v" + (rows - 1) + "_" + (columns - 1)),
               data.RowCount + " 行 × " + data.ColumnCount + " 列");
+
+        // 2026-12-15 のレビュー: 「#align」で始まるセルの行を、列のそろえ方の行と読んで捨てた（そろえ方の行は、受け渡しの 1 行目だけ）
+        var hash = TableData.Parse("#align\tN\tN\nkey\tvalue\n#alignment\tKEEP\n#align\tx\nB\tother\n");
+        Check("受け渡し: 「#align」で始まるセルの行を捨てない", hash.ToExchange().Contains("#alignment\tKEEP") && hash.ToExchange().Contains("\n#align\tx\n") && hash.Get(3, 0) == "B", hash.ToExchange().Replace("\t", "→").Replace("\n", "⏎"));
+        var noAlign = TableData.Parse("#alignment\tKEEP\nB\tother\n");
+        Check("受け渡し: そろえ方の行が無く、1 行目が「#alignment」のセルでも捨てない", noAlign.Get(0, 0) == "#alignment" && noAlign.Get(1, 0) == "B", noAlign.ToExchange().Replace("\t", "→").Replace("\n", "⏎"));
+
+        // 2026-12-15 のレビュー: オートフィルで、全角の数字・大きすぎる数で例外になった
+        Check("オートフィル: 半角の数字で終わる字は続ける", string.Join(",", FillSeries.Extend(new[] { "商品1" }, 2, false)) == "商品2,商品3");
+        Check("オートフィル: 全角の数字で終わる字は、例外にせずくり返す", Fill(new[] { "商品１" }, 2, false) == "商品１,商品１", Fill(new[] { "商品１" }, 2, false));
+        Check("オートフィル: 全角の数字だけでも例外にしない", Fill(new[] { "１", "２" }, 2, false) == "１,２", Fill(new[] { "１", "２" }, 2, false));
+        Check("オートフィル: 大きすぎる数の並びは、例外にせずくり返す", !Fill(new[] { "79228162514264337593543950335", "-79228162514264337593543950335" }, 3, false).StartsWith("!"), Fill(new[] { "79228162514264337593543950335", "-79228162514264337593543950335" }, 3, false));
+        Check("オートフィル: 大きな数に足してあふれても例外にしない", !Fill(new[] { "1", "79228162514264337593543950335" }, 3, false).StartsWith("!"), Fill(new[] { "1", "79228162514264337593543950335" }, 3, false));
+        // 前は long があふれて回り込み、でたらめな続き（負は 0）になった。あふれるなら、続けずに並びをくり返す
+        Check("オートフィル: 末尾の数字があふれるなら、並びをくり返す", Fill(new[] { "x1", "x999999999999999" }, 10000, false).StartsWith("x1,x999999999999999,x1,") , Fill(new[] { "x1", "x999999999999999" }, 10000, false).Substring(0, 60));
 
         Console.WriteLine(_ng == 0 ? "全部 OK" : "NG: " + _ng);
         return _ng == 0 ? 0 : 1;

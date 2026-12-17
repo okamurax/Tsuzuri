@@ -97,7 +97,7 @@ internal static class Program
         var tools = List(Map(Map(Json.Parse(server.Handle("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\"}")))["result"])["tools"]);
         var names = tools.Select(tool => Map(tool)["name"] as string).ToList();
         Expect("画面を見る道具は 5 つ", names.Take(5).SequenceEqual(new[] { "watch_shot", "watch_start", "watch_status", "watch_frame", "watch_stop" }), string.Join(",", names));
-        Expect("ブラウザの道具は 23 個・MeshCentral の道具は 7 つ・通信の解析の道具は 8", names.Count(n => n.StartsWith("browser_")) == 23 && names.Count(n => n.StartsWith("mesh_")) == 7 && names.Count(n => n.StartsWith("net_")) == 8 && names.Count == 43, string.Join(",", names));
+        Expect("ブラウザの道具は 23 個・MeshCentral の道具は 15・通信の解析の道具は 8", names.Count(n => n.StartsWith("browser_")) == 23 && names.Count(n => n.StartsWith("mesh_")) == 15 && names.Count(n => n.StartsWith("net_")) == 8 && names.Count == 51, string.Join(",", names));
         Expect("道具の名前は重ならない", names.Distinct().Count() == names.Count);
         var frameTool = Map(tools.First(tool => Map(tool)["name"] as string == "watch_frame"));
         Expect("watch_frame は number が要る", List(Map(frameTool["inputSchema"])["required"]).Contains("number"));
@@ -340,6 +340,27 @@ internal static class Program
             ("mesh_lan", "{\"device\":\"d\"}", "mesh-lan\ttab-3\t" + b64("d") + "\t150\t" + b64("") + "\t"),
             ("mesh_lan", "{\"device\":\"d\",\"subnet\":\" 192.168.20.0/24 \",\"snmp\":true,\"ports\":\"8014, 10443\",\"seconds\":300}",
              "mesh-lan\ttab-3\t" + b64("d") + "\t300\t" + b64("192.168.20.0/24") + "\tsnmp;ports=8014,10443"),
+            // 中継の口（2026-12-15）
+            ("mesh_term_open", "{\"device\":\" d \"}", "mesh-term\ttab-3\topen\t" + b64("d") + "\t\t0"),
+            ("mesh_term_open", "{\"device\":\"d\",\"shell\":\"cmd\",\"as_user\":true}", "mesh-term\ttab-3\topen\t" + b64("d") + "\tcmd\t1"),
+            ("mesh_term_send", "{\"name\":\" T1 \",\"text\":\"dir\\nver\"}", "mesh-term\ttab-3\tsend\tT1\t" + b64("dir\nver") + "\t1\t10\t" + b64("") + "\t"),
+            ("mesh_term_send", "{\"name\":\"T2\",\"text\":\"y\",\"enter\":false,\"until\":\"done\",\"seconds\":540}", "mesh-term\ttab-3\tsend\tT2\t" + b64("y") + "\t0\t540\t" + b64("done") + "\t"),
+            ("mesh_term_send", "{\"name\":\"T1\",\"text\":\"\"}", "mesh-term\ttab-3\tsend\tT1\t" + b64("") + "\t1\t10\t" + b64("") + "\t"),
+            ("mesh_term_send", "{\"name\":\"T1\",\"key\":\" ctrl+c \"}", "mesh-term\ttab-3\tsend\tT1\t" + b64("") + "\t1\t10\t" + b64("") + "\tctrl+c"),
+            ("mesh_term_read", "{\"name\":\"T1\"}", "mesh-term\ttab-3\tread\tT1\t10\t" + b64("")),
+            ("mesh_term_read", "{\"name\":\"T1\",\"until\":\"x=5\",\"seconds\":30}", "mesh-term\ttab-3\tread\tT1\t30\t" + b64("x=5")),
+            ("mesh_term_close", "{\"name\":\"T1\"}", "mesh-term\ttab-3\tclose\tT1"),
+            ("mesh_files", "{\"device\":\"d\",\"action\":\"ls\"}", "mesh-files\ttab-3\t" + b64("d") + "\tls\t" + b64("") + "\t" + b64("") + "\t0\t60"),
+            ("mesh_files", "{\"device\":\"d\",\"action\":\"ls\",\"path\":\" /var/log \"}", "mesh-files\ttab-3\t" + b64("d") + "\tls\t" + b64("/var/log") + "\t" + b64("") + "\t0\t60"),
+            ("mesh_files", "{\"device\":\"d\",\"action\":\"rm\",\"path\":\"C:\\\\t\\\\a\",\"recurse\":true}", "mesh-files\ttab-3\t" + b64("d") + "\trm\t" + b64("C:\\t\\a") + "\t" + b64("") + "\t1\t60"),
+            ("mesh_files", "{\"device\":\"d\",\"action\":\"rename\",\"path\":\"C:\\\\t\\\\a\",\"to\":\"b\"}", "mesh-files\ttab-3\t" + b64("d") + "\trename\t" + b64("C:\\t\\a") + "\t" + b64("b") + "\t0\t60"),
+            ("mesh_files", "{\"device\":\"d\",\"action\":\"get\",\"path\":\"C:\\\\t\\\\a\"}", "mesh-files\ttab-3\t" + b64("d") + "\tget\t" + b64("C:\\t\\a") + "\t" + b64("") + "\t0\t300"),
+            ("mesh_files", "{\"device\":\"d\",\"action\":\"put\",\"file\":\"" + upload.Replace("\\", "\\\\") + "\",\"path\":\"C:\\\\x.txt\",\"overwrite\":true,\"seconds\":20}", "mesh-files\ttab-3\t" + b64("d") + "\tput\t" + b64("C:\\x.txt") + "\t" + b64(upload) + "\t1\t20"),
+            ("mesh_files", "{\"device\":\"d\",\"action\":\"cancel\"}", "mesh-files\ttab-3\t" + b64("d") + "\tcancel\t" + b64("") + "\t" + b64("") + "\t0\t60"),
+            ("mesh_input", "{\"device\":\"d\",\"actions\":\"click 10 20\\ntype abc\"}", "mesh-input\ttab-3\t" + b64("d") + "\t" + b64("click 10 20\ntype abc") + "\t0\t0"),
+            ("mesh_input", "{\"device\":\"d\",\"actions\":\"move 1 1\",\"image_width\":1920,\"image_height\":1080}", "mesh-input\ttab-3\t" + b64("d") + "\t" + b64("move 1 1") + "\t1920\t1080"),
+            ("mesh_power", "{\"device\":\"d\",\"action\":\"reset\"}", "mesh-power\ttab-3\t" + b64("d") + "\treset"),
+            ("mesh_info", "{\"device\":\"d\"}", "mesh-info\ttab-3\t" + b64("d")),
         };
         foreach (var item in cases)
         {
@@ -358,6 +379,19 @@ internal static class Program
             ("mesh_upload", "{\"device\":\"d\",\"path\":\"C:\\\\a\"}"), ("mesh_upload", "{\"device\":\"d\",\"file\":\"a.txt\"}"), ("mesh_upload", "{\"device\":\"d\",\"file\":\"a.txt\",\"path\":\"C:\\\\a\",\"overwrite\":1}"),
             ("mesh_lan", "{}"), ("mesh_lan", "{\"device\":\"d\",\"snmp\":\"yes\"}"), ("mesh_lan", "{\"device\":\"d\",\"subnet\":1}"), ("mesh_lan", "{\"device\":\"d\",\"ports\":8014}"),
             ("mesh_lan", "{\"device\":\"d\",\"seconds\":541}"),
+            ("mesh_term_open", "{}"), ("mesh_term_open", "{\"device\":\"d\",\"shell\":\"bash\"}"), ("mesh_term_open", "{\"device\":\"d\",\"as_user\":1}"),
+            ("mesh_term_send", "{\"text\":\"x\"}"), ("mesh_term_send", "{\"name\":\"T1\"}"), ("mesh_term_send", "{\"name\":\"T1\",\"text\":\"x\",\"key\":\"enter\"}"), ("mesh_term_send", "{\"name\":\"T1\",\"text\":1}"),
+            ("mesh_term_send", "{\"name\":\"T1\",\"key\":\" \"}"), ("mesh_term_send", "{\"name\":\"T1\",\"key\":\"enter\",\"enter\":true}"), ("mesh_term_send", "{\"name\":\"T1\",\"text\":\"x\",\"enter\":\"no\"}"),
+            ("mesh_term_send", "{\"name\":\"T1\",\"text\":\"x\",\"seconds\":0}"), ("mesh_term_send", "{\"name\":\"T\\t1\",\"text\":\"x\"}"), ("mesh_term_send", "{\"name\":\"T1\",\"text\":\"x\",\"until\":3}"),
+            ("mesh_term_read", "{}"), ("mesh_term_read", "{\"name\":\"T1\",\"seconds\":541}"), ("mesh_term_close", "{}"), ("mesh_term_close", "{\"name\":\" \"}"),
+            ("mesh_files", "{\"device\":\"d\"}"), ("mesh_files", "{\"action\":\"ls\"}"), ("mesh_files", "{\"device\":\"d\",\"action\":\"format\"}"), ("mesh_files", "{\"device\":\"d\",\"action\":\"rm\"}"),
+            ("mesh_files", "{\"device\":\"d\",\"action\":\"rename\",\"path\":\"C:\\\\a\"}"), ("mesh_files", "{\"device\":\"d\",\"action\":\"rm\",\"path\":\"C:\\\\a\",\"to\":\"b\"}"),
+            ("mesh_files", "{\"device\":\"d\",\"action\":\"put\",\"path\":\"C:\\\\a\"}"), ("mesh_files", "{\"device\":\"d\",\"action\":\"get\",\"path\":\"C:\\\\a\",\"file\":\"a.txt\"}"),
+            ("mesh_files", "{\"device\":\"d\",\"action\":\"mkdir\",\"path\":\"C:\\\\a\",\"recurse\":true}"), ("mesh_files", "{\"device\":\"d\",\"action\":\"get\",\"path\":\"C:\\\\a\",\"overwrite\":true}"),
+            ("mesh_files", "{\"device\":\"d\",\"action\":\"cancel\",\"path\":\"C:\\\\a\"}"), ("mesh_files", "{\"device\":\"d\",\"action\":\"cancel\",\"seconds\":5}"), ("mesh_files", "{\"device\":\"d\",\"action\":\"ls\",\"seconds\":0}"),
+            ("mesh_input", "{\"device\":\"d\"}"), ("mesh_input", "{\"device\":\"d\",\"actions\":\" \"}"), ("mesh_input", "{\"actions\":\"move 1 1\"}"), ("mesh_input", "{\"device\":\"d\",\"actions\":\"move 1 1\",\"image_width\":1920}"),
+            ("mesh_input", "{\"device\":\"d\",\"actions\":\"move 1 1\",\"image_width\":0,\"image_height\":1080}"),
+            ("mesh_power", "{\"device\":\"d\"}"), ("mesh_power", "{\"device\":\"d\",\"action\":\"explode\"}"), ("mesh_power", "{\"action\":\"off\"}"), ("mesh_info", "{}"),
         };
         foreach (var item in refusals)
         {
@@ -373,7 +407,15 @@ internal static class Program
         Expect("MeshCentral: 届かなかったときは、送ったか分からないと添える", (bool)lost["isError"] && FirstText(lost).Contains("送ったか分からない"));
         var broken = new McpServer("t", line => { throw new InvalidOperationException("x"); }, File.ReadAllBytes, ms => { }, () => DateTime.UtcNow);
         var failedRun = broken.Handle("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"mesh_run\",\"arguments\":{\"device\":\"d\",\"command\":\"x\"}}}");
-        Expect("MeshCentral: 受け口が失敗したら、送り直す前に mesh.ps1 -Status で確かめると言う", failedRun.Contains("mesh.ps1 -Status") && !failedRun.Contains("watch.ps1"), failedRun);
+        Expect("MeshCentral: 受け口が失敗したら、送り直す前に mesh.ps1 -Status で確かめると言う", failedRun.Contains("mesh.ps1 で確かめる（-Status で") && !failedRun.Contains("watch.ps1"), failedRun);
+        var failedType = broken.Handle("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"mesh_term_send\",\"arguments\":{\"name\":\"T1\",\"text\":\"x\"}}}");
+        Expect("MeshCentral: 打つ道具も、受け口が失敗したら、送り直す前に -Term read で確かめると言う", failedType.Contains("送ったか分からない") && failedType.Contains("-Term read"), failedType);
+        var failedInfo = broken.Handle("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"mesh_info\",\"arguments\":{\"device\":\"d\"}}}");
+        Expect("MeshCentral: 読むだけの道具は、台本で頼み直してよいと言う", failedInfo.Contains("-Info で頼み直してよい"), failedInfo);
+        var lostType = Call(unreachable, "mesh_term_send", "{\"name\":\"T1\",\"text\":\"x\"}");
+        Expect("MeshCentral: 打った字が届かなかったときは、打ち直す前に確かめると添える", (bool)lostType["isError"] && FirstText(lostType).Contains("送ったか分からない") && FirstText(lostType).Contains("同じ入力"));
+        var lostRead = Call(unreachable, "mesh_term_read", "{\"name\":\"T1\"}");
+        Expect("MeshCentral: 読むだけの道具は、届かなくても「送ったか分からない」と言わない", (bool)lostRead["isError"] && !FirstText(lostRead).Contains("送ったか分からない"));
         var tools = McpServer.Tools().Select(tool => Map(tool)["name"] as string).ToList();
         Expect("MeshCentral: 道具の一覧に mesh_run・mesh_status・mesh_cancel・mesh_screenshot・mesh_download・mesh_upload・mesh_lan がある", new[] { "mesh_run", "mesh_status", "mesh_cancel", "mesh_screenshot", "mesh_download", "mesh_upload", "mesh_lan" }.All(tools.Contains));
     }
@@ -434,7 +476,7 @@ internal static class Program
         var source = File.ReadAllText(aiFile);
         var match = System.Text.RegularExpressions.Regex.Match(source, @"McpAllowed =\s*\{([^}]*)\}");
         var listed = System.Text.RegularExpressions.Regex.Matches(match.Groups[1].Value, "\"([a-z_]+)\"").Select(m => m.Groups[1].Value).OrderBy(n => n).ToList();
-        var expected = new[] { "watch_shot", "watch_start", "watch_status", "watch_frame", "watch_stop", "mesh_run", "mesh_status", "mesh_cancel", "mesh_screenshot", "mesh_download", "mesh_upload", "mesh_lan" }.Concat(McpServer.BrowserReadTools).Concat(McpServer.NetToolNames).OrderBy(n => n).ToList();
+        var expected = new[] { "watch_shot", "watch_start", "watch_status", "watch_frame", "watch_stop", "mesh_run", "mesh_status", "mesh_cancel", "mesh_screenshot", "mesh_download", "mesh_upload", "mesh_lan", "mesh_term_open", "mesh_term_send", "mesh_term_read", "mesh_term_close", "mesh_files", "mesh_input", "mesh_power", "mesh_info" }.Concat(McpServer.BrowserReadTools).Concat(McpServer.NetToolNames).OrderBy(n => n).ToList();
         Expect("尋ねない道具は、画面を見る道具・ブラウザの読むだけの道具・MeshCentral の道具（利用者の判断: 許している間は確かめずに）・通信の解析の道具（利用者の考え: AI が自由に使う）だけ（MainWindow.Ai.cs の McpAllowed）", match.Success && listed.SequenceEqual(expected), string.Join(",", listed));
         var tools = McpServer.Tools().Select(tool => Map(tool)["name"] as string).ToList();
         Expect("尋ねない道具は、どれも本当にある道具", listed.All(tools.Contains));

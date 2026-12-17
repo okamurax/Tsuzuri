@@ -101,6 +101,24 @@ namespace Tsuzuri
             return AllAiTabs.FirstOrDefault(item => item.Id == id);
         }
 
+        /// <summary>
+        /// 会話が許可待ちで止まっているのを通知で知らせる（2026-12-15。利用者の希望。Claude Code の Notification のフックから。MainWindow.AiHttp.cs）。
+        /// セッションのウィンドウが前に出ていて、その会話の端末を出して触っている最中なら知らせない（見えているので。メーラー・Mattermost と同じ）。
+        /// 題は会話の名前、文は Claude Code の知らせの文（「Claude needs your permission to use Bash」など。そのまま）。押すと、セッションのウィンドウを出して、その会話の端末を開く（2026-12-17。会話がもう無ければウィンドウを出すだけ）。
+        /// </summary>
+        private static void NotifyPermission(AiTab tab, string message)
+        {
+            if (_sessionsWindow != null && _sessionsWindow.IsVisible && _sessionsWindow.IsActive && _sessionsWindow.WindowState != WindowState.Minimized
+                && _sessionBarId == tab.Id) return;
+            ScheduleNotifier.Notify("claude", "許可待ち: " + (string.IsNullOrWhiteSpace(tab.Name) ? "会話" : tab.Name),
+                string.IsNullOrWhiteSpace(message) ? "Claude が許可を待っています" : message.Trim(), delegate
+                {
+                    var id = tab.Id;
+                    ShowSessions(true);
+                    if (_sessions != null && FindAiTab(id) != null) _sessions.OpenSession(id);
+                });
+        }
+
         /// <summary>会話の端末の今の文字（count 行。カーソルの行まで。0 なら、さかのぼれる全部）。読めなければ null。</summary>
         private static async Task<string[]> ReadSessionScreen(string id, int count)
         {

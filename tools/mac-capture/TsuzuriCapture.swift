@@ -5,21 +5,25 @@
 // （Capture/FrameDiff.cs・LocalWatch.cs。利用者の考え: 撮って渡すエンジンは Tsuzuri の 1 つにして、そこを改善していく）。
 // マウスとキーボードの入力は送らない（2026-12-10。利用者の判断: Claude に操作させるのはやめる）。
 //
-// つなぎ方: Parallels の VM とだけつながる網（bridge で始まる名前の、Mac の側のアドレス。共有ネットワークなら 10.211.55.2 など）で TCP を待ち受ける。
+// つなぎ方: Parallels の VM とだけつながる網（bridge で始まる名前の、Mac の側のアドレス。共有ネットワークなら 10.211.55.2 など）と、
+//   Mac の LAN のアドレス（en で始まる名前。Wi-Fi・有線）で TCP を待ち受ける（2026-12-16。Parallels の「Mac をこのネットワークに接続」を外すと、VM の網に Mac のアドレスが無く、
+//   VM から Mac へ届くのは LAN のアドレスだけになる。そのとき VM からの接続は、Mac 自身のアドレスから来る）。LAN の待ち受けは、相手が Mac 自身のアドレスのときだけ受ける
+//   （LAN のほかの機器は、何も読まずに切る）。LAN のアドレスは場所や回線で変わるので、3 秒ごとに見直して待ち受けを張り直し、link.txt を書き直す。
 //   受け口のフォルダ（引数1。無ければ ~/Library/Application Support/TsuzuriCapture）に link.txt を置く（Tsuzuri は Parallels の共有フォルダで読む）:
-//     1 行目「tsuzuri-capture 1」・2 行目 待ち受けの番号（ポート）・3 行目 合言葉（起動のたびに替わる）・4 行目 待ち受けのアドレス（タブで区切る）
+//     1 行目「tsuzuri-capture 1」・2 行目 待ち受けの番号（ポート）・3 行目 合言葉（起動のたびに替わる）・4 行目 待ち受けのアドレス（タブで区切る。届きやすい順。待ち受けが無ければ空）
 //   頼みは 1 行（UTF-8。欄はタブで区切る）、答えは 1 行と、そのあとに中身（バイト）:
 //     hello\t1\t<合言葉>       初めに必ず。→ ok（合言葉が違えば error のあと切る）
 //     list                     → list\t<バイト数> と、1 行 1 つ「番号\tアプリ\t題\t幅\t高さ\t画面に出ているか(0/1)」（前にあるものから）
-//     allow\t<番号>            「利用者がこの画面を見ることを許している」（Tsuzuri が許している間、5 秒ごとに送り直す）→ ok
+//     allow\t<番号>[\t<番号>…] 「利用者がこれらの画面を見ることを許している」（Tsuzuri が許している間、5 秒ごとに送り直す）→ ok
+//                              送った並びが、そのつながりの許しの全部になる（前に送って今回入れなかった番号は切れる）。2026-12-15 から、いくつでも（会話ごとに別の画面を見られるように。16 個まで）
 //     disallow                 許しを切る → ok
 //     shot\t<番号>\t<長い辺>    そのウィンドウだけを撮る → frame\t<幅>\t<高さ> と、幅×高さ×4 バイト（左上から、1 画素 B・G・R・A）
 //   断るときは error\t<わけの種類>\t<わけ（日本語の 1 行）>。種類: denied（許していない）・gone（ウィンドウが無い）・hidden（しまってある・ほかの操作スペース）・
 //   access（「画面収録」の許可が無い）・fail（撮れなかった）・badkey・bad（知らない頼み）
 //
-// 許しは、それを送ってきたつながりだけのもの。つながりが切れる・15 秒より長く送り直されない・disallow で切れる。撮るのは、許されている番号のウィンドウだけ
+// 許しは、それを送ってきたつながりだけのもの。つながりが切れる・15 秒より長く送り直されない・disallow で切れる。撮るのは、許されている番号のウィンドウだけ（いくつか許されていれば、そのどれか）
 // （Claude が始めるので、利用者が選んでいない画面を撮らない。アプリを起動し直して番号が替わったら撮らない。利用者に選び直してもらう）。
-// 許している間は、そのウィンドウの周りに赤い枠を出す（下の「枠」）。
+// 許している間は、そのウィンドウの周りに赤い枠を出す（下の「枠」。いくつか許していれば、それぞれに）。
 // 撮るのは ScreenCaptureKit（ほかの画面の裏にあっても、そのウィンドウだけ。カーソルと影は写さない。Dock にしまった・隠した・ほかの操作スペースの画面は撮れない）。
 // 初めて撮るとき、システム設定の「画面収録」でこのアプリを許可する。
 //
@@ -240,13 +244,14 @@ var needRestart = false
 
 final class Grant {
     private let lock = NSLock()
-    private var window: Int? = nil
+    private var windows: [Int] = []
     private var owner = 0
     private var beat = Date.distantPast
 
-    func allow(_ id: Int, _ by: Int) {
+    /// by のつながりが、これらの画面を許した（並びが、許しの全部になる）。
+    func allow(_ ids: [Int], _ by: Int) {
         lock.lock(); defer { lock.unlock() }
-        window = id
+        windows = ids
         owner = by
         beat = Date()
     }
@@ -254,16 +259,19 @@ final class Grant {
     /// by が持っている許しを切る（by が 0 なら、誰のものでも）。
     func drop(_ by: Int) {
         lock.lock(); defer { lock.unlock() }
-        if by == 0 || owner == by { window = nil }
+        if by == 0 || owner == by { windows = [] }
     }
 
-    /// 今生きている許しの番号（by が渡されたら、そのつながりのものだけ）。
-    func alive(_ by: Int = 0) -> Int? {
+    /// 今生きている許しの番号（by が渡されたら、そのつながりのものだけ）。無ければ空。
+    func alive(_ by: Int = 0) -> [Int] {
         lock.lock(); defer { lock.unlock() }
-        guard let id = window, Date().timeIntervalSince(beat) < allowLife, by == 0 || owner == by else { return nil }
-        return id
+        guard !windows.isEmpty, Date().timeIntervalSince(beat) < allowLife, by == 0 || owner == by else { return [] }
+        return windows
     }
 }
+
+/// 一度に許せる画面の数（枠の窓を増やしすぎない）。
+let maxAllowed = 16
 
 let grant = Grant()
 
@@ -281,33 +289,67 @@ func randomKey() -> String {
 
 let key = randomKey()
 
-/// 待ち受けるアドレス（Parallels の VM とだけつながる網。bridge で始まる名前の IPv4）。
-func listenAddresses() -> [String] {
-    if let wanted = env["TSUZURI_CAPTURE_LISTEN"], !wanted.isEmpty { return wanted.components(separatedBy: ",").map { $0.trimmingCharacters(in: .whitespaces) } }
-    var found: [String] = []
+/// この Mac が今持っている IPv4 のアドレス（インターフェースの名前と組で。動いていないインターフェースは入れない）。
+func ownAddresses() -> [(name: String, address: String)] {
+    var found: [(name: String, address: String)] = []
     var list: UnsafeMutablePointer<ifaddrs>? = nil
     guard getifaddrs(&list) == 0 else { return [] }
     defer { freeifaddrs(list) }
     var at = list
     while let item = at {
         let name = String(cString: item.pointee.ifa_name)
-        if name.hasPrefix("bridge"), let address = item.pointee.ifa_addr, address.pointee.sa_family == UInt8(AF_INET) {
+        if (item.pointee.ifa_flags & UInt32(IFF_UP)) != 0, let address = item.pointee.ifa_addr, address.pointee.sa_family == UInt8(AF_INET) {
             var text = [CChar](repeating: 0, count: Int(INET_ADDRSTRLEN))
             var inet = address.withMemoryRebound(to: sockaddr_in.self, capacity: 1) { $0.pointee.sin_addr }
-            if inet_ntop(AF_INET, &inet, &text, socklen_t(INET_ADDRSTRLEN)) != nil { found.append(String(cString: text)) }
+            if inet_ntop(AF_INET, &inet, &text, socklen_t(INET_ADDRSTRLEN)) != nil { found.append((name, String(cString: text))) }
         }
         at = item.pointee.ifa_next
     }
-    return found.sorted()
+    return found
 }
 
-var listening: [String: Int32] = [:]
+/// 待ち受けるアドレスと、それが Parallels の VM とだけつながる網（bridge で始まる名前）のものか。並びは、VM の網が先、次に LAN（en で始まる名前。Wi-Fi・有線）。
+/// LAN のアドレスは場所や回線で変わり、つながっていなければ無い。主なループが 3 秒ごとに見直す。VPN などほかの網では待ち受けない（VM から届かない）。
+func listenAddresses() -> [(address: String, bridge: Bool)] {
+    if let wanted = env["TSUZURI_CAPTURE_LISTEN"], !wanted.isEmpty {
+        return wanted.components(separatedBy: ",").map { ($0.trimmingCharacters(in: .whitespaces), false) }
+    }
+    let own = ownAddresses().filter { !$0.address.hasPrefix("127.") && !$0.address.hasPrefix("169.254.") }
+    let bridges = own.filter { $0.name.hasPrefix("bridge") }.map { $0.address }.sorted()
+    let lans = own.filter { $0.name.hasPrefix("en") }.map { $0.address }.sorted()
+    var found: [(address: String, bridge: Bool)] = []
+    for address in bridges where !found.contains(where: { $0.address == address }) { found.append((address, true)) }
+    for address in lans where !found.contains(where: { $0.address == address }) { found.append((address, false)) }
+    return found
+}
+
+/// 待ち受け 1 つ。stop を立てると、受けるスレッドが自分で閉じて終わる（ほかのスレッドから閉じると、待っている accept が起きないことがある）。
+final class Listener {
+    let fd: Int32
+    let address: String
+    let bridge: Bool
+    private let lock = NSLock()
+    private var stopped = false
+    init(fd: Int32, address: String, bridge: Bool) { self.fd = fd; self.address = address; self.bridge = bridge }
+    var stop: Bool {
+        get { lock.lock(); defer { lock.unlock() }; return stopped }
+        set { lock.lock(); stopped = newValue; lock.unlock() }
+    }
+}
+
+var listening: [String: Listener] = [:]
 var port: UInt16 = wantedPort
 var linkText = ""
 
-/// 待ち受けを開く（まだ開いていないアドレスだけ）。開いたものが変われば link.txt を書き直す。
+/// 待ち受けを今のアドレスに合わせる（無くなったアドレスのものは閉じ、新しいアドレスで開く）。変われば link.txt を書き直す。
+/// アドレスが 1 つも無いとき（Mac がどこにもつながっていない）も、空の並びで書き直す（Tsuzuri が、無くなったアドレスへつなぎに行って待たないように）。
 func listenAll() {
-    for address in listenAddresses() where listening[address] == nil {
+    let wanted = listenAddresses()
+    for (address, listener) in listening where !wanted.contains(where: { $0.address == address }) {
+        listener.stop = true
+        listening[address] = nil
+    }
+    for (address, bridge) in wanted where listening[address] == nil {
         let fd = socket(AF_INET, SOCK_STREAM, 0)
         if fd < 0 { continue }
         var yes: Int32 = 1
@@ -325,11 +367,14 @@ func listenAll() {
             _ = withUnsafeMutablePointer(to: &got) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { getsockname(fd, $0, &size) } }
             port = UInt16(bigEndian: got.sin_port)
         }
-        listening[address] = fd
-        Thread { acceptLoop(fd) }.start()
+        let listener = Listener(fd: fd, address: address, bridge: bridge)
+        listening[address] = listener
+        Thread { acceptLoop(listener) }.start()
     }
-    let text = "tsuzuri-capture 1\n\(port)\n\(key)\n" + listening.keys.sorted().joined(separator: "\t") + "\n"
-    if text != linkText && !listening.isEmpty {
+    // 並びは、届きやすい順（VM の網・LAN）のまま書く（Tsuzuri は左から試す）
+    let open = wanted.map { $0.address }.filter { listening[$0] != nil }
+    let text = "tsuzuri-capture 1\n\(port)\n\(key)\n" + open.joined(separator: "\t") + "\n"
+    if text != linkText {
         let tmp = folder.appendingPathComponent("link.txt.tmp")
         let url = folder.appendingPathComponent("link.txt")
         fm.createFile(atPath: tmp.path, contents: text.data(using: .utf8), attributes: [.posixPermissions: 0o600])
@@ -341,10 +386,36 @@ func listenAll() {
 var connections = 0
 let connectionsLock = NSLock()
 
-func acceptLoop(_ fd: Int32) {
+/// つないできた相手を受けてよいか。VM の網（bridge）の待ち受けは、その網の相手（VM）を受ける。
+/// LAN の待ち受けは、相手のアドレスがこの Mac 自身のもののときだけ受ける（2026-12-16。Parallels の共有ネットワークは、VM からの接続を Mac 自身のアドレスから出す。
+/// LAN のほかの機器（外出先の Wi-Fi の人も）は、合言葉を送る前にここで切る）。
+func acceptable(_ listener: Listener, _ peer: sockaddr_in) -> Bool {
+    if listener.bridge { return true }
+    var text = [CChar](repeating: 0, count: Int(INET_ADDRSTRLEN))
+    var inet = peer.sin_addr
+    guard inet_ntop(AF_INET, &inet, &text, socklen_t(INET_ADDRSTRLEN)) != nil else { return false }
+    let from = String(cString: text)
+    return ownAddresses().contains { $0.address == from }
+}
+
+func acceptLoop(_ listener: Listener) {
     while true {
-        let client = accept(fd, nil, nil)
+        // 1 秒ごとに、やめる合図（アドレスが無くなった）を見る
+        var waiting = pollfd(fd: listener.fd, events: Int16(POLLIN), revents: 0)
+        let ready = poll(&waiting, 1, 1000)
+        if listener.stop {
+            close(listener.fd)
+            return
+        }
+        if ready <= 0 { continue }
+        var peer = sockaddr_in()
+        var size = socklen_t(MemoryLayout<sockaddr_in>.size)
+        let client = withUnsafeMutablePointer(to: &peer) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { accept(listener.fd, $0, &size) } }
         if client < 0 { continue }
+        if peer.sin_family != sa_family_t(AF_INET) || !acceptable(listener, peer) {
+            close(client)
+            continue
+        }
         connectionsLock.lock()
         connections += 1
         let number = connections
@@ -427,8 +498,10 @@ func serve(_ fd: Int32, _ number: Int) {
             let bytes = Array(text.utf8)
             if !c.say("list\t\(bytes.count)") || !c.send(bytes) { return }
         case "allow":
-            guard fields.count == 2, let id = Int(fields[1]) else { c.refuse("bad", "番号が無い"); continue }
-            grant.allow(id, number)
+            let ids = fields.dropFirst().compactMap { Int($0) }
+            guard fields.count >= 2, ids.count == fields.count - 1 else { c.refuse("bad", "番号が無い"); continue }
+            guard ids.count <= maxAllowed else { c.refuse("bad", "一度に許せる画面は \(maxAllowed) 個まで"); continue }
+            grant.allow(ids, number)
             c.say("ok")
         case "disallow":
             grant.drop(number)
@@ -436,8 +509,8 @@ func serve(_ fd: Int32, _ number: Int) {
         case "shot":
             guard fields.count == 3, let id = Int(fields[1]), let longest = Int(fields[2]) else { c.refuse("bad", "番号か長い辺が無い"); continue }
             // 許されているのは、このつながりが許した、その番号のウィンドウだけ
-            guard grant.alive(number) == id else {
-                c.refuse("denied", "Tsuzuri が今、この画面を見ることを許していない（受け口の側の確かめ。利用者が「停止」を押した・ほかの画面を選び直した・その画面のアプリを起動し直した・Tsuzuri が止まっている・選んだばかりでまだ届いていない）。撮っていない。許されているはずなら、数秒おいて 1 度だけ頼み直す。2 度断られたら、利用者に「画面」の行の「ウィンドウを選ぶ」で選び直してもらう")
+            guard grant.alive(number).contains(id) else {
+                c.refuse("denied", "Tsuzuri が今、この画面を見ることを許していない（受け口の側の確かめ。利用者が「停止」を押した・ほかの画面を選び直した・その画面のアプリを起動し直した・Tsuzuri が止まっている・選んだばかりでまだ届いていない）。撮っていない。許されているはずなら、数秒おいて 1 度だけ頼み直す。2 度断られたら、利用者に、この会話の「画面」の行の「ウィンドウを選ぶ」で選び直してもらう")
                 continue
             }
             switch shooter.shoot(id, longest) {
@@ -538,26 +611,42 @@ func flushOutlines() {
     CATransaction.flush()
 }
 
-let targetOutline = Outline(NSColor.systemRed)
+/// 許している画面ごとの枠（番号 → 枠）。許しから外れた番号の枠は消して捨てる。
+var targetOutlines: [Int: Outline] = [:]
 var outlineLooked = Date.distantPast
 
 /// 枠を、今の様子に合わせる（主なループから、回るたびに）。
 func syncOutlines() {
     if fake != nil { return }
-    guard let id = grant.alive() else { targetOutline.hide(); return }
+    let ids = grant.alive()
+    if ids.isEmpty {
+        if targetOutlines.isEmpty { return }
+        for outline in targetOutlines.values { outline.hide() }
+        targetOutlines.removeAll()
+        return
+    }
     // 今の場所（動けば、ついていく。しまった・ほかの操作スペースへ行った間は消す）
     let now = Date()
     if now.timeIntervalSince(outlineLooked) < 0.1 { return }
     outlineLooked = now
-    if let at = windows().first(where: { $0.id == id }), at.onscreen {
-        targetOutline.show(CGRect(x: at.x, y: at.y, width: at.w, height: at.h).integral)
-    } else {
-        targetOutline.hide()
+    for gone in targetOutlines.keys.filter({ !ids.contains($0) }) {
+        targetOutlines[gone]?.hide()
+        targetOutlines.removeValue(forKey: gone)
+    }
+    let all = windows()
+    for id in ids {
+        let outline = targetOutlines[id] ?? Outline(NSColor.systemRed)
+        targetOutlines[id] = outline
+        if let at = all.first(where: { $0.id == id }), at.onscreen {
+            outline.show(CGRect(x: at.x, y: at.y, width: at.w, height: at.h).integral)
+        } else {
+            outline.hide()
+        }
     }
 }
 
 // ---------------------------------------------------------------
-// 主なループ: 枠を合わせ、10 秒ごとに待ち受けを見直す（VM を後から起動すると、網が後からできる）
+// 主なループ: 枠を合わせ、3 秒ごとに待ち受けを見直す（VM を後から起動すると、網が後からできる。LAN のアドレスは場所や回線で変わる）
 // ---------------------------------------------------------------
 
 signal(SIGPIPE, SIG_IGN)
@@ -567,7 +656,7 @@ var lastListen = Date.distantPast
 while true {
     autoreleasepool {
         let now = Date()
-        if now.timeIntervalSince(lastListen) >= 10 {
+        if now.timeIntervalSince(lastListen) >= 3 {
             listenAll()
             lastListen = now
         }

@@ -54,6 +54,27 @@ namespace Tsuzuri.Remote
         }
 
         /// <summary>
+        /// 中継の口でのファイルの送り受け（run.Tunnel。2026-12-15）を帳面に載せる。端末のコマンドの枠を使わないので、ほかの送りを断らない。
+        /// 済んだら、コマンドと同じく、頼んだ会話が読むまで残る。
+        /// </summary>
+        public void AddTunnel(MeshRun run)
+        {
+            lock (_gate)
+            {
+                run.Tunnel = true;
+                _runs.Add(run);
+                var drop = _runs.Count(item => item.Done) - _keep;
+                if (drop > 0) foreach (var old in _runs.Where(item => item.Done).Take(drop).ToList()) _runs.Remove(old);
+            }
+        }
+
+        /// <summary>その会話が頼んで、まだ続いている送り受け（古い順）。</summary>
+        public List<MeshRun> Transfers(string owner)
+        {
+            lock (_gate) return _runs.Where(run => !run.Done && run.Tunnel && SameOwner(run, owner)).ToList();
+        }
+
+        /// <summary>
         /// -Cancel してよいか（2026-12-11。利用者の判断）。その端末で答えを待っているもの（pending）が、ほかの会話のもの・会話の分からないものなら止めない
         /// （止める直前に、この会話のものが済んでほかの会話の次のコマンドに替わっていると、それを止めてしまうため。止めるのは送った会話か、利用者が MeshCentral の画面で）。
         /// 何も待っていなければ止めてよい（Tsuzuri の外のもの・待つのをやめたもの。止めるのは利用者が止めてよいと言ったときだけ、と決まりに書いた）。
@@ -76,7 +97,8 @@ namespace Tsuzuri.Remote
         /// <summary>その端末で答えを待っているもの（無ければ null）。</summary>
         public MeshRun Pending(string deviceId)
         {
-            lock (_gate) return _runs.LastOrDefault(run => !run.Done && run.DeviceId == deviceId);
+            // 中継の口でのファイルの送り受け（Tunnel）は、端末の「一度に 1 つ」のコマンドの枠を使わないので数えない
+            lock (_gate) return _runs.LastOrDefault(run => !run.Done && !run.Tunnel && run.DeviceId == deviceId);
         }
 
         /// <summary>この会話が送り、済んだのにまだ渡していないもの（古い順）。会話が分からなければ（空）無し。</summary>
@@ -99,6 +121,18 @@ namespace Tsuzuri.Remote
                 foreach (var run in runs) run.Delivered = true;
                 _runs.RemoveAll(run => run.Done && run.Delivered);
             }
+        }
+
+        /// <summary>
+        /// その会話が送って答えを待っているものだけ、待つのをやめる（2026-12-15。許しが会話ごとになった: その会話で利用者が「停止」を押した・端末を選び直した・会話を閉じた）。
+        /// ほかの会話のもの・会話の分からないものには触らない。済んだものは、まだ渡していなければ残る。
+        /// </summary>
+        /// <param name="deviceId">あれば、その端末のものだけ（その端末を外した）。</param>
+        public void AbandonOwner(string owner, string reason, string deviceId = null)
+        {
+            List<MeshRun> pending;
+            lock (_gate) pending = _runs.Where(run => !run.Done && SameOwner(run, owner) && (deviceId == null || run.DeviceId == deviceId)).ToList();
+            foreach (var run in pending) run.Abandon(reason);
         }
 
         /// <summary>答えを待っているものを全部、待つのをやめる（利用者が「停止」を押した・端末を選び直した・設定を変えた）。済んだものは、まだ渡していなければ残る。</summary>

@@ -47,12 +47,20 @@ namespace Tsuzuri
         private static LauncherView _launcherKept;
 
         /// <summary>
-        /// ランチャーの右のファイラー（SPEC 9章）。ランチャーのウィンドウと一緒に1度だけ作り、隠しても持ったまま。まだ作っていなければ null。
-        /// 最後に見たフォルダは、移るたびに app.json（FilerFolder）に覚える（2026-11-05）。
+        /// ランチャーの右のファイラー（SPEC 9章）。2026-12-16 から左右 2 つの列（利用者の頼み。列の間で、下の段のボタンでコピー・移動する）。
+        /// ランチャーのウィンドウと一緒に1度だけ作り、隠しても持ったまま。まだ作っていなければ null。
+        /// 最後に見たフォルダは、移るたびに app.json（左は FilerFolder、右は FilerFolderRight）に覚える（2026-11-05）。
+        /// </summary>
+        private static FilerView _filerLeft;
+        private static FilerView _filerRight;
+
+        /// <summary>
+        /// 最後に触った列（初めは左）。ランチャーのフォルダはこの列で開き、Claude に渡す「ファイラーのフォルダ」・「開く…」の最初のフォルダもこの列のもの。
         /// </summary>
         private static FilerView _filer;
 
-        private static Button _filerUseFolder;
+        /// <summary>列の間のコピー・移動の最中か（終わるまで、次を始めない）。</summary>
+        private static bool _filerBusy;
 
         /// <summary>ランチャーのウィンドウを出しているか（しまっていても出しているうち）。</summary>
         private static bool LauncherShown
@@ -67,7 +75,6 @@ namespace Tsuzuri
             if (created) MeasureSideTab("ランチャー（作る）");
             EnsureLauncherWindow();
             if (!created) _launcherKept.RefreshIfChanged();
-            PaintFilerUseFolder();
             AppCore.ShowAppWindow(_launcherWindow, activate);
         }
 
@@ -78,41 +85,60 @@ namespace Tsuzuri
             var settings = AppCore.Settings;
             Action<string> status = message => { if (_launcherWindow != null) _launcherWindow.Status(message); };
 
-            _filer = new FilerView(status,
-                path =>
-                {
-                    // スクリプトはエディタを出さずに動かす（2026-12-08。エディタをしまっていても出てこないように）
-                    if (FilerView.IsScript(path)) RunScript(path, status);
-                    else WithEditor(front => front.OpenInApp(path), _launcherWindow);
-                },
-                path =>
-                {
-                    // エディタを出していれば、その画面で作って開く。しまっている・無いときは、出して（作って）から作り、開いた文書を見せる
-                    // （2026-12-08 のレビュー。前は、しまったエディタの中で見えないまま開き、未保存の文書を尋ねる画面も見えない窓から出た）
-                    var front = FrontWindow();
-                    if (front != null) return front.CreateFromFiler(path);
-                    WithEditor(made =>
-                    {
-                        if (made.CreateFromFiler(path)) made.BringEditorForward();
-                        else status("作れませんでした（エディタの下の段の知らせを見てください）: " + Path.GetFileName(path));
-                        if (_filer != null) _filer.ReloadIfChanged();
-                    }, _launcherWindow);
-                    return true;
-                },
-                IsInUse,
-                OnFilerRenamed);
-            // 前回最後に見ていたフォルダから。無ければ見ているページのフォルダ、それも無ければドキュメント。
+            _filerLeft = MakeFiler(false, status);
+            _filerRight = MakeFiler(true, status);
+            _filer = _filerLeft;
+            _filerLeft.SetActive(true);
+
+            // 前回最後に見ていたフォルダから。無ければ見ているページのフォルダ、それも無ければドキュメント。右の列は、無ければ左と同じ所
             var folder = settings.FilerFolder;
             if (string.IsNullOrEmpty(folder) || !Directory.Exists(folder)) folder = Editor() != null ? Editor().CurrentFolder() : null;
             if (string.IsNullOrEmpty(folder)) folder = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
-            _filer.Navigate(folder);
+            var second = settings.FilerFolderRight;
+            if (string.IsNullOrEmpty(second) || !Directory.Exists(second)) second = folder;
+            _filerLeft.Sort = settings.FilerSort;
+            _filerRight.Sort = settings.FilerSortRight;
+            _filerLeft.Thumbnails = settings.FilerThumbnails;
+            _filerRight.Thumbnails = settings.FilerThumbnailsRight;
+            _filerLeft.Navigate(folder);
+            _filerRight.Navigate(second);
             // 移ったらすぐ覚える（2026-11-05）。アプリで1つ。
-            _filer.FolderChanged += moved =>
+            _filerLeft.FolderChanged += moved =>
             {
                 if (string.Equals(moved, settings.FilerFolder, StringComparison.OrdinalIgnoreCase)) return;
                 settings.FilerFolder = moved;
                 settings.Save();
             };
+            _filerRight.FolderChanged += moved =>
+            {
+                if (string.Equals(moved, settings.FilerFolderRight, StringComparison.OrdinalIgnoreCase)) return;
+                settings.FilerFolderRight = moved;
+                settings.Save();
+            };
+            foreach (var pane in new[] { _filerLeft, _filerRight })
+            {
+                var mine = pane;
+                var other = pane == _filerLeft ? _filerRight : _filerLeft;
+                mine.Touched += delegate
+                {
+                    if (_filer == mine) return;
+                    _filer = mine;
+                    mine.SetActive(true);
+                    other.SetActive(false);
+                };
+                mine.SelectionChanged += RefreshFilerTargets;
+                mine.TransferRequested += move => TransferBetweenFilers(mine, other, move);
+                mine.FilesChanged += delegate { other.ReloadIfChanged(); };
+                mine.ViewChanged += delegate
+                {
+                    settings.FilerSort = _filerLeft.Sort == "name" ? null : _filerLeft.Sort;
+                    settings.FilerSortRight = _filerRight.Sort == "name" ? null : _filerRight.Sort;
+                    settings.FilerThumbnails = _filerLeft.Thumbnails;
+                    settings.FilerThumbnailsRight = _filerRight.Thumbnails;
+                    settings.Save();
+                };
+            }
+            RefreshFilerTargets();
 
             _launcherKept = new LauncherView(settings,
                 path =>
@@ -125,6 +151,8 @@ namespace Tsuzuri
                         status("ファイラーで開きました: " + path);
                     }
                     else if (IsEditorFile(path)) WithEditor(front => front.OpenFromLauncher(path), _launcherWindow);
+                    else if (IsPdfFile(path)) OpenPdf(path);   // PDF は PDF ビューワーで（2026-12-16）
+                    else if (IsSheetFile(path)) OpenSheetFile(path);   // Excel のファイル（.xlsx・.xlsm・.xls・.csv）は Excel ビューワーで（読むだけ。2026-12-16）
                     else if (FilerView.IsScript(path)) RunScript(path, status);
                     else Launch(path, status);
                 },
@@ -135,94 +163,244 @@ namespace Tsuzuri
                     status("ファイラーで開きました: " + moved);
                 });
 
-            // 左がランチャー、右がファイラー（その上に、AI の会話のプロジェクトフォルダを渡す段）
+            // 左がランチャー、右がファイラー（左右 2 つの列。2026-12-16）
+            // 列の最小の幅は、下の段のボタン 4 つが入る幅
+            const double paneMin = 270;
             var grid = new Grid();
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star), MinWidth = 240 });
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(4) });
-            var filerColumn = new ColumnDefinition { Width = new GridLength(settings.FilerWidth), MinWidth = 180 };
+            var filerColumn = new ColumnDefinition { Width = new GridLength(Math.Max(settings.FilerWidth, paneMin * 2 + 4)), MinWidth = paneMin * 2 + 4 };
             grid.ColumnDefinitions.Add(filerColumn);
             grid.Children.Add(_launcherKept);
             var splitter = new GridSplitter { Width = 4, HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Stretch };
             Grid.SetColumn(splitter, 1);
             splitter.DragCompleted += delegate
             {
-                if (filerColumn.ActualWidth < 180) return;
+                if (filerColumn.ActualWidth < paneMin * 2) return;
                 settings.FilerWidth = Math.Floor(filerColumn.ActualWidth);
                 settings.Save();
             };
             grid.Children.Add(splitter);
 
-            var right = new DockPanel();
-            Grid.SetColumn(right, 2);
-            _filerUseFolder = new Button
+            // 2 つの列。間の仕切りで左右の割合を変える。割合で持つ（幅で持つと、ファイラー全体を狭めたときに右の列が切れる。2026-12-16 のレビュー）。
+            // 覚えていなければ半分ずつ。仕切りをダブルクリックすると、2 つの列の幅をそろえる（利用者の頼み）
+            var panes = new Grid();
+            Grid.SetColumn(panes, 2);
+            var share = settings.FilerLeftShare > 0 ? settings.FilerLeftShare : 0.5;
+            var leftColumn = new ColumnDefinition { MinWidth = paneMin, Width = new GridLength(share, GridUnitType.Star) };
+            var rightColumn = new ColumnDefinition { MinWidth = paneMin, Width = new GridLength(1 - share, GridUnitType.Star) };
+            panes.ColumnDefinitions.Add(leftColumn);
+            panes.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(4) });
+            panes.ColumnDefinitions.Add(rightColumn);
+            panes.Children.Add(_filerLeft);
+            var middle = new GridSplitter
             {
-                Content = "このフォルダをプロジェクトフォルダにする",
-                Margin = new Thickness(8, 0, 8, 0),
-                Padding = new Thickness(8, 1, 8, 1),
-                FontSize = 12,
-                Focusable = false,
-                VerticalAlignment = VerticalAlignment.Center,
-                HorizontalAlignment = HorizontalAlignment.Left,
+                Width = 4, HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Stretch,
+                ToolTip = "ドラッグで 2 つの列の幅を変える。ダブルクリックで幅をそろえる",
             };
-            var toolButton = Application.Current.TryFindResource("ToolButton") as Style;
-            if (toolButton != null) _filerUseFolder.Style = toolButton;
-            _filerUseFolder.Click += delegate { UseFilerFolderForAi(); };
-            var head = new Border { Height = 32, BorderBrush = (Brush)Application.Current.FindResource("BorderBrushSoft"), BorderThickness = new Thickness(0, 0, 0, 1), Child = _filerUseFolder };
-            DockPanel.SetDock(head, Dock.Top);
-            right.Children.Add(head);
-            right.Children.Add(_filer);
-            grid.Children.Add(right);
+            Grid.SetColumn(middle, 1);
+            middle.DragCompleted += delegate
+            {
+                var total = leftColumn.ActualWidth + rightColumn.ActualWidth;
+                if (total <= 0) return;
+                settings.FilerLeftShare = Math.Round(leftColumn.ActualWidth / total, 3);
+                settings.Save();
+            };
+            middle.MouseDoubleClick += (sender, e) =>
+            {
+                e.Handled = true;
+                leftColumn.Width = new GridLength(1, GridUnitType.Star);
+                rightColumn.Width = new GridLength(1, GridUnitType.Star);
+                settings.FilerLeftShare = 0;   // 半分ずつ（覚えを消す）
+                settings.Save();
+            };
+            panes.Children.Add(middle);
+            Grid.SetColumn(_filerRight, 2);
+            panes.Children.Add(_filerRight);
+            grid.Children.Add(panes);
 
             _launcherWindow = AppCore.CreateAppWindow("ランチャー — Tsuzuri", grid, "launcher");
-            // 前に出たら: どの画面の会話に渡すかを出し直し、Claude が変えたかもしれないファイラーの一覧を確かめる
-            _launcherWindow.Activated += delegate
+            // 前に出たら: Claude が変えたかもしれないファイラーの一覧を確かめる
+            _launcherWindow.Activated += delegate { ReloadFilersIfChanged(); };
+        }
+
+        /// <summary>ファイラーの列を 1 つ作る。開く・作る・名前を変えるなどは、そのとき前に出ている画面に頼む。</summary>
+        private static FilerView MakeFiler(bool right, Action<string> status)
+        {
+            FilerView made = null;
+            made = new FilerView(status,
+                path =>
+                {
+                    // スクリプトはエディタを出さずに動かす（2026-12-08。エディタをしまっていても出てこないように）
+                    if (FilerView.IsScript(path)) RunScript(path, status);
+                    else if (IsPdfFile(path)) OpenPdf(path);   // PDF は PDF ビューワーで（2026-12-16）
+                    else if (IsSheetFile(path)) OpenSheetFile(path);   // Excel のファイル（.xlsx・.xlsm・.xls・.csv）は Excel ビューワーで（読むだけ。2026-12-16）
+                    else WithEditor(front => front.OpenInApp(path), _launcherWindow);
+                },
+                path =>
+                {
+                    // エディタを出していれば、その画面で作って開く。しまっている・無いときは、出して（作って）から作り、開いた文書を見せる
+                    // （2026-12-08 のレビュー。前は、しまったエディタの中で見えないまま開き、未保存の文書を尋ねる画面も見えない窓から出た）
+                    var front = FrontWindow();
+                    if (front != null) return front.CreateFromFiler(path);
+                    WithEditor(editor =>
+                    {
+                        if (editor.CreateFromFiler(path)) editor.BringEditorForward();
+                        else status("作れませんでした（エディタの下の段の知らせを見てください）: " + Path.GetFileName(path));
+                        ReloadFilersIfChanged();
+                    }, _launcherWindow);
+                    return true;
+                },
+                IsInUse,
+                OnFilerRenamed,
+                right);
+            return made;
+        }
+
+        /// <summary>ファイラーの 2 つの列を、フォルダの中身（名前）が変わっていれば読み直す。</summary>
+        private static void ReloadFilersIfChanged()
+        {
+            if (_filerLeft != null) _filerLeft.ReloadIfChanged();
+            if (_filerRight != null) _filerRight.ReloadIfChanged();
+        }
+
+        /// <summary>それぞれの列の下の段に、相手の列の移し先を出し直す（選択・フォルダが変わるたび）。</summary>
+        private static void RefreshFilerTargets()
+        {
+            if (_filerLeft == null || _filerRight == null) return;
+            _filerLeft.SetTarget(_filerRight.TargetFolder);
+            _filerRight.SetTarget(_filerLeft.TargetFolder);
+        }
+
+        /// <summary>
+        /// ファイラーの下の段の「コピー」「移動」（2026-12-16）。from の列で選んでいるものを、to の列の移し先（フォルダを 1 つだけ選んでいればそのフォルダ、
+        /// それ以外は見ているフォルダ）へ運ぶ。上書きはしない（同じ名前があれば、1 回だけ尋ねてから番号を付けた名前で置く。FileTransfer）。
+        /// 運ぶのは裏のスレッド。終わったら両方の列を読み直し、運べなかったものがあれば理由と一緒に出す。
+        /// エディタで開いているもの（フォルダならその中）は移さない。移した文書は、名前を変えたときと同じく、覚えているパスを付け替える（OnFilerRenamed）。
+        /// </summary>
+        private static void TransferBetweenFilers(FilerView from, FilerView to, bool move)
+        {
+            Action<string> status = message => { if (_launcherWindow != null) _launcherWindow.Status(message); };
+            var word = move ? "移動" : "コピー";
+            if (_filerBusy)
             {
-                PaintFilerUseFolder();
-                if (_filer != null) _filer.ReloadIfChanged();
-            };
+                status("コピー・移動の最中です。終わってからにしてください");
+                return;
+            }
+
+            var sources = from.SelectedPaths;
+            if (sources.Count == 0) return;
+            var destination = to.TargetFolder;
+            if (string.IsNullOrEmpty(destination) || !Directory.Exists(destination))
+            {
+                status("移し先のフォルダが見つかりません");
+                return;
+            }
+            var destinationName = Path.GetFileName(destination.TrimEnd('\\', '/'));
+            if (string.IsNullOrEmpty(destinationName)) destinationName = destination;
+
+            if (move)
+            {
+                var used = sources.FirstOrDefault(IsInUse);
+                if (used != null)
+                {
+                    status("エディタで開いている（か、中のファイルを開いている）ため、移動できません。閉じてからにしてください: " + Path.GetFileName(used.TrimEnd('\\', '/')));
+                    return;
+                }
+            }
+
+            List<FileTransfer.Step> steps;
+            try
+            {
+                steps = FileTransfer.Plan(sources, destination, move, path => IsMarkdown(path) ? Attachments.FolderOf(path) : null);
+            }
+            catch (Exception ex)
+            {
+                status(word + "できませんでした: " + ex.Message);
+                return;
+            }
+
+            var owner = DialogOwnerFor(_launcherWindow);
+            var conflicts = steps.Where(step => step.Conflict).ToList();
+            if (conflicts.Count > 0)
+            {
+                var text = "「" + destinationName + "」に同じ名前のものがあります。" + Environment.NewLine + Environment.NewLine
+                    + string.Join(Environment.NewLine, conflicts.Take(8).Select(step => "・" + step.Name))
+                    + (conflicts.Count > 8 ? Environment.NewLine + "…ほか " + (conflicts.Count - 8) + " 個" : string.Empty)
+                    + Environment.NewLine + Environment.NewLine
+                    + "「OK」で、両方とも残します（" + word + "する方に番号を付けて置きます。上書きはしません）。";
+                if (Tsuzuri.Views.Dialog.Show(owner, text, word, MessageBoxButton.OKCancel, MessageBoxImage.Question, MessageBoxResult.OK) != MessageBoxResult.OK) return;
+            }
+
+            if (steps.All(step => step.Skip))
+            {
+                status("移し先が元と同じフォルダなので、何もしませんでした");
+                return;
+            }
+
+            _filerBusy = true;
+            from.SetBusy(word + "中…");
+            to.SetBusy(word + "中…");
+            System.Threading.Tasks.Task.Run(() => FileTransfer.Run(steps, move)).ContinueWith(task =>
+            {
+                _filerBusy = false;
+                from.SetBusy(null);
+                to.SetBusy(null);
+
+                // 移したものを覚えているパス（前回のファイル・ランチャーの登録など）を付け替える
+                if (move)
+                {
+                    foreach (var step in steps.Where(step => step.Done))
+                    {
+                        try
+                        {
+                            OnFilerRenamed(step.From, step.To, step.IsFolder);
+                        }
+                        catch (Exception)
+                        {
+                            // 付け替えられなくても、移したものはそのまま
+                        }
+                    }
+                }
+
+                from.Reload();
+                to.Reload();
+                RefreshFilerTargets();
+
+                var done = steps.Count(step => step.Done);
+                var failed = steps.Where(step => step.Refusal != null || step.Error != null).ToList();
+                var warned = steps.Where(step => step.Done && step.Warning != null).ToList();   // 移したが、元を消し切れなかった
+                if (task.IsFaulted || failed.Count > 0 || warned.Count > 0)
+                {
+                    var text = string.Empty;
+                    if (task.IsFaulted || failed.Count > 0)
+                    {
+                        text = (failed.Count > 0 ? failed.Count + " 個を" : string.Empty) + word + "できませんでした。" + Environment.NewLine + Environment.NewLine
+                            + string.Join(Environment.NewLine, failed.Take(8).Select(step => "・" + step.Name + ": " + (step.Refusal ?? step.Error)))
+                            + (failed.Count > 8 ? Environment.NewLine + "…ほか " + (failed.Count - 8) + " 個" : string.Empty)
+                            + (task.IsFaulted && task.Exception != null ? Environment.NewLine + task.Exception.GetBaseException().Message : string.Empty)
+                            + Environment.NewLine + Environment.NewLine + word + "できなかった元のものは、そのまま残っています。";
+                    }
+                    if (warned.Count > 0)
+                    {
+                        text += (text.Length > 0 ? Environment.NewLine + Environment.NewLine : string.Empty)
+                            + string.Join(Environment.NewLine, warned.Take(8).Select(step => "・" + step.Warning))
+                            + (warned.Count > 8 ? Environment.NewLine + "…ほか " + (warned.Count - 8) + " 個" : string.Empty);
+                    }
+                    Tsuzuri.Views.Dialog.Show(owner, text, word, MessageBoxButton.OK, MessageBoxImage.Warning);
+                }
+                status(done > 0 ? done + " 個を「" + destinationName + "」へ" + word + "しました" + (failed.Count > 0 ? "（" + failed.Count + " 個はできませんでした）" : string.Empty)
+                    : word + "しませんでした");
+            }, System.Threading.Tasks.TaskScheduler.FromCurrentSynchronizationContext());
         }
 
         /// <summary>アプリを終えるとき（最後の画面を閉じたとき。CloseAppWindows から）。ファイラーを止める（ウィンドウは CloseAppWindows が閉じる）。</summary>
         private static void CloseLauncherWindow()
         {
-            if (_filer != null) _filer.Stop();
+            if (_filerLeft != null) _filerLeft.Stop();
+            if (_filerRight != null) _filerRight.Stop();
             if (_launcherKept != null) _launcherKept.Close();
             _launcherWindow = null;
-        }
-
-        /// <summary>
-        /// ファイラーの上の「このフォルダをプロジェクトフォルダにする」（2026-11-24。AI の会話のプロジェクトフォルダはここから渡す）。
-        /// ファイラーで今見ているフォルダを、最後に使った会話（セッションの切り替えで出した会話。2026-12-07）のプロジェクトフォルダにする（2026-12-10 から、そのフォルダで起動し直す）。
-        /// </summary>
-        private static void UseFilerFolderForAi()
-        {
-            var tab = ProjectTargetTab();
-            var folder = _filer != null ? _filer.Folder : null;
-            Action<string> status = message => { if (_launcherWindow != null) _launcherWindow.Status(message); };
-            if (tab == null)
-            {
-                status("AI の会話がありません（セッションの切り替えのウィンドウで会話を始めてから）");
-                return;
-            }
-            if (string.IsNullOrEmpty(folder) || !Directory.Exists(folder))
-            {
-                status("フォルダが見つかりません");
-                return;
-            }
-            RestartInProject(tab, folder, DialogOwnerFor(_launcherWindow), status);   // 起動する前に尋ねる（2026-12-10。MainWindow.AiProject.cs）
-        }
-
-        /// <summary>どの会話に渡すかをツールチップに出す。会話が無ければ押せない（ランチャーのウィンドウを出すとき・前に出たとき・会話を選び直したとき）。</summary>
-        private static void PaintFilerUseFolder()
-        {
-            if (_filerUseFolder == null) return;
-            var tab = ProjectTargetTab();
-            _filerUseFolder.IsEnabled = tab != null;
-            _filerUseFolder.ToolTip = tab == null
-                ? "AI の会話が無いので渡せない（セッションの切り替えのウィンドウで会話を始めてから）"
-                : "ファイラーで今見ているフォルダを、最後に使った会話" + (string.IsNullOrEmpty(tab.Name) ? string.Empty : "（" + tab.Name + "。"
-                    + "セッションの切り替えのウィンドウの会話）")
-                  + "のプロジェクトフォルダにする。その会話を閉じて、このフォルダで新しい会話を起動し直す（起動する前に尋ねる）";
         }
 
         /// <summary>エディタで開くファイルか（.md と、.txt。2026-11-21）。</summary>

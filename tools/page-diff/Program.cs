@@ -36,6 +36,60 @@ internal static class Program
         return string.Join("\n", PageDiff.Lines(change, 100));
     }
 
+    /// <summary>お気に入りの付箋の決まり（Tsuzuri/Web/FavoriteNotes.cs。2026-12-17。お気に入りの 1 行に置き場 1 つ・中に何枚でも・お気に入りを消してもリンク切れとして残る）。</summary>
+    private static void NoteKeys()
+    {
+        Check("付箋の字: 改行をそろえ、終わりの空白を除く", FavoriteNotes.Clean("a\r\nb\rc\n\n  ") == "a\nb\nc");
+        Check("付箋の字: 頭の空白と間の空の行は残す", FavoriteNotes.Clean("  a\n\nb") == "  a\n\nb");
+        Check("付箋の字: 空白だけなら無し", FavoriteNotes.Clean(" \r\n\t") == null && FavoriteNotes.Clean(null) == null);
+        var longText = FavoriteNotes.Clean(new string('a', FavoriteNotes.MaxChars + 10));
+        Check("付箋の字: 上限で切る", longText.Length == FavoriteNotes.MaxChars, longText.Length.ToString());
+
+        var notes = new FavoriteNotes();
+        Check("付箋: 初めは何も無い", notes.Layouts.Count == 0 && notes.Count("a") == 0 && notes.Notes("a").Count == 0 && notes.Find("a") == null);
+        Check("付箋: 空の字では置き場を作らない", !notes.Set("a", 0, "  ", "機器", "https://example.com/") && notes.Layouts.Count == 0);
+        Check("付箋: 印が空なら貼らない", !notes.Set(null, 0, "x", null, null) && !notes.Set("", 0, "x", null, null) && notes.Layouts.Count == 0);
+        Check("付箋: 1 枚目を貼ると置き場ができる", notes.Set("a", 0, "管理者\r\nadmin", "機器", "https://example.com/login") && notes.Count("a") == 1 && notes.Notes("a")[0] == "管理者\nadmin");
+        Check("付箋: 置き場に名前と場所の写し", notes.Find("a").Name == "機器" && notes.Find("a").Url == "https://example.com/login");
+        Check("付箋: 2 枚目・3 枚目を下に足す", notes.Set("a", 1, "二", null, null) && notes.Set("a", 2, "三", null, null) && string.Join("|", notes.Notes("a")) == "管理者\nadmin|二|三");
+        Check("付箋: 番号が飛んでいれば貼らない", !notes.Set("a", 5, "x", null, null) && !notes.Set("a", -1, "x", null, null) && notes.Count("a") == 3);
+        Check("付箋: 書き直す", notes.Set("a", 1, "二の書き直し", null, null) && notes.Notes("a")[1] == "二の書き直し");
+        Check("付箋: 同じ字なら変わっていない", !notes.Set("a", 1, "二の書き直し\n", null, null));
+        Check("付箋: 空にすると、その 1 枚だけ外れる", notes.Set("a", 0, "", null, null) && string.Join("|", notes.Notes("a")) == "二の書き直し|三");
+        Check("付箋: ほかのお気に入りの置き場は別", notes.Set("b", 0, "別", "別の機器", "https://example.com/b") && notes.Count("a") == 2 && notes.Count("b") == 1 && notes.Layouts.Count == 2);
+
+        var live = new Dictionary<string, KeyValuePair<string, string>> { { "a", new KeyValuePair<string, string>("機器（改名）", "https://example.com/new") }, { "b", new KeyValuePair<string, string>("別の機器", "https://example.com/b") }, { "c", new KeyValuePair<string, string>("付箋なし", "https://example.com/c") } };
+        Check("付箋: お気に入りの名前と場所が変わったら、写しを直す", notes.Sync(live) && notes.Find("a").Name == "機器（改名）" && notes.Find("a").Url == "https://example.com/new");
+        Check("付箋: 変わっていなければ、直していない", !notes.Sync(live));
+        Check("付箋: お気に入りが全部あれば、リンク切れは無い", notes.Orphans(live.Keys).Count == 0);
+        live.Remove("a");
+        var orphans = notes.Orphans(live.Keys);
+        Check("付箋: お気に入りを消すと、リンク切れとして残る", orphans.Count == 1 && orphans[0].Id == "a" && orphans[0].Notes.Count == 2 && FavoriteNotes.Label(orphans[0]) == "機器（改名）");
+        Check("付箋: リンク切れになっても、写しは消したときのまま", !notes.Sync(live) && notes.Find("a").Name == "機器（改名）");
+        Check("付箋: リンク切れにも足せる・外せる", notes.Set("a", 2, "四", null, null) && notes.Set("a", 0, null, null, null) && string.Join("|", notes.Notes("a")) == "三|四");
+        Check("付箋: 最後の 1 枚を外すと、置き場ごと消える", notes.Set("a", 0, null, null, null) && notes.Set("a", 0, null, null, null) && notes.Find("a") == null && notes.Orphans(live.Keys).Count == 0);
+        Check("付箋: 置き場ごと消す", notes.RemoveLayout("b") && !notes.RemoveLayout("b") && notes.Layouts.Count == 0);
+
+        for (var i = 0; i < FavoriteNotes.MaxNotes; i++) notes.Set("m", i, "n" + i, "多い", null);
+        Check("付箋: 枚数の上限より多くは貼らない", notes.Count("m") == FavoriteNotes.MaxNotes && !notes.Set("m", FavoriteNotes.MaxNotes, "x", null, null));
+        Check("付箋: 名前が無ければ場所、それも無ければ「（名前なし）」", FavoriteNotes.Label(new NoteLayout { Name = " ", Url = "https://example.com/" }) == "https://example.com/" && FavoriteNotes.Label(new NoteLayout()) == "（名前なし）");
+
+        // 読んだファイル: 印の無いもの・付箋の無いもの・同じ印の 2 つ目は捨てる
+        var loaded = new FavoriteNotes();
+        loaded.Load(new List<NoteLayout>
+        {
+            new NoteLayout { Id = "x", Name = null, Url = null, Notes = new List<string> { "一\r\n", "   ", null, "二" } },
+            new NoteLayout { Id = "", Notes = new List<string> { "印なし" } },
+            new NoteLayout { Id = "y", Notes = new List<string>() },
+            new NoteLayout { Id = "z", Notes = null },
+            null,
+            new NoteLayout { Id = "x", Notes = new List<string> { "同じ印" } },
+        });
+        Check("付箋: 読んだものを整える", loaded.Layouts.Count == 1 && string.Join("|", loaded.Notes("x")) == "一|二" && loaded.Find("x").Name == string.Empty, loaded.Layouts.Count.ToString());
+        loaded.Load(null);
+        Check("付箋: 何も読めなければ空", loaded.Layouts.Count == 0);
+    }
+
     private static int Main()
     {
         // 前: 一覧に 2 行・「未処理」3・送信ボタンは押せない
@@ -156,6 +210,8 @@ internal static class Program
         }
         var acrossText = across.Render(0, 20000, out more);
         Check("時間の流れ: 移る前のページの変化は、移ったあとの動き続けている所に隠れない", acrossText.Contains("→「09:59」") && acrossText.Contains("動き続けている所"), acrossText);
+
+        NoteKeys();
 
         Console.WriteLine(_failed == 0 ? "全部 OK" : "NG: " + _failed);
         return _failed == 0 ? 0 : 1;

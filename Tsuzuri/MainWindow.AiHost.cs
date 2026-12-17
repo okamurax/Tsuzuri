@@ -104,7 +104,7 @@ namespace Tsuzuri
             private void ShowSummary(AiTab tab)
             {
                 if (tab == null) return;
-                tab.Summary = tab.Name + " に渡した状態  " + ContextSummaryPart() + ExcelSummaryPart() + "  " + DateTime.Now.ToString("HH:mm:ss");
+                tab.Summary = tab.Name + " に渡した状態  " + ContextSummaryPart() + ExcelSummaryPart(tab) + "  " + DateTime.Now.ToString("HH:mm:ss");
                 RefreshSessionBar();
             }
 
@@ -331,6 +331,16 @@ namespace Tsuzuri
                 try
                 {
                     answer = AiGuard.Check(tool, cwd, input);
+                    // 割り当てたドライブの呼び名（X:\…）でも、AI に渡さない場所を見つける（2026-12-15）。印のあるフォルダはドライブ越しでも見つかるが、
+                    // 前に見つけた場所との照らし合わせは文字で見る（ネットワークのパスで覚えている）ので、今のフォルダも値もネットワークのパスに戻した形で、もう一度確かめる。
+                    // 今のフォルダがドライブの上なら、値にパスが無くても（Grep・Glob の場所なし・相対のパス・名前だけ）確かめ直す（2026-12-15 のレビュー: 今のフォルダを戻さず、すり抜けた）
+                    if (answer == null)
+                    {
+                        var plainCwd = NetDrive.ToUnc(cwd);
+                        var plain = input.Select(item => new KeyValuePair<string, string>(item.Key, NetDrive.ToUncText(item.Value, cwd))).ToList();
+                        if (!ReferenceEquals(plainCwd, cwd) || plain.Where((item, index) => !ReferenceEquals(item.Value, input[index].Value)).Any())
+                            answer = AiGuard.Check(tool, plainCwd, plain);
+                    }
                 }
                 catch (Exception)
                 {
@@ -370,7 +380,8 @@ namespace Tsuzuri
             /// <param name="folder">作業のフォルダ（cwd）。</param>
             internal string HandleChanged(string file, string folder)
             {
-                var written = WrittenPath(file, folder);
+                // 割り当てたドライブのパスは、ネットワークのパスに戻す（2026-12-15。開いている文書はネットワークのパスで覚えているので、戻さないと読み直しが当たらない）
+                var written = WrittenPath(NetDrive.ToUncMade(file), NetDrive.ToUncMade(folder));
                 NoteWritten(written);   // 付箋なら右の列をすぐ並べ直す（2026-12-12）
                 string problem = null;
                 try
@@ -462,6 +473,15 @@ namespace Tsuzuri
                             writer.Flush();
                             server.WaitForPipeDrain();
                         }
+                        else if (request != null && request.StartsWith("pdf\t", StringComparison.Ordinal))
+                        {
+                            // PDF ビューワーで開いている PDF のページの文字・画像（2026-12-16。pdf.ps1。MainWindow.Pdf.cs）。答えは「ok・error」と Base64 で包んだ文の1行
+                            var answer = ServePdf(request);
+                            var writer = new StreamWriter(server, new UTF8Encoding(false), 256, true);
+                            writer.WriteLine(answer);
+                            writer.Flush();
+                            server.WaitForPipeDrain();
+                        }
                         else if (request != null && request.StartsWith("mattermost\t", StringComparison.Ordinal))
                         {
                             // Mattermost を読む・下書きを置く（2026-12-14。mattermost.ps1。MainWindow.Mattermost.cs）。答えは「ok・error」と Base64 で包んだ文の1行。API を呼ぶ間、パイプのスレッドで待つ
@@ -505,8 +525,9 @@ namespace Tsuzuri
                         {
                             // Excel を範囲を指定して読む・書く・COM の台本を動かす（2026-11-24・25。excel.ps1。MainWindow.Excel.cs）。画面のスレッドは使わない
                             MaybeDeleteStaleAiFiles();
-                            // COM がオフなら断る（2026-12-10。MainWindow.Com.cs。台本の答えだけは中身を Base64 で包む形）
-                            var answer = !ComOn ? (request.StartsWith("excel-script\t", StringComparison.Ordinal) ? ExcelScriptAnswer(false, ComRefusal("Excel")) : "error\t" + ComRefusal("Excel"))
+                            // その会話で COM がオフなら断る（2026-12-10。2026-12-15 から会話ごと: 頼みの終わりの「tab=会話の印」で見分ける。MainWindow.Com.cs。台本の答えだけは中身を Base64 で包む形）
+                            var comTab = TakeComTab(ref request);
+                            var answer = !ComOnFor(comTab) ? (request.StartsWith("excel-script\t", StringComparison.Ordinal) ? ExcelScriptAnswer(false, ComRefusal("Excel", comTab)) : "error\t" + ComRefusal("Excel", comTab))
                                          : request.StartsWith("excel-read\t", StringComparison.Ordinal) ? ServeExcelRead(request)
                                          : request.StartsWith("excel-write\t", StringComparison.Ordinal) ? ServeExcelWrite(request, Status)
                                          : request.StartsWith("excel-overview\t", StringComparison.Ordinal) ? ServeExcelOverview(request) : ServeExcelScript(request, Status);
@@ -527,7 +548,8 @@ namespace Tsuzuri
                         else if (Tsuzuri.Office.OutlookLink.Handles(request))
                         {
                             // Outlook を探す・読む・下書きに保存する（2026-11-26。outlook.ps1。MainWindow.Outlook.cs・Office/OutlookLink.cs）。画面のスレッドは使わない
-                            var answer = ServeOutlook(request);
+                            var comTab = TakeComTab(ref request);
+                            var answer = ServeOutlook(request, comTab);
                             var writer = new StreamWriter(server, new UTF8Encoding(false), 256, true);
                             writer.WriteLine(answer.Replace("\r", " ").Replace("\n", " "));
                             writer.Flush();
@@ -779,8 +801,13 @@ namespace Tsuzuri
 
                 if (started)
                 {
+                    if (tab.SessionId != session) Tsuzuri.Chat.MattermostTool.Forget(tab.Id);   // 同じカードで別の会話になった（/clear・起動し直し）。前の会話が置いた下書きを「この会話が置いた」と言わない
                     tab.SessionId = session;
-                    if (!string.IsNullOrEmpty(folder)) tab.Folder = tab.LaunchFolder = folder;
+                    // 割り当てたドライブで起動した会話は、ネットワークのパスで覚える（2026-12-15。次の起動ではドライブがまだ無い。画面と覚え書きは、利用者が選んだパスのまま）
+                    // ドライブで起動した会話か（次の起動でも同じにする）は、会話が始まったときに、今の起動の仕方で決める
+                    // （2026-12-15 のレビュー: 端末を起動し直して割り当てられなかったときに、前の会話の分まで「ドライブでない」に変えていた）
+                    tab.Drive = tab.DriveNow;
+                    if (!string.IsNullOrEmpty(folder)) tab.Folder = tab.LaunchFolder = tab.DriveNow ? NetDrive.ToUncFor(tab.Id, folder) : folder;
                 }
                 else if (tab.SessionId == session)
                 {
@@ -804,7 +831,7 @@ namespace Tsuzuri
                 if (Stopping) return;
 
                 var tabs = Tabs.Where(tab => tab.SessionId != null || NotesFolderHasAny(tab.Notes))
-                               .Select(tab => new AiTabState { Session = tab.SessionId, Folder = tab.Folder, Name = tab.Name, Project = tab.Project, Topic = tab.Topic, Notes = tab.Notes })
+                               .Select(tab => new AiTabState { Session = tab.SessionId, Folder = tab.Folder, Name = tab.Name, Project = tab.Project, Topic = tab.Topic, Notes = tab.Notes, Drive = tab.Drive })
                                .ToList();
                 AppCore.Settings.SessionTabs = tabs.Count > 0 ? tabs : null;
                 AppCore.Settings.Save();

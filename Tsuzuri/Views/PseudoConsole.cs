@@ -56,6 +56,47 @@ namespace Tsuzuri.Views
         /// </summary>
         private bool _bundled;
 
+        private static int _buildNumber = -1;
+
+        /// <summary>
+        /// xterm.js に伝える ConPTY の版（Windows のビルド番号。2026-12-15。xterm.js の windowsPty。VS Code の端末も同じものを伝えている）。
+        /// xterm.js は、これで ConPTY が相手だと知り、行が増えたときにさかのぼった行を引き戻さない（ConPTY が自分で画面を描き直すので、引き戻すと同じ行が 2 度出る）。
+        /// 21376 より前の ConPTY では、幅を変えたときの折り返しの直しもやめる（古い ConPTY は自分で折り返しを直せず、両方が直すと行がずれる）。
+        /// 同梱の新しい ConPTY で動くなら、Windows が古くても 21376 以上として伝える。分からなければ 21376（今の Windows 11 と同じ扱い）。
+        /// </summary>
+        public static int BuildNumber
+        {
+            get
+            {
+                if (_buildNumber >= 0) return _buildNumber;
+                const int reflows = 21376;
+                var build = 0;
+                try
+                {
+                    using (var key = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion"))
+                    {
+                        var value = key != null ? key.GetValue("CurrentBuildNumber") as string : null;
+                        if (value == null || !int.TryParse(value, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out build)) build = 0;
+                    }
+                }
+                catch (Exception)
+                {
+                    build = 0;
+                }
+                var bundled = false;
+                try
+                {
+                    bundled = BundledConPty.Load();
+                }
+                catch (Exception)
+                {
+                }
+                if (build <= 0 || (bundled && build < reflows)) build = reflows;
+                _buildNumber = build;
+                return build;
+            }
+        }
+
         /// <summary>出力が届いた（読む側のスレッドから呼ばれる）。</summary>
         public event Action<string> Output;
 

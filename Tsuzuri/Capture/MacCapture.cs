@@ -59,7 +59,7 @@ namespace Tsuzuri.Capture
 
     /// <summary>
     /// Mac の受け口（tools/mac-capture。2026-12-03。2026-12-10 から、撮って送るだけ。SPEC 19章）とのつながり。
-    /// Tsuzuri は Parallels の Windows で動くので、Mac のアプリの画面は、Mac に常駐させた受け口に撮ってもらう。受け口は、Parallels の VM とだけつながる網で待ち受け、
+    /// Tsuzuri は Parallels の Windows で動くので、Mac のアプリの画面は、Mac に常駐させた受け口に撮ってもらう。受け口は、Parallels の VM とだけつながる網か Mac の LAN のアドレス（Mac 自身からの接続だけを受ける。2026-12-16）で待ち受け、
     /// 頼まれたウィンドウを撮って、絵をそのまま（メモリのまま）送り返す。比べる・切り出す・見張るは Tsuzuri（FrameDiff・LocalWatch）。
     /// 待ち受けの場所と合言葉は、受け口のフォルダの link.txt（Parallels の共有フォルダで読む）。頼みと答えの形は tools/mac-capture/TsuzuriCapture.swift の頭を見る。
     /// つながりは 1 本を使い回し、切れたらつなぎ直す（つなぎ直したら、持っている許しを送り直す）。どのスレッドからでも（頼みは 1 つずつ）。
@@ -77,8 +77,11 @@ namespace Tsuzuri.Capture
         private readonly byte[] _buffer = new byte[65536];
         private int _start, _end;
 
-        /// <summary>今送っている許し（0 なら無し）。つなぎ直したら送り直す。</summary>
-        private long _allowed;
+        /// <summary>
+        /// 今送っている許し（空なら無し。「allow」に続ける番号の並び）。つなぎ直したら送り直す。
+        /// 2026-12-15 から、いくつかの画面を同時に許せる（会話ごとに別の画面を見られるように。番号が 1 つなら、前の受け口にもそのまま通じる形）。
+        /// </summary>
+        private string _allowed = string.Empty;
 
         /// <summary>答えを待つ時間（撮るのに時間がかかることがある）。</summary>
         public TimeSpan Timeout { get; set; } = TimeSpan.FromSeconds(10);
@@ -108,12 +111,28 @@ namespace Tsuzuri.Capture
         /// <summary>「利用者がこの画面を見ることを許している」と知らせる（許している間、数秒ごとに）。届かなければ false と、わけ。</summary>
         public bool Allow(long windowId, out string problem)
         {
+            return Allow(new[] { windowId }, out problem);
+        }
+
+        /// <summary>
+        /// 「利用者がこれらの画面を見ることを許している」と知らせる（許している間、数秒ごとに。送った並びが、このつながりの許しの全部になる。前に送って今回入れなかった番号は切れる）。
+        /// 空なら <see cref="Disallow"/> と同じ。届かなければ false と、わけ。
+        /// </summary>
+        public bool Allow(IEnumerable<long> windowIds, out string problem)
+        {
+            var ids = string.Join("\t", windowIds.Distinct().Select(id => id.ToString(CultureInfo.InvariantCulture)));
+            if (ids.Length == 0)
+            {
+                Disallow();
+                problem = null;
+                return true;
+            }
             lock (_gate)
             {
-                _allowed = windowId;
+                _allowed = ids;
                 string head;
                 byte[] body;
-                return Ask("allow\t" + windowId.ToString(CultureInfo.InvariantCulture), out head, out body, out problem);
+                return Ask("allow\t" + ids, out head, out body, out problem);
             }
         }
 
@@ -122,8 +141,8 @@ namespace Tsuzuri.Capture
         {
             lock (_gate)
             {
-                if (_allowed == 0 && _client == null) return;
-                _allowed = 0;
+                if (_allowed.Length == 0 && _client == null) return;
+                _allowed = string.Empty;
                 if (_client != null)
                 {
                     string head, problem;
@@ -252,9 +271,9 @@ namespace Tsuzuri.Capture
                         return false;
                     }
                     // つなぎ直した: 持っている許しを送り直す（許しは、つながりごとのもの）
-                    if (_allowed != 0)
+                    if (_allowed.Length > 0)
                     {
-                        Send("allow\t" + _allowed.ToString(CultureInfo.InvariantCulture));
+                        Send("allow\t" + _allowed);
                         if (ReadLine() != "ok") throw new IOException("許しを送れなかった");
                     }
                     return true;
@@ -302,7 +321,7 @@ namespace Tsuzuri.Capture
             addresses.AddRange(lines[3].Split('\t').Select(each => each.Trim()).Where(each => each.Length > 0));
             if (addresses.Count == 0)
             {
-                problem = "Mac の受け口が待ち受けていない（Parallels の網が見つからない）。VM を起動してから 10 秒ほど待つ";
+                problem = "Mac の受け口が待ち受けていない（Mac がネットワークにつながっていないか、Parallels の網がまだ無い）。Mac を Wi-Fi か有線につなぐか、VM を起動してから 10 秒ほど待つ";
                 return false;
             }
             return true;
@@ -377,7 +396,7 @@ namespace Tsuzuri.Capture
         {
             lock (_gate)
             {
-                _allowed = 0;
+                _allowed = string.Empty;
                 Drop();
             }
         }

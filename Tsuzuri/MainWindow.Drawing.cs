@@ -42,12 +42,28 @@ namespace Tsuzuri
             /// <summary>メールを書く画面のメールの本文の図か（本文の図を押して開いた。作業用のフォルダの中。2026-12-04）。</summary>
             public bool ForCompose;
 
+            /// <summary>
+            /// 閉じたメールの本文の図を、保存していない手直しごと残したもの（2026-12-15 のレビュー）。メールの中身なので、残した先のフォルダにも AI に渡さない目印を置き、Claude に書き出さない
+            /// （前は、ふつうの新しい図として残していて、次に Claude に話しかけたときに .json と .png が書き出された）。利用者が「カーソル位置に挿入」で文書に入れれば、その文書の図になる。
+            /// </summary>
+            public bool FromMail;
+
             /// <summary>図を置くフォルダ（文書の添付フォルダ。新しい図なら作業用のフォルダ）と名前（拡張子なし）。</summary>
             public string Folder;
             public string Stem;
 
             /// <summary>まだ文書に入れていない新しい図（作業用のフォルダにある。「カーソル位置に挿入」で文書に入れる。2026-12-07）。</summary>
             public bool IsNew;
+
+            /// <summary>
+            /// 図の付箋として描き始めた新しい図（2026-12-15。セッションの切り替えの「＋ 図」）なら、置く先の付箋のフォルダと、そのターミナルの呼び名。ほかは null。
+            /// 「カーソル位置に挿入」の代わりに「保存」を出し、保存でそのフォルダに置く（MainWindow.Notes.cs）。
+            /// </summary>
+            public string NoteFolder;
+            public string NoteOwner;
+
+            /// <summary>付箋の列から開いた図（「＋ 図」か、図の付箋のカード）。閉じたら、エディタではなくセッションの切り替えへ戻す。</summary>
+            public bool FromNotes;
 
             /// <summary>「カーソル位置に挿入」で入れた先（閉じたあと、そこへキーを戻す）。</summary>
             public MarkdownView InsertedInto;
@@ -246,6 +262,12 @@ namespace Tsuzuri
         /// <summary>新しい図をタブで開く（2026-12-07。作業用のフォルダに置き、「カーソル位置に挿入」で文書に入れる）。</summary>
         private static void NewDrawing()
         {
+            NewDrawing(null, null);
+        }
+
+        /// <summary>同じ。noteFolder があれば、図の付箋として描き始める（「保存」で、その付箋のフォルダに置く。2026-12-15）。</summary>
+        private static void NewDrawing(string noteFolder, string noteOwner)
+        {
             string refusal;
             var view = DrawingEditor.DrawingEditorView.Create(null, out refusal);
             if (view == null) return;   // 白紙の図は断られない
@@ -264,10 +286,38 @@ namespace Tsuzuri
                 return;
             }
 
-            var session = new DrawingSession { Folder = folder, Stem = "図", IsNew = true, Name = "新しい図 " + (++_drawingNumber), KnownStamp = DateTime.MinValue };
+            var session = new DrawingSession { Folder = folder, Stem = "図", IsNew = true, Name = (noteFolder != null ? "新しい図の付箋 " : "新しい図 ") + (++_drawingNumber), KnownStamp = DateTime.MinValue, NoteFolder = noteFolder, NoteOwner = noteOwner, FromNotes = noteFolder != null };
+            AddDrawing(session, view);
+            view.Unplaced = noteFolder == null;   // 図の付箋は「保存」で置く（本文には入れない）
+            _drawingWindow.Status(noteFolder != null
+                ? "新しい図の付箋: 描いたら「保存」で、" + noteOwner + " の付箋に置きます"
+                : "新しい図: 描いたら「カーソル位置に挿入」で、最後にカーソルを置いた本文（文書か、メールを書く画面）に入れます");
+        }
+
+        /// <summary>
+        /// 中身のある新しい図をタブで開く（2026-12-16。Excel ビューワーの「図形を図エディタで開く」。json は図の中身）。新しい図と同じく作業用のフォルダに置き、
+        /// 「カーソル位置に挿入」で文書に入れる。開けなければ false と、わけ。
+        /// </summary>
+        private static bool NewDrawingFrom(string json, string name, out string refusal)
+        {
+            var view = DrawingEditor.DrawingEditorView.Create(json, out refusal);
+            if (view == null) return false;
+            string folder;
+            try
+            {
+                folder = Path.Combine(DrawingWorkStore, DateTime.Now.ToString("yyyyMMdd-HHmmss") + "-" + Guid.NewGuid().ToString("N").Substring(0, 8));
+                Directory.CreateDirectory(folder);
+            }
+            catch (Exception ex)
+            {
+                refusal = "新しい図の作業用のフォルダを作れませんでした: " + ex.Message;
+                return false;
+            }
+            var session = new DrawingSession { Folder = folder, Stem = "図", IsNew = true, Name = string.IsNullOrWhiteSpace(name) ? "新しい図 " + (++_drawingNumber) : name, KnownStamp = DateTime.MinValue };
             AddDrawing(session, view);
             view.Unplaced = true;
-            _drawingWindow.Status("新しい図: 描いたら「カーソル位置に挿入」で、最後にカーソルを置いた本文（文書か、メールを書く画面）に入れます");
+            _drawingWindow.Status("Excel の図形を写しました: 直したら「カーソル位置に挿入」で、最後にカーソルを置いた本文（文書か、メールを書く画面）に入れます");
+            return true;
         }
 
         /// <summary>図をタブに足して見せる。</summary>
@@ -325,7 +375,7 @@ namespace Tsuzuri
                 CornerRadius = new CornerRadius(6, 6, 0, 0),
                 Margin = new Thickness(0, 0, 2, 0),
                 Cursor = Cursors.Hand,
-                ToolTip = session.IsNew ? "まだ文書に入れていない新しい図（「カーソル位置に挿入」で文書に入れる）" : session.JsonPath,
+                ToolTip = session.NoteFolder != null ? "まだ保存していない新しい図の付箋（「保存」で " + session.NoteOwner + " の付箋に置く）" : session.IsNew ? "まだ文書に入れていない新しい図（「カーソル位置に挿入」で文書に入れる）" : session.JsonPath,
             };
             session.Tab.MouseLeftButtonDown += (sender, e) =>
             {
@@ -443,14 +493,94 @@ namespace Tsuzuri
         /// </summary>
         private static bool SaveDrawing(DrawingSession session, DrawingEditor.DrawingResult result)
         {
-            if (!_drawings.Contains(session) || session.IsNew) return false;   // 新しい図は「カーソル位置に挿入」で入れる
+            if (!_drawings.Contains(session)) return false;
+            if (session.IsNew && session.NoteFolder != null) return SaveNoteDrawing(session, result);
+            if (session.IsNew) return false;   // 新しい図は「カーソル位置に挿入」で入れる
             if (!ConfirmDrawingFile(session, "保存")) return false;
+            // 図の付箋で、そのターミナル（会話）を閉じていたら書かない（付箋のフォルダは会話と一緒に消してある。書くと、誰も見られないフォルダを作り直す。2026-12-15）
+            if (DrawingNoteGone(session))
+            {
+                Tsuzuri.Views.Dialog.Show(DrawingDialogOwner,
+                    "この図の付箋のターミナル（会話）は、もう閉じられています（付箋は会話と一緒に消えました）。保存していません。" + Environment.NewLine +
+                    "図を残すなら、図形を選んでコピーし、「＋ 新しい図」に貼ってから文書に入れてください。",
+                    "図エディタ", MessageBoxButton.OK, MessageBoxImage.Information);
+                return false;
+            }
 
             if (!WriteDrawing(session.Folder, session.Stem, result, false)) return false;
 
             RefreshDrawingImages();   // 同じ図を見せているページすべてで、画像を読み直す
+            RefreshNotes();           // 図の付箋なら、カードの画像も
             DrawingNotice("図を保存しました: " + session.Stem + ".png");
             return true;
+        }
+
+        /// <summary>
+        /// 新しい図の付箋の「保存」（2026-12-15）: 図を、描き始めたターミナルの付箋のフォルダに「図 日時.json」「.png」で置く。置けたら true（そのタブを閉じる）。
+        /// そのターミナルを閉じていたら（付箋のフォルダは会話と一緒に消える）、置かずに、ふつうの新しい図（「カーソル位置に挿入」で文書に入れる）に替えて知らせる。
+        /// </summary>
+        private static bool SaveNoteDrawing(DrawingSession session, DrawingEditor.DrawingResult result)
+        {
+            if (!ConfirmDrawingFile(session, "保存")) return false;
+            if (!NotesFolderAlive(session.NoteFolder))
+            {
+                session.NoteFolder = null;
+                session.NoteOwner = null;
+                session.View.Unplaced = true;
+                session.FromNotes = false;
+                session.Tab.ToolTip = "まだ文書に入れていない新しい図（「カーソル位置に挿入」で文書に入れる）";
+                session.Name = session.Name.Replace("新しい図の付箋 ", "新しい図 ");
+                session.TabText.Text = session.Name;
+                if (session == _drawing) _drawingWindow.Title = "図エディタ — " + session.Name + " — Tsuzuri";
+                Tsuzuri.Views.Dialog.Show(DrawingDialogOwner,
+                    "この図の付箋を置くターミナル（会話）は、もう閉じられています。" + Environment.NewLine +
+                    "図は開いたままです。文書に入れるなら、入れたい所にカーソルを置いて「カーソル位置に挿入」を押してください。",
+                    "図エディタ", MessageBoxButton.OK, MessageBoxImage.Information);
+                return false;
+            }
+
+            string stem;
+            try
+            {
+                Directory.CreateDirectory(session.NoteFolder);
+                stem = "図 " + DateTime.Now.ToString("yyyy-MM-dd HHmmss");
+                for (var n = 2; File.Exists(Path.Combine(session.NoteFolder, stem + ".png")) || File.Exists(Path.Combine(session.NoteFolder, stem + ".json")); n++)
+                    stem = "図 " + DateTime.Now.ToString("yyyy-MM-dd HHmmss") + " (" + n + ")";
+            }
+            catch (Exception ex)
+            {
+                Tsuzuri.Views.Dialog.Show(DrawingDialogOwner, "図の付箋を置けません（付箋のフォルダを使えませんでした）。" + Environment.NewLine + ex.Message, "図エディタ", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return false;
+            }
+
+            if (!WriteDrawing(session.NoteFolder, stem, result, true))   // 同じ名前が先にできていても上書きしない
+            {
+                // .json だけ書けて .png で失敗したなら、その .json は消す（次の保存は別の名前で書くので、残ると画像の無い付箋になる）
+                var orphan = Path.Combine(session.NoteFolder, stem + ".json");
+                if (!File.Exists(Path.Combine(session.NoteFolder, stem + ".png")) && HashOfFile(orphan) == HashOf(new UTF8Encoding(false).GetBytes(result.Json))) SafeFile.Delete(orphan);
+                return false;
+            }
+
+            RefreshNotes();
+            var message = "図の付箋を置きました（" + session.NoteOwner + "）: " + stem;
+            _drawingWindow.Status(message);
+            SessionStatus(message);
+            return true;
+        }
+
+        /// <summary>
+        /// 図の付箋を開いているが、そのターミナル（会話）はもう閉じられたか（付箋のフォルダは会話と一緒に消してある）。
+        /// そのファイルには書かない（AI に渡すための書き出し・保存せずに閉じたときの書き戻しが、消したフォルダを作り直した。2026-12-15 のレビュー）。
+        /// </summary>
+        private static bool DrawingNoteGone(DrawingSession session)
+        {
+            return !session.IsNew && NoteRules.Inside(NotesRoot, session.JsonPath) && !NotesFolderAlive(session.Folder);
+        }
+
+        /// <summary>その図のファイル（.json）を、図エディタで開いているか（付箋のカードの削除の前に）。</summary>
+        private static bool DrawingIsOpen(string jsonPath)
+        {
+            return _drawings.Any(session => !session.IsNew && string.Equals(session.JsonPath, jsonPath, StringComparison.OrdinalIgnoreCase));
         }
 
         /// <summary>
@@ -618,6 +748,12 @@ namespace Tsuzuri
         private static void ReturnFromDrawing(DrawingSession session)
         {
             if (session.Quiet) return;   // メールを書く画面を閉じたついでに閉じた（メーラーの前にエディタを出さない）
+            if (session.FromNotes)
+            {
+                if (ExitingApp) return;   // 終える流れでは出さない
+                ShowSessions(true);   // 付箋の列から開いた図は、セッションの切り替えへ戻す（2026-12-15 のレビュー。エディタが前に出ていた）
+                return;
+            }
 
             // 図を入れた本文・図を開いた所へ戻す
             var back = session.InsertedInto;
@@ -650,9 +786,19 @@ namespace Tsuzuri
                     {
                         folder = Path.Combine(DrawingWorkStore, DateTime.Now.ToString("yyyyMMdd-HHmmss") + "-" + Guid.NewGuid().ToString("N").Substring(0, 8));
                         Directory.CreateDirectory(folder);
+                        // メールの中身の図なので、残す先も AI に渡さない場所にする（目印を置けなければ、残さずに閉じる。渡してしまうより、手直しを失うほうへ倒す）
+                        SafeFile.WriteAllText(Path.Combine(folder, AiGuard.MarkerName), "Tsuzuri が、閉じたメールの本文の図を残したフォルダ。AI に読ませない。\n", new UTF8Encoding(false));
+                        if (!AiGuard.IsGuarded(Path.Combine(folder, "図.json"))) throw new IOException("目印が効いていない");
                     }
                     catch (Exception)
                     {
+                        try
+                        {
+                            if (folder != null && Directory.Exists(folder)) Directory.Delete(folder, true);
+                        }
+                        catch (Exception)
+                        {
+                        }
                         folder = null;
                     }
                 }
@@ -667,6 +813,7 @@ namespace Tsuzuri
                 session.Stem = "図";
                 session.IsNew = true;
                 session.ForCompose = false;
+                session.FromMail = true;
                 session.KnownStamp = DateTime.MinValue;
                 session.KnownJson = null;
                 session.KnownHash = null;
@@ -687,6 +834,7 @@ namespace Tsuzuri
         /// </summary>
         private static bool RestoreDrawingFiles(DrawingSession session)
         {
+            if (DrawingNoteGone(session)) return false;   // 閉じた会話の図の付箋。書き戻さない
             try
             {
                 if (!session.Wrote && LastWriteOf(session.JsonPath) == session.OriginalStamp) return false;   // 開いてから誰も書いていない
@@ -868,6 +1016,7 @@ namespace Tsuzuri
         {
             session.FileIsCurrent = false;
             if (AiGuard.IsGuarded(session.JsonPath)) return null;   // AI に渡さない場所の図。Claude は読まないので書かない（知らせに場所も載せない）
+            if (DrawingNoteGone(session)) return null;   // 閉じた会話の図の付箋。書かない（今の状態には、図エディタの段がそう書く。AppendDrawingFacts）
             ReloadDrawingIfChanged(session);
             if (DrawingFileUnreadable(session))
                 return "図のファイルはほかで書き換わっていて、図エディタに読み込めなかった（" + session.UnreadableReason + "）。図エディタに見えている図はファイルと違い、ファイルには書き戻していない（ファイルは書き換わったまま）。図を直す前に利用者に確かめる。";
@@ -932,10 +1081,12 @@ namespace Tsuzuri
             foreach (var other in others)
             {
                 text.Append("  - 「").Append(other.Name).Append("」: ");
-                if (AiGuard.IsGuarded(other.JsonPath))
-                    text.Append(other.ForCompose ? "メールを書く画面のメールの本文の図（AI に渡さない場所。場所も中身も渡していない）\n" : "AI に渡さないと決めた場所の図（場所も中身も渡していない）\n");
+                if (DrawingNoteGone(other))
+                    text.Append("この図は図の付箋だったが、そのターミナル（会話）が閉じられて、付箋のフォルダごとファイルが消えている（図エディタに見えている図は、どのファイルにも書いていない。利用者が「保存」を押しても保存されない）。場所は渡さない。この図のファイルを作らない・直さない。図を直す頼みなら、扱えないと伝える（残すなら、利用者に図形をコピーして、図エディタの「＋ 新しい図」に貼ってもらう）\n");
+                else if (AiGuard.IsGuarded(other.JsonPath))
+                    text.Append(other.ForCompose ? "メールを書く画面のメールの本文の図（AI に渡さない場所。場所も中身も渡していない）\n" : other.FromMail ? "利用者が閉じたメールの本文の図（AI に渡さない。場所も中身も渡していない）\n" : "AI に渡さないと決めた場所の図（場所も中身も渡していない）\n");
                 else
-                    text.Append(other.JsonPath).Append(other.IsNew ? "（新しく描いている図で、まだどの文書にも入れていない。リンクは書かず、ファイルをほかへ写さない）" : string.Empty)
+                    text.Append(other.JsonPath).Append(other.NoteFolder != null ? "（まだ置いていない図の付箋。利用者が「＋ 図」で描き始めた図で、まだ付箋のフォルダに置いていない。文書・メールの図ではない。リンクは書かず、ファイルをほかへ写さない）" : other.IsNew ? "（新しく描いている図で、まだどの文書にも入れていない。リンクは書かず、ファイルをほかへ写さない）" : string.Empty)
                         .Append(other.FileIsCurrent ? string.Empty : "（今回はこのファイルに図エディタの今の図を書けていない。直す前に利用者に確かめる）").Append('\n');
             }
         }
@@ -962,10 +1113,19 @@ namespace Tsuzuri
         {
             if (AiGuard.IsGuarded(session.JsonPath))
             {
-                if (session.ForCompose) text.Append("  図エディタの図はメールの本文の図で渡していないので、「選んだところ」「選んだもの」「選んだ図形」「選んだセル」「このセル」「これ」「ここ」がこの図を指すなら、扱えないと伝える\n");
+                if (session.ForCompose || session.FromMail) text.Append("  図エディタの図はメールの本文の図で渡していないので、「選んだところ」「選んだもの」「選んだ図形」「選んだセル」「このセル」「これ」「ここ」がこの図を指すなら、扱えないと伝える\n");
                 text.Append(session.ForCompose
                     ? "  図は、メールを書く画面の作業用のフォルダ（AI に渡さない場所）にある。場所も中身も渡していない。尋ねたり探したりしない（図を直す頼みなら、利用者に図エディタで直してもらう）\n"
-                    : "  図は、利用者が AI に渡さないと決めた場所にある。場所も中身も渡していない。尋ねたり探したりしない\n");
+                    : session.FromMail
+                        ? "  図は、利用者が閉じたメールの本文の図（保存していない手直しがあったので、図エディタに残してある。AI に渡さない場所にある）。場所も中身も渡していない。尋ねたり探したりしない（図を直す頼みなら、利用者に図エディタで直してもらう。利用者が「カーソル位置に挿入」で文書に入れたあとは、その文書の図として扱える）\n"
+                        : "  図は、利用者が AI に渡さないと決めた場所にある。場所も中身も渡していない。尋ねたり探したりしない\n");
+                return;
+            }
+
+            // 閉じた会話の図の付箋（2026-12-15 の 2 回目の見直し: 「図のファイル」と「確かめてから直す」を出すと、Claude が消したフォルダに書き直しうる）
+            if (DrawingNoteGone(session))
+            {
+                text.Append("  この図は図の付箋だったが、そのターミナル（会話）が閉じられて、付箋のフォルダごとファイルが消えている（図エディタに見えている図は、どのファイルにも書いていない。利用者が「保存」を押しても保存されない）。場所は渡さない。この図のファイルを作らない・直さない。図を直す頼みなら、扱えないと伝える（残すなら、利用者に図形をコピーして、図エディタの「＋ 新しい図」に貼ってもらう）\n");
                 return;
             }
 
@@ -978,7 +1138,16 @@ namespace Tsuzuri
                 text.Append("  今回はこのファイルに図エディタの今の図を書けていない。ファイルの図は、図エディタに見えている図より古いかもしれない。直す前に利用者に確かめる\n");
             else
                 text.Append("  今回はこのファイルに図エディタの今の図を書けていない（ファイルはまだ無い）。直す前に利用者に確かめる\n");
-            if (session.IsNew)
+            if (session.NoteFolder != null)
+            {
+                text.Append("  これは、まだ置いていない図の付箋（利用者がセッションの切り替えの「＋ 図」で描き始めた図。ファイルは新しい図の置き場にある。AI に渡す場所）。利用者が図エディタの「保存」を押すと、Tsuzuri がターミナル ").Append(session.NoteOwner)
+                    .Append(" の付箋のフォルダに「図 日時.json」と .png で写し、このタブを閉じる（文書・メールには入らない。この図には「カーソル位置に挿入」も「入れる先」も無い。保存せずに閉じると捨てるので、閉じるときに保存するか尋ねられる）。リンクは書かず、ファイルをほかへ写さない。文書・メールの本文に入れる図は、この図に描かない\n");
+            }
+            else if (!session.IsNew && NoteRules.Inside(NotesRoot, session.JsonPath))
+            {
+                text.Append("  これは図の付箋（付箋のフォルダの図。文書の図ではないので、リンクは書かない。利用者が図エディタで「保存」を押すと、付箋のカードの画像も変わる）。「付箋」の段の「この会話のターミナル … の付箋のフォルダ」の中の図なら、この会話の図の付箋。ほかのフォルダなら（その行が無いときも）、ほかのターミナルの図の付箋で、利用者がこの図を直すようはっきり頼んだときだけ書き換える（Claude Code が尋ねる。利用者の答えを待つ）\n");
+            }
+            else if (session.IsNew)
             {
                 text.Append("  これは新しく描いている図で、まだどの文書にも入れていない（ファイルは新しい図の置き場にある。AI に渡す場所）。利用者が図エディタの「カーソル位置に挿入」を押すと、Tsuzuri が入れる先の添付フォルダに写してリンクを入れるので、リンクは書かず、ファイルをほかへ写さない\n");
                 text.Append("  今「カーソル位置に挿入」を押したときの入れる先: ").Append(DrawingInsertTargetName()).Append('\n');

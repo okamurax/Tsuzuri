@@ -58,9 +58,28 @@ internal static class Program
             { "null", null },
             { "長すぎる名前", folder + @"\" + new string('あ', 130) + ".md" },
             { "制御の文字", folder + "\\a\tb.md" },
+            // 図の付箋（.json）。.png は Tsuzuri が作るので書かせない
+            { "図の画像（.png）", folder + @"\図.png" },
+            { "下のフォルダの .json", folder + @"\sub\図.json" },
+            { "ほかのターミナルの .json", @"C:\Apps\Tsuzuri\notes\ba9876543210\図.json" },
+            { "notes の直下の .json", @"C:\Apps\Tsuzuri\notes\図.json" },
+            { "exe の隣の mesh.json", @"C:\Apps\Tsuzuri\mesh.json" },
+            { ".. で上の app.json", folder + @"\..\..\app.json" },
+            { "名前が .json だけ", folder + @"\.json" },
+            { "隠しの .json", folder + @"\.a.json" },
+            { ".json の後ろに点", folder + @"\a.json." },
+            { ".json の ADS", folder + @"\a.json:b" },
+            { "予約の名前の .json", folder + @"\NUL.json" },
+            { "長すぎる名前の .json", folder + @"\" + new string('あ', 122) + ".json" },
+            { ".jsonl", folder + @"\a.jsonl" },
         };
         foreach (var item in refused)
             Check("書かせない: " + item.Key, !NoteRules.CanWrite(folder, item.Value), item.Value);
+        Check("図の付箋: 直下の .json は書ける", NoteRules.CanWrite(folder, folder + @"\図 2026-12-15 103000.json") && NoteRules.CanWrite(folder, "c:/apps/tsuzuri/notes/0123456789AB/構成.JSON")
+                                              && NoteRules.CanWrite(folder, folder + @"\" + new string('あ', 120) + ".json") && NoteRules.CanWrite(folder, folder + @"\" + new string('あ', 120) + ".md"));
+        Check("図の付箋: 名前の決まり", NoteRules.IsDrawingName("図.json") && !NoteRules.IsDrawingName("図.md") && !NoteRules.IsDrawingName("図.png") && !NoteRules.IsNoteName("図.json") && !NoteRules.IsDrawingName(null));
+        Check("図の付箋: 種類は拡張子で決まる（要約にならない）", NoteRules.KindOf("図.json") == NoteKind.Drawing && NoteRules.KindOf("要約 Claude.json") == NoteKind.Drawing && NoteRules.KindOf("要約 2026-12-12 1030 題.JSON") == NoteKind.Drawing
+                                              && !NoteRules.IsSummary("図.json") && !NoteRules.IsSummary("要約 Claude.json") && !NoteRules.IsSummary("メモ.md"));
         Check("フォルダが壊れていれば書かせない", !NoteRules.CanWrite(@"notes\0123456789ab", @"notes\0123456789ab\a.md") && !NoteRules.CanWrite(null, folder + @"\a.md") && !NoteRules.CanWrite(folder + @"\..", @"C:\Apps\Tsuzuri\notes\a.md"));
 
         // 中か（並べ直すきっかけ）

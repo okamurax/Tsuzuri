@@ -957,6 +957,40 @@ public static class Program
             var marked = MailMarkdown.EscapePageMarkers("前\n<!--page: p1-->\n後ろ\n  <!--page:x-->\n> <!--page: p2-->\n");
             Check("Markdown: 本文の中のページの区切りの形の行を崩す", !System.Text.RegularExpressions.Regex.IsMatch(marked, @"(?m)^ {0,3}<!--page:") && marked.Contains("後ろ") && marked.Contains("> <!--page: p2-->"), marked);
 
+            // 2026-12-15 のレビュー: 名前に # や %XX の形を含むファイルへのリンクで、別のファイルが添付された（# から後ろを切る・%XX を先に解く）
+            File.WriteAllBytes(Path.Combine(folder, "quote.pdf"), new byte[1]);
+            File.WriteAllBytes(Path.Combine(folder, "quote.pdf#2.pdf"), new byte[2]);
+            File.WriteAllBytes(Path.Combine(folder, "quote 1.pdf"), new byte[3]);
+            File.WriteAllBytes(Path.Combine(folder, "quote%201.pdf"), new byte[4]);
+            File.WriteAllBytes(Path.Combine(folder, "report#1.pdf"), new byte[5]);
+            var odd = MailMarkdown.Render("[a](quote.pdf#2.pdf)\n[b](quote%201.pdf)\n[c](report#1.pdf)\n", folder, true);
+            var oddNames = string.Join(",", odd.Parts.Select(part => part.Name + ":" + part.Bytes.Length));
+            Check("Markdown: 名前に # のあるファイルは、そのファイルを添付する（# の前の名前の別のファイルにしない）", odd.Parts.Any(part => part.Name == "quote.pdf#2.pdf" && part.Bytes.Length == 2) && !odd.Parts.Any(part => part.Name == "quote.pdf"), oddNames);
+            Check("Markdown: 名前に %20 のあるファイルは、そのファイルを添付する（解いた名前の別のファイルにしない）", odd.Parts.Any(part => part.Name == "quote%201.pdf" && part.Bytes.Length == 4) && !odd.Parts.Any(part => part.Name == "quote 1.pdf"), oddNames);
+            Check("Markdown: # の前の名前のファイルが無くても、名前に # のあるファイルを添付する", odd.Parts.Any(part => part.Name == "report#1.pdf" && part.Bytes.Length == 5) && odd.Skipped.Count == 0, oddNames + " / " + string.Join(",", odd.Skipped));
+            var encoded = MailMarkdown.Render("[d](quote.pdf%232.pdf)\n[e](quote%201.pdf)\n[f](quote.pdf#x)\n", folder, true);
+            Check("Markdown: %23 と書いたリンクは # のファイル、#x の付いたリンクは # の前のファイル", encoded.Parts.Any(part => part.Name == "quote.pdf#2.pdf") && encoded.Parts.Any(part => part.Name == "quote.pdf" && part.Bytes.Length == 1), string.Join(",", encoded.Parts.Select(part => part.Name)));
+            foreach (var each in new[] { odd, encoded })
+            {
+                var oddMessage = new MimeMessage();
+                oddMessage.From.Add(new MailboxAddress("me", "me@example.com"));
+                oddMessage.Headers.Add(MailMarkdown.MarkdownHeader, "1");
+                var oddBuilder = new BodyBuilder();
+                MailMarkdown.Fill(oddBuilder, each);
+                oddMessage.Body = oddBuilder.ToMessageBody();
+                var oddRaw = new MemoryStream();
+                oddMessage.WriteTo(oddRaw);
+                oddRaw.Position = 0;
+                var oddFolder = Path.Combine(root, "odd-" + Guid.NewGuid().ToString("N"), ".mail.md");
+                Directory.CreateDirectory(oddFolder);
+                string oddText;
+                MailMarkdown.Restore(MimeMessage.Load(oddRaw), oddFolder, out oddText);
+                var back = string.Join(",", Directory.GetFiles(oddFolder).Select(file => Path.GetFileName(file) + ":" + new FileInfo(file).Length).OrderBy(name => name));
+                Check("Markdown: 名前に # や %XX のあるファイルも、下書きから開き直すと同じ名前・同じ中身で戻る（" + each.Parts.Count + " 個）",
+                      each.Parts.All(part => File.Exists(Path.Combine(oddFolder, part.Name)) && new FileInfo(Path.Combine(oddFolder, part.Name)).Length == part.Bytes.Length) && Directory.GetFiles(oddFolder).Length == each.Parts.Count, back);
+            }
+            foreach (var name in new[] { "quote.pdf", "quote.pdf#2.pdf", "quote 1.pdf", "quote%201.pdf", "report#1.pdf" }) File.Delete(Path.Combine(folder, name));
+
             // 下書き: 図（.png と同じ名前の .json）の元データも入れ、開き直すと戻る。送るときは入れない（2026-11-29 のレビュー）
             File.WriteAllText(Path.Combine(folder, "図 1.json"), "{\"drawing\":1}");
             var sendForm = MailMarkdown.Render(markdown, folder);

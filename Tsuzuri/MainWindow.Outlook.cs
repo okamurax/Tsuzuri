@@ -245,10 +245,10 @@ namespace Tsuzuri
             text.Append("Outlook の作業ファイル（この会話専用）: 下書きは「").Append(Path.Combine(AiFolder, "outlook-draft-" + AiExcelFileSuffix(tab.Name) + ".txt")).Append("」\n");
         }
 
-        /// <summary>outlook.ps1 の頼みに答える（パイプのスレッドから）。COM がオフなら断る。つなぎがまだ無ければ、画面のスレッドで作ってから。</summary>
-        private static string ServeOutlook(string request)
+        /// <summary>outlook.ps1 の頼みに答える（パイプのスレッドから）。その会話（tabId）で COM がオフなら断る。つなぎがまだ無ければ、画面のスレッドで作ってから。</summary>
+        private static string ServeOutlook(string request, string tabId)
         {
-            if (!ComOn) return "error\t" + ComRefusal("Outlook");
+            if (!ComOnFor(tabId)) return "error\t" + ComRefusal("Outlook", tabId);
             var outlook = _outlook ?? AppDispatcher.Invoke(new Func<OutlookLink>(() => Outlook), TimeSpan.FromSeconds(10)) as OutlookLink;
             if (outlook == null) return "error\t画面が応えないので、Outlook を扱えなかった。少し待ってからやり直す";
             return outlook.Serve(request);

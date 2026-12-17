@@ -84,9 +84,13 @@ namespace TsuzuriMcp
             "-Select -Ref n -Choice は browser_select の ref と choice、-Key は browser_key、-Scroll -Pages は browser_scroll の pages、-Go は browser_go、-Back は browser_back、" +
             "-Tabs は browser_tabs、-Tab n は browser_tab の number、-Net は browser_net（-Filter は filter）、-Net -Request n は browser_net_request の number、-Net -Save n は browser_net_save、" +
             "-Net -Clear は browser_net_clear、-Console は browser_console、-Dom は browser_dom（-Selector は selector、-Depth は depth）、-Html -Selector は browser_html の selector。-From n は、どの道具でも from（-Net -Filter … -From n なら filter も同じに付ける）。" +
-            "\nTsuzuri の MeshCentral の端末の道具（mesh_run・mesh_cancel・mesh_screenshot・mesh_download・mesh_upload・mesh_lan・mesh_status）。決まりは Tsuzuri の決まりのファイル rules-mesh.md（mesh.ps1 と同じ働き）。1 回に 1 つ呼び、答えを見てから次を呼ぶ。決まりのファイル・今の状態・答えの文の中の mesh.ps1 の書き方は、この道具のことと読み替える: " +
+            "\nTsuzuri の MeshCentral の端末の道具（mesh_run・mesh_cancel・mesh_screenshot・mesh_download・mesh_upload・mesh_lan・mesh_term_open・mesh_term_send・mesh_term_read・mesh_term_close・mesh_files・mesh_input・mesh_power・mesh_info・mesh_status）。決まりは Tsuzuri の決まりのファイル rules-mesh.md（mesh.ps1 と同じ働き）。1 回に 1 つ呼び、答えを見てから次を呼ぶ。決まりのファイル・今の状態・答えの文の中の mesh.ps1 の書き方は、この道具のことと読み替える: " +
             "-Run は mesh_run（-Device は device、-Command と -CommandFile の中身は command、-Shell は shell、-Seconds は seconds、-AsUser は as_user）、-Cancel は mesh_cancel、-Screenshot は mesh_screenshot、" +
             "-Download は mesh_download（-Path は path）、-Upload は mesh_upload（-File は file、-Path は path、-Overwrite は overwrite）、-Lan は mesh_lan（-Subnet は subnet、-Snmp は snmp、-Ports は ports）、-Status は mesh_status。-Screenshot・-Download・-Upload・-Lan の -Seconds も seconds。" +
+            "-Term open は mesh_term_open（-Shell は shell、-AsUser は as_user）、-Term send は mesh_term_send（-Name は name、-Text と -TextFile の中身は text、-Key は key、-NoEnter は enter を false、-Until は until、-Seconds は seconds）、" +
+            "-Term read は mesh_term_read（-Name は name、-Until は until、-Seconds は seconds）、-Term close は mesh_term_close（-Name は name）、" +
+            "-Files ls・mkdir・rm・rename・copy・move・get・put・cancel は mesh_files の action（-Path は path、-To は to、-File は file、-Recurse は recurse、-Overwrite は overwrite、-Seconds は seconds）、" +
+            "-Desktop は mesh_input（-Actions と -ActionsFile の中身は actions、-Image 幅x高さ は image_width と image_height）、-Power wake・reset・sleep・off は mesh_power の action、-Info は mesh_info。" +
             "\nTsuzuri の通信の解析の道具（net_lan・net_listen・net_terminal・net_browser・net_who・net_read・net_stop・net_list）。決まりは Tsuzuri の決まりのファイル rules-net.md（net.ps1 と同じ働き）。決まりのファイル・答えの文の中の net.ps1 の書き方は、この道具のことと読み替える: " +
             "-Lan は net_lan（-Subnet は subnet、-Snmp は snmp、-Ports は ports）、-Listen は net_listen（-Seconds は seconds、-After は after）、-Terminal は net_terminal（同じ）、-Browser は net_browser（-After は after）、-Who は net_who の target、" +
             "-Read -Id n は net_read の id（-From は from）、-Stop -Id n は net_stop の id、-List は net_list。" +
@@ -118,7 +122,7 @@ namespace TsuzuriMcp
                         Prop("height", "integer", "見張る範囲の高さ（画素）"),
                         Prop("until", "string", "早く済ませる決まり。change: 変わったらすぐ済む。settle: 1 秒ほど（撮る間隔 2 つ分より短くはしない）変わらなければ済む（一度も変わらないまま済むこともある）。付ければ seconds は「長くても、ここまで」、付けなければ seconds まで"),
                         Prop("keep_all", "boolean", "間引かない（変わっていないコマも全部残す。3600 枚まで。seconds ÷ interval + 1 が 3600 を超える頼みは断られる）"))),
-                Tool("watch_status", "動いている見張りか、この会話の最後の見張りの記録を返す。" + Common, Schema()),
+                Tool("watch_status", "この会話の、動いている見張りか最後の見張りの記録を返す（ほかの会話の見張りは読めない）。" + Common, Schema()),
                 Tool("watch_frame", "記録のコマの画像をこの答えに付けて返す。ふつうは変わった所だけ（離れていくつかあれば、場所ごとの画像）。whole なら全体。" + Common,
                     Schema(new[] { "number" },
                         Prop("number", "integer", "コマの番号（記録の文にあるもの）"),
@@ -225,9 +229,14 @@ namespace TsuzuriMcp
                     ? "台本の browser.ps1（道具ではない。Bash で powershell -File で動かす）で頼み直してよい。"
                     : "台本の browser.ps1（道具ではない。Bash で powershell -File で動かす）を使う。頼んだ操作がされたかは分からないので、同じ操作をする前に、台本の browser.ps1 -Read で今のページを見て確かめる。";
             if (name != null && name.StartsWith("mesh_", StringComparison.Ordinal))
-                return name == "mesh_status"
-                    ? "台本の mesh.ps1（道具ではない。Bash で powershell -File で動かす）の -Status で頼み直してよい。"
-                    : "台本の mesh.ps1（道具ではない。Bash で powershell -File で動かす）を使う。送ったか分からないので、同じコマンドを送る前に、台本の mesh.ps1 -Status で、答えを待っているコマンド・まだ渡していない答えがあるかを確かめる。";
+                return name == "mesh_status" || name == "mesh_info" || name == "mesh_term_read"
+                    ? "台本の mesh.ps1（道具ではない。Bash で powershell -File で動かす）の " + (name == "mesh_status" ? "-Status" : name == "mesh_info" ? "-Info" : "-Term read") + " で頼み直してよい。"
+                    : "台本の mesh.ps1（道具ではない。Bash で powershell -File で動かす）を使う。送ったか分からないので、同じ頼みを送る前に、台本の mesh.ps1 で確かめる（" +
+                      (name == "mesh_term_send" || name == "mesh_term_open" || name == "mesh_term_close" ? "-Status で開いている対話の端末を見て、-Term read で、打った文が出力に出ているかを見る（出ていなくても、送られていないとは限らない。届かなかった答えと一緒に読まれて、もう残っていないことがある。打ち直す前に、読むだけのコマンドで結果を確かめる）"
+                       : name == "mesh_files" ? "-Files ls でフォルダを見て、-Status で続いている送り受けを見る"
+                       : name == "mesh_input" ? "-Screenshot で画面を撮って、操作が効いたかを見る"
+                       : name == "mesh_power" ? "-Status で、端末がつながっているかを見る"
+                       : "-Status で、答えを待っているコマンド・まだ渡していない答えがあるかを見る") + "）。";
             if (name != null && name.StartsWith("net_", StringComparison.Ordinal))
                 return name == "net_lan" || name == "net_listen" || name == "net_terminal" || name == "net_stop"
                     ? "台本の net.ps1（道具ではない。Bash で powershell -File で動かす）を使う。始まったか・止まったか分からないので、同じ頼みの前に、台本の net.ps1 -List で確かめる。"

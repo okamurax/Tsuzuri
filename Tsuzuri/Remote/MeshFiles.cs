@@ -53,9 +53,10 @@ namespace Tsuzuri.Remote
                    "$g=[System.Drawing.Graphics]::FromImage($bmp)\n" +
                    "try{$g.CopyFromScreen($b.Left,$b.Top,0,0,$bmp.Size)}catch{'" + Tag + "ERR:'+$_.Exception.Message;return}\n" +
                    "$w=$b.Width;$h=$b.Height\n" +
-                   "if($w -gt 1920){$h2=[int]($h*1920/$w);$small=New-Object System.Drawing.Bitmap 1920,$h2;$g2=[System.Drawing.Graphics]::FromImage($small);$g2.InterpolationMode='HighQualityBicubic';$g2.DrawImage($bmp,0,0,1920,$h2);$bmp=$small}\n" +
+                   "if($w -gt 1920){$h2=[int]($h*1920/$w);$small=New-Object System.Drawing.Bitmap 1920,$h2;$g2=[System.Drawing.Graphics]::FromImage($small);$g2.InterpolationMode='HighQualityBicubic';$g2.DrawImage($bmp,0,0,1920,$h2);$bmp=$small;$w=1920;$h=$h2}\n" +
                    // 品質を指す形（エンコーダーと EncoderParameters）は、Windows Defender（AMSI）に悪いものとして止められた。既定の品質で保存する形は通った（2026-12-11 の本物の端末）
                    "$bmp.Save(" + Literal(path) + ",[System.Drawing.Imaging.ImageFormat]::Jpeg)\n" +
+                   // 答える大きさは、縮めたあとの絵の大きさ（-Desktop の -Image に渡す数。縮める前の画面の大きさを答えると、点が等倍のまま送られて違う所を押す。2026-12-17 のレビュー）
                    "'" + Tag + "SIZE:'+$w+'x'+$h\n";
         }
 
@@ -442,7 +443,7 @@ namespace Tsuzuri.Remote
             }
             // 送り終える台本の答えが届かなかった: 端末では移し終えているかもしれない（2026-12-11 の見直し）
             if (ending)
-                return "（送り終える所の答えが届かなかった・読めなかったので、置いたかどうか分からない。確かめるまでは置いたとしない（許されていれば、端末でその場所にファイルがあるかと中身（大きさ・SHA-256）を確かめる。利用者が「停止」・選び直しをしたあとなら、確かめずに利用者に伝える）" +
+                return "（送り終える所の答えが届かなかった・読めなかったので、置いたかどうか分からない。確かめるまでは置いたとしない（許されていれば、端末でその場所にファイルがあるかと中身（大きさ・SHA-256）を確かめる。利用者が「停止」を押した・その端末を外したあとなら、確かめずに利用者に伝える）" +
                        (overwrite ? "。元のファイルがもう置き換わっていることもある" : string.Empty) +
                        (Field(output, "OK") != null ? "。書きかけのファイルは端末に残っていない）" : "。端末に書きかけのファイル「" + MeshClient.Outside(part) + "」が残っているかもしれない）");
             return Field(output, "OK") != null ? "（端末の書きかけのファイルは消した。置いていない）"

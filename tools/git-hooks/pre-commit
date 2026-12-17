@@ -12,13 +12,33 @@
 # 表エディタ（TableEditor/TableData.cs・TableGrid.cs・tools/table-check/）を変えたコミットなら、その試験（tools/table-check.sh）を回し、NG なら止める（2026-12-10）。
 # 図エディタの表（DrawingEditor/CellTable.cs・tools/cell-table-check/）を変えたコミットなら、その試験（tools/cell-table-check.sh）を回し、NG なら止める（2026-12-14）。
 # Mattermost の道具（Tsuzuri/Chat/・TsuzuriMcp/Json.cs・tools/mattermost-check/）を変えたコミットなら、偽の Mattermost での試験（tools/mattermost-check.sh）を回し、NG なら止める（2026-12-14）。
-# ブラウザのページの変化の解析（Tsuzuri/Web/PageTree.cs・tools/page-diff/）を変えたコミットなら、その試験（tools/page-diff.sh）を回し、NG なら止める（2026-12-12）。
+# ブラウザのページの変化の解析とお気に入りの付箋の決まり（Tsuzuri/Web/PageTree.cs・FavoriteNotes.cs・tools/page-diff/）を変えたコミットなら、その試験（tools/page-diff.sh）を回し、NG なら止める（2026-12-12）。
 # 通信の解析（Tsuzuri/Traffic/・TsuzuriMcp/Json.cs・tools/traffic-check/）を変えたコミットなら、その試験（tools/traffic-check.sh）を回し、NG なら止める（2026-12-12）。
 # ターミナルごとの付箋の決まり（Tsuzuri/NoteRules.cs・tools/note-check/）を変えたコミットなら、その試験（tools/note-check.sh）を回し、NG なら止める（2026-12-12）。
 # Excel の台本の断る語と -Write で書く式の確かめ（Tsuzuri/Office/ExcelScriptWords.cs・ExcelFormulaCheck.cs・tools/excel-words/）を変えたコミットなら、その試験（tools/excel-words.sh）を回し、NG なら止める（2026-12-12）。
+# PDF ビューワーの橋と同梱の PDF.js（Tsuzuri/Pdf/・tools/pdf-check/）を変えたコミットなら、頭の無い Chrome での試験（tools/pdf-check.sh）を回し、NG なら止める（2026-12-16）。
+# Excel ビューワーの読み取り（Tsuzuri/Office/Xlsx*.cs・XlsFile.cs・CsvSheet.cs・tools/xlsx-check/）を変えたコミットなら、その試験（tools/xlsx-check.sh）を回し、NG なら止める（2026-12-16）。
 set -uo pipefail
 
 root="$(git rev-parse --show-toplevel)"
+
+if git diff --cached --name-only | grep -qE '^(Tsuzuri/Office/Xlsx|Tsuzuri/Office/XlsFile|Tsuzuri/Office/CsvSheet|tools/xlsx-check)'; then
+    echo "Excel ビューワーの読み取りが変わったので、確かめます（tools/xlsx-check.sh）…"
+    if ! bash "$root/tools/xlsx-check.sh"; then
+        echo
+        echo "Excel ビューワーの読み取りの確かめが通らなかったので、コミットを止めました。" >&2
+        exit 1
+    fi
+fi
+
+if git diff --cached --name-only | grep -qE '^(Tsuzuri/Pdf/|tools/pdf-check)'; then
+    echo "PDF ビューワーの橋か PDF.js が変わったので、確かめます（tools/pdf-check.sh）…"
+    if ! bash "$root/tools/pdf-check.sh"; then
+        echo
+        echo "PDF ビューワーの確かめが通らなかったので、コミットを止めました。" >&2
+        exit 1
+    fi
+fi
 
 if git diff --cached --name-only | grep -qE '^(Tsuzuri/NoteRules.cs|tools/note-check)'; then
     echo "付箋の決まりが変わったので、確かめます（tools/note-check.sh）…"
@@ -47,7 +67,34 @@ if git diff --cached --name-only | grep -qE '^(Tsuzuri/SafeFile.cs|Tsuzuri/Markd
     fi
 fi
 
-if git diff --cached --name-only | grep -qE '^(Tsuzuri/TerminalText.cs|Tsuzuri/SharedTerminal.cs|tools/terminal-text)'; then
+if git diff --cached --name-only | grep -qE '^(Tsuzuri/FileTransfer.cs|tools/transfer-check)'; then
+    echo "ファイラーのコピーと移動が変わったので、確かめます（tools/transfer-check.sh）…"
+    if ! bash "$root/tools/transfer-check.sh" > /dev/null; then
+        echo
+        echo "コピーと移動の確かめが通らなかったので、コミットを止めました（bash tools/transfer-check.sh で中身を見る）。" >&2
+        exit 1
+    fi
+fi
+
+if git diff --cached --name-only | grep -qE '^(Tsuzuri/NetDriveRules.cs|tools/net-drive-check)'; then
+    echo "ネットワークのパスとドライブの行き来の決まりが変わったので、確かめます（tools/net-drive-check.sh）…"
+    if ! bash "$root/tools/net-drive-check.sh" > /dev/null; then
+        echo
+        echo "ドライブの決まりの確かめが通らなかったので、コミットを止めました（bash tools/net-drive-check.sh で中身を見る）。" >&2
+        exit 1
+    fi
+fi
+
+if git diff --cached --name-only | grep -qE '^(Tsuzuri/MacNotice.cs|tools/notice-check)'; then
+    echo "通知を Mac に渡す所が変わったので、偽の受け口で確かめます（tools/notice-check.sh）…"
+    if ! bash "$root/tools/notice-check.sh" > /dev/null; then
+        echo
+        echo "通知の確かめが通らなかったので、コミットを止めました（bash tools/notice-check.sh で中身を見る）。" >&2
+        exit 1
+    fi
+fi
+
+if git diff --cached --name-only | grep -qE '^(Tsuzuri/TerminalText.cs|Tsuzuri/TerminalFlow.cs|Tsuzuri/SharedTerminal.cs|tools/terminal-text)'; then
     echo "共通ターミナルの判断が変わったので、確かめます（tools/terminal-text.sh）…"
     if ! bash "$root/tools/terminal-text.sh" > /dev/null; then
         echo
@@ -128,7 +175,7 @@ if git diff --cached --name-only | grep -qE '^(Tsuzuri/Traffic/|TsuzuriMcp/Json.
     fi
 fi
 
-if git diff --cached --name-only | grep -qE '^(Tsuzuri/Web/PageTree.cs|tools/page-diff)'; then
+if git diff --cached --name-only | grep -qE '^(Tsuzuri/Web/PageTree.cs|Tsuzuri/Web/FavoriteNotes.cs|tools/page-diff)'; then
     echo "ブラウザのページの変化の解析が変わったので、確かめます（tools/page-diff.sh）…"
     if ! bash "$root/tools/page-diff.sh" > /dev/null; then
         echo

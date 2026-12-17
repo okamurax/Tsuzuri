@@ -11,7 +11,7 @@ namespace Tsuzuri.Views
     /// <summary>
     /// どのウィンドウ（エディタの画面・メーラー・カレンダーなど）にもある、左下のつまみ（2026-12-07。利用者の希望: アプリのウィンドウからも、つまみでほかのアプリに切り替えたい。
     /// 同じ日に、エディタも1つの機能としてつまみに入れ、エディタの画面のつまみもこの部品にして同じ場所・同じ動きにした。利用者の考え: エディタは母艦ではなく、機能の1つ）。
-    /// 上からエディタ・メーラー・カレンダー・ランチャー・図エディタ・表エディタ・セッションの切り替え・共通ターミナル・ブラウザ・Mattermost、線を挟んで「別のウィンドウで開く」と、一番下に「終了」（どのウィンドウにも共通の機能）。
+    /// 上からエディタ・メーラー・カレンダー・ランチャー・図エディタ・表エディタ・セッションの切り替え・共通ターミナル・ブラウザ・Mattermost・PDF ビューワー・Excel ビューワー、線を挟んで「別のウィンドウで開く」・「このウィンドウ以外を閉じる」と、一番下に「終了」（どのウィンドウにも共通の機能）。
     /// 中身の上に重ねず、ウィンドウの左端の細い帯の下に置く（メールの画面・セッションの切り替えの入力欄などにかぶらないように）。
     /// 押したときの動き（そのアプリをこのウィンドウに出し、ここに出ていたものはしまう。「終了」は Tsuzuri を終える）は AppCore.Summon、
     /// 光っているつまみ（このウィンドウのアプリ）をもう一度押すと、このウィンドウを閉じる（ウィンドウの × と同じ。AppCore.CloseOwn）。
@@ -84,6 +84,8 @@ namespace Tsuzuri.Views
             Add(stack, "terminals", "");   // 共通ターミナル（2026-12-09。前はセッションの切り替えのウィンドウの右の列）
             Add(stack, "browser", "");   // ブラウザ（2026-12-09。地球の形）
             Add(stack, "mattermost", "\uE716");   // Mattermost（2026-12-14。人が 2 人の形。初めは吹き出しの形で、セッションの切り替えと同じだった）
+            Add(stack, "pdf", "\uEA90");   // PDF ビューワー（2026-12-16。PDF の形）
+            Add(stack, "excel", "\uE9F9");   // Excel ビューワー（2026-12-16。表の載った紙の形）
             // 線を挟んで「別のウィンドウで開く」（アプリのつまみだけの小さな板を出し、押したアプリを別のウィンドウで開く。ShowApart。2026-12-09。前は、つまみだけの空のウィンドウを開いた）と「終了」（アプリではなく、どのウィンドウにも共通の機能なので分ける）
             stack.Children.Add(new Border { Height = 1, Margin = new Thickness(4, 6, 4, 2), Background = DarkUi.Res("BorderBrushSoft") });
             Add(stack, "newframe", "");
@@ -92,6 +94,20 @@ namespace Tsuzuri.Views
                 var hovered = ApartHovered;
                 if (hovered != null) hovered();
             };
+            // 「このウィンドウ以外を閉じる」（2026-12-16。利用者の希望。重なったウィンドウの形に小さな ×。AppCore.CloseOthers）
+            Add(stack, "others", "\uE7C4");
+            _tabs.Find(tab => tab.Key == "others").Grid.Children.Add(new TextBlock
+            {
+                Text = "\uE711",
+                FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"),
+                FontSize = 9,
+                FontWeight = FontWeights.Bold,
+                HorizontalAlignment = HorizontalAlignment.Right,
+                VerticalAlignment = VerticalAlignment.Bottom,
+                Margin = new Thickness(0, 0, 3, 4),
+                Foreground = DarkUi.Res("SidebarTextActive"),
+                IsHitTestVisible = false,
+            });
             Add(stack, "exit", "");
 
             // メーラーのつまみの右上の、受信トレイの未読の数（エディタのつまみと同じ）
@@ -239,7 +255,7 @@ namespace Tsuzuri.Views
         }
 
         /// <summary>アプリのつまみ（「別のウィンドウで開く」の板に並べるもの。線より上のもの）。</summary>
-        private static readonly string[] AppKeys = { "editor", "mail", "calendar", "launcher", "drawing", "table", "sessions", "terminals", "browser", "mattermost" };
+        private static readonly string[] AppKeys = { "editor", "mail", "calendar", "launcher", "drawing", "table", "sessions", "terminals", "browser", "mattermost", "pdf", "excel" };
 
         private System.Windows.Controls.Primitives.Popup _apart;
 

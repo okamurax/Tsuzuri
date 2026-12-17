@@ -167,7 +167,7 @@ namespace Tsuzuri.Views
                 ToolTip = "タブを閉じる（Ctrl+W）",
                 Content = new TextBlock { Text = "", FontFamily = new FontFamily("Segoe MDL2 Assets"), FontSize = 8, Foreground = DarkUi.Res("TextPrimary"), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center },
             };
-            tab.Close.Click += delegate { CloseTab(tab); };
+            tab.Close.Click += delegate { CloseTab(tab); FocusPageLater(); };
             var inner = new DockPanel { LastChildFill = true };
             DockPanel.SetDock(tab.Icon, Dock.Left);
             DockPanel.SetDock(tab.Close, Dock.Right);
@@ -188,6 +188,7 @@ namespace Tsuzuri.Views
             tab.Header.MouseLeftButtonDown += (sender, e) =>
             {
                 Activate(tab);
+                FocusPageLater();
                 e.Handled = true;
             };
             // 真ん中のボタンで閉じる（Chrome と同じ）
@@ -195,14 +196,15 @@ namespace Tsuzuri.Views
             {
                 if (e.ChangedButton != MouseButton.Middle) return;
                 CloseTab(tab);
+                FocusPageLater();
                 e.Handled = true;
             };
             // 右クリック: このタブ・右側のタブを閉じる（2026-12-14。利用者が Chrome で使っていた拡張 CloseRightTabs と同じことを、ここでもできるように）
             var tabMenu = ChromeMenu();
             var closeThis = new MenuItem { Header = "タブを閉じる（Ctrl+W）" };
-            closeThis.Click += delegate { CloseTab(tab); };
+            closeThis.Click += delegate { CloseTab(tab); FocusPageLater(); };
             var closeRight = new MenuItem { Header = "右側のタブを閉じる（Alt+Shift+Z）" };
-            closeRight.Click += delegate { CloseTabsRightOf(tab); };
+            closeRight.Click += delegate { CloseTabsRightOf(tab); FocusPageLater(); };
             tabMenu.Items.Add(closeThis);
             tabMenu.Items.Add(closeRight);
             tabMenu.Opened += delegate { closeRight.IsEnabled = !tab.Closed && _tabs.IndexOf(tab) < _tabs.Count - 1; };
@@ -367,6 +369,18 @@ namespace Tsuzuri.Views
             FitTabs();
         }
 
+        /// <summary>
+        /// 利用者がタブを閉じた・タブを押したあとに、前に出ているページへキーを移す（2026-12-17。Ctrl+W でキーを受けていたページを閉じると、
+        /// キーの行き先が無くなり、次の Ctrl+PageUp・Ctrl+PageDown がブラウザに届かなかった。閉じたページの片付けが済んでから移す）。
+        /// </summary>
+        private void FocusPageLater()
+        {
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                if (_web != null && IsVisible) _web.Focus();
+            }), System.Windows.Threading.DispatcherPriority.Input);
+        }
+
         /// <summary>そのタブより右のタブをすべて閉じる（そのタブと左は残す。前に出ているタブが右にあれば、そのタブが前に出る）。</summary>
         private void CloseTabsRightOf(Tab tab)
         {
@@ -397,13 +411,14 @@ namespace Tsuzuri.Views
             tab.Icon.Visibility = tab.Icon.Source != null ? Visibility.Visible : Visibility.Collapsed;
         }
 
-        /// <summary>Ctrl+T・Ctrl+W・Ctrl+Tab・Ctrl+Shift+Tab・Alt+Shift+Z（ページの中で押しても、WebView2 が WPF に渡す）。</summary>
+        /// <summary>Ctrl+T・Ctrl+W・Ctrl+PageUp・Ctrl+PageDown・Ctrl+Tab・Ctrl+Shift+Tab・Alt+Shift+Z（ページの中で押しても、WebView2 が WPF に渡す）。</summary>
         private void OnTabKeys(object sender, KeyEventArgs e)
         {
             var key = e.Key == Key.System ? e.SystemKey : e.Key;
             if (key == Key.Z && Keyboard.Modifiers == (ModifierKeys.Alt | ModifierKeys.Shift))
             {
                 CloseTabsRightOf(_tab);   // 前に出ているタブより右を閉じる（Chrome の拡張 CloseRightTabs と同じキー）
+                FocusPageLater();
                 e.Handled = true;
                 return;
             }
@@ -416,11 +431,13 @@ namespace Tsuzuri.Views
             else if (key == Key.W && Keyboard.Modifiers == ModifierKeys.Control)
             {
                 CloseTab(_tab);
+                FocusPageLater();
                 e.Handled = true;
             }
-            else if (key == Key.Tab && _tabs.Count > 1)
+            // 隣のタブへ: Ctrl+PageUp・Ctrl+PageDown（Chrome と同じ。利用者の Mac のタブ移動のキーは、Parallels の中ではこれで届く。2026-12-17）と Ctrl+Tab・Ctrl+Shift+Tab
+            else if (((key == Key.PageUp || key == Key.PageDown) && Keyboard.Modifiers == ModifierKeys.Control || key == Key.Tab) && _tabs.Count > 1)
             {
-                var step = (Keyboard.Modifiers & ModifierKeys.Shift) != 0 ? -1 : 1;
+                var step = key == Key.PageUp || key == Key.Tab && (Keyboard.Modifiers & ModifierKeys.Shift) != 0 ? -1 : 1;
                 var index = (_tabs.IndexOf(_tab) + step + _tabs.Count) % _tabs.Count;
                 Activate(_tabs[index]);
                 if (_web != null) _web.Focus();

@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Excel のファイルを読む部品（Tsuzuri/Office/XlsxFile.cs など）の確かめ（tools/xlsx-check.sh から動かす）。本体のファイルをそのままコンパイルする -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Optimize>true</Optimize>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="ExcelNumberFormat" Version="1.1.0" />
+    <PackageReference Include="System.Text.Encoding.CodePages" Version="8.0.0" />
+    <!-- .xls の試験のファイルを書かせるだけ（本体には入れない。本体の読む部品とは別の人が作った部品に書かせて、読めるかを見る） -->
+    <PackageReference Include="NPOI" Version="2.5.6" />
+    <Compile Include="../../Tsuzuri/Office/XlsxFile.cs" />
+    <Compile Include="../../Tsuzuri/Office/CsvSheet.cs" />
+    <Compile Include="../../Tsuzuri/Office/XlsFile.cs" />
+    <Compile Include="../../Tsuzuri/Office/XlsxFormat.cs" />
+    <Compile Include="../../Tsuzuri/Office/XlsxDrawing.cs" />
+  </ItemGroup>
+</Project>

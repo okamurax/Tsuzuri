@@ -12,6 +12,12 @@
     <Compile Include="../../Tsuzuri/Remote/MeshLedger.cs" />
     <Compile Include="../../Tsuzuri/Remote/MeshLog.cs" />
     <Compile Include="../../Tsuzuri/Remote/MeshFiles.cs" />
+    <Compile Include="../../Tsuzuri/Remote/MeshTunnel.cs" />
+    <Compile Include="../../Tsuzuri/Remote/MeshTerminal.cs" />
+    <Compile Include="../../Tsuzuri/Remote/MeshTerminalText.cs" />
+    <Compile Include="../../Tsuzuri/Remote/MeshFileTunnel.cs" />
+    <Compile Include="../../Tsuzuri/Remote/MeshFileOps.cs" />
+    <Compile Include="../../Tsuzuri/Remote/MeshDesktop.cs" />
     <Compile Include="../../Tsuzuri/SafeFile.cs" />
     <Compile Include="../../Tsuzuri/Markdown/AiGuard.cs" />
     <Compile Include="../../TsuzuriMcp/Json.cs" />

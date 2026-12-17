@@ -707,6 +707,67 @@ static class Program
         else if (d.TextOf("p1") != before.Replace("[>>](#p2)", "### 節\n[戻る](#p1)\n本文\n"))
             Report("BUG subpage: child with a back link to its parent restored wrongly", text, Show(d.TextOf("p1")));
 
+        // 2026-12-15 のレビュー: 表エディタから戻すとき、「#align」で始まるセルの行を、列のそろえ方の行と読んで捨てた
+        var tm = TableModel.Parse(new List<string> { "| key | value |", "| --- | --- |", "| a | b |" });
+        if (!tm.ReplaceWith("#align\tN\tN\nkey\tvalue\n#alignment\tKEEP\nB\tother\n") || tm.RowCount != 3 || tm.Get(1, 0) != "#alignment" || tm.Get(2, 0) != "B")
+            Report("BUG table: a data row starting with #align is dropped on write-back", "#alignment row", tm.Serialize("\n"));
+        // 同じレビュー: セルの「\|」（\ の次に |）を書き戻すと「\\|」になり、読み直すと列が割れて隣のセルが落ちた。` がセルをまたいで閉じても同じ
+        foreach (var cells in new[] { new[] { "a\\|b", "updated" }, new[] { "a\\\\|b", "updated" }, new[] { "a|b", "updated" }, new[] { "a`b", "c`d" }, new[] { "x\\", "y" }, new[] { "`a|b`", "c" }, new[] { "a\\`b|c", "d`e" } })
+        {
+            var t2 = TableModel.Parse(new List<string> { "| h1 | h2 |", "| --- | --- |", "| a | b |" });
+            t2.ReplaceWith("#align\tN\tN\nh1\th2\n" + cells[0] + "\t" + cells[1] + "\n");
+            var written = t2.Serialize("\n");
+            var back = TableModel.Parse(written.Split('\n').ToList());
+            if (back == null || back.ColumnCount != 2 || back.RowCount != 2 || back.Get(1, 1).Replace("\\`", "`") != cells[1].Replace("\\`", "`"))   // ` がセルをまたぐ行は、` に \ を足して書く（見た目は同じ）
+                Report("BUG table: cell text shifts columns on write-back (neighbor cell lost)", cells[0] + " / " + cells[1], written + "\n-> " + (back == null ? "null" : back.ColumnCount + " cols: " + string.Join(" ¦ ", Enumerable.Range(0, back.ColumnCount).Select(c => back.Get(1, c)))));
+            else
+            {
+                // もう一度書いても同じ（読み直した字が落ち着く）
+                var again = back.Serialize("\n");
+                if (again != written) Report("BUG table: write-back is not stable", cells[0] + " / " + cells[1], written + "\n---\n" + again);
+            }
+        }
+
+        // 同じレビュー: ` がセルをまたぐ行でも、ほかのセルの正しい `code` は崩さない
+        var t3 = TableModel.Parse(new List<string> { "| h1 | h2 | h3 |", "| --- | --- | --- |", "| a | b | c |" });
+        t3.ReplaceWith("#align\tN\tN\tN\nh1\th2\th3\na`b\t`c|d`\te`f\n");
+        var w3 = TableModel.Parse(t3.Serialize("\n").Split('\n').ToList());
+        if (w3 == null || w3.ColumnCount != 3 || w3.Get(1, 1) != "`c|d`") Report("BUG table: a proper code span is broken when another cell has a stray backtick", "a`b / `c|d` / e`f", t3.Serialize("\n"));
+
+        // 同じレビュー: リンク先の探し方（本文のエディタ・docx・WordPress で同じ。Attachments.ResolveLink）。名前に # や %XX の形のあるファイルで、別のファイルを指さない
+        var linkDir = Path.Combine(Dir, "link" + (++fileNo));
+        var linkDoc = Path.Combine(linkDir, "a.md");
+        Directory.CreateDirectory(Path.Combine(linkDir, ".a.md"));
+        File.WriteAllText(linkDoc, "x\n", new UTF8Encoding(false));
+        foreach (var name in new[] { "shot.png", "shot.png#2.png", "q 1.pdf", "q%201.pdf", "only#1.png", "sp ace.png", "メモ#1.md", "doc.md" }) File.WriteAllBytes(Path.Combine(linkDir, ".a.md", name), new byte[] { 1 });
+        foreach (var each in new[] {
+            new[] { "shot.png#2.png", "shot.png#2.png", "" }, new[] { "shot.png", "shot.png", "" }, new[] { "shot.png#top", "shot.png", "top" }, new[] { "shot.png%232.png", "shot.png#2.png", "" },
+            new[] { "q%201.pdf", "q%201.pdf", "" }, new[] { "q 1.pdf", "q 1.pdf", "" }, new[] { "only#1.png", "only#1.png", "" }, new[] { "sp%20ace.png", "sp ace.png", "" },
+            new[] { "メモ#1.md", "メモ#1.md", "" }, new[] { "doc.md#見出し", "doc.md", "見出し" }, new[] { "%E3%83%A1%E3%83%A2%231.md", "メモ#1.md", "" } })
+        {
+            string fragment;
+            var found = Attachments.ResolveLink(linkDoc, each[0], out fragment, true);
+            if (found == null || Path.GetFileName(found) != each[1] || fragment != each[2])
+                Report("BUG link: link target resolves to another file (or its anchor is wrong)", each[0], (found == null ? "null" : Path.GetFileName(found)) + " #" + fragment + " (expected " + each[1] + " #" + each[2] + ")");
+        }
+        string noFragment;
+        var missing = Attachments.ResolveLink(linkDoc, "none%20x.md#h", out noFragment);
+        if (missing == null || Path.GetFileName(missing) != "none x.md" || noFragment != "h" || Attachments.ResolveLink(linkDoc, "none.md", out noFragment, true) != null)
+            Report("BUG link: missing link target is not the decoded path", "none%20x.md#h", missing ?? "null");
+
+        // 2026-12-15 のレビュー: 画像のリンクを消して、保存せずに「未参照の添付」を見ると、保存してある本文がまだ指している画像が消す候補に並んだ
+        var attDir = Path.Combine(Dir, "att" + (++fileNo));
+        var attDoc = Path.Combine(attDir, "a.md");
+        Directory.CreateDirectory(Path.Combine(attDir, ".a.md"));
+        File.WriteAllText(attDoc, "# 題\n![絵](pic.png)\n[資料](<report#1.pdf>)\n", new UTF8Encoding(false));
+        foreach (var name in new[] { "pic.png", "unused.png", "report#1.pdf" }) File.WriteAllBytes(Path.Combine(attDir, ".a.md", name), new byte[] { 1 });
+        var attached = PageDocument.Load(attDoc);
+        Func<string> unreferenced = () => string.Join(",", Attachments.FindUnreferenced(attached).Select(Path.GetFileName));
+        if (unreferenced() != "unused.png") Report("BUG attachments: referenced file is listed as unreferenced (or an unused one is not)", "saved, no edits", unreferenced());
+        attached.SetText("", "# 題\n");
+        if (!attached.IsDirty || unreferenced() != "unused.png")
+            Report("BUG attachments: file still linked from the saved text is listed as unreferenced while the edit is unsaved (would be deleted)", "link removed, not saved", unreferenced());
+
         foreach (var table in NamedTables)
         {
             string detail;

@@ -1094,28 +1094,9 @@ namespace Tsuzuri
             if (string.IsNullOrEmpty(target) || target.IndexOf("://", StringComparison.Ordinal) >= 0
                 || target.StartsWith("data:", StringComparison.OrdinalIgnoreCase)) return null;
 
-            var anchor = target.IndexOf('#');
-            if (anchor >= 0) target = target.Substring(0, anchor);
-            if (target.Length == 0) return null;
-
-            try
-            {
-                var decoded = Attachments.Combine(documentPath, Uri.UnescapeDataString(target));
-                if (decoded != null && File.Exists(decoded)) return decoded;
-            }
-            catch (ArgumentException)
-            {
-            }
-
-            try
-            {
-                var raw = Attachments.Combine(documentPath, target);
-                return raw != null && File.Exists(raw) ? raw : null;
-            }
-            catch (ArgumentException)
-            {
-                return null;
-            }
+            // 探し方は、本文のエディタと同じ（Attachments.ResolveLink。名前に「#」や %XX の形のあるファイルで、別の画像を上げない。2026-12-15 のレビュー）
+            string fragment;
+            return Attachments.ResolveLink(documentPath, target, out fragment, true);
         }
 
         /// <summary>

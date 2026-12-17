@@ -137,6 +137,7 @@ namespace Tsuzuri
                 _caretInCompose = true;
                 NewDrawing();
             };
+            view.ProofRequested += delegate { ProofCompose(session); };
             // 「カーソル位置に挿入」の入れ先: 利用者が書く画面の本文を押した・そこで打ったとき（メーラーのウィンドウを前に出しただけでキーボードが戻るのは数えない。レビュー）
             editor.TextArea.PreviewMouseDown += delegate { _caretInCompose = true; };
             editor.TextArea.PreviewKeyDown += delegate { _caretInCompose = true; };
@@ -161,6 +162,49 @@ namespace Tsuzuri
                 }
             }), DispatcherPriority.Loaded);
             return view;
+        }
+
+        /// <summary>
+        /// 「誤字を見る」（2026-12-17。利用者の希望: よく頼むのに、そのたびに AI ターミナルを出して頼むのが手間。答えは AI ターミナルに出す）。
+        /// 新しい会話を作り、最初の頼みとして「書いているメールの誤字・脱字を確かめて」を渡して、セッションの切り替えのウィンドウに出す。
+        /// メールの中身はここでは渡さない（Claude が mail.ps1 -Compose で読む。読めるかの決まりは、いつもと同じ MailAi.Composing）。
+        /// 読めない差出人のときは、会話を作らずにわけを出す（作ってから Claude に断らせない）。
+        /// </summary>
+        private static void ProofCompose(ComposeSession session)
+        {
+            if (_compose != session) return;
+            var view = session.View;
+            if (view.Subject.Length == 0 && string.IsNullOrWhiteSpace(view.Body))
+            {
+                view.Note("件名も本文もまだ書いていません");
+                return;
+            }
+            string store, problem;
+            bool missing;
+            var accounts = MailSettings.Load(out store, out missing, out problem);
+            var allowed = accounts != null ? new HashSet<string>(accounts.Where(account => account.Ai).Select(account => account.Name), StringComparer.Ordinal) : new HashSet<string>(StringComparer.Ordinal);
+            var snapshot = view.Snapshot();
+            if (!allowed.Contains(snapshot.Account) || (snapshot.Origin != null && !allowed.Contains(snapshot.Origin)))
+            {
+                view.Note("差出人か、返信・転送・下書きの元のメールが「AI に渡す」のアカウントのものではないので、Claude に渡しません（メーラーの「設定」でアカウントごとに変えられます）");
+                return;
+            }
+            if (FindClaude() == null)
+            {
+                view.Note("claude（Claude Code）が見つからないので、確かめを頼めません");
+                return;
+            }
+
+            const string prompt = "Tsuzuri のメーラーのメールを書く画面で、いま書いているメールの件名と本文を読み、誤字・脱字・変換の間違い・同じ語の重なり・助詞の明らかな間違い・同じ名前や語の表記の食い違い（宛名と本文で名前の字が違うなど）を確かめてほしい。" +
+                                  "見つけた所を、元の字・直した字・わけの一覧で答える（無ければ、無かったと答える）。言い回しや敬語の好みは、明らかにおかしい所だけを一覧のあとに分けて挙げる。" +
+                                  "このメールはまだ直さない（直すのは、私がこのあとで頼んでから）。";
+            var tab = AddSwitcherTab(Quote(prompt), null);
+            tab.Topic = "メールの誤字の確かめ";
+            tab.TopicRequested = true;
+            AppAi.Store();
+            ShowSessions(true);
+            _sessions.OpenSession(tab.Id);
+            view.Note("新しい会話 " + tab.Name + " で、誤字の確かめを頼みました（答えは AI ターミナルに出ます）");
         }
 
         /// <summary>

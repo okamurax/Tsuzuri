@@ -14,7 +14,7 @@ namespace Tsuzuri
     // Claude Code のフックを HTTP で受ける口（2026-11-15。SPEC 19章）。
     // フックを PowerShell で動かすと、Claude がツールを使うたびに powershell.exe を起動し（1 回 0.3〜1 秒）、返事が目に見えて遅くなった。
     // Claude Code の HTTP のフック（"type": "http"）なら、フックの入力の JSON をそのまま POST してくるので、プロセスを起動しない。
-    // 受けるのは、読み書きの前（PreToolUse）・書き換えたあと（PostToolUse）・話しかけたとき（UserPromptSubmit）。
+    // 受けるのは、読み書きの前（PreToolUse）・書き換えたあと（PostToolUse）・話しかけたとき（UserPromptSubmit）・許可待ちの知らせ（Notification。2026-12-15）。
     // 会話の始まり・終わり（SessionStart・SessionEnd）は今までどおり PowerShell とパイプ（始まりは HTTP を使えない。どちらも1回だけ）。
     // 共通ターミナルの terminal.ps1 もパイプのまま。
     //
@@ -199,6 +199,9 @@ namespace Tsuzuri
                             case "prompt":
                                 answer = AiHttpPrompt(input);
                                 break;
+                            case "notice":
+                                AiHttpNotice(input);
+                                break;
                             default:
                                 WriteAiHttp(stream, 404, string.Empty);
                                 return;
@@ -276,6 +279,22 @@ namespace Tsuzuri
                     { "decision", "block" },
                     { "reason", problem },
                 };
+            }
+
+            /// <summary>
+            /// Claude Code の知らせ（Notification のフック。2026-12-15）。許可待ち（permission_prompt）だけを、Tsuzuri の通知で出す（利用者の希望: ほかのことをしていて、許可待ちで止まっているのに気づかない）。
+            /// Claude Code は、許可を尋ねる画面を出してから 6 秒ほど、キーを打たずに待ったときに知らせる（すぐ答えれば来ない）。答えは空（知らせは、何を返しても Claude Code の動きを変えない）。
+            /// </summary>
+            private void AiHttpNotice(Dictionary<string, object> input)
+            {
+                if (Text(input, "notification_type") != "permission_prompt") return;
+                var session = Text(input, "session_id");
+                var message = Text(input, "message");
+                AppDispatcher.BeginInvoke(new Action(delegate
+                {
+                    var tab = FindTab(null, session);
+                    if (tab != null) NotifyPermission(tab, message);
+                }));
             }
 
             /// <summary>話しかけたとき。保存して今の状態を書き出し、それを Claude への文脈として返す（additionalContext）。</summary>

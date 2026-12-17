@@ -23,6 +23,15 @@ namespace TsuzuriMcp
 
         private const string MeshDevice = "端末（今の状態の「MeshCentral: 利用者が許している（端末「…」」の「」の中を、名前と後ろの # の印までそのまま。今、許している端末と名前か印が違えば、何も送らずに断る）";
 
+        private const string MeshTermName = "対話の端末の名前（M1 のような。共通ターミナルの T1 とは別のもの。mesh_term_open の答えと、今の状態の「開いている対話の端末」に出ている）";
+
+        public static readonly string[] MeshFileActions = { "ls", "mkdir", "rm", "rename", "copy", "move", "get", "put", "cancel" };
+
+        public static readonly string[] MeshPowerActions = { "wake", "reset", "sleep", "off" };
+
+        /// <summary>端末でなく、対話の端末の名前で指す道具。</summary>
+        private static readonly string[] MeshByName = { "mesh_term_send", "mesh_term_read", "mesh_term_close" };
+
         private static List<object> MeshTools()
         {
             return new List<object>
@@ -52,7 +61,42 @@ namespace TsuzuriMcp
                         Prop("snmp", "boolean", "SNMP（v2c。community は public だけ）でも機種を尋ねる（ほかで機種が分からないときだけ）"),
                         Prop("ports", "string", "決まったポートのほかに見るポート（「8014,10443」。32 個まで）"),
                         Prop("seconds", "integer", "待つ秒（1〜" + MeshMaxSeconds + "。付けなければ 150）"))),
-                Tool("mesh_status", "選んである端末と、それが今 MeshCentral につながっているか、答えを待っているコマンド・操作と、端末のエージェントが今コマンドを動かしているかと、この会話が送ったコマンドのまだ渡していない答え（待つ秒のうちに済まなかったもの・「結果は分かったが、出力は届いていない」もの（待つのをやめた・つながりが切れた・断られたなど）も）を返す。許していなくても、まだ渡していない答えは返す。" + MeshCommon, Schema()),
+                Tool("mesh_term_open", "利用者が選んだ端末で、対話の端末（MeshCentral の「ターミナル」と同じ。開いたまま、続けて打てる）を開き、その名前（M1・M2…）と初めの出力を返す。閉じるまで端末で動き続ける。対話の要るもの・長く動かして途中を見たいものに使う（1 回で済むコマンドは mesh_run）。" + MeshCommon,
+                    Schema(new[] { "device" }, Prop("device", "string", MeshDevice),
+                        Choice("shell", "シェル（Windows の端末は powershell か cmd。付けなければ powershell。ほかの端末は sh）", MeshShells),
+                        Prop("as_user", "boolean", "端末にログインしている人として開く（その人のアプリ・ファイルに関わるときだけ。付けなければ端末のエージェントの権限）"))),
+                Tool("mesh_term_send", "開いてある対話の端末に、字を打つ（text。付けなければ Enter も押す）か、キーを 1 つ送る（key）。そのあと待って、新しい出力を返す（until を付けなければ、出力が 1.5 秒静かになるか seconds が過ぎるまで。until を付けたときは、その文が出るか seconds が過ぎるまでで、出力が静かになっても待ち続ける）。text と key はどちらか 1 つ。パスワード・鍵などの秘密は打たない（尋ねられたら利用者に伝える）。確かめに「はい」と答えるのは、頼まれて決まっている変更のときだけ。" + MeshCommon,
+                    Schema(new[] { "name" }, Prop("name", "string", MeshTermName),
+                        Prop("text", "string", "打つ字（何行でもよい。行の区切りは Enter として打つ）"),
+                        Prop("key", "string", "送るキー（ctrl+c・ctrl+d・ctrl+z・enter・tab・esc・backspace・delete・up・down・left・right・home・end・pageup・pagedown・space など）"),
+                        Prop("enter", "boolean", "text のあとに Enter を押す（付けなければ押す。押さないなら false）"),
+                        Prop("until", "string", "この文が出力に出たら待つのをやめる"),
+                        Prop("seconds", "integer", "待つ秒（1〜" + MeshMaxSeconds + "。付けなければ 10）"))),
+                Tool("mesh_term_read", "開いてある対話の端末の、まだ読んでいない出力を返す（mesh_term_send と同じ待ち方）。" + MeshCommon,
+                    Schema(new[] { "name" }, Prop("name", "string", MeshTermName),
+                        Prop("until", "string", "この文が出力に出たら待つのをやめる"),
+                        Prop("seconds", "integer", "待つ秒（1〜" + MeshMaxSeconds + "。付けなければ 10）"))),
+                Tool("mesh_term_close", "開いてある対話の端末を閉じる（その中で動いているものも終わる）。使い終わったら閉じる。" + MeshCommon,
+                    Schema(new[] { "name" }, Prop("name", "string", MeshTermName))),
+                Tool("mesh_files", "利用者が選んだ端末のファイルを扱う（MeshCentral の「ファイル」と同じ。Windows でもほかでも。大きさの上限は無く、mesh_run の 1 つだけの枠を使わない）。action: ls（一覧。path なしは Windows のドライブか /）・mkdir・rm（recurse でフォルダを中身ごと）・rename（to は新しい名前だけ）・copy と move（to は行き先のフォルダ。ファイルだけ）・get（このパソコンに受け取る）・put（file を path に置く）・cancel（続いている get・put を止める）。get と put は、seconds のうちに済まなければ Tsuzuri が続ける（結果は mesh_status、止めるのは cancel）。rm・move・上書きは、利用者に頼まれたものだけ。" + MeshCommon,
+                    Schema(new[] { "device", "action" }, Prop("device", "string", MeshDevice),
+                        Choice("action", "すること", MeshFileActions),
+                        Prop("path", "string", "端末の場所（C:\\… か /…。ls と cancel のほかは要る。get・put・rm・rename・copy・move はファイルやフォルダの名前まで）"),
+                        Prop("to", "string", "rename の新しい名前、copy・move の行き先のフォルダ（この 3 つのときだけ、要る）"),
+                        Prop("file", "string", "put で送る、このパソコンのファイルの場所（絶対パス。put のときだけ、要る）"),
+                        Prop("recurse", "boolean", "rm で、フォルダを中身ごと消す（rm のときだけ）"),
+                        Prop("overwrite", "boolean", "put で、端末にもうあれば上書きする（put のときだけ。上書きしてよいと頼まれているときだけ）"),
+                        Prop("seconds", "integer", "待つ秒（1〜" + MeshMaxSeconds + "。付けなければ get・put は 300、ほかは 60。cancel には付けない）"))),
+                Tool("mesh_input", "利用者が選んだ端末の画面に、マウスとキーボードの操作を送る（MeshCentral の「デスクトップ」と同じ。端末を使っている人の画面がそのまま動く）。actions は 1 行に 1 つ: move X Y / click X Y [left|right|middle] / dblclick X Y / drag X1 Y1 X2 Y2 / scroll X Y 量 / type 文字 / key ctrl+s / wait ミリ秒。送る前に mesh_screenshot で画面を見て、送ったあとも撮って確かめる。パスワードなどの秘密は打たない。利用者に頼まれた操作だけ。" + MeshCommon,
+                    Schema(new[] { "device", "actions" }, Prop("device", "string", MeshDevice),
+                        Prop("actions", "string", "操作（1 行に 1 つ）"),
+                        Prop("image_width", "integer", "X・Y が絵（mesh_screenshot の絵）の上の点のとき、その絵の幅（image_height と一緒に。付けなければ、X・Y は端末の本当の画面の点）"),
+                        Prop("image_height", "integer", "その絵の高さ"))),
+                Tool("mesh_power", "利用者が選んだ端末の電源: wake（LAN 越しに起こす）・reset（再起動）・sleep（スリープ）・off（電源を切る）。reset・sleep・off は、利用者にはっきり頼まれたときだけ（端末を使っている人の、保存していない作業が失われる）。" + MeshCommon,
+                    Schema(new[] { "device", "action" }, Prop("device", "string", MeshDevice), Choice("action", "すること", MeshPowerActions))),
+                Tool("mesh_info", "利用者が選んだ端末について、MeshCentral が覚えている情報（機種・OS・ネットワーク・最後につながった時刻）を返す（端末には何も送らない。つながっていない端末でも読める）。" + MeshCommon,
+                    Schema(new[] { "device" }, Prop("device", "string", MeshDevice))),
+                Tool("mesh_status", "選んである端末（何台かあれば全部）と、それぞれが今 MeshCentral につながっているか、この会話が開いた対話の端末（読んでいない出力があるか・切れているか）と、続いている mesh_files の get・put の進み具合と、答えを待っているコマンド・操作と、端末のエージェントが今コマンドを動かしているかと、この会話が送ったコマンドのまだ渡していない答え（待つ秒のうちに済まなかったもの・「結果は分かったが、出力は届いていない」もの（待つのをやめた・つながりが切れた・断られたなど）も）を返す。許していなくても、まだ渡していない答えは返す。" + MeshCommon, Schema()),
             };
         }
 
@@ -102,7 +146,13 @@ namespace TsuzuriMcp
         {
             var me = _tab.Replace('\t', ' ');
             string device = null;
-            if (name.StartsWith("mesh_", StringComparison.Ordinal) && name != "mesh_status")
+            string term = null;
+            if (Array.IndexOf(MeshByName, name) >= 0)
+            {
+                if (!Words(arguments, "name", out term) || term.Trim().Length == 0 || term.IndexOf('\t') >= 0) return Refuse("name（対話の端末の名前。M1 のような）を付ける（何も送っていない）。");
+                term = term.Trim();
+            }
+            else if (name.StartsWith("mesh_", StringComparison.Ordinal) && name != "mesh_status")
             {
                 if (!Words(arguments, "device", out device) || device.Trim().Length == 0) return Refuse("device（今の状態に出ている端末の「」の中。名前と # の印）を付ける（何も送っていない）。");
                 device = device.Trim();
@@ -151,6 +201,97 @@ namespace TsuzuriMcp
                     if (snmp) parts.Add("snmp");
                     if (ports.Trim().Length > 0) parts.Add("ports=" + System.Text.RegularExpressions.Regex.Replace(ports, @"\s", string.Empty));
                     return MeshSend("mesh-lan\t" + me + "\t" + B64(device) + "\t" + seconds.ToString(CultureInfo.InvariantCulture) + "\t" + B64(subnet.Trim()) + "\t" + string.Join(";", parts), "頼み");
+                case "mesh_term_open":
+                {
+                    bool user;
+                    if (!Flag(arguments, "as_user", out user)) return Refuse("as_user は true か false（何も送っていない）。");
+                    string kind;
+                    if (!OptionalWords(arguments, "shell", out kind)) return Refuse("shell は文字列（何も送っていない）。");
+                    if (kind.Length > 0 && Array.IndexOf(MeshShells, kind) < 0) return Refuse("shell は " + string.Join("・", MeshShells) + " のどれか（何も送っていない）。");
+                    return MeshSend("mesh-term\t" + me + "\topen\t" + B64(device) + "\t" + kind + "\t" + (user ? "1" : "0"), "頼み");
+                }
+                case "mesh_term_send":
+                {
+                    var hasText = arguments.ContainsKey("text") && arguments["text"] != null;
+                    var hasKey = arguments.ContainsKey("key") && arguments["key"] != null;
+                    if (hasText == hasKey) return Refuse("text（打つ字）か key（送るキー）の、どちらか 1 つを付ける（何も送っていない）。");
+                    string typed = string.Empty, key = string.Empty, until;
+                    if (hasText && !Words(arguments, "text", out typed)) return Refuse("text は文字列（何も送っていない）。");
+                    if (hasKey && (!Words(arguments, "key", out key) || key.Trim().Length == 0 || key.IndexOf('\t') >= 0)) return Refuse("key は、キーの名前（ctrl+c・enter・tab など。何も送っていない）。");
+                    var enter = true;
+                    if (arguments.ContainsKey("enter") && arguments["enter"] != null)
+                    {
+                        if (!(arguments["enter"] is bool)) return Refuse("enter は true か false（何も送っていない）。");
+                        enter = (bool)arguments["enter"];
+                    }
+                    if (hasKey && arguments.ContainsKey("enter") && arguments["enter"] != null) return Refuse("enter は text と一緒のときだけ（key で Enter を送るなら key を enter にする。何も送っていない）。");
+                    if (!OptionalWords(arguments, "until", out until)) return Refuse("until は文字列（何も送っていない）。");
+                    if (!MeshSeconds(arguments, 10, out seconds, out refusal)) return refusal;
+                    return MeshSend("mesh-term\t" + me + "\tsend\t" + term + "\t" + B64(typed) + "\t" + (enter ? "1" : "0") + "\t" + seconds.ToString(CultureInfo.InvariantCulture) + "\t" + B64(until) + "\t" + key.Trim(), "入力");
+                }
+                case "mesh_term_read":
+                {
+                    string until;
+                    if (!OptionalWords(arguments, "until", out until)) return Refuse("until は文字列（何も送っていない）。");
+                    if (!MeshSeconds(arguments, 10, out seconds, out refusal)) return refusal;
+                    return Reply(_ask("mesh-term\t" + me + "\tread\t" + term + "\t" + seconds.ToString(CultureInfo.InvariantCulture) + "\t" + B64(until)));
+                }
+                case "mesh_term_close":
+                    return MeshSend("mesh-term\t" + me + "\tclose\t" + term, "頼み");
+                case "mesh_files":
+                {
+                    string action, to, local;
+                    if (!Words(arguments, "action", out action) || Array.IndexOf(MeshFileActions, action) < 0) return Refuse("action は " + string.Join("・", MeshFileActions) + " のどれか（何も送っていない）。");
+                    if (!OptionalWords(arguments, "path", out path)) return Refuse("path は文字列（何も送っていない）。");
+                    if (!OptionalWords(arguments, "to", out to)) return Refuse("to は文字列（何も送っていない）。");
+                    if (!OptionalWords(arguments, "file", out local)) return Refuse("file は文字列（何も送っていない）。");
+                    bool recurse, replace;
+                    if (!Flag(arguments, "recurse", out recurse)) return Refuse("recurse は true か false（何も送っていない）。");
+                    if (!Flag(arguments, "overwrite", out replace)) return Refuse("overwrite は true か false（何も送っていない）。");
+                    path = path.Trim();
+                    if (action == "cancel" && path.Length > 0) return Refuse("cancel に path は付けない（何も送っていない）。");
+                    if (action != "ls" && action != "cancel" && path.Length == 0) return Refuse("path（端末の場所）を付ける（何も送っていない）。");
+                    var needsTo = action == "rename" || action == "copy" || action == "move";
+                    if (needsTo != (to.Trim().Length > 0)) return Refuse("to（rename の新しい名前、copy・move の行き先のフォルダ）は、rename・copy・move のときだけ、要る（何も送っていない）。");
+                    if ((action == "put") != (local.Trim().Length > 0)) return Refuse("file（このパソコンのファイルの場所）は、put のときだけ、要る（何も送っていない）。");
+                    if (recurse && action != "rm") return Refuse("recurse は rm のときだけ（何も送っていない）。");
+                    if (replace && action != "put") return Refuse("overwrite は put のときだけ（何も送っていない）。");
+                    if (action == "cancel" && arguments.ContainsKey("seconds")) return Refuse("cancel に seconds は付けない（何も送っていない）。");
+                    if (!MeshSeconds(arguments, action == "get" || action == "put" ? 300 : 60, out seconds, out refusal)) return refusal;
+                    var second = to;
+                    if (action == "put")
+                    {
+                        try
+                        {
+                            second = System.IO.Path.GetFullPath(local.Trim());
+                        }
+                        catch (Exception)
+                        {
+                            return Refuse("file（このパソコンのファイルの場所）を読めない（何も送っていない）。");
+                        }
+                    }
+                    var line = "mesh-files\t" + me + "\t" + B64(device) + "\t" + action + "\t" + B64(path) + "\t" + B64(second) + "\t" + (recurse || replace ? "1" : "0") + "\t" + seconds.ToString(CultureInfo.InvariantCulture);
+                    return action == "ls" ? Reply(_ask(line)) : MeshSend(line, "頼み");
+                }
+                case "mesh_input":
+                {
+                    string actions;
+                    if (!Words(arguments, "actions", out actions) || actions.Trim().Length == 0) return Refuse("actions（操作。1 行に 1 つ）を付ける（何も送っていない）。");
+                    int width = 0, height = 0;
+                    var hasWidth = arguments.ContainsKey("image_width");
+                    if (hasWidth != arguments.ContainsKey("image_height")) return Refuse("image_width と image_height は一緒に付ける（何も送っていない）。");
+                    if (hasWidth && (!Integer(arguments, "image_width", out width) || !Integer(arguments, "image_height", out height) || width < 10 || height < 10 || width > 99999 || height > 99999))
+                        return Refuse("image_width と image_height は、絵の大きさ（10〜99999 の整数。何も送っていない）。");
+                    return MeshSend("mesh-input\t" + me + "\t" + B64(device) + "\t" + B64(actions) + "\t" + width.ToString(CultureInfo.InvariantCulture) + "\t" + height.ToString(CultureInfo.InvariantCulture), "操作");
+                }
+                case "mesh_power":
+                {
+                    string action;
+                    if (!Words(arguments, "action", out action) || Array.IndexOf(MeshPowerActions, action) < 0) return Refuse("action は " + string.Join("・", MeshPowerActions) + " のどれか（何も送っていない）。");
+                    return MeshSend("mesh-power\t" + me + "\t" + B64(device) + "\t" + action, "頼み");
+                }
+                case "mesh_info":
+                    return Reply(_ask("mesh-info\t" + me + "\t" + B64(device)));
                 case "mesh_run":
                     string command;
                     if (!Words(arguments, "command", out command) || command.Trim().Length == 0) return Refuse("command（動かすコマンド）を付ける（何も送っていない）。");

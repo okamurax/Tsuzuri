@@ -112,6 +112,7 @@ namespace Tsuzuri
             tabs.Clicked += target =>
             {
                 if (target == "newframe") apart();
+                else if (target == "others") CloseOthers(owner);
                 else Summon(target, owner);
             };
             tabs.HoverChanged += PaintTabs;
@@ -177,6 +178,8 @@ namespace Tsuzuri
                 case "launcher": return "ランチャー";
                 case "drawing": return "図エディタ";
                 case "table": return "表エディタ";
+                case "pdf": return "PDF ビューワー";
+                case "excel": return "Excel ビューワー";
                 case "sessions": return "セッションの切り替え";
                 case "terminals": return "共通ターミナル";
                 case "browser": return "ブラウザ";
@@ -199,6 +202,7 @@ namespace Tsuzuri
         private static string TabTip(string key, string owner)
         {
             if (key == "exit") return "Tsuzuri を終了する（終了してよいか一度尋ねる。保存していない文書・考え中の AI の会話・書きかけのメールがあれば、それも尋ねる）";
+            if (key == "others") return "このウィンドウ以外を閉じる（ほかのウィンドウに出ているアプリは隠すだけで、尋ねない。書きかけのメール・開いている文書などはそのまま残り、つまみで出し直せば続きから。つまみだけの空のウィンドウは閉じる）";
             if (key == "newframe") return null;   // マウスを載せると板が出るので、説明は板のつまみごとに出す（説明が板に重ならないように。2026-12-10）
             var tip = key == owner
                 ? "このウィンドウに出ている" + AppName(key) + "。もう一度押すと、" + AppName(key) + "を隠して、このウィンドウをつまみだけの空のウィンドウにする（" + AppName(key) + "は閉じない。つまみで出し直せば続きから。ウィンドウを閉じるのは ×）"
@@ -583,6 +587,22 @@ namespace Tsuzuri
             {
                 if (!waiting) _switching = false;
             }
+            PaintTabs();
+        }
+
+        /// <summary>
+        /// つまみの「このウィンドウ以外を閉じる」（2026-12-16。利用者の希望）: from のほかに出ているウィンドウを全部しまう。つまみでほかのアプリに替えたときと同じしまい方
+        /// （Stow。エディタ・アプリのウィンドウは尋ねずに隠すだけで、書きかけのメール・開いている文書・図・表はそのまま。空のウィンドウは閉じる）なので、失うものは無い。
+        /// 最小化しているものもしまう。× の確かめで尋ねている最中のウィンドウは、答えを待っているのでそのまま。
+        /// </summary>
+        private static void CloseOthers(Window from)
+        {
+            if (_switching || _ending || from == null) return;
+            if (!(from is MainWindow) && MainWindow.ShownEditor() != null) MainWindow.StowEditor();
+            foreach (var window in AppWindows.Values.ToList())
+                if (window != null && !ReferenceEquals(window, from) && !window.IsClosed && window.IsShown) window.Stow();
+            foreach (var frame in Frames.ToList())
+                if (!ReferenceEquals(frame, from)) Stow(frame);
             PaintTabs();
         }
 

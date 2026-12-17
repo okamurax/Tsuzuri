@@ -15,7 +15,7 @@ work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/tools/page-diff" "$work/Tsuzuri/Web"
 cp "$root/tools/page-diff/"*.cs "$root/tools/page-diff/PageDiffCheck.csproj" "$work/tools/page-diff/"
-cp "$root/Tsuzuri/Web/PageTree.cs" "$work/Tsuzuri/Web/"
+cp "$root/Tsuzuri/Web/PageTree.cs" "$root/Tsuzuri/Web/FavoriteNotes.cs" "$work/Tsuzuri/Web/"
 
 export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1
 "$dotnet" build "$work/tools/page-diff/PageDiffCheck.csproj" -c Release -nologo -v q -clp:ErrorsOnly

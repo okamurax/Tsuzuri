@@ -733,9 +733,12 @@ namespace DrawingEditor
                     dc.DrawRectangle(Paper, BoardPen, new Rect(handle.X - HandleSize / 2 + 1, handle.Y - HandleSize / 2 + 1, HandleSize - 2, HandleSize - 2));
             }
 
+            // 表の、罫線の無い所のうすい区切りの線（画面だけ）。画面の座標で描くので、下の拡大を掛ける前に描く
+            // （2026-12-15。拡大の中で描いていて、拡大と位置が二重に掛かり、表から離れた所にうすい線だけが出ていた。等倍で左上に居るときだけ合っていた）
+            DrawTableGrids(dc);
+
             // 図形（mm で描き、拡大を掛ける）。
             dc.PushTransform(new MatrixTransform(Scale, 0, 0, Scale, -_originX * Scale, -_originY * Scale));
-            DrawTableGrids(dc);   // 表の、罫線の無い所のうすい区切りの線（画面だけ）
             Renderer.Draw(dc, _shapes, Ink, _textShape, Unit, EditingCell);
             if (_drawing != null) Renderer.DrawShape(dc, _drawing, Ink, InkPen(), Unit);
             dc.Pop();

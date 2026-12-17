@@ -34,6 +34,35 @@ namespace Tsuzuri.Remote
         {
             get { return (string.IsNullOrWhiteSpace(Name) ? "名前の無い端末" : Name) + (Group.Length > 0 ? "（" + Group + "）" : string.Empty); }
         }
+
+        /// <summary>
+        /// 利用者が選んだときの写し（選ぶたびに別のもの）。許しは「この写しが、今も許しの並びにあるか」で確かめるので、
+        /// 外してすぐ同じ端末を選び直しても、外す前に始まった操作の許しは戻らない（2026-12-15 のレビュー: 一覧を開いたまま外して選び直すと、同じものが使い回され、止めたはずの操作が続けられた）。
+        /// </summary>
+        public MeshDevice Selected()
+        {
+            return (MeshDevice)MemberwiseClone();
+        }
+
+        /// <summary>「端末を選ぶ」の一覧に出す 1 行（名前・グループ・OS・つながっているか）。</summary>
+        public string Line
+        {
+            get { return Label + "  —  " + (Os.Length > 0 ? Os : Windows ? "Windows" : "Windows 以外") + (Online ? string.Empty : "（今つながっていない）"); }
+        }
+
+        /// <summary>
+        /// 「端末を選ぶ」の絞り込みに合うか（2026-12-15。端末が多いので、打った字で絞る）。
+        /// 空白で区切った語が全部、一覧の 1 行（Line）のどこかにあれば合う。大文字と小文字・全角と半角・ひらがなとカタカナは区別しない。空なら全部合う。
+        /// </summary>
+        public bool Matches(string query)
+        {
+            var line = Line;
+            var compare = System.Globalization.CultureInfo.InvariantCulture.CompareInfo;
+            const System.Globalization.CompareOptions loose = System.Globalization.CompareOptions.IgnoreCase | System.Globalization.CompareOptions.IgnoreWidth | System.Globalization.CompareOptions.IgnoreKanaType;
+            foreach (var word in (query ?? string.Empty).Split(new[] { ' ', '\u3000', '\t' }, StringSplitOptions.RemoveEmptyEntries))
+                if (compare.IndexOf(line, word, loose) < 0) return false;
+            return true;
+        }
     }
 
     /// <summary>つなぐ先とログイン（2 段階の認証を使うアカウントは、MeshCentral の「ログイントークン」のユーザーとパスワード）。</summary>
@@ -63,6 +92,12 @@ namespace Tsuzuri.Remote
         public DateTime Started;
         /// <summary>端末にログインしている人のセッションで動かした（MeshCentral の runAsUser 1。2026-12-11）。</summary>
         public bool AsUser;
+
+        /// <summary>中継の口でのファイルの送り受け（端末の「一度に 1 つ」のコマンドの枠を使わない。2026-12-15）。</summary>
+        public bool Tunnel;
+
+        /// <summary>途中の様子（送り受けの進み具合。無ければ null）。</summary>
+        public volatile string Progress;
 
         /// <summary>何回かに分けて動かす操作（「画面を撮る」など。MeshFiles）なら、その名前。1 つのコマンドなら null（2026-12-11）。Output は Tsuzuri の文。</summary>
         public string Operation;
@@ -156,7 +191,7 @@ namespace Tsuzuri.Remote
     /// 端末の一覧を読む・端末でコマンドを 1 回動かして出力を受け取る（MeshCentral の meshctrl の listdevices・runcommand --reply と同じ頼み）。
     /// 画面には頼らない（Mac の試験 tools/mesh-check で、偽のサーバーにつないで動かす）。
     /// </summary>
-    public static class MeshClient
+    public static partial class MeshClient
     {
         /// <summary>頼んだ側が待つのをやめたあとも、答えを待ち続ける長さ。</summary>
         public static readonly TimeSpan MaxWait = TimeSpan.FromMinutes(60);
@@ -723,7 +758,7 @@ namespace Tsuzuri.Remote
             if (stillAllowed != null && !stillAllowed())
             {
                 CloseQuietly(socket);
-                problem = "つないでいる間に、利用者が「停止」を押したか、端末を選び直した（何も送っていない）";
+                problem = "つないでいる間に、利用者が「停止」を押したか、その端末を外した（何も送っていない）";
                 return null;
             }
             try
@@ -836,7 +871,7 @@ namespace Tsuzuri.Remote
             if (stillAllowed != null && !stillAllowed())
             {
                 CloseQuietly(socket);
-                problem = "MeshCentral につないでいる間に、利用者が「停止」を押したか、端末を選び直したか、設定を変えたので、送るのをやめた";
+                problem = "MeshCentral につないでいる間に、利用者が「停止」を押したか、その端末を外したか、設定を変えたので、送るのをやめた";
                 return null;
             }
             var responseId = "tsuzuri-" + Guid.NewGuid().ToString("N");

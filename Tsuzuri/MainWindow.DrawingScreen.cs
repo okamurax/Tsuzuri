@@ -10,7 +10,7 @@ namespace Tsuzuri
     // MainWindow の一部: Claude が図エディタのウィンドウを画面で見る許し（2026-12-13。利用者の考え: ブラウザと同じく、図エディタも Claude が自分で画面を見られるように）。
     //
     // 図エディタのタブの並びの右端の「AI に見せる」を押すと、図エディタのウィンドウを「画面を見る」（watch.ps1・MCP の watch_*）の対象にする。
-    // 許しは、ほかの画面と同じ 1 つ（MainWindow.ScreenGrant.cs の _screenApp が ScreenDrawing）。前に許していた画面があれば、図エディタに替わる。
+    // 許しは、会話を限らない許し（どの会話からも。ブラウザとどちらか 1 つ。MainWindow.ScreenGrant.cs の _screenApp が ScreenDrawing）。ブラウザを見せていれば、図エディタに替わる（会話ごとの「ウィンドウを選ぶ」のウィンドウはそのまま）。
     // 図エディタの「停止」・画面の「停止」（右上の知らせ・セッションの切り替えの下の段）・図エディタを隠す・しまうと切れる。見せている間は、図の周りに赤い枠を出す。
     // 撮るのは Tsuzuri の中（Capture/WindowSource.cs。ブラウザと同じ）。見るだけで、図を描く・直すのは今までどおり .json を書き換える（rules-drawing）。
     // 撮る直前に、Claude などが書き換えた .json を図エディタに読み込む（書いた直後に撮っても、新しい図が写るように）。
@@ -40,8 +40,8 @@ namespace Tsuzuri
                 if (style != null) button.Style = style;
                 return button;
             };
-            _drawingShow = make("AI に見せる", "図エディタのウィンドウを、Claude が画面で見られるようにする（「停止」を押すまで、Claude が自分の好きなときに見る・しばらく録画できる。全部の会話で共有。見せている間は道具と図の周りが赤い枠になる）。\n"
-                                             + "見るだけで、マウスとキーボードの操作はさせない。前に「ウィンドウを選ぶ」などで許していた画面があれば、図エディタに替わる。\n"
+            _drawingShow = make("AI に見せる", "図エディタのウィンドウを、Claude が画面で見られるようにする（「停止」を押すまで、Claude が自分の好きなときに見る・しばらく録画できる。どの会話からも。見せている間は道具と図の周りが赤い枠になる）。\n"
+                                             + "見るだけで、マウスとキーボードの操作はさせない。ブラウザを任せて見せていた画面があれば、図エディタに替わる（会話ごとの「ウィンドウを選ぶ」のウィンドウはそのまま。その会話は、選んだウィンドウのほうを見る）。\n"
                                              + "図エディタが隠れる（× で閉じる・最後の図を保存する・「カーソル位置に挿入」を押す・閉じる・図エディタのウィンドウでほかのつまみを押す）・しまうと切れる");
             _drawingStop = make("停止", "Claude が図エディタのウィンドウを見るのをやめる（赤い枠が消える。動いている録画も止まる）");
             _drawingShow.Click += delegate { AllowDrawingScreen(); };
@@ -83,12 +83,10 @@ namespace Tsuzuri
                 _drawingWindow.Status("図エディタのウィンドウを撮る用意ができていないので、見せられませんでした（出してから、もう一度押してください）");
                 return;
             }
-            var other = ScreenAllowed;
             var browser = ScreenIsBrowser();
-            AppCore.Settings.CaptureWindow = new Capture.CaptureWindow { Handle = handle.ToInt64(), Owner = "Tsuzuri", Title = "図エディタ" };   // app.json には覚えない
-            SetScreenAllowed(true, ScreenDrawing);
+            SetScreenAllowed(true, ScreenDrawing, new Capture.CaptureWindow { Handle = handle.ToInt64(), Owner = "Tsuzuri", Title = "図エディタ" });
             _drawingWindow.Status("Claude に図エディタのウィンドウを見せています（見るだけ。やめるときは「停止」）"
-                                  + (browser ? "。ブラウザの画面を見せていたのは、図エディタに替えました（ブラウザを任せるのはそのまま）" : other ? "。前に許していた別の画面は、図エディタに替えました" : string.Empty));
+                                  + (browser ? "。ブラウザの画面を見せていたのは、図エディタに替えました（ブラウザを任せるのはそのまま）" : string.Empty));
         }
 
         /// <summary>見せているかを見た目に出す（赤い枠と、押せるボタン）。許しが変わるたびに（SetScreenAllowed から）。</summary>

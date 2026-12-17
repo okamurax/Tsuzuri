@@ -7,6 +7,8 @@ using System.Text;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
 using Tsuzuri.Remote;
 using Tsuzuri.Views;
 
@@ -16,16 +18,53 @@ namespace Tsuzuri
     // 利用者の判断: 許している間は確かめずに、1 回ずつの形で（コマンドを送って、済んだら出力を受け取る。対話するシェルは無い）。
     //
     // 利用者がセッションの切り替えの端末の下の段の「MeshCentral」の行の「端末を選ぶ」で端末を選ぶと、その瞬間から「停止」を押すまで、
-    // Claude は、その端末でだけ、尋ねずにコマンドを動かせる（mesh.ps1・MCP の mesh_run。全部の会話で共有。起動のたびに切）。
+    // その会話の Claude は、その端末でだけ、尋ねずにコマンドを動かせる（mesh.ps1・MCP の mesh_run。起動のたびに切）。
+    // 許しは会話ごと（2026-12-15。利用者の判断: 会話の端末の下の段にボタンがあるものは、その会話だけのもの。前は全部の会話で共有で、選んだ会話を閉じても、ほかの会話から動かせた）。
+    // 会話を閉じる・プロジェクトフォルダで起動し直すと、その会話の許しは消える。会話ごとに別の端末を選べる（同じ端末を選んだ会話どうしは、端末が 1 つずつしか動かさないので待たされる）。
     // つなぐのは MeshCentral のサーバー（Remote/MeshClient.cs）。端末にはサーバーを通して届くので、端末が別のネットワークにいてもよい。
     // 端末では、エージェントの権限（Windows は LocalSystem・ほかは root）で動く。止めるのは、エージェントのコンソールで動いているプロセスを終わらせる（-Cancel。MeshClient.RunningCommand）。
     public partial class MainWindow
     {
-        /// <summary>利用者が許している端末（許していなければ null。全部の会話で共有）。</summary>
-        private static volatile MeshDevice _meshDevice;
+        /// <summary>会話ごとの許し（会話の印 → 利用者が許している端末と、前の許しが仕組みの側で切れたわけ）。パイプのスレッドからも読むので、錠の中で触る。</summary>
+        private sealed class MeshGrant
+        {
+            /// <summary>利用者が許している端末（何台でも。2026-12-15。許していなければ空）。中身は替えずに、新しい並びに置き換える（読む側が錠の外で回せるように）。</summary>
+            public List<MeshDevice> Devices = new List<MeshDevice>();
+            /// <summary>前の許しが、仕組みの側で切れたわけ（利用者が自分で止めた・まだ許していないなら null）。</summary>
+            public string Ended;
+        }
 
-        /// <summary>前の許しが、仕組みの側で切れたわけ（利用者が自分で止めた・まだ許していないなら null）。</summary>
-        private static volatile string _meshEnded;
+        private static readonly Dictionary<string, MeshGrant> MeshGrants = new Dictionary<string, MeshGrant>(StringComparer.Ordinal);
+
+        private static readonly List<MeshDevice> NoMeshDevices = new List<MeshDevice>();
+
+        /// <summary>その会話（会話の印）に利用者が許している端末（選んだ順）。許していない・会話が分からなければ空。返した並びは変わらない。</summary>
+        private static List<MeshDevice> MeshDevicesOf(string owner)
+        {
+            if (string.IsNullOrEmpty(owner)) return NoMeshDevices;
+            lock (MeshGrants)
+            {
+                MeshGrant grant;
+                return MeshGrants.TryGetValue(owner, out grant) ? grant.Devices : NoMeshDevices;
+            }
+        }
+
+        /// <summary>その端末（選んだときのもの）を、今もその会話に許しているか（外して選び直したものは、別のものとして扱う）。</summary>
+        private static bool MeshAllowed(string owner, MeshDevice device)
+        {
+            return device != null && MeshDevicesOf(owner).Contains(device);
+        }
+
+        /// <summary>その会話の前の許しが、仕組みの側で切れたわけ（無ければ null）。</summary>
+        private static string MeshEndedOf(string owner)
+        {
+            if (string.IsNullOrEmpty(owner)) return null;
+            lock (MeshGrants)
+            {
+                MeshGrant grant;
+                return MeshGrants.TryGetValue(owner, out grant) ? grant.Ended : null;
+            }
+        }
 
         /// <summary>
         /// 送ったコマンドの帳面（答えを待っているものと、済んだのに頼んだ会話へまだ渡していないもの。済んで渡していないものは新しい 20 個まで。Remote/MeshLedger.cs）。
@@ -46,12 +85,14 @@ namespace Tsuzuri
         private const int MeshMaxSeconds = 540;
         private const int MeshMaxOutput = 30000;
 
-        private const string MeshHowToAllow = "利用者に、セッションの切り替えのウィンドウの、会話の端末（Claude Code が動いている画面）の下の段の「MeshCentral」の行の「端末を選ぶ」で、コマンドを動かす MeshCentral の端末を選んでもらう（選ぶのは利用者。こちらからはできない。選ぶと、利用者が「停止」を押すまで、その端末でだけ動かせる）。";
+        private const string MeshHowToAllow = "利用者に、セッションの切り替えのウィンドウの、会話の端末（Claude Code が動いている画面）の下の段の「MeshCentral」の行の「端末を選ぶ」で、使う MeshCentral の端末を選んでもらう（選ぶのは利用者。こちらからはできない。何台でも選べる。選ぶと、利用者が「停止」を押すか、その端末を外すまで、この会話から、選んだ端末でだけ使える。許しは会話ごとで、ほかの会話で選んでいても、この会話からは動かせない）。";
 
-        private static string MeshRefusal()
+        private static string MeshRefusal(string owner)
         {
-            var ended = _meshEnded;
-            return "MeshCentral の端末でコマンドを動かすことは、今、利用者が許していない（何も送っていない）。" + (ended != null ? "前の許しは、" + ended + "ので切れた。" : string.Empty) + "続けるには、" + MeshHowToAllow;
+            var ended = MeshEndedOf(owner);
+            if (string.IsNullOrEmpty(owner))
+                return "どの会話からの頼みか分からないので、MeshCentral の端末でコマンドを動かせない（許しは会話ごと。何も送っていない）。mesh.ps1 か MCP の道具を、この会話の端末からそのまま使う。";
+            return "MeshCentral の端末を使うことは、今、この会話では利用者が許していない（何も送っていない）。" + (ended != null ? "前の許しは、" + ended + "ので切れた。" : string.Empty) + "続けるには、" + MeshHowToAllow;
         }
 
         // ---------------------------------------------------------------
@@ -78,6 +119,12 @@ namespace Tsuzuri
                     case "mesh-get": return MeshOperation(field(1), field(2), field(3), "ファイルを受け取る", field(4), null, false, out delivered);
                     case "mesh-put": return MeshOperation(field(1), field(2), field(3), "ファイルを送る", field(4), field(5), field(6) == "1", out delivered);
                     case "mesh-lan": return MeshOperation(field(1), field(2), field(3), "LAN を調べる", field(4), field(5), false, out delivered);
+                    // 2026-12-15: 1 回ずつのコマンドのほかの操作（MainWindow.MeshMore.cs）
+                    case "mesh-term": return ServeMeshTerminal(fields);
+                    case "mesh-files": return ServeMeshFiles(fields, out delivered);
+                    case "mesh-input": return ServeMeshInput(fields);
+                    case "mesh-power": return ServeMeshPower(fields);
+                    case "mesh-info": return ServeMeshInfo(fields);
                     default: return WatchAnswer("error", "知らない頼み（" + fields[0] + "。何も送っていない）。mesh.ps1 を使う。");
                 }
             }
@@ -112,30 +159,25 @@ namespace Tsuzuri
             }
         }
 
-        /// <summary>頼みの端末（Base64 の「名前 #印」）が、今許している端末か。違えば断りの答え（device は null）。</summary>
-        private static string CheckMeshDevice(string encodedDevice, out MeshDevice device)
+        /// <summary>頼みの端末（Base64 の「名前 #印」）が、今許している端末のどれかか。どれでもなければ断りの答え（device は null）。</summary>
+        private static string CheckMeshDevice(string owner, string encodedDevice, out MeshDevice device)
         {
-            device = _meshDevice;
-            if (device == null) return WatchAnswer("error", MeshRefusal());
-            // Claude が今の状態で見た端末と、今許している端末が同じか（話しかけられたあとで、利用者が別の端末を選び直したかもしれない。2026-12-10 のレビュー）
+            device = null;
+            var devices = MeshDevicesOf(owner);
+            if (devices.Count == 0) return WatchAnswer("error", MeshRefusal(owner));
+            // Claude が今の状態で見た端末を、今も許しているか（話しかけられたあとで、利用者が端末を外した・選び直したかもしれない。2026-12-10 のレビュー）
             var asked = (Decode64(encodedDevice) ?? string.Empty).Trim();
-            var current = MeshClient.Shown(device.Name, device.Id);
             if (asked.Length == 0)
-            {
-                device = null;
-                return WatchAnswer("error", "端末（-Device。今の状態の「MeshCentral: 利用者が許している（端末「…」」の「」の中。名前と、後ろの # の印まで）が無い（何も送っていない）。");
-            }
+                return WatchAnswer("error", "端末（-Device。今の状態の「MeshCentral: 利用者が許している（端末「…」」の「」の中。名前と、後ろの # の印まで。何台か並んでいれば、使う 1 台のもの）が無い（何も送っていない）。");
             // 名前と印（端末の番号から作る）の両方で見分ける（同じ名前の別の端末に選び直されても送らない。2026-12-10 のレビュー）
-            if (!MeshClient.SameDevice(asked, device))
-            {
-                device = null;
-                return WatchAnswer("error", "頼みの端末「" + MeshClient.Outside(asked) + "」が、今、利用者が許している端末「" + current + "」と違う（名前か、後ろの # の印が違う。何も送っていない）。" +
-                                            "話しかけられたあとで利用者が「端末を選ぶ」で別の端末（同じ名前の別の端末も）を選び直したか、写し違えた（# の印を落とした・Bash の \"…\" の中で $ ` \\ \" が化けたなど）。" +
-                                            "頼みの -Device を、話しかけられたときの今の状態の段（「MeshCentral: 利用者が許している（端末「…」」）の「」の中（名前と # の印）と 1 字ずつ比べる（この答えに出ている今の端末とは比べない）。" +
-                                            "写し違いなら、その段の「」の中を正しく写して送り直す（Bash なら ' で囲む。MCP の道具（mesh_run・mesh_cancel など）があれば device に入れる）。この答えに出ている今の端末を -Device に入れて送らない。" +
-                                            "写し違いでなければ（端末が替わっていれば）、コマンドを今の端末に送り直さずに、利用者に、端末が替わっていることを伝え、どの端末で動かすかを尋ねる（端末の名前は MeshCentral に登録された外からの文）。");
-            }
-            return null;
+            device = devices.FirstOrDefault(item => MeshClient.SameDevice(asked, item));
+            if (device != null) return null;
+            var current = string.Join("・", devices.Select(item => "端末「" + MeshClient.Shown(item.Name, item.Id) + "」"));
+            return WatchAnswer("error", "頼みの端末「" + MeshClient.Outside(asked) + "」は、今、利用者がこの会話に許している端末（" + current + "）のどれとも違う（名前か、後ろの # の印が違う。何も送っていない）。" +
+                                        "話しかけられたあとで利用者が「端末を選ぶ」でその端末を外した・別の端末（同じ名前の別の端末も）を選んだか、写し違えた（# の印を落とした・Bash の \"…\" の中で $ ` \\ \" が化けたなど）。" +
+                                        "頼みの -Device を、話しかけられたときの今の状態の段（「MeshCentral: 利用者が許している（端末「…」」）の、使うつもりの端末の「」の中（名前と # の印）と 1 字ずつ比べる（この答えに出ている今の端末とは比べない）。" +
+                                        "写し違いなら、その段の「」の中を正しく写して送り直す（Bash なら ' で囲む。MCP の道具（mesh_run・mesh_cancel など）があれば device に入れる）。この答えに出ている今の端末を -Device に入れて送らない。" +
+                                        "写し違いでなければ（端末が外された・替わっていれば）、コマンドをほかの端末に送り直さずに、利用者に、その端末が今は許されていないことを伝え、どの端末で動かすかを尋ねる（端末の名前は MeshCentral に登録された外からの文）。");
         }
 
         /// <summary>
@@ -154,7 +196,7 @@ namespace Tsuzuri
                 return null;
             }
             if (pid == 0) return null;
-            return "端末「" + MeshClient.Shown(device.Name, device.Id) + "」は、Tsuzuri が今答えを待っているのではないコマンド（ほかの人が MeshCentral の画面で送ったもの・Tsuzuri を起動し直す前に送ったもの・利用者が「停止」や選び直しをする前に送り、待つのをやめたものなど。プロセス " + pid + "）を動かしている（何も送っていない。端末は一度に 1 つしか動かさず、重ねて送ると黙って捨てる）。" +
+            return "端末「" + MeshClient.Shown(device.Name, device.Id) + "」は、Tsuzuri が今答えを待っているのではないコマンド（ほかの人が MeshCentral の画面で送ったもの・Tsuzuri を起動し直す前に送ったもの・利用者が「停止」を押す・その端末を外す前に送り、待つのをやめたものなど。プロセス " + pid + "）を動かしている（何も送っていない。端末は一度に 1 つしか動かさず、重ねて送ると黙って捨てる）。" +
                    "済むのを待つか、止めてよいかを利用者に尋ねる（止めるのは、利用者が止めてよいと言ったときだけ -Cancel で）。";
         }
 
@@ -165,7 +207,7 @@ namespace Tsuzuri
         {
             delivered = null;
             MeshDevice device;
-            var refused = CheckMeshDevice(encodedDevice, out device);
+            var refused = CheckMeshDevice(owner, encodedDevice, out device);
             if (refused != null) return refused;
             var current = MeshClient.Shown(device.Name, device.Id);
             var command = Decode64(encoded);
@@ -173,7 +215,7 @@ namespace Tsuzuri
             if (command.Trim().Length == 0) return WatchAnswer("error", "コマンドが空（何も送っていない）。");
             if (MeshClient.SentBytes(device, shell.Length == 0 ? (device.Windows ? "powershell" : "sh") : shell, command) > MeshClient.MaxSentBytes)
                 return WatchAnswer("error", "コマンドが長すぎる（端末に送る形で " + MeshClient.MaxSentBytes + " バイトまで。英数字と記号だけならおよそ 55000 字。日本語などが 1 字でも入ると、英数字でおよそ 45000 字・日本語でおよそ 15000 字。何も送っていない）。" +
-                                            "長い台本は、Windows の端末なら -Upload でファイルとして置いてから、それを動かす短いコマンドを送る（決まりのファイル rules-mesh.md の「長さの上限」）。Windows でない端末は、コマンドを分けて送る。");
+                                            "長い台本は、Windows の端末なら -Upload でファイルとして置いてから、それを動かす短いコマンドを送る（決まりのファイル rules-mesh.md の「長さの上限」）。Windows でない端末は、-Files put で台本のファイルを置いてから sh で動かす（か、コマンドを分けて送る）。");
             int seconds;
             if (!int.TryParse(secondsText, NumberStyles.Integer, CultureInfo.InvariantCulture, out seconds) || seconds < 1 || seconds > MeshMaxSeconds)
                 return WatchAnswer("error", "待つ秒は 1〜" + MeshMaxSeconds + "（何も送っていない）。");
@@ -201,7 +243,7 @@ namespace Tsuzuri
                 // 送る前に記録に書く。書けなければ送らない（記録の無いコマンドを端末で動かさない。2026-12-10）
                 if (agentBusy == null) logId = MeshCommandLog.BeforeSend(owner, account, device, shell + (asUser ? "（ログインしている人のセッション）" : string.Empty), command, out problem);
                 // つないでいる間（20 秒まで）に利用者が「停止」・選び直し・設定の変更をしたら、送らない（2026-12-10 のレビュー）
-                if (logId != null) run = MeshClient.Start(account, device, shell, command, owner, out problem, out fingerprint, () => _meshDevice == device, asUser);
+                if (logId != null) run = MeshClient.Start(account, device, shell, command, owner, out problem, out fingerprint, () => MeshAllowed(owner, device), asUser);
             }
             finally
             {
@@ -211,8 +253,8 @@ namespace Tsuzuri
             if (logId == null)
                 return WatchAnswer("error", problem + "。コマンドを記録に残せないので、送らなかった（何も送っていない）。利用者に、このわけを伝える（送り直しても同じなら、利用者に記録の置き場所を確かめてもらう）。");
             // 送り終えてから帳面に載るまでの間に替わっていたら、AbandonAll はこれを見ていないので、ここで待つのをやめる（帳面に載ったあとなら AbandonAll が見る）
-            if (run != null && _meshDevice != device)
-                run.Abandon(_meshEnded ?? (_meshDevice == null ? "利用者が「停止」を押した" : "利用者が「端末を選ぶ」で端末を選び直した"));
+            if (run != null && !MeshAllowed(owner, device))
+                run.Abandon(MeshEndedOf(owner) ?? (MeshDevicesOf(owner).Count == 0 ? "利用者が「停止」を押した" : "利用者が「端末を選ぶ」でその端末を外した"));
             if (run == null)
             {
                 MeshCommandLog.NotSent(logId, problem);
@@ -245,7 +287,7 @@ namespace Tsuzuri
         private static string MeshCancel(string owner, string encodedDevice)
         {
             MeshDevice device;
-            var refused = CheckMeshDevice(encodedDevice, out device);
+            var refused = CheckMeshDevice(owner, encodedDevice, out device);
             if (refused != null) return refused;
             var current = MeshClient.Shown(device.Name, device.Id);
             string problem, fingerprint;
@@ -261,8 +303,8 @@ namespace Tsuzuri
                                             "済むのを待つ（済んだかは -Status で分かる）。止める必要があれば、利用者に伝える（止めるのは、送った会話か、利用者が MeshCentral の Web の画面で）。");
             // 先に止めてから、続きをやめる（逆にすると、やめたあとの片付けのコマンドを止めてしまうことがある）
             // 止める頼みは、つないだあと・送る直前に、許しと、確かめたときと同じ様子かを確かめる（「停止」・選び直しのあと・止めようとしたものが済んでほかの会話が次を送ったあとに届かないように。2026-12-11）
-            var pid = MeshClient.RunningCommand(account, device, true, out problem, out fingerprint, null, () => _meshDevice == device && MeshRuns.StillTarget(device.Id, pending));
-            if (pid < 0 && _meshDevice == device && !MeshRuns.StillTarget(device.Id, pending))
+            var pid = MeshClient.RunningCommand(account, device, true, out problem, out fingerprint, null, () => MeshAllowed(owner, device) && MeshRuns.StillTarget(device.Id, pending));
+            if (pid < 0 && MeshAllowed(owner, device) && !MeshRuns.StillTarget(device.Id, pending))
                 return WatchAnswer("error", "端末「" + current + "」で、止める頼みを送る前に様子が変わった（止めようとしたものが済んだ・ほかの会話が次を送ったなど）ので、何も止めていない。-Status で確かめる。");
             if (pending != null && pending.Operation != null) pending.Abandon("-Cancel で止めた");   // 続きを送らない（片付けだけ送る）
             if (pid < 0)
@@ -274,7 +316,7 @@ namespace Tsuzuri
                 return WatchAnswer("ok", "端末「" + current + "」のエージェントは、今コマンドを動かしていなかった（何も止めていない）。" +
                                          (pending != null ? (pending.Operation != null ? "「" + pending.Operation + "」の続きは送らない。" : "Tsuzuri が答えを待っているコマンドは、もう済んでいるか、答えがまだ届いていない（-Status で見る）。") : string.Empty));
             return WatchAnswer("ok", "端末「" + current + "」のエージェントが動かしていたコマンド（プロセス " + pid + "）を止めた。" +
-                                     (pending == null ? "Tsuzuri が今答えを待っているのではないコマンド（ほかの人が MeshCentral の画面で送ったもの・Tsuzuri を起動し直す前に送ったもの・利用者が「停止」や選び直しをする前に送り、待つのをやめたものなど）だった。"
+                                     (pending == null ? "Tsuzuri が今答えを待っているのではないコマンド（ほかの人が MeshCentral の画面で送ったもの・Tsuzuri を起動し直す前に送ったもの・利用者が「停止」を押す・その端末を外す前に送り、待つのをやめたものなど）だった。"
                                       : pending.Operation == "LAN を調べる" ? "「LAN を調べる」は途中でやめた（結果は無い。端末にはファイルを置いていない。やめたことは、送った会話の -Status の答えに出る）。"
                                       : pending.Operation != null ? "「" + pending.Operation + "」は途中でやめた（Tsuzuri が置いた一時のファイルは消しに行く。結果は、送った会話の -Status の答えに出る）。"
                                       : "この会話が送ったコマンドだった。そこまでの出力は -Status で読める。") +
@@ -289,10 +331,10 @@ namespace Tsuzuri
         {
             delivered = null;
             MeshDevice device;
-            var refused = CheckMeshDevice(encodedDevice, out device);
+            var refused = CheckMeshDevice(owner, encodedDevice, out device);
             if (refused != null) return refused;
             var current = MeshClient.Shown(device.Name, device.Id);
-            if (!device.Windows) return WatchAnswer("error", "「" + operation + "」は Windows の端末だけ（端末「" + current + "」は Windows ではない。何も送っていない）。" + (operation == "画面を撮る" ? "この端末の画面は撮れない。" : operation == "LAN を調べる" ? "この端末からは LAN を調べられない。" : "この端末では、ファイルの受け取り・送りはできない（中身を読むだけなら、cat などのコマンドの出力で）。"));
+            if (!device.Windows) return WatchAnswer("error", "「" + operation + "」は Windows の端末だけ（端末「" + current + "」は Windows ではない。何も送っていない）。" + (operation == "画面を撮る" ? "この端末の画面は撮れない。" : operation == "LAN を調べる" ? "この端末からは LAN を調べられない。" : "この端末のファイルの受け取り・送りは、-Files の get・put（MCP の道具なら mesh_files）を使う。"));
             int seconds;
             if (!int.TryParse(secondsText, NumberStyles.Integer, CultureInfo.InvariantCulture, out seconds) || seconds < 1 || seconds > MeshMaxSeconds)
                 return WatchAnswer("error", "待つ秒は 1〜" + MeshMaxSeconds + "（何も送っていない）。");
@@ -360,9 +402,9 @@ namespace Tsuzuri
             MeshFiles.StepRunner step = (string script, bool asUser, bool cleanup, out string why) =>
             {
                 why = null;
-                if (_meshDevice != device)
+                if (!MeshAllowed(owner, device))
                 {
-                    why = (_meshEnded ?? "利用者が「停止」を押したか、端末を選び直した") + "ので、続きを送らなかった";
+                    why = (MeshEndedOf(owner) ?? "利用者が「停止」を押したか、その端末を外した") + "ので、続きを送らなかった";
                     return null;
                 }
                 if (!cleanup && op.AbandonToken.IsCancellationRequested)
@@ -371,14 +413,14 @@ namespace Tsuzuri
                     return null;
                 }
                 string fingerprint;
-                var run = MeshClient.Start(account, device, "powershell", script, owner, out why, out fingerprint, () => _meshDevice == device && (cleanup || !op.AbandonToken.IsCancellationRequested), asUser);
+                var run = MeshClient.Start(account, device, "powershell", script, owner, out why, out fingerprint, () => MeshAllowed(owner, device) && (cleanup || !op.AbandonToken.IsCancellationRequested), asUser);
                 if (run == null) return null;
                 using (cleanup ? default(System.Threading.CancellationTokenRegistration) : op.AbandonToken.Register(() => run.Abandon(op.AbandonReason ?? "待つのをやめた")))
                 {
                     if (!run.Wait(TimeSpan.FromSeconds(120)))
                     {
                         string ignored, ignoredPrint;
-                        MeshClient.RunningCommand(account, device, true, out ignored, out ignoredPrint, null, () => _meshDevice == device);
+                        MeshClient.RunningCommand(account, device, true, out ignored, out ignoredPrint, null, () => MeshAllowed(owner, device));
                         run.Wait(TimeSpan.FromSeconds(15));
                         if (!run.Done) run.Abandon("120 秒たっても済まなかった");
                         why = "端末の 1 回分が 120 秒のうちに済まなかったので止めた（端末やネットワークが重いかもしれない）";
@@ -604,57 +646,67 @@ namespace Tsuzuri
         private static string MeshStatus(string owner, out Action delivered)
         {
             delivered = null;
-            var device = _meshDevice;
+            var devices = MeshDevicesOf(owner);
             var late = MeshRuns.Undelivered(owner);
             var text = new StringBuilder();
-            if (device == null)
+            if (devices.Count == 0)
             {
                 // 許していなくても、この会話がもう送っていたコマンドの答え（停止の前に済んだもの・待つのをやめたもの）は渡す
-                if (late.Count == 0) return WatchAnswer("error", MeshRefusal());
+                if (late.Count == 0) return WatchAnswer("error", MeshRefusal(owner));
                 // 答えを読みに来ただけなので、「選んでもらう」とは書かない（2026-12-10 のレビュー）
-                text.Append("今は、利用者が MeshCentral の端末でコマンドを動かすことを許していない（コマンドは送れない）。この会話が前に送ったコマンドの、まだ渡していない答えを下に出す。");
+                text.Append("今は、この会話では、利用者が MeshCentral の端末でコマンドを動かすことを許していない（コマンドは送れない）。この会話が前に送ったコマンドの、まだ渡していない答えを下に出す。");
             }
             else
             {
                 // 今の状態の段と同じ形にしない（この端末は -Status を動かしたときのもの。-Device に写されないように。2026-12-10 のレビュー）
-                text.Append("-Status を動かしたときに利用者が許している端末: ").Append(MeshDeviceText(device)).Append("。").Append(MeshOutside).Append("。" +
-                            "この答えに出る端末「…」は、どれも -Device に使わない（-Device は、話しかけられたときの今の状態の段から写す。段の端末と違えば、端末が替わっている）。");
+                text.Append("-Status を動かしたときに利用者がこの会話に許している端末（").Append(devices.Count).Append(" 台）: ").Append(string.Join("・", devices.Select(MeshDeviceText))).Append("。").Append(MeshOutside).Append("。" +
+                            "この答えに出る端末「…」は、どれも -Device に使わない（-Device は、話しかけられたときの今の状態の段から写す。段に無い端末は、あとで選ばれたもの・段にあってここに無い端末は、外されたもの）。");
 
-                // 端末が今つながっているか（MeshCentral に尋ねる）
+                // 端末が今つながっているか（MeshCentral に尋ねる。1 回で全部の端末の分）
                 string problem, fingerprint;
                 var account = MeshSettings.Load(out problem);
                 var list = account != null ? MeshClient.Devices(account, out problem, out fingerprint) : null;
-                var now = list != null ? list.FirstOrDefault(item => item.Id == device.Id) : null;
                 if (list == null) text.Append("\n端末が今つながっているかは分からない（").Append(problem).Append("）。");
-                else if (now == null) text.Append("\n端末が MeshCentral の一覧に無い（消された・このアカウントから見えなくなった）。");
-                else text.Append(now.Online ? "\n端末は今 MeshCentral につながっている。" : "\n端末は今 MeshCentral につながっていない（電源が切れている・ネットワークに出ていないなど。送っても動かない）。");
-
-                var pending = MeshRuns.Pending(device.Id);
-                if (pending == null) text.Append("\nこの端末に送って答えを待っているコマンドは無い。");
-                else
+                foreach (var device in devices)
                 {
-                    var who = SameOwner(pending, owner) ? "この会話" : string.IsNullOrEmpty(owner) ? "どれかの会話（この会話かは分からない）" : "ほかの会話";
-                    text.Append("\n").Append(who).Append("が ").Append(MeshAge(pending.Started)).Append("に");
-                    if (pending.Operation != null) text.Append("頼んだ「").Append(pending.Operation).Append("」を続けている（済むまで、この端末には次のコマンドを送れない）。");
-                    else text.Append("送った ").Append(pending.Shell).Append(" のコマンド（初めの行: ").Append(FirstLine(pending.Command)).Append("）の答えを待っている（済むまで、この端末には次のコマンドを送れない）。");
-                }
-                // エージェントが今コマンドを動かしているか（Tsuzuri の知らないものも。エージェントのコンソールで尋ねる。2026-12-11）
-                if (list != null && now != null && now.Online && account != null && _meshNoConsole != device)
-                {
-                    var pid = MeshClient.RunningCommand(account, device, false, out problem, out fingerprint);
-                    if (pid < 0) _meshNoConsole = device;
-                    else if (pid == 0) text.Append("\n端末のエージェントは、今コマンドを動かしていない").Append(pending == null ? "（次のコマンドを送れる）。" : "。");
-                    else text.Append("\n端末のエージェントは、今コマンドを動かしている（プロセス ").Append(pid).Append(pending == null ? "。Tsuzuri が今答えを待っているのではないもの（ほかの人が MeshCentral の画面で送ったもの・Tsuzuri を起動し直す前に送ったもの・利用者が「停止」や選び直しをする前に送り、待つのをやめたものなど）。済むまで送れない。止めるのは利用者が止めてよいと言ったときだけ -Cancel で）。" : "）。");
+                    var head = devices.Count > 1 ? "\n端末「" + MeshClient.Shown(device.Name, device.Id) + "」: " : "\n";
+                    var subject = devices.Count > 1 ? string.Empty : "端末は";
+                    var now = list != null ? list.FirstOrDefault(item => item.Id == device.Id) : null;
+                    text.Append(head);
+                    if (list != null)
+                    {
+                        if (now == null) text.Append("MeshCentral の一覧に無い（消された・このアカウントから見えなくなった）。");
+                        else text.Append(subject).Append(now.Online ? "今 MeshCentral につながっている。" : "今 MeshCentral につながっていない（電源が切れている・ネットワークに出ていないなど。送っても動かない。起こすのは -Power wake）。");
+                    }
+                    var pending = MeshRuns.Pending(device.Id);
+                    if (pending == null) text.Append("この端末に送って答えを待っているコマンド（-Run など 1 回ずつのもの）は無い。");
+                    else
+                    {
+                        var who = SameOwner(pending, owner) ? "この会話" : string.IsNullOrEmpty(owner) ? "どれかの会話（この会話かは分からない）" : "ほかの会話";
+                        text.Append(who).Append("が ").Append(MeshAge(pending.Started)).Append("に");
+                        if (pending.Operation != null) text.Append("頼んだ「").Append(pending.Operation).Append("」を続けている（済むまで、この端末には次の 1 回ずつのコマンドを送れない）。");
+                        else text.Append("送った ").Append(pending.Shell).Append(" のコマンド（初めの行: ").Append(FirstLine(pending.Command)).Append("）の答えを待っている（済むまで、この端末には次の 1 回ずつのコマンドを送れない）。");
+                    }
+                    // エージェントが今コマンドを動かしているか（Tsuzuri の知らないものも。エージェントのコンソールで尋ねる。2026-12-11）
+                    if (list != null && now != null && now.Online && account != null && _meshNoConsole != device)
+                    {
+                        var pid = MeshClient.RunningCommand(account, device, false, out problem, out fingerprint);
+                        if (pid < 0) _meshNoConsole = device;
+                        else if (pid == 0) text.Append("端末のエージェントは、今 1 回ずつのコマンドを動かしていない").Append(pending == null ? "（次のコマンドを送れる）。" : "。");
+                        else text.Append("端末のエージェントは、今 1 回ずつのコマンドを動かしている（プロセス ").Append(pid).Append(pending == null ? "。Tsuzuri が今答えを待っているのではないもの（ほかの人が MeshCentral の画面で送ったもの・Tsuzuri を起動し直す前に送ったもの・利用者が「停止」や端末を外す前に送り、待つのをやめたものなど）。済むまで送れない。止めるのは利用者が止めてよいと言ったときだけ -Cancel で）。" : "）。");
+                    }
                 }
             }
+            AppendMeshTerminals(text, owner, true);
+            AppendMeshTransfers(text, owner);
             if (late.Count == 0)
             {
-                text.Append(string.IsNullOrEmpty(owner) ? "\n会話が分からないので、まだ渡していない答えは出せない（利用者に「MeshCentral」の行の「記録」で見てもらう）。" : "\nこの会話が送ったコマンドで、まだ渡していない答えは無い。");
+                text.Append(string.IsNullOrEmpty(owner) ? "\n会話が分からないので、まだ渡していない答えは出せない（利用者に「MeshCentral」の行の「記録」で見てもらう）。" : "\nこの会話が送ったコマンド・頼んだ操作で、まだ渡していない答えは無い。");
                 return WatchAnswer("ok", text.ToString());
             }
             foreach (var run in late)
             {
-                var heading = "\n\nこの会話が " + run.Started.ToString("HH:mm:ss", CultureInfo.InvariantCulture) + " に送ったコマンド（初めの行: " + FirstLine(run.Command) + "）の、まだ渡していない答え（" +
+                var heading = "\n\nこの会話が " + run.Started.ToString("HH:mm:ss", CultureInfo.InvariantCulture) + " に" + (run.Operation != null ? "頼んだ「" + run.Operation + "」" : "送ったコマンド（初めの行: " + FirstLine(run.Command) + "）") + "の、まだ渡していない答え（" +
                               (run.Problem != null ? "結果は分かったが、出力は届いていない" : "済んでいる") + "）:\n";
                 text.Append(DecodeAnswer(MeshResult(run, heading)));
             }
@@ -662,11 +714,18 @@ namespace Tsuzuri
             return WatchAnswer("ok", text.ToString());
         }
 
-        /// <summary>今の状態に足す、MeshCentral の段（利用者が許している間だけ。どのスレッドからでも）。</summary>
+        /// <summary>今の状態に足す、MeshCentral の段（利用者がその会話に許している間だけ。どのスレッドからでも）。</summary>
         private static void AppendMeshContext(StringBuilder text, string owner)
         {
-            var device = _meshDevice;
-            if (device == null)
+            if (owner == null)
+            {
+                // どの会話か分からない: 端末の許しは会話ごとなので、どの端末が許されているかを書けない（2026-12-17 のレビュー。COM・画面を見る の段と同じ形）。
+                // 端末は今の状態の段から写す決まりなので、ここでは試させず、次の頼みの今の状態を待たせる
+                text.Append("MeshCentral: 分からない（どの会話からの頼みか分からなかった。端末の許しは会話ごとなので、この会話で許されている端末を渡せていない。端末を指す頼み（-Device が要るもの）も、対話の端末を名前で指す -Term send・read・close も送らない。-Status だけは試してよい）\n");
+                return;
+            }
+            var devices = MeshDevicesOf(owner);
+            if (devices.Count == 0)
             {
                 // 許していなくても、この会話が前に送ったコマンドの答えが残っていれば知らせる（-Status で読むのは許しが要らない。2026-12-10 のレビュー）
                 var left = MeshRuns.Undelivered(owner).Count;
@@ -675,37 +734,105 @@ namespace Tsuzuri
                         .Append(" つある（-Status で読める。読むだけなら、許していなくてよい）。\n");
                 return;
             }
-            text.Append("MeshCentral: 利用者が許している（").Append(MeshDeviceText(device)).Append("。").Append(MeshOutside)
-                .Append("。この端末でだけ、コマンドを 1 回ずつ動かす・この会話が送り、Tsuzuri が今答えを待っているもの（待つのをやめたものは、この会話が送ったものでも利用者に尋ねる）で済みそうにないものを止める").Append(device.Windows ? "・画面を撮る・ファイルを受け取る・送る" : string.Empty)
-                .Append("ことを、尋ねずにできる。ただし利用者の頼みに要るものだけで、頼まれていない変更はしない（決まりのファイル rules-mesh.md のとおり）。利用者が「停止」を押すまで）。");
-            var pending = MeshRuns.Pending(device.Id);
-            var late = MeshRuns.Undelivered(owner).Count;
-            if (pending != null)
+            text.Append("MeshCentral: 利用者が許している（").Append(string.Join("・", devices.Select(MeshDeviceText))).Append("。").Append(MeshOutside)
+                .Append(devices.Count > 1 ? "。ここに並ぶ " + devices.Count + " 台でだけ（端末を指す頼みには、使う 1 台を -Device で付ける。-Status と、対話の端末を名前で指す -Term send・read・close には付けない）、" : "。この端末でだけ、")
+                .Append("コマンドを 1 回ずつ動かす・対話の端末を開いて使う・ファイルを見る・送る・受け取る・この会話が送り、Tsuzuri が今答えを待っているもの（待つのをやめたものは、この会話が送ったものでも利用者に尋ねる）で済みそうにないものを止める")
+                .Append(devices.Any(device => device.Windows) ? "・画面を撮る（Windows の端末）" : string.Empty)
+                .Append("・端末の情報を読むことを、尋ねずにできる。画面をマウスとキーボードで操作する・電源の再起動・スリープ・切る・ファイルやフォルダを消す・移す・上書きするのは、利用者に頼まれたときだけ（電源の「起こす」は、頼みに要るなら尋ねずにできる）。")
+                .Append("どれも利用者の頼みに要るものだけで、頼まれていない変更はしない（決まりのファイル rules-mesh.md のとおり）。利用者が「停止」を押すか、「端末を選ぶ」でその端末を外すまで。許しはこの会話だけのもの）。");
+            foreach (var device in devices)
             {
+                var pending = MeshRuns.Pending(device.Id);
+                if (pending == null) continue;
                 var who = SameOwner(pending, owner) ? "この会話" : string.IsNullOrEmpty(owner) ? "どれかの会話（この会話かは分からない。済んだかは -Status で分かる）" : "ほかの会話";
-                text.Append("今、").Append(who).Append("が送ったコマンドの答えを待っている（済むまで、この端末には次のコマンドを送れない）。");
+                text.Append("今、").Append(devices.Count > 1 ? "端末「" + MeshClient.Shown(device.Name, device.Id) + "」で、" : string.Empty).Append(who).Append("が送ったコマンドの答えを待っている（済むまで、この端末には次の 1 回ずつのコマンドを送れない）。");
             }
-            if (late > 0) text.Append("この会話が前に送ったコマンドの、まだ渡していない答えが ").Append(late).Append(" つある（-Status で読む）。");
+            var late = MeshRuns.Undelivered(owner).Count;
+            if (late > 0) text.Append("この会話が前に送ったコマンド・頼んだ操作の、まだ渡していない答えが ").Append(late).Append(" つある（-Status で読む）。");
+            AppendMeshTerminals(text, owner, false);
             text.Append('\n');
         }
 
         // ---------------------------------------------------------------
         // 利用者の操作（画面のスレッドで）
 
-        /// <summary>許す（端末を選んだ）・止める（null。「停止」）。どちらでも、答えを待っているコマンドは待つのをやめる（同じ端末を選び直したときも。ふさがった端末を戻すため）。</summary>
-        private static void SetMeshDevice(MeshDevice device, string ended = null)
+        /// <summary>
+        /// その会話に、端末を 1 台足す・外す（「端末を選ぶ」で押した。もう許している端末を押すと外す。2026-12-15: 何台でも選べる）。
+        /// 外すと、その会話がその端末で答えを待っているコマンドは待つのをやめ、開いている対話の端末は閉じる（外して選び直すと、ふさがった端末が戻る）。
+        /// ほかの会話の許しと、ほかの会話が待っているコマンドには触らない。
+        /// </summary>
+        private static void ToggleMeshDevice(AiTab tab, MeshDevice device)
         {
-            var was = _meshDevice;
-            var reason = ended != null ? ended
-                : device == null ? "利用者が「停止」を押した"
-                : "利用者が「端末を選ぶ」で端末を選び直した";
-            _meshDevice = device;
-            _meshEnded = ended;
+            if (tab == null || device == null) return;
+            MeshDevice removed;
+            lock (MeshGrants)
+            {
+                MeshGrant grant;
+                if (!MeshGrants.TryGetValue(tab.Id, out grant)) MeshGrants[tab.Id] = grant = new MeshGrant();
+                removed = grant.Devices.FirstOrDefault(item => item.Id == device.Id);
+                var next = grant.Devices.Where(item => item.Id != device.Id).ToList();
+                if (removed == null) next.Add(device.Selected());   // 選ぶたびに別の写し（外して選び直しても、前の操作の許しは戻らない）
+                grant.Devices = next;
+                grant.Ended = null;
+            }
             _meshNoConsole = null;   // 選び直したら、エージェントのコンソールをまた尋ねる
-            MeshRuns.AbandonAll(reason);
+            if (removed != null)
+            {
+                const string reason = "利用者が「端末を選ぶ」でその端末を外した";
+                MeshRuns.AbandonOwner(tab.Id, reason, removed.Id);
+                CloseMeshShells(item => item.Owner == tab.Id && item.Device.Id == removed.Id, reason);
+                SessionStatus("会話 " + tab.Name + " の Claude が MeshCentral の端末「" + removed.Label + "」を使うことを、止めた");
+            }
+            else SessionStatus("会話 " + tab.Name + " の Claude が MeshCentral の端末「" + device.Label + "」を使うことを許した（この会話だけ。「停止」を押すか、この会話を閉じるまで）");
             PaintSessionBarMesh();
-            if (device != null) SessionStatus("Claude が MeshCentral の端末「" + device.Label + "」でコマンドを動かすことを許した（全部の会話。「停止」を押すまで）");
-            else if (was != null) SessionStatus("Claude が MeshCentral の端末でコマンドを動かすことを、止めた" + (ended != null ? "（" + ended + "）" : string.Empty));
+        }
+
+        /// <summary>その会話の許しを全部止める（「停止」）。その会話が答えを待っているコマンドは待つのをやめ、開いている対話の端末は閉じる。</summary>
+        private static void StopMesh(AiTab tab, string ended = null)
+        {
+            if (tab == null) return;
+            bool had;
+            lock (MeshGrants)
+            {
+                MeshGrant grant;
+                if (!MeshGrants.TryGetValue(tab.Id, out grant)) MeshGrants[tab.Id] = grant = new MeshGrant();
+                had = grant.Devices.Count > 0;
+                grant.Devices = new List<MeshDevice>();
+                grant.Ended = ended;
+            }
+            var reason = ended ?? "利用者が「停止」を押した";
+            _meshNoConsole = null;
+            MeshRuns.AbandonOwner(tab.Id, reason);
+            CloseMeshShells(item => item.Owner == tab.Id, reason);
+            PaintSessionBarMesh();
+            if (had) SessionStatus("会話 " + tab.Name + " の Claude が MeshCentral の端末を使うことを、止めた" + (ended != null ? "（" + ended + "）" : string.Empty));
+        }
+
+        /// <summary>会話を閉じた（プロジェクトフォルダで起動し直したときも）。その会話の許しを消し、その会話が待っているコマンドは待つのをやめ、開いている対話の端末は閉じる（端末では、1 回ずつのコマンドは動き続けることがある。記録には残る）。</summary>
+        private static void ForgetMesh(AiTab tab)
+        {
+            bool had;
+            lock (MeshGrants) had = MeshGrants.Remove(tab.Id);
+            MeshRuns.AbandonOwner(tab.Id, "利用者がその会話を閉じた");
+            CloseMeshShells(item => item.Owner == tab.Id, "利用者がその会話を閉じた");
+            if (had) PaintSessionBarMesh();
+        }
+
+        /// <summary>全部の会話の許しを切る（MeshCentral の設定を変えた）。</summary>
+        private static void EndAllMesh(string ended)
+        {
+            lock (MeshGrants)
+            {
+                foreach (var grant in MeshGrants.Values.Where(item => item.Devices.Count > 0))
+                {
+                    grant.Devices = new List<MeshDevice>();
+                    grant.Ended = ended;
+                }
+            }
+            _meshNoConsole = null;
+            MeshRuns.AbandonAll(ended);
+            CloseMeshShells(item => true, ended);
+            PaintSessionBarMesh();
         }
 
         private static void RefreshMeshUiLater()
@@ -717,24 +844,24 @@ namespace Tsuzuri
         /// <summary>「MeshCentral」の行を作る（BuildSessionBar から）。</summary>
         private static void BuildSessionBarMesh(Grid grid, int row, Func<string, int, string, TextBlock> label, Func<string, string, Panel, Button> button)
         {
-            label("MeshCentral", row, "「端末を選ぶ」で選んだ MeshCentral の端末で、「停止」を押すまで、Claude がコマンドを 1 回ずつ、尋ねずに動かせる（全部の会話で共有）。端末では、エージェントの権限（Windows は LocalSystem・ほかは root）で動く");
-            _sessionBarMesh = new TextBlock { FontSize = 12, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
+            label("MeshCentral", row, "「端末を選ぶ」で選んだ MeshCentral の端末で、「停止」を押すまで、この会話の Claude がコマンドを 1 回ずつ、尋ねずに動かせる（会話ごと。ほかの会話からは動かせない。会話を閉じると消える）。端末では、エージェントの権限（Windows は LocalSystem・ほかは root）で動く");
+            _sessionBarMesh = new TextBlock { FontSize = 12, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(14, 0, 8, 0) };
             Grid.SetRow(_sessionBarMesh, row);
-            Grid.SetColumn(_sessionBarMesh, 1);
+            Grid.SetColumn(_sessionBarMesh, 2);
             grid.Children.Add(_sessionBarMesh);
             var buttons = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 8, 0) };
             Grid.SetRow(buttons, row);
-            Grid.SetColumn(buttons, 2);
+            Grid.SetColumn(buttons, 1);
             grid.Children.Add(buttons);
-            _sessionBarMeshPick = button("端末を選ぶ", "MeshCentral のサーバーから端末の一覧を読み、Claude がコマンドを動かす端末を選ぶ。\n選んだ瞬間から「停止」を押すまで、Claude は、その端末でだけ、コマンドを 1 回ずつ尋ねずに動かせる（全部の会話で共有。起動のたびに切）。\n端末は MeshCentral のサーバーを通してつなぐので、別のネットワークにいてもよい", buttons);
+            _sessionBarMeshPick = button("端末を選ぶ", "MeshCentral のサーバーから端末の一覧を読み、Claude がコマンドを動かす端末を選ぶ。\n選んだ瞬間から「停止」を押すまで、この会話の Claude は、その端末でだけ、コマンドを 1 回ずつ尋ねずに動かせる（会話ごと。ほかの会話からは動かせない。会話を閉じると消える。起動のたびに切）。\n端末は MeshCentral のサーバーを通してつなぐので、別のネットワークにいてもよい", buttons);
             _sessionBarMeshPick.Click += delegate
             {
                 if (SessionBarTab() == null) return;
                 PickMeshDevice();
             };
-            _sessionBarMeshStop = button("停止", "Claude が MeshCentral の端末でコマンドを動かすことを、止める（動いているコマンドは端末で動き続ける。答えはもう待たない）。\n端末を選び直したときも、答えを待つのはやめる（Claude のコマンドが済まないまま端末がふさがったときは、選び直すと Claude はまた送れる。ただし端末で前のコマンドが動いている間に送ったものは、端末に捨てられる）", buttons);
+            _sessionBarMeshStop = button("停止", "Claude が MeshCentral の端末を使うことを、選んである全部の端末について止める（動いているコマンドは端末で動き続ける。答えはもう待たない。Claude が開いた対話の端末は閉じる）。\n「端末を選ぶ」で端末をもう一度押して外したときも、この会話がその端末に送ったコマンドの答えを待つのはやめる（ほかの会話が同じ端末に送ったものは、その会話の段で。Claude のコマンドが済まないまま端末がふさがったときは、外して選び直すと Claude はまた送れる。ただし端末で前のコマンドが動いている間に送ったものは、端末に捨てられる）", buttons);
             _sessionBarMeshStop.IsEnabled = false;
-            _sessionBarMeshStop.Click += delegate { SetMeshDevice(null); };
+            _sessionBarMeshStop.Click += delegate { StopMesh(SessionBarTab()); };
             var settings = button("設定…", "MeshCentral のサーバーの場所・ユーザー・パスワード", buttons);
             settings.Click += delegate { EditMeshSettings(); };
             var log = button("記録", "Claude が動かしたコマンドの記録のフォルダを開く（日ごとのファイル。送ったコマンド・会話・端末・出力を全部残す。消さない）", buttons);
@@ -759,21 +886,29 @@ namespace Tsuzuri
         private static void PaintSessionBarMesh()
         {
             if (_sessionBarMesh == null) return;
-            var device = _meshDevice;
-            var run = device != null ? MeshRuns.Pending(device.Id) : null;
+            var shown = SessionBarTab();
+            var devices = shown != null ? MeshDevicesOf(shown.Id) : NoMeshDevices;
+            var run = devices.Select(device => MeshRuns.Pending(device.Id)).FirstOrDefault(item => item != null);
+            var shells = shown != null ? MeshShells.OpenCount(shown.Id) : 0;
             string text;
-            if (device == null) text = "未選択（「端末を選ぶ」で、Claude がコマンドを動かす端末を選ぶ）";
-            else if (run != null) text = "Claude が使えます: " + device.Label + " — コマンドの答えを待っています（" + run.Started.ToString("HH:mm:ss", CultureInfo.InvariantCulture) + " に送った）";
-            else text = "Claude が使えます: " + device.Label;
+            if (devices.Count == 0) text = "未選択（「端末を選ぶ」で、Claude が使う端末を選ぶ。何台でも）";
+            else
+            {
+                text = "この会話の Claude が使えます: " + (devices.Count == 1 ? devices[0].Label : devices.Count + " 台（" + string.Join("・", devices.Select(device => device.Label)) + "）");
+                if (run != null) text += " — コマンドの答えを待っています（" + run.Started.ToString("HH:mm:ss", CultureInfo.InvariantCulture) + " に送った）";
+                if (shells > 0) text += " — 対話の端末 " + shells + " 本";
+            }
             _sessionBarMesh.Text = text;
-            _sessionBarMesh.ToolTip = device != null ? device.Label + (device.Os.Length > 0 ? "\n" + device.Os : string.Empty) : null;
-            _sessionBarMesh.Foreground = BarBrush(device != null ? "TextPrimary" : "TextMuted", System.Windows.Media.Brushes.Gray);
-            _sessionBarMeshStop.IsEnabled = device != null;
+            _sessionBarMesh.ToolTip = devices.Count > 0 ? string.Join("\n", devices.Select(device => device.Label + (device.Os.Length > 0 ? "  —  " + device.Os : string.Empty))) : null;
+            _sessionBarMesh.Foreground = BarBrush(devices.Count > 0 ? "TextPrimary" : "TextMuted", System.Windows.Media.Brushes.Gray);
+            _sessionBarMeshStop.IsEnabled = devices.Count > 0;
         }
 
         /// <summary>「端末を選ぶ」: サーバーから一覧を読み（裏で）、メニューで選んでもらう。</summary>
         private static void PickMeshDevice()
         {
+            var tab = SessionBarTab();
+            if (tab == null) return;
             string problem;
             var account = MeshSettings.Load(out problem);
             if (account == null)
@@ -813,24 +948,156 @@ namespace Tsuzuri
                         return;
                     }
                     SessionStatus(string.Empty);
-                    var menu = new ContextMenu { PlacementTarget = anchor, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
-                    var current = _meshDevice;
-                    foreach (var device in list)
-                    {
-                        var chosen = device;
-                        var item = new MenuItem
-                        {
-                            Header = device.Label + "  —  " + (device.Os.Length > 0 ? device.Os : device.Windows ? "Windows" : "Windows 以外") + (device.Online ? string.Empty : "（今つながっていない）"),
-                            IsCheckable = false,
-                            IsChecked = current != null && current.Id == device.Id,
-                            Opacity = device.Online ? 1.0 : 0.6,
-                        };
-                        item.Click += delegate { SetMeshDevice(chosen); };
-                        menu.Items.Add(item);
-                    }
-                    menu.IsOpen = true;
+                    if (SessionBarTab() != tab) return;   // 一覧を読んでいる間に会話を替えた・閉じた（ほかの会話に許さない）
+                    ShowMeshPicker(anchor, tab, list);
                 }));
             });
+        }
+
+        /// <summary>
+        /// 端末の一覧を、絞り込みの欄つきで出す（2026-12-15。利用者の希望: 端末が多いので、打った字で絞りたい。前はメニューだった）。
+        /// 欄に打つたびに絞る（合うかは MeshDevice.Matches）。↑↓ で選び、Enter か押して決める。Esc・ほかを押すと閉じる。
+        /// </summary>
+        private static void ShowMeshPicker(Button anchor, AiTab tab, List<MeshDevice> list)
+        {
+            var app = Application.Current;
+
+            var filter = new TextBox
+            {
+                Background = (Brush)app.FindResource("PageBackground"),
+                Foreground = (Brush)app.FindResource("TextPrimary"),
+                CaretBrush = (Brush)app.FindResource("TextPrimary"),
+                BorderBrush = (Brush)app.FindResource("InputBorder"),
+                BorderThickness = new Thickness(1),
+                Padding = new Thickness(6, 4, 6, 4),
+                Margin = new Thickness(0, 0, 0, 6),
+                ToolTip = "名前・グループ・OS で絞り込む（空白で区切ると、全部を含むものだけ）",
+            };
+            var count = new TextBlock { Foreground = (Brush)app.FindResource("TextMuted"), FontSize = 11, Margin = new Thickness(2, 6, 0, 0) };
+
+            // 行の見た目（選んでいる行・マウスの下の行に色を付ける。標準の見た目は明るい色なので）
+            var rowBorder = new FrameworkElementFactory(typeof(Border), "row");
+            rowBorder.SetValue(Border.BackgroundProperty, Brushes.Transparent);
+            rowBorder.SetValue(Border.PaddingProperty, new Thickness(8, 4, 8, 4));
+            rowBorder.SetValue(Border.CornerRadiusProperty, new CornerRadius(4));
+            rowBorder.AppendChild(new FrameworkElementFactory(typeof(ContentPresenter)));
+            var rowTemplate = new ControlTemplate(typeof(ListBoxItem)) { VisualTree = rowBorder };
+            var hover = new Trigger { Property = UIElement.IsMouseOverProperty, Value = true };
+            hover.Setters.Add(new Setter(Border.BackgroundProperty, app.FindResource("HoverFill"), "row"));
+            var selected = new Trigger { Property = ListBoxItem.IsSelectedProperty, Value = true };
+            selected.Setters.Add(new Setter(Border.BackgroundProperty, app.FindResource("SelectionFill"), "row"));
+            rowTemplate.Triggers.Add(hover);
+            rowTemplate.Triggers.Add(selected);
+            var rowStyle = new Style(typeof(ListBoxItem));
+            rowStyle.Setters.Add(new Setter(Control.TemplateProperty, rowTemplate));
+            rowStyle.Setters.Add(new Setter(Control.ForegroundProperty, app.FindResource("TextPrimary")));
+
+            var rows = new ListBox
+            {
+                Background = Brushes.Transparent,
+                BorderThickness = new Thickness(0),
+                ItemContainerStyle = rowStyle,
+                MaxHeight = 420,
+                MinWidth = 420,
+                MaxWidth = 720,
+            };
+            ScrollViewer.SetHorizontalScrollBarVisibility(rows, ScrollBarVisibility.Disabled);
+
+            var panel = new DockPanel();
+            DockPanel.SetDock(filter, Dock.Top);
+            DockPanel.SetDock(count, Dock.Bottom);
+            panel.Children.Add(filter);
+            panel.Children.Add(count);
+            panel.Children.Add(rows);
+
+            var frame = new Border
+            {
+                Background = (Brush)app.FindResource("SidebarBackground"),
+                BorderBrush = (Brush)app.FindResource("FrameBorder"),
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(8),
+                Padding = new Thickness(10),
+                Margin = new Thickness(10, 4, 10, 14),   // 影の分の空き
+                Effect = new System.Windows.Media.Effects.DropShadowEffect { Color = Colors.Black, BlurRadius = 18, ShadowDepth = 3, Direction = 270, Opacity = 0.45 },
+                Child = panel,
+            };
+            // ポップアップは別の窓なので、ウィンドウの字の設定を引き継がない。揃えておく
+            var window = Window.GetWindow(anchor);
+            if (window != null) System.Windows.Documents.TextElement.SetFontFamily(frame, window.FontFamily);
+            System.Windows.Documents.TextElement.SetFontSize(frame, 13);
+            TextOptions.SetTextFormattingMode(frame, TextFormattingMode.Display);
+
+            var popup = new System.Windows.Controls.Primitives.Popup
+            {
+                PlacementTarget = anchor,
+                Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom,
+                HorizontalOffset = -10,   // 影の分の空きを差し引いて、枠の左端をボタンの左端に揃える
+                AllowsTransparency = true,
+                StaysOpen = false,
+                Child = frame,
+            };
+
+            Action fill = null;
+            fill = delegate
+            {
+                var chosen = MeshDevicesOf(tab.Id);
+                var keep = rows.SelectedItem is ListBoxItem ? ((ListBoxItem)rows.SelectedItem).Tag : chosen.FirstOrDefault();
+                rows.Items.Clear();
+                foreach (var device in list)
+                {
+                    if (!device.Matches(filter.Text)) continue;
+                    var item = new ListBoxItem
+                    {
+                        Content = new TextBlock { Text = (chosen.Any(picked => picked.Id == device.Id) ? "✓ " : "　 ") + device.Line, TextTrimming = TextTrimming.CharacterEllipsis },
+                        Tag = device,
+                        Opacity = device.Online ? 1.0 : 0.6,
+                    };
+                    rows.Items.Add(item);
+                    if (keep is MeshDevice && ((MeshDevice)keep).Id == device.Id) rows.SelectedItem = item;
+                }
+                // 絞って選んでいた行が消えたら、先頭を選ぶ（Enter でそのまま決められるように）
+                if (rows.SelectedItem == null && rows.Items.Count > 0 && filter.Text.Trim().Length > 0) rows.SelectedIndex = 0;
+                if (rows.SelectedItem != null) rows.ScrollIntoView(rows.SelectedItem);
+                count.Text = (rows.Items.Count == list.Count ? list.Count + " 台" : list.Count + " 台のうち " + rows.Items.Count + " 台") +
+                             "　選んでいる: " + chosen.Count + " 台（押すと選ぶ・もう 1 度押すと外す。Esc で閉じる）";
+            };
+            Action<ListBoxItem> choose = delegate (ListBoxItem item)
+            {
+                if (item == null) return;
+                // 選んでいる間に会話を閉じた・替えたら、許さない（ほかの会話に許さない）
+                if (FindAiTab(tab.Id) != tab || SessionBarTab() != tab)
+                {
+                    popup.IsOpen = false;
+                    return;
+                }
+                // 何台でも選べるように、閉じずに印を付け直す（2026-12-15）
+                ToggleMeshDevice(tab, (MeshDevice)item.Tag);
+                fill();
+            };
+            filter.TextChanged += delegate { fill(); };
+            frame.PreviewKeyDown += (s, args) =>
+            {
+                // 変換の途中の Enter・Esc・↑↓ は IME のもの（Key が ImeProcessed になるので、ここには来ない）
+                if (args.Key == Key.Escape) { args.Handled = true; popup.IsOpen = false; }
+                else if (args.Key == Key.Enter) { args.Handled = true; choose(rows.SelectedItem as ListBoxItem); }
+                else if (args.Key == Key.Down || args.Key == Key.Up)
+                {
+                    args.Handled = true;
+                    if (rows.Items.Count == 0) return;
+                    var at = rows.SelectedIndex + (args.Key == Key.Down ? 1 : -1);
+                    rows.SelectedIndex = Math.Max(0, Math.Min(rows.Items.Count - 1, at));
+                    rows.ScrollIntoView(rows.SelectedItem);
+                }
+            };
+            // 行を押して決める（押した行は、押した時点で選ばれている）
+            rows.PreviewMouseLeftButtonUp += (s, args) =>
+            {
+                var item = ItemsControl.ContainerFromElement(rows, args.OriginalSource as DependencyObject) as ListBoxItem;
+                if (item != null) choose(item);
+            };
+            popup.Opened += delegate { filter.Focus(); };
+            fill();
+            popup.IsOpen = true;
         }
 
         /// <summary>確かめられない証明書を、信頼するか尋ねる（信頼したら覚えて true）。</summary>
@@ -921,7 +1188,7 @@ namespace Tsuzuri
                 account.Url = url.Text.Trim();
                 account.User = user.Text.Trim();
                 MeshSettings.Save(account, password.Password.Length > 0 ? password.Password : null);
-                if (_meshDevice != null) SetMeshDevice(null, "利用者が MeshCentral の設定を変えた");
+                EndAllMesh("利用者が MeshCentral の設定を変えた");
                 SessionStatus("MeshCentral の設定を保存しました");
                 return true;
             }

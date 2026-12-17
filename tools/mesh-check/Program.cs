@@ -34,7 +34,9 @@ internal static class Program
         Ledger();
         CommandLog();
         SameName();
+        Filter();
         MeshFilesCheck.Run(Expect);
+        TunnelCheck.Run(Expect);
         Console.WriteLine(_failed == 0 ? "全部 OK" : "NG: " + _failed);
         return _failed == 0 ? 0 : 1;
     }
@@ -52,6 +54,23 @@ internal static class Program
         Expect("同じ名前: 名前の無い端末も、印で通す", MeshClient.SameDevice(MeshClient.Shown(blank.Name, blank.Id), blank) && MeshClient.SameDevice(MeshClient.Mark(blank.Id), blank), MeshClient.Shown(blank.Name, blank.Id));
         var odd = new MeshDevice { Id = "node//cccc", Name = "倉庫（2）" };
         Expect("同じ名前: 括弧を替えた形でも、元の名前でも、印があれば通す", MeshClient.SameDevice(MeshClient.Shown(odd.Name, odd.Id), odd) && MeshClient.SameDevice("倉庫（2） " + MeshClient.Mark(odd.Id), odd) && !MeshClient.SameDevice(null, odd));
+    }
+
+    /// <summary>「端末を選ぶ」の絞り込み（2026-12-15。端末が多いので、打った字で絞る）。</summary>
+    private static void Filter()
+    {
+        var device = new MeshDevice { Id = "node//eeee", Name = "Uketsuke-PC01", Group = "本社 ２階", Os = "Windows 11 Pro", Online = true, Windows = true };
+        var away = new MeshDevice { Id = "node//ffff", Name = "ソウコ", Online = false };
+        Expect("絞り込み: 空・空白だけなら全部合う", device.Matches("") && device.Matches(null) && device.Matches("  \u3000 "));
+        Expect("絞り込み: 名前の途中", device.Matches("tsuke"));
+        Expect("絞り込み: 大文字と小文字を区別しない", device.Matches("uketsuke-pc"));
+        Expect("絞り込み: 全角と半角を区別しない", device.Matches("ＰＣ０１") && device.Matches("2階"));
+        Expect("絞り込み: グループ・OS でも合う", device.Matches("本社") && device.Matches("windows 11"));
+        Expect("絞り込み: 空白で区切った語は全部を含むものだけ", device.Matches("本社 pc01") && device.Matches("pc01\u3000本社") && !device.Matches("本社 pc02"));
+        Expect("絞り込み: 無い字は合わない", !device.Matches("souko"));
+        Expect("絞り込み: ひらがなとカタカナを区別しない", away.Matches("そうこ"));
+        Expect("絞り込み: つながっていない端末を「つながっていない」で探せる", away.Matches("つながっていない") && !device.Matches("つながっていない"));
+        Expect("絞り込み: OS が分からない端末は Windows かどうかで合う", away.Matches("Windows 以外") && new MeshDevice { Id = "node//gggg", Name = "x", Windows = true }.Matches("windows"));
     }
 
     internal static void Expect(string name, bool ok, string detail = null)
@@ -549,6 +568,26 @@ internal static class Program
         ledger.MarkDelivered(new[] { first });
         Expect("帳面: 渡したら、もう出ない", ledger.Undelivered("tab-1").Count == 0);
 
+        // その会話の分だけ、待つのをやめる（許しは会話ごと。2026-12-15）
+        {
+            var ownLedger = new MeshLedger(20);
+            MeshRun ownBusy;
+            ownLedger.TryBeginSend("node//p", out ownBusy);
+            var runA = make("node//p", "tab-1");
+            ownLedger.EndSend(runA);
+            ownLedger.TryBeginSend("node//q", out ownBusy);
+            var runB = make("node//q", "tab-2");
+            ownLedger.EndSend(runB);
+            ownLedger.TryBeginSend("node//r", out ownBusy);
+            var runNone = make("node//r", "");
+            ownLedger.EndSend(runNone);
+            ownLedger.AbandonOwner("tab-1", "利用者が「停止」を押した");
+            Expect("帳面: その会話の分だけ待つのをやめる（ほかの会話・会話の分からないものは待ち続ける）",
+                runA.AbandonToken.IsCancellationRequested && !runB.AbandonToken.IsCancellationRequested && !runNone.AbandonToken.IsCancellationRequested);
+            ownLedger.AbandonOwner("", "会話が分からない");
+            Expect("帳面: 会話が分からなければ、何もやめない", !runB.AbandonToken.IsCancellationRequested && !runNone.AbandonToken.IsCancellationRequested);
+        }
+
         // 待つのをやめる
         ledger.AbandonAll("利用者が「停止」を押した");
         Expect("帳面: 待つのをやめると、待っているものに、やめる印が付く（済ませるのは答えを待つ所。それは上の「やめる」で確かめた）", second.AbandonToken.IsCancellationRequested);
@@ -654,6 +693,9 @@ internal sealed class FakeMesh : IDisposable
     public volatile Action<WebSocket, string> Scenario = (socket, auth) => { };
     public volatile string LastAuth;
 
+    /// <summary>中継の口（meshrelay.ashx）につないできたときの動き（つながりと、場所の ? のあと）。2026-12-15。</summary>
+    public volatile Action<WebSocket, string> Relay = (socket, query) => { };
+
     public FakeMesh(X509Certificate2 certificate)
     {
         _certificate = certificate;
@@ -705,7 +747,8 @@ internal sealed class FakeMesh : IDisposable
                     header.Append((char)b);
                 }
                 var lines = header.ToString().Split(new[] { "\r\n" }, StringSplitOptions.None);
-                if (!lines[0].StartsWith("GET /control.ashx ", StringComparison.Ordinal)) return;
+                var relay = lines[0].StartsWith("GET /meshrelay.ashx?", StringComparison.Ordinal);
+                if (!relay && !lines[0].StartsWith("GET /control.ashx ", StringComparison.Ordinal)) return;
                 Func<string, string> value = name => lines.Where(line => line.StartsWith(name + ":", StringComparison.OrdinalIgnoreCase)).Select(line => line.Substring(name.Length + 1).Trim()).FirstOrDefault();
                 var auth = value("x-meshauth");
                 LastAuth = auth;
@@ -714,6 +757,19 @@ internal sealed class FakeMesh : IDisposable
                 stream.Write(response, 0, response.Length);
                 using (var socket = WebSocket.CreateFromStream(stream, true, null, TimeSpan.FromSeconds(30)))
                 {
+                    if (relay)
+                    {
+                        Relay(socket, lines[0].Substring("GET /meshrelay.ashx?".Length).Split(' ')[0]);
+                        Thread.Sleep(100);
+                        try
+                        {
+                            socket.CloseAsync(WebSocketCloseStatus.NormalClosure, string.Empty, CancellationToken.None).Wait(1000);
+                        }
+                        catch (Exception)
+                        {
+                        }
+                        return;
+                    }
                     var parts = (auth ?? string.Empty).Split(',');
                     var password = parts.Length > 1 ? Encoding.UTF8.GetString(Convert.FromBase64String(parts[1])) : null;
                     if (password != "secret")

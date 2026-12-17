@@ -27,6 +27,8 @@ namespace Tsuzuri
                 case "launcher": return LauncherShown;
                 case "drawing": return DrawingShown;
                 case "table": return TableShown;
+                case "pdf": return PdfShown;
+                case "excel": return SheetShown;
                 case "sessions": return SessionsShown;
                 case "terminals": return TerminalsShown;
                 case "browser": return BrowserShown;
@@ -48,6 +50,8 @@ namespace Tsuzuri
                 case "launcher": ShowLauncherWindow(true); break;
                 case "drawing": ShowDrawingWindow(); break;
                 case "table": ShowTableWindow(); break;
+                case "pdf": ShowPdfWindow(true); break;
+                case "excel": ShowSheetWindow(true); break;
                 case "sessions": ShowSessions(true); break;
                 case "terminals": ShowTerminals(true); break;
                 case "browser": ShowBrowser(true); break;
@@ -119,6 +123,13 @@ namespace Tsuzuri
             try
             {
                 SaveComposeWork();
+            }
+            catch (Exception)
+            {
+            }
+            try
+            {
+                KeepOpenNote();   // 広げて書いている付箋（2026-12-15 のレビュー。コードブロックが閉じていないと保存できないので、別のファイルに残す）
             }
             catch (Exception)
             {
@@ -343,6 +354,14 @@ namespace Tsuzuri
         /// </summary>
         private static void EndApp(bool editorShown)
         {
+            try
+            {
+                KeepOpenNote();   // 広げて書いている付箋を保存する（保存できなければ別のファイルに残す。終えると決まってから 1 度だけ。2026-12-15 のレビュー）
+            }
+            catch (Exception)
+            {
+            }
+
             AppCore.Settings.EditorShown = editorShown;
             AppCore.Settings.Save();
             AppCore.BeginEnding();
@@ -474,7 +493,7 @@ namespace Tsuzuri
         {
             var settings = AppCore.Settings;
             if (settings.EditorShown) return false;
-            var keys = new[] { "launcher", "calendar", "mail", "sessions", "browser", "mattermost" };
+            var keys = new[] { "launcher", "calendar", "mail", "sessions", "browser", "mattermost", "pdf" };
             var anything = settings.AppWindows != null && settings.AppWindows.Any(state => state != null && state.Open && (state.Key == "frame" || keys.Contains(state.Key)));
             if (!anything) return false;
             StartMailBadge();
@@ -532,6 +551,16 @@ namespace Tsuzuri
             // 表エディタも同じく、見えないまま出すことはしない（表を開いていないと出せないウィンドウ）
             steps.Enqueue(done => { EnsureTableWindow(); Warm(_tableWindow); done(); });
             steps.Enqueue(done => { Warm(_mailWindow); WarmShow(_mailWindow, done); });   // 読み込んだ一覧の行も済ませてから、見えないまま一度出す
+            // Excel ビューワーも、見えないまま一度出しておく（2026-12-16。利用者の指摘: つまみで替えたときに少しちらついた。ファイルを開いていなくても出せるウィンドウ）
+            // 共通ターミナルとブラウザのウィンドウも（2026-12-16。利用者の希望: つまみで替えたときのちらつきを無くす。ブラウザは、ページを出す部品（WebView2）もここで起きる）
+            names.Enqueue("共通ターミナル");
+            steps.Enqueue(done => { EnsureTerminals(); Warm(_terminalsWindow); WarmShow(_terminalsWindow, done); });
+            names.Enqueue("ブラウザ");
+            steps.Enqueue(done => { EnsureBrowser(); Warm(_browserWindow); WarmShow(_browserWindow, done); });
+            names.Enqueue("PDF ビューワー");
+            steps.Enqueue(done => { EnsurePdfWindow(); Warm(_pdfWindow); WarmShow(_pdfWindow, done); });   // PDF ビューワーのウィンドウも同じ（PDF を読む部品は、PDF を開いたときに作る）
+            names.Enqueue("Excel ビューワー");
+            steps.Enqueue(done => { EnsureSheetWindow(); Warm(_sheetWindow); WarmShow(_sheetWindow, done); });
             // Mattermost は、場所を設定してあるときだけ、見えないまま一度出して画面を読み込ませておく（つまみを押す前から、未読の数をつまみに出すため。2026-12-14）
             if (MattermostConfigured())
             {
@@ -634,6 +663,7 @@ namespace Tsuzuri
                 if (settings.AppWindowOf("sessions").Open) ShowSessions(false);
                 if (settings.AppWindowOf("browser").Open) ShowBrowser(false);
                 if (settings.AppWindowOf("mattermost").Open) ShowMattermost(false);
+                if (settings.AppWindowOf("pdf").Open) ShowPdfWindow(false);
             }), DispatcherPriority.ApplicationIdle);
         }
 

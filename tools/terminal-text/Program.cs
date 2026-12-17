@@ -188,6 +188,7 @@ internal static class Program
         Check("打ったキー: 字は画面を動かす（Activity）", TerminalText.ReadInput("a").Activity);
         Check("打ったキー: フォーカスの知らせは画面を動かさない", !TerminalText.ReadInput("\x1b[I").Activity);
 
+        Flow();
         Console.WriteLine(_failed == 0 ? "全部 OK" : "NG が " + _failed + " 件");
         return _failed == 0 ? 0 : 1;
     }
@@ -221,6 +222,82 @@ internal static class Program
     {
         var got = TerminalText.MaskSecrets(line);
         Check("伏せる: " + name, got == expected, "実際は「" + got + "」");
+    }
+
+    /// <summary>端末に渡す出力の流れの制御（Tsuzuri/TerminalFlow.cs。2026-12-15）。</summary>
+    private static void Flow()
+    {
+        var flow = new TerminalFlow();
+        Check("流れ: 初めは上限まで渡せる", !flow.Holding && flow.Room(true) == TerminalFlow.High);
+        flow.Posted(30000);
+        Check("流れ: 渡した分だけ残りが減る", !flow.Holding && flow.Room(true) == TerminalFlow.High - 30000 && flow.Unacked == 30000);
+        flow.Posted(TerminalFlow.High - 30000);
+        Check("流れ: 上限に届いたら渡すのをやめる", flow.Holding && flow.Room(true) == 0);
+        Check("流れ: やめている間も、制御しない端末には渡せる", flow.Room(false) == int.MaxValue);
+        Check("流れ: 少し描き終えただけでは、まだ渡さない", !flow.Acked(50000) && flow.Holding && flow.Room(true) == 0);
+        Check("流れ: 下限のすぐ上でも、まだ渡さない", !flow.Acked(TerminalFlow.High - 50000 - TerminalFlow.Low - 1) && flow.Holding && flow.Unacked == TerminalFlow.Low + 1);
+        Check("流れ: 下限まで減ったら、また渡す（1 回だけ知らせる）", flow.Acked(1) && !flow.Holding && flow.Room(true) == TerminalFlow.High - TerminalFlow.Low);
+        Check("流れ: 渡しているときの知らせは、渡し直しを起こさない", !flow.Acked(1000) && flow.Unacked == TerminalFlow.Low - 1000);
+        Check("流れ: 知らせが多すぎても 0 より下にしない", !flow.Acked(int.MaxValue) && flow.Unacked == 0 && flow.Room(true) == TerminalFlow.High);
+        Check("流れ: 0・負の知らせは無視する", !flow.Acked(0) && !flow.Acked(-5) && flow.Unacked == 0);
+        flow.Posted(0);
+        flow.Posted(-3);
+        Check("流れ: 0・負の「渡した」は数えない", flow.Unacked == 0);
+
+        // 見えていない間に、制御なしで大きく渡した: 見えたら、描き終えるまで渡さない
+        flow.Posted(3 * TerminalFlow.High);
+        Check("流れ: 制御なしで上限を超えて渡したあとは、渡すのをやめている", flow.Holding && flow.Room(true) == 0 && flow.Unacked == 3 * TerminalFlow.High);
+        Check("流れ: 上限まで減っただけでは渡さない", !flow.Acked(2 * TerminalFlow.High) && flow.Holding);
+        Check("流れ: 下限まで減ったら渡す", flow.Acked(TerminalFlow.High - TerminalFlow.Low) && !flow.Holding);
+
+        // 数え直し
+        flow.Posted(TerminalFlow.High);
+        Check("流れ: 数え直すと、やめていたことを知らせて 0 から", flow.Holding && flow.Reset() && !flow.Holding && flow.Unacked == 0 && flow.Room(true) == TerminalFlow.High);
+        Check("流れ: やめていないときの数え直しは false", !flow.Reset());
+
+        // 上限ちょうどの手前（残り 1 字）でも、1 字は渡せる
+        flow.Posted(TerminalFlow.High - 1);
+        Check("流れ: 残り 1 字", !flow.Holding && flow.Room(true) == 1);
+
+        // でたらめな順で、数が合うか・止まったままにならないか
+        var random = new Random(20261215);
+        for (var round = 0; round < 200; round++)
+        {
+            var each = new TerminalFlow();
+            long posted = 0, acked = 0;
+            for (var step = 0; step < 400; step++)
+            {
+                if (random.Next(2) == 0)
+                {
+                    var room = each.Room(true);
+                    if (room > 0)
+                    {
+                        var count = Math.Min(room, 1 + random.Next(40000));
+                        each.Posted(count);
+                        posted += count;
+                    }
+                }
+                else if (posted > acked)
+                {
+                    var count = (int)Math.Min(posted - acked, 1 + random.Next(30000));
+                    each.Acked(count);
+                    acked += count;
+                }
+                if (each.Unacked != posted - acked || each.Unacked > TerminalFlow.High || (each.Holding && each.Unacked <= TerminalFlow.Low) || (!each.Holding && each.Unacked >= TerminalFlow.High))
+                {
+                    Check("流れ（でたらめ）: 数が合い、上限を超えず、やめる・渡すの切り替えが正しい", false, "回 " + round + " 手 " + step + " 残 " + each.Unacked + " やめ " + each.Holding);
+                    return;
+                }
+            }
+            // 全部描き終えたら、必ず渡せる
+            if (posted > acked) each.Acked((int)(posted - acked));
+            if (each.Holding || each.Room(true) != TerminalFlow.High)
+            {
+                Check("流れ（でたらめ）: 全部描き終えたら渡せる", false, "回 " + round);
+                return;
+            }
+        }
+        Check("流れ（でたらめ）: 200 回", true);
     }
 
     private static void Check(string name, bool ok, string detail = null)

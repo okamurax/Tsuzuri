@@ -7,8 +7,8 @@ namespace Tsuzuri
 {
     /// <summary>
     /// ターミナルごとの付箋（2026-12-12。MainWindow.Notes.cs）の、画面と Windows に頼らない決まり。tools/note-check で確かめる。
-    /// ・置き場所: exe の隣の notes\&lt;印&gt;\ の .md（印はターミナルごとに 1 つ。app.json の sessionTabs に覚える）
-    /// ・Claude が尋ねずに書いてよいのは、自分のターミナルのフォルダの直下の .md だけ（CanWrite。フックで permissionDecision allow を返す）
+    /// ・置き場所: exe の隣の notes\&lt;印&gt;\ の .md（印はターミナルごとに 1 つ。app.json の sessionTabs に覚える）。図の付箋は、同じ所の .json（図エディタの図）と同じ名前の .png
+    /// ・Claude が尋ねずに書いてよいのは、自分のターミナルのフォルダの直下の .md と .json だけ（CanWrite。フックで permissionDecision allow を返す。.png は Tsuzuri が作るので通さない）
     /// パスは文字のまま比べる（Path.GetFullPath に頼らない。Mac の試験でも Windows の形を確かめられるように）。分けられない形は書かせない側（尋ねる）に倒す。
     /// </summary>
     /// <summary>付箋の種類（名前で見分ける。今の状態の一覧に出し、Claude が直してよいかを分ける）。</summary>
@@ -22,6 +22,8 @@ namespace Tsuzuri
         Handoff,
         /// <summary>「要約保存」で Tsuzuri が作った要約（ほかの「要約…」。直さない）。</summary>
         Saved,
+        /// <summary>図の付箋（図エディタの図の .json。同じ名前の .png が見るための画像。2026-12-15）。押すと図エディタで開く。</summary>
+        Drawing,
     }
 
     public static class NoteRules
@@ -59,7 +61,7 @@ namespace Tsuzuri
         }
 
         /// <summary>
-        /// Claude の Write・Edit を尋ねずに通してよいか: path が folder の直下の .md（題の名前の決まりも満たす）。
+        /// Claude の Write・Edit を尋ねずに通してよいか: path が folder の直下の .md か .json（図の付箋）で、題の名前の決まりも満たす。
         /// 相対・「..」「.」・空の区切り・ADS（:）・ワイルドカード・予約の名前・終わりの点と空白・隠しファイル（.で始まる）は通さない（尋ねる）。
         /// </summary>
         public static bool CanWrite(string folder, string path)
@@ -69,7 +71,8 @@ namespace Tsuzuri
             if (pathParts.Count != folderParts.Count + 1) return false;
             for (var i = 0; i < folderParts.Count; i++)
                 if (!string.Equals(folderParts[i], pathParts[i], StringComparison.OrdinalIgnoreCase)) return false;
-            return IsNoteName(pathParts[pathParts.Count - 1]);
+            var name = pathParts[pathParts.Count - 1];
+            return IsNoteName(name) || IsDrawingName(name);
         }
 
         /// <summary>path が root の中か（下のフォルダも。右の列を並べ直すきっかけに使う）。</summary>
@@ -86,9 +89,20 @@ namespace Tsuzuri
         /// <summary>付箋のファイルの名前として使えるか（.md で、題が 1〜120 字。ほかの決まりは CanWrite と同じ）。</summary>
         public static bool IsNoteName(string name)
         {
-            if (string.IsNullOrEmpty(name) || name.Length > 124 || !name.EndsWith(".md", StringComparison.OrdinalIgnoreCase)) return false;
+            return GoodName(name, ".md");
+        }
+
+        /// <summary>図の付箋のファイルの名前として使えるか（.json で、題が 1〜120 字。ほかの決まりは付箋と同じ）。図かどうかは中身で決まる（ここでは見ない）。</summary>
+        public static bool IsDrawingName(string name)
+        {
+            return GoodName(name, ".json");
+        }
+
+        private static bool GoodName(string name, string extension)
+        {
+            if (string.IsNullOrEmpty(name) || name.Length > 120 + extension.Length + 1 || !name.EndsWith(extension, StringComparison.OrdinalIgnoreCase)) return false;
             if (name.StartsWith(".", StringComparison.Ordinal) || !GoodSegment(name)) return false;
-            var stem = name.Substring(0, name.Length - 3);
+            var stem = name.Substring(0, name.Length - extension.Length);
             if (stem.Length == 0 || stem.EndsWith(".", StringComparison.Ordinal) || stem.EndsWith(" ", StringComparison.Ordinal)) return false;
             var head = stem.Split('.')[0].TrimEnd(' ');
             return !Reserved.Contains(head);
@@ -97,7 +111,8 @@ namespace Tsuzuri
         /// <summary>要約のファイルか（Claude の要約・引き継ぎの要約・要約保存の要約の形の名前）。「復元してスレッド作成」のボタンを付ける。</summary>
         public static bool IsSummary(string name)
         {
-            return KindOf(name) != NoteKind.Note;
+            var kind = KindOf(name);
+            return kind == NoteKind.ClaudeSummary || kind == NoteKind.Handoff || kind == NoteKind.Saved;
         }
 
         /// <summary>要約保存と引き継ぎの写しの名前の形（「要約 日時」「要約 引き継ぎ 日時」。日時は Tsuzuri が付ける yyyy-MM-dd HHmm）。</summary>
@@ -110,6 +125,7 @@ namespace Tsuzuri
         /// </summary>
         public static NoteKind KindOf(string name)
         {
+            if (name != null && name.EndsWith(".json", StringComparison.OrdinalIgnoreCase)) return NoteKind.Drawing;   // 「要約 ….json」も図（要約は .md だけ）
             if (name == null || !name.StartsWith(SummaryPrefix, StringComparison.Ordinal)) return NoteKind.Note;
             if (string.Equals(name, ClaudeSummaryName, StringComparison.OrdinalIgnoreCase)) return NoteKind.ClaudeSummary;
             if (HandoffForm.IsMatch(name)) return NoteKind.Handoff;

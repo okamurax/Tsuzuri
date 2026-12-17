@@ -4,7 +4,7 @@
 #         --no-run を付けると、ビルドしたあとに起動しない（付けなければ、ビルドできたアプリを VM の画面で起動する。2026-12-05。利用者の希望）
 #         Tsuzuri は、起動用のアプリ（tools/launcher。Tsuzuri のアイコン）を VM の %LOCALAPPDATA%\Programs\Tsuzuri に作り、それを経由して起動する（tools/win-launcher.ps1。
 #         Parallels がローカルの exe だけを Mac のアプリにするので。Tsuzuri そのものと設定は bin\Release のまま。スタートメニューの「Tsuzuri」も起動用のアプリ）
-# VM は環境変数 TSUZURI_VM で選ぶ。無ければ、動いている VM のうち一覧の初めのもの。
+# VM は環境変数 TSUZURI_VM で選ぶ。無ければ、動いている Windows の VM のうち一覧の初めのもの。
 # リポジトリは、Windows から \\Mac\Home で見える所（Mac のホームの下）に置いてあること。出力は Mac 側の bin\Release に出る。
 set -euo pipefail
 
@@ -15,7 +15,11 @@ case "$root" in
     *) echo "リポジトリが Mac のホームの下にありません（Windows から \\\\Mac\\Home で見えない）" >&2; exit 2 ;;
 esac
 
-vm="${TSUZURI_VM:-$(prlctl list -o name,status --no-header 2>/dev/null | awk '$2=="running"{print $1; exit}')}"
+# Windows 以外の VM（Linux など）が先に並んでいても選ばないように、OS が win のものだけを見る
+vm="${TSUZURI_VM:-$(prlctl list -i -j 2>/dev/null | python3 -c 'import json, sys
+for v in json.load(sys.stdin):
+    if v.get("State") == "running" and str(v.get("OS", "")).startswith("win"):
+        print(v["Name"]); break' 2>/dev/null)}"
 [ -n "$vm" ] || { echo "動いている VM がありません（TSUZURI_VM で名前を指定もできる）" >&2; exit 2; }
 
 rel="${root#"$HOME"/}"

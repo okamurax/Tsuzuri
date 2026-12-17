@@ -173,7 +173,8 @@ namespace Tsuzuri.Views
             _pages = new Grid();
             _frame = new Border { BorderThickness = new Thickness(3), BorderBrush = Brushes.Transparent, Child = _pages };
             // 左にお気に入りの列（2026-12-14。前はアドレスバーの下のバー。BrowserView.Favorites.cs）
-            Children.Add(BuildFavoritesSidebar(_frame));
+            // 右にお気に入りの付箋の列（2026-12-17。BrowserView.Notes.cs。お気に入りの行のボタンで出す）
+            Children.Add(BuildFavoritesSidebar(BuildNoteSide(_frame)));
             SetHandedOff(false);
             PreviewKeyDown += OnTabKeys;
             Loaded += delegate { Initialize(); };

@@ -2633,7 +2633,7 @@ namespace Tsuzuri.Views
         {
             if (string.IsNullOrEmpty(target)) return null;
             if (target.IndexOf("://", StringComparison.Ordinal) >= 0) return null;   // 外部の画像は取りに行かない
-            if (ImageRoot != null && Tsuzuri.Mail.MailMarkdown.Inside(ImageRoot, target.Split('#')[0]) == null) return null;   // 外は場所を確かめにも行かない
+            if (ImageRoot != null && Tsuzuri.Mail.MailMarkdown.Inside(ImageRoot, target) == null) return null;   // 外は場所を確かめにも行かない
 
             CheckedImage check;
             var key = FilePath + "\n" + target;
@@ -2692,7 +2692,13 @@ namespace Tsuzuri.Views
         private BitmapSource ReadImage(string target, out string path, out DateTime stamp)
         {
             stamp = DateTime.MinValue;
-            path = ResolvePath(target);
+            if (ImageRoot != null)
+            {
+                // メールを書く画面: 送るとき（MailMarkdown.Render）と同じ探し方で、添付フォルダの中のファイルだけを読む（見える画像と送る画像を同じにする。外の場所は確かめにも行かない。2026-12-15 のレビュー）
+                var inside = Tsuzuri.Mail.MailMarkdown.Inside(ImageRoot, target);
+                path = inside == null ? null : Path.Combine(ImageRoot, inside.Replace('/', Path.DirectorySeparatorChar));
+            }
+            else path = ResolvePath(target);
             if (path == null) return null;
             stamp = StampOf(path);
             if (stamp == DateTime.MinValue)
@@ -2762,35 +2768,19 @@ namespace Tsuzuri.Views
         // リンク先の解決（SPEC 5章）
         // =====================================================================
 
-        /// <summary>リンク先をこのファイルからの相対パスとして解決する。解決できなければ null。</summary>
+        /// <summary>リンク先をこのファイルからの相対パスとして解決する。解決できなければ null。探し方は Attachments.ResolveLink（docx の書き出し・WordPress と同じ）。</summary>
         public string ResolvePath(string target)
         {
+            string fragment;
+            return ResolvePath(target, out fragment);
+        }
+
+        /// <param name="fragment">「#」から後ろを、ページの中の場所（見出し・ページ）として使ったときの、その字（名前に「#」のあるファイルを丸ごとの名前で見つけたときは空）。</param>
+        public string ResolvePath(string target, out string fragment)
+        {
+            fragment = string.Empty;
             if (string.IsNullOrEmpty(FilePath)) return null;
-
-            var cleaned = target;
-
-            var anchor = cleaned.IndexOf('#');
-            if (anchor >= 0) cleaned = cleaned.Substring(0, anchor);
-            if (cleaned.Length == 0) return null;
-
-            // 他のツールが書いた %E8%A8%AD… 形式を解くために復号するが、
-            // 実際のファイル名に % が入っていると別のパスになってしまう。
-            // 復号した側で見つからなければ、そのままの綴りでも探す。
-            string decoded = null;
-            try
-            {
-                decoded = Attachments.Combine(FilePath, Uri.UnescapeDataString(cleaned));
-            }
-            catch (ArgumentException)
-            {
-            }
-
-            if (decoded != null && File.Exists(decoded)) return decoded;
-
-            var raw = Attachments.Combine(FilePath, cleaned);
-            if (raw != null && File.Exists(raw)) return raw;
-
-            return decoded ?? raw;
+            return Attachments.ResolveLink(FilePath, target, out fragment);
         }
 
         // =====================================================================

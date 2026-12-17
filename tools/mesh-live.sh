@@ -6,7 +6,8 @@
 # 端末でコマンドを本当に動かす（エージェントの権限で）ので、壊れてもよい試しの端末だけを指す。端末に作るのは %windir%\Temp の試しのファイルだけで、終わりに消す。
 #
 #   bash tools/mesh-live.sh "<試す端末の MeshCentral の名前>" [--skip-badlogin] [--skip-stdin]
-#   VM は環境変数 TSUZURI_VM（無ければ、動いている VM のうち一覧の初めのもの。tools/win-build.sh と同じ）
+#   bash tools/mesh-live.sh "<試す端末の MeshCentral の名前>" --tunnel   （中継の口だけ: 対話の端末・ファイル・画面でマウスを動かすだけ・情報・起こす合図。2026-12-15）
+#   VM は環境変数 TSUZURI_VM（無ければ、動いている Windows の VM のうち一覧の初めのもの。tools/win-build.sh と同じ）
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -16,7 +17,10 @@ case "$root" in
     "$HOME"/*) ;;
     *) echo "リポジトリが Mac のホームの下にありません（Windows から \\\\Mac\\Home で見えない）" >&2; exit 2 ;;
 esac
-vm="${TSUZURI_VM:-$(prlctl list -o name,status --no-header 2>/dev/null | awk '$2=="running"{print $1; exit}')}"
+vm="${TSUZURI_VM:-$(prlctl list -i -j 2>/dev/null | python3 -c 'import json, sys
+for v in json.load(sys.stdin):
+    if v.get("State") == "running" and str(v.get("OS", "")).startswith("win"):
+        print(v["Name"]); break' 2>/dev/null)}"
 [ -n "$vm" ] || { echo "動いている VM がありません（TSUZURI_VM で名前を指定もできる）" >&2; exit 2; }
 rel="${root#"$HOME"/}"
 win='\\Mac\Home\'"${rel//\//\\}"

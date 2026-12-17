@@ -59,7 +59,7 @@ namespace Tsuzuri
                 if (answer == MessageBoxResult.Yes) Launch(target, MailStatus);
                 return;
             }
-            var inside = _compose != null ? Tsuzuri.Mail.MailMarkdown.Inside(_compose.View.BodyFolder, bare) : null;
+            var inside = _compose != null ? Tsuzuri.Mail.MailMarkdown.Inside(_compose.View.BodyFolder, target) : null;
             if (inside == null || !e.IsImage)
             {
                 MailStatus("メールの本文からは、添付フォルダの中の画像・図のほかは開きません: " + target);
@@ -70,7 +70,56 @@ namespace Tsuzuri
             Launch(local, MailStatus);
         }
 
+        // ---- 開くまでの印（2026-12-17。利用者の希望: リンクを押してから開くまでの間、何か分かるように）
+        // リンクを押した・Windows に任せて開いたら、マウスの印を「矢印と輪」にする。Tsuzuri の中で開くもの（文書・PDF・Excel ビューワー）は、開いて画面が落ち着いたら戻す。
+        // ほかのアプリで開くもの（Launch）は、起動を頼んだだけで窓が出るまで数秒かかるので、下の行に「開いています…」も出し、そのアプリが前に出る（Tsuzuri が後ろになる）か 8 秒たつまで続ける。
+
+        private static DispatcherTimer _openingTimer;
+        private static bool _opening;
+        /// <summary>今のリンクで、ほかのアプリに任せたか（任せたら、OnLinkActivated では印を戻さない）。</summary>
+        private static bool _openingExternal;
+
+        private static void BeginOpening()
+        {
+            if (Application.Current == null || !Application.Current.Dispatcher.CheckAccess()) return;
+            if (_openingTimer == null)
+            {
+                _openingTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(8) };
+                _openingTimer.Tick += delegate { EndOpening(); };
+                Application.Current.Deactivated += delegate { EndOpening(); };
+            }
+            // 起動の準備の間（MainWindow.Boot.cs）など、ほかの所が印を替えている間は触らない
+            if (!_opening && Mouse.OverrideCursor != null) return;
+            _opening = true;
+            Mouse.OverrideCursor = Cursors.AppStarting;
+            _openingTimer.Stop();
+            _openingTimer.Start();
+        }
+
+        private static void EndOpening()
+        {
+            if (_openingTimer != null) _openingTimer.Stop();
+            if (!_opening) return;
+            _opening = false;
+            Mouse.OverrideCursor = null;
+        }
+
         private void OnLinkActivated(object sender, LinkActivatedEventArgs e)
+        {
+            _openingExternal = false;
+            BeginOpening();
+            try
+            {
+                OpenLink(sender, e);
+            }
+            finally
+            {
+                // Tsuzuri の中で開いた・開かなかった: 画面が落ち着いたら戻す
+                if (!_openingExternal) Dispatcher.BeginInvoke(new Action(EndOpening), DispatcherPriority.ApplicationIdle);
+            }
+        }
+
+        private void OpenLink(object sender, LinkActivatedEventArgs e)
         {
             var view = sender as MarkdownView;
             if (view == null) return;
@@ -128,7 +177,8 @@ namespace Tsuzuri
                 return;
             }
 
-            var path = view.ResolvePath(target);
+            string fragment;
+            var path = view.ResolvePath(target, out fragment);
             if (path == null)
             {
                 Status("リンク先を解決できません: " + target);
@@ -164,11 +214,15 @@ namespace Tsuzuri
 
             if (!isMarkdown && !Attachments.IsPlainText(path))   // .txt はこのエディタで開く（2026-11-21）
             {
+                // PDF は PDF ビューワーで開く（2026-12-16。開けなければ、いつものアプリに任せる）
+                if (IsPdfFile(path) && File.Exists(path) && OpenPdf(path)) return;
+                // Excel のファイル（.xlsx・.xlsm・.xls・.csv）は Excel ビューワーで開く（2026-12-16。読むだけ。Excel で開くのは、ビューワーの「Excel で開き直す」）
+                if (IsSheetFile(path) && File.Exists(path) && OpenSheetFile(path)) return;
                 Launch(path);
                 return;
             }
 
-            var anchorOf = AnchorOf(target);
+            var anchorOf = fragment.Length > 0 ? fragment : null;   // 名前に「#」のあるファイル（メモ#1.md）を丸ごとの名前で開いたときは、ページの中の場所は無い
             OpenFileThen(path, (window, document) => window.GoToAnchor(document, anchorOf));
         }
 
@@ -490,9 +544,28 @@ namespace Tsuzuri
                 if (!string.IsNullOrEmpty(folder) && Directory.Exists(folder)) start.WorkingDirectory = folder;
 
                 Process.Start(start);
+
+                // 頼んだだけで、窓が出るまで間がある。開くまでの印を出す（画面のスレッドから呼ばれたときだけ）
+                if (Application.Current != null && Application.Current.Dispatcher.CheckAccess())
+                {
+                    _openingExternal = true;
+                    BeginOpening();
+                    string name;
+                    try
+                    {
+                        name = target.IndexOf("://", StringComparison.Ordinal) > 0 || target.StartsWith("mailto:", StringComparison.OrdinalIgnoreCase) ? target : Path.GetFileName(target.TrimEnd('\\', '/'));
+                    }
+                    catch (ArgumentException)
+                    {
+                        name = target;
+                    }
+                    if (string.IsNullOrEmpty(name)) name = target;
+                    status("開いています…: " + (name.Length > 120 ? name.Substring(0, 120) + "…" : name));
+                }
             }
             catch (Exception ex)
             {
+                EndOpening();
                 status("開けませんでした: " + ex.Message);
             }
         }

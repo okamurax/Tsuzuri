@@ -123,6 +123,7 @@ namespace Tsuzuri
 
             _settings.LastFile = remap(_settings.LastFile);
             _settings.FilerFolder = remap(_settings.FilerFolder);
+            _settings.FilerFolderRight = remap(_settings.FilerFolderRight);
             RemapScreen(_settings.Screen, remap);
             _settings.Collapsed = RemapKeys(_settings.Collapsed, from, to, isFolder);
             foreach (var session in _settings.Windows)

@@ -15,9 +15,9 @@ namespace Tsuzuri
     /// アプリに1つ。カレンダーを開いていなくても、Tsuzuri が動いている間は保存先を時々読み、時刻になった回を出す。
     /// ・出すのは、前に見た時刻より後で今までの回（ScheduleRepeat.Alarms）。起動より前・Tsuzuri を閉じていた間の分は出さない
     /// ・スリープなどで間が空いたら、その間の分をまとめて出す（遅れたことを添える）
-    /// ・通知は通知領域のアイコン（NotifyIcon）の吹き出しで出す。Windows 10・11 では通知（トースト）になり、通知センターにも残る。
+    /// ・通知は、まず Mac の受け口に渡す（MacNotice。2026-12-15）。渡せなかったときだけ、通知領域のアイコン（NotifyIcon）の吹き出しで出す。Windows 10・11 では通知（トースト）になり、通知センターにも残る。
     ///   アイコンは Tsuzuri が動いている間ずっと置く（消すと、通知センターに残った通知も消えるため）
-    /// ・通知を押すと、Tsuzuri を前に出してカレンダーを開く
+    /// ・吹き出しを押すと、Tsuzuri を前に出してカレンダーを開く。Mac に渡した通知も、Mac で押すと同じ画面を開く（2026-12-17。受け口が /events で知らせる。MacNoticeEvents）
     /// </summary>
     internal static class ScheduleNotifier
     {
@@ -29,6 +29,7 @@ namespace Tsuzuri
 
         private static DispatcherTimer _timer;
         private static Forms.NotifyIcon _icon;
+        private static MacNoticeEvents _events;
         private static Func<string> _path;
         private static Action _opened;
 
@@ -64,10 +65,25 @@ namespace Tsuzuri
             }
             catch (Exception)
             {
-                // 通知領域が使えない（エクスプローラーが落ちているなど）。通知は出せないが、Tsuzuri は続ける
+                // 通知領域が使えない（エクスプローラーが落ちているなど）。吹き出しは出せないが、Mac の受け口には渡せるので続ける
                 _icon = null;
-                return;
             }
+
+            // Mac で通知を押したら、その通知の画面を開く（受け口から裏のスレッドで届く。画面のスレッドに移す）
+            var dispatcher = Dispatcher.CurrentDispatcher;
+            _events = new MacNoticeEvents(MacNotice.DefaultFolder, id => dispatcher.BeginInvoke(new Action(delegate
+            {
+                var clicked = MacNotice.Clicked(id);
+                if (clicked == null) return;
+                try
+                {
+                    clicked();
+                }
+                catch (Exception)
+                {
+                }
+            })));
+            _events.Start();
 
             _timer = new DispatcherTimer(DispatcherPriority.Background) { Interval = Interval };
             _timer.Tick += delegate { Check(); };
@@ -79,6 +95,8 @@ namespace Tsuzuri
         {
             if (_timer != null) _timer.Stop();
             _timer = null;
+            if (_events != null) _events.Stop();
+            _events = null;
             if (_icon != null)
             {
                 _icon.Visible = false;
@@ -118,7 +136,6 @@ namespace Tsuzuri
 
         private static void Check()
         {
-            if (_icon == null) return;
             var now = DateTime.Now;
             if (now < _checkedUntil)
             {
@@ -178,16 +195,41 @@ namespace Tsuzuri
         }
 
         /// <summary>
-        /// 予定のほかの通知（新しいメール。2026-12-05）。同じ通知領域のアイコンの吹き出しで出す（アイコンを2つ置かないように）。clicked は吹き出しを押したとき。
+        /// 予定のほかの通知（新しいメール。2026-12-05。Mattermost の新着）。kind は Mac の受け口に渡す種類（mail・mattermost）。
+        /// Mac に渡せなかったときは、同じ通知領域のアイコンの吹き出しで出す（アイコンを2つ置かないように）。clicked は吹き出しを押したとき。
         /// 吹き出しは続けて出すと前のが消えるので、呼ぶ側でまとめてから呼ぶ。
         /// </summary>
-        public static void Notify(string title, string text, Action clicked)
+        public static void Notify(string kind, string title, string text, Action clicked)
+        {
+            Post(kind, title, text, clicked);
+        }
+
+        /// <summary>
+        /// 通知を出す（2026-12-15）。まず Mac の受け口に渡す（MacNotice。利用者のタスクバーに出て、音が鳴る）。
+        /// 渡せなかったときだけ、Windows の吹き出しで出す（受け口を入れていない・Mac の側が止まっている・VM を起動した直後。通知が黙って消えないように）。
+        /// 渡すのは裏のスレッド（共有フォルダとつなぐのを待つので）。吹き出しは画面のスレッドに戻って出す。
+        /// </summary>
+        private static void Post(string kind, string title, string text, Action clicked)
+        {
+            // 吹き出しの題は 63 文字・本文は 255 文字まで（それより長いと出ない）。Mac に渡す分も同じ長さにそろえる
+            title = Clip(title ?? string.Empty, 60);
+            text = Clip(text ?? string.Empty, 250);
+            // 画面のスレッド（ほかのスレッドから呼ばれても、吹き出しは画面のスレッドで出す）
+            var dispatcher = System.Windows.Application.Current != null ? System.Windows.Application.Current.Dispatcher : Dispatcher.CurrentDispatcher;
+            MacNotice.Post(MacNotice.DefaultFolder, kind, title, text, clicked ?? _opened, delegate
+            {
+                dispatcher.BeginInvoke(new Action(delegate { Balloon(title, text, clicked); }));
+            });
+        }
+
+        /// <summary>Windows の吹き出しで出す。clicked は押したとき（null なら、カレンダーを開く）。</summary>
+        private static void Balloon(string title, string text, Action clicked)
         {
             if (_icon == null) return;
             try
             {
                 _clicked = clicked;
-                _icon.ShowBalloonTip(10000, Clip(title, 60), Clip(text, 250), Forms.ToolTipIcon.None);
+                _icon.ShowBalloonTip(10000, title, text, Forms.ToolTipIcon.None);
             }
             catch (Exception)
             {
@@ -196,7 +238,6 @@ namespace Tsuzuri
 
         private static void Show(List<ScheduleAlarm> alarms, DateTime now)
         {
-            _clicked = null;
             var first = alarms[0];
             string title;
             var text = new StringBuilder();
@@ -218,14 +259,7 @@ namespace Tsuzuri
                 if (now - first.At > LateAfter) text.Append("（スリープなどで遅れて出しています）");
             }
 
-            try
-            {
-                // 吹き出しの題は 63 文字・本文は 255 文字まで（それより長いと出ない）
-                _icon.ShowBalloonTip(10000, Clip(title, 60), Clip(text.ToString().TrimEnd('\n'), 250), Forms.ToolTipIcon.None);
-            }
-            catch (Exception)
-            {
-            }
+            Post("schedule", title, text.ToString().TrimEnd('\n'), null);
         }
 
         private static string Name(ScheduleItem item)
@@ -246,7 +280,10 @@ namespace Tsuzuri
 
         private static string Clip(string text, int max)
         {
-            return text.Length <= max ? text : text.Substring(0, max - 1) + "…";
+            if (text.Length <= max) return text;
+            var keep = max - 1;
+            if (char.IsHighSurrogate(text[keep - 1])) keep--;   // 絵文字などの 2 つ組の途中で切らない（片方だけ残ると、Mac の受け口が JSON を読めない）
+            return text.Substring(0, keep) + "…";
         }
     }
 }

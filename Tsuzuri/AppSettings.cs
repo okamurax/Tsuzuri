@@ -32,9 +32,34 @@ namespace Tsuzuri
         [DataMember(Name = "sidebarWidth")]
         public double SidebarWidth { get; set; }
 
-        /// <summary>右のファイラーの幅（SPEC 9章）。</summary>
+        /// <summary>右のファイラー（2 列を合わせた分）の幅（SPEC 9章）。</summary>
         [DataMember(Name = "filerWidth")]
         public double FilerWidth { get; set; }
+
+        /// <summary>
+        /// ファイラーの 2 列のうち、左の列の割合（0〜1。2026-12-16。2 列の間の仕切り）。0 なら未保存で、半分ずつ。
+        /// 幅でなく割合で覚える（幅だと、ファイラー全体を狭めたときに右の列が切れる）。
+        /// </summary>
+        [DataMember(Name = "filerLeftShare", EmitDefaultValue = false)]
+        public double FilerLeftShare { get; set; }
+
+        /// <summary>ファイラーの右の列で最後に見ていたフォルダ（2026-12-16。左の列は FilerFolder）。</summary>
+        [DataMember(Name = "filerFolderRight", EmitDefaultValue = false)]
+        public string FilerFolderRight { get; set; }
+
+        /// <summary>ファイラーの並べ替え（列ごと。"name"・"name-desc"・"date"・"date-asc"。無ければ名前の順）。</summary>
+        [DataMember(Name = "filerSort", EmitDefaultValue = false)]
+        public string FilerSort { get; set; }
+
+        [DataMember(Name = "filerSortRight", EmitDefaultValue = false)]
+        public string FilerSortRight { get; set; }
+
+        /// <summary>ファイラーをサムネイルで並べるか（列ごと）。</summary>
+        [DataMember(Name = "filerThumbnails", EmitDefaultValue = false)]
+        public bool FilerThumbnails { get; set; }
+
+        [DataMember(Name = "filerThumbnailsRight", EmitDefaultValue = false)]
+        public bool FilerThumbnailsRight { get; set; }
 
         /// <summary>ページの検索欄の下の、一覧とお気に入りの欄の高さ（2026-11-17。全部のページで共有）。0 なら未保存で標準（132）。</summary>
         [DataMember(Name = "searchResultHeight", EmitDefaultValue = false)]
@@ -217,7 +242,8 @@ namespace Tsuzuri
             Windows.RemoveAll(window => window == null);
 
             if (SidebarWidth < 110 || SidebarWidth > 2000) SidebarWidth = 190;
-            if (FilerWidth < 180 || FilerWidth > 2000) FilerWidth = 300;
+            if (!(FilerWidth >= 180 && FilerWidth <= 4000)) FilerWidth = 640;   // 2 列ぶん（2026-12-16。狭い値は、出すときに列の最小の幅まで広がる）
+            if (!(FilerLeftShare >= 0.05 && FilerLeftShare <= 0.95)) FilerLeftShare = 0;
             if (!(SearchResultHeight >= 40 && SearchResultHeight <= 4000)) SearchResultHeight = 132;   // NaN もここで直す
             if (!(MailFolderWidth >= 150 && MailFolderWidth <= 4000)) MailFolderWidth = 0;   // NaN・壊れた値は未保存に戻す
             if (!(MailListWidth >= 240 && MailListWidth <= 4000)) MailListWidth = 0;
@@ -405,6 +431,13 @@ namespace Tsuzuri
         /// <summary>このターミナルの付箋のフォルダの印（exe の隣の notes\印。2026-12-12。MainWindow.Notes.cs）。次の起動でも同じフォルダを使う。</summary>
         [DataMember(Name = "notes", EmitDefaultValue = false)]
         public string Notes { get; set; }
+
+        /// <summary>
+        /// この会話は、フォルダ（ネットワークのパス）の共有を割り当てたドライブで起動した（2026-12-15。NetDrive）。次の起動でも、ドライブを割り当ててから続きを開く
+        /// （claude の会話は起動したフォルダのパスごとに残る。ネットワークのパスのまま起動した前からの会話は、ネットワークのパスのまま続きを開く）。
+        /// </summary>
+        [DataMember(Name = "drive", EmitDefaultValue = false)]
+        public bool Drive { get; set; }
     }
 
 }

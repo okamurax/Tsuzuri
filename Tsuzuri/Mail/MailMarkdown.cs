@@ -172,7 +172,7 @@ namespace Tsuzuri.Mail
             {
                 var name = part.Headers[FileHeader];
                 if (string.IsNullOrEmpty(name) || part.Content == null) continue;
-                var inside = Inside(folder, name, false);   // まだ無いファイルを書くので、あるかは見ない
+                var inside = InsideName(folder, name);   // まだ無いファイルを書くので、あるかは見ない。名前はリンクの綴りではないので、「#」「%」もそのまま名前の字（2026-12-15 のレビュー）
                 if (inside == null || !referenced.Contains(inside)) continue;
                 var path = Path.Combine(folder, inside.Replace('/', Path.DirectorySeparatorChar));
                 var directory = Path.GetDirectoryName(path);
@@ -192,10 +192,11 @@ namespace Tsuzuri.Mail
             {
                 var url = link.Url ?? string.Empty;
                 if (url.Length == 0 || IsRemote(url) || url.StartsWith("#", StringComparison.Ordinal)) continue;
-                var name = Inside(folder, url, false);
-                if (name == null) continue;
-                names.Add(name);
-                if (name.EndsWith(".png", StringComparison.OrdinalIgnoreCase)) names.Add(name.Substring(0, name.Length - 4) + ".json");
+                foreach (var name in InsideAll(folder, url))
+                {
+                    names.Add(name);
+                    if (name.EndsWith(".png", StringComparison.OrdinalIgnoreCase)) names.Add(name.Substring(0, name.Length - 4) + ".json");
+                }
             }
             return names;
         }
@@ -220,47 +221,70 @@ namespace Tsuzuri.Mail
         }
 
         /// <summary>
+        /// リンク先の読み方の候補（試す順）。書いたままの綴り → %XX を解いたもの → 「#」から後ろ（ページの中の場所）を除いた綴り → それを解いたもの。
+        /// Tsuzuri はファイルの名前をそのままリンクに書くので、書いたままの名前のファイルを先に探す（2026-12-15 のレビュー。前は「#」から後ろを先に切り、%XX を先に解いていて、
+        /// 「quote.pdf#2.pdf」へのリンクで「quote.pdf」が、「quote%201.pdf」へのリンクで「quote 1.pdf」が添付された）。
+        /// </summary>
+        public static List<string> Candidates(string url)
+        {
+            var list = new List<string>();
+            if (string.IsNullOrEmpty(url)) return list;
+            Action<string> add = text =>
+            {
+                if (text.Length == 0) return;
+                if (!list.Contains(text)) list.Add(text);
+                try
+                {
+                    var decoded = Uri.UnescapeDataString(text);
+                    if (decoded.Length > 0 && !list.Contains(decoded)) list.Add(decoded);
+                }
+                catch (Exception)
+                {
+                }
+            };
+            add(url);
+            var anchor = url.IndexOf('#');
+            if (anchor >= 0) add(url.Substring(0, anchor));
+            return list;
+        }
+
+        /// <summary>
         /// リンク先が添付フォルダの中のファイルなら、その中の名前（「/」区切り）。外・見つからない（mustExist のとき）・読めない形なら null。
-        /// 「%E8…」の形は解いたものを先に探し、無ければそのままの綴りで探す（本文のエディタと同じ）。
+        /// 候補（<see cref="Candidates"/>）を順に探し、初めに当てはまったもの。
         /// </summary>
         public static string Inside(string folder, string url, bool mustExist = true)
         {
-            if (string.IsNullOrEmpty(folder) || string.IsNullOrEmpty(url)) return null;
-            var anchor = url.IndexOf('#');
-            if (anchor >= 0) url = url.Substring(0, anchor);
-            if (url.Length == 0) return null;
-            var candidates = new List<string>();
+            return InsideAll(folder, url, mustExist).FirstOrDefault();
+        }
+
+        /// <summary>リンク先の候補のうち、添付フォルダの中を指すものすべて（下書きから戻すファイルを、本文が指しているかを見るとき。どの読み方で指していてもよい）。</summary>
+        public static List<string> InsideAll(string folder, string url, bool mustExist = false)
+        {
+            var found = new List<string>();
+            foreach (var candidate in Candidates(url))
+            {
+                var name = InsideName(folder, candidate, mustExist);
+                if (name != null && !found.Contains(name)) found.Add(name);
+            }
+            return found;
+        }
+
+        /// <summary>名前（リンクの綴りではなく、ファイルの名前そのもの。「#」「%」も名前の字）が添付フォルダの中を指すなら、その中の名前（「/」区切り）。外・読めない形なら null。</summary>
+        public static string InsideName(string folder, string name, bool mustExist = false)
+        {
+            if (string.IsNullOrEmpty(folder) || string.IsNullOrEmpty(name)) return null;
             try
             {
-                candidates.Add(Uri.UnescapeDataString(url));
-            }
-            catch (Exception)
-            {
-            }
-            candidates.Add(url);
-            string root;
-            try
-            {
-                root = Path.GetFullPath(folder).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
+                var root = Path.GetFullPath(folder).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
+                if (Path.IsPathRooted(name) || name.IndexOf(':') >= 0) return null;
+                var full = Path.GetFullPath(Path.Combine(root, name));
+                if (!full.StartsWith(root, StringComparison.OrdinalIgnoreCase) || full.Length == root.Length || (mustExist && !File.Exists(full))) return null;
+                return full.Substring(root.Length).Replace(Path.DirectorySeparatorChar, '/');
             }
             catch (Exception)
             {
                 return null;
             }
-            foreach (var candidate in candidates)
-            {
-                try
-                {
-                    if (Path.IsPathRooted(candidate) || candidate.IndexOf(':') >= 0) continue;
-                    var full = Path.GetFullPath(Path.Combine(root, candidate));
-                    if (!full.StartsWith(root, StringComparison.OrdinalIgnoreCase) || full.Length == root.Length || (mustExist && !File.Exists(full))) continue;
-                    return full.Substring(root.Length).Replace(Path.DirectorySeparatorChar, '/');
-                }
-                catch (Exception)
-                {
-                }
-            }
-            return null;
         }
 
         private static byte[] Read(string path)

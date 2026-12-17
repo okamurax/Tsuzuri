@@ -26,12 +26,18 @@ namespace Tsuzuri
 
             bool first;
             _instance = new Mutex(true, @"Local\Tsuzuri.SingleInstance", out first);
+            // PDF のファイルを渡して起動された（Windows で PDF を Tsuzuri に関連付けて、ダブルクリックした。2026-12-16）
+            var pdfs = PdfArguments(e.Args);
             if (!first)
             {
-                MessageBox.Show("Tsuzuri はすでに起動しています。", "起動", MessageBoxButton.OK, MessageBoxImage.Information);
+                // もう動いている Tsuzuri に PDF を渡して、こちらは黙って終える。渡すものが無い・渡せなければ、今までどおり知らせる
+                if (pdfs.Count == 0 || !SendToRunning(pdfs))
+                    MessageBox.Show(pdfs.Count == 0 ? "Tsuzuri はすでに起動しています。" : "Tsuzuri はすでに起動していますが、PDF を渡せませんでした。少し待ってから、もう一度開いてください。",
+                        "起動", MessageBoxButton.OK, MessageBoxImage.Information);
                 Shutdown();
                 return;
             }
+            ListenForFiles();
 
             // 漏れた例外（2026-11-20）。画面のスレッドのものは、記録して知らせ、続ける（前はそのまま落ちた。未保存の分は各画面が別名で残す）。
             // 続けられない（短い間に何度も起きる）ときだけ落とす。裏のスレッドのものは止められないので、記録だけ残す。
@@ -116,8 +122,110 @@ namespace Tsuzuri
 
             // カレンダーの予定の通知を Windows の通知で出す（2026-11-22。カレンダーを開いていなくても、動いている間は出す）
             ScheduleNotifier.Start(() => Tsuzuri.MainWindow.SchedulePathOf(settings), Tsuzuri.MainWindow.ShowCalendarFromNotice);
-            Exit += delegate { ScheduleNotifier.Stop(); Tsuzuri.MainWindow.StopTraffic(); };
+            Exit += delegate { ScheduleNotifier.Stop(); Tsuzuri.MainWindow.StopTraffic(); NetDrive.CloseAll(); };
+            // 前の Tsuzuri が落ちて残した、プロジェクトフォルダのためのドライブの割り当てを外す（裏で。会話を起動する前にも NetDrive が確かめる）
+            System.Threading.Tasks.Task.Run(() => NetDrive.CleanLeftovers());
+            foreach (var pdf in pdfs) QueuePdf(pdf);
             PerfLog.BootMark("OnStartup終わり");
+        }
+
+        // ---- PDF を渡して起動されたとき（2026-12-16。SPEC 25章）。2つ目の起動は、動いている Tsuzuri に場所を渡して終える。
+        // 受け口は、この利用者のこのセッションだけのパイプ。受け取るのは、今ある .pdf のファイルの場所だけ（PDF ビューワーで開く。ほかのことはしない）
+
+        private static string OpenPipeName
+        {
+            get { return "Tsuzuri.Open." + System.Diagnostics.Process.GetCurrentProcess().SessionId.ToString(System.Globalization.CultureInfo.InvariantCulture); }
+        }
+
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        private static extern bool AllowSetForegroundWindow(int processId);
+
+        /// <summary>起動の引数のうち、今ある .pdf のファイル（フルパスにして）。</summary>
+        private static System.Collections.Generic.List<string> PdfArguments(string[] args)
+        {
+            var found = new System.Collections.Generic.List<string>();
+            foreach (var arg in args ?? new string[0])
+            {
+                try
+                {
+                    if (!Tsuzuri.MainWindow.IsPdfFile(arg)) continue;
+                    var full = Path.GetFullPath(arg);
+                    if (File.Exists(full)) found.Add(full);
+                }
+                catch (Exception)
+                {
+                }
+            }
+            return found;
+        }
+
+        /// <summary>動いている Tsuzuri に PDF の場所を渡す。渡せたら true。</summary>
+        private static bool SendToRunning(System.Collections.Generic.List<string> paths)
+        {
+            try
+            {
+                AllowSetForegroundWindow(-1);   // 動いている Tsuzuri が、PDF ビューワーを前に出せるように
+                using (var client = new System.IO.Pipes.NamedPipeClientStream(".", OpenPipeName, System.IO.Pipes.PipeDirection.Out))
+                {
+                    client.Connect(5000);
+                    using (var writer = new StreamWriter(client, new System.Text.UTF8Encoding(false)))
+                    {
+                        foreach (var path in paths) writer.WriteLine(path);
+                        writer.Flush();
+                    }
+                }
+                return true;
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
+
+        /// <summary>2つ目の起動から届く PDF の場所を受ける（裏のスレッドで待つ）。</summary>
+        private void ListenForFiles()
+        {
+            var thread = new Thread(delegate ()
+            {
+                while (true)
+                {
+                    try
+                    {
+                        using (var server = new System.IO.Pipes.NamedPipeServerStream(OpenPipeName, System.IO.Pipes.PipeDirection.In, 1))
+                        {
+                            server.WaitForConnection();
+                            using (var reader = new StreamReader(server, System.Text.Encoding.UTF8))
+                            {
+                                string line;
+                                var count = 0;
+                                while ((line = reader.ReadLine()) != null && count++ < 50)
+                                    foreach (var pdf in PdfArguments(new[] { line })) QueuePdf(pdf);
+                            }
+                        }
+                    }
+                    catch (Exception)
+                    {
+                        Thread.Sleep(1000);   // 受け口を作れない・途中で切れた。少し待って作り直す
+                    }
+                }
+            }) { IsBackground = true, Name = "Tsuzuri.Open" };
+            thread.Start();
+        }
+
+        /// <summary>手すきになったら（起動の途中なら、落ち着いてから）、PDF ビューワーで開く。</summary>
+        private void QueuePdf(string path)
+        {
+            Dispatcher.BeginInvoke(new Action(delegate
+            {
+                try
+                {
+                    Tsuzuri.MainWindow.OpenPdf(path);
+                }
+                catch (Exception ex)
+                {
+                    LogCrash("PDF を開く（起動の引数）", ex);
+                }
+            }), System.Windows.Threading.DispatcherPriority.ApplicationIdle);
         }
 
         /// <summary>画面のスレッドで漏れた例外の時刻（短い間に何度も起きたら、続けずに落とす）。</summary>

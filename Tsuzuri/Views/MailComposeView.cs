@@ -75,12 +75,16 @@ namespace Tsuzuri.Views
         private readonly Button _save = new Button { Content = "下書きに保存", Margin = new Thickness(8, 0, 0, 0) };
         private readonly Button _attach = new Button { Content = "添付する…", VerticalAlignment = VerticalAlignment.Center };
         private readonly Button _drawing = new Button { Content = "図を足す", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 0, 0), ToolTip = "図エディタに新しい図を開く。描いたら図エディタの「カーソル位置に挿入」で、この本文のカーソルの位置に入れる（送るときはメールの中の画像になる）" };
+        private readonly Button _proof = new Button { Content = "誤字を見る", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 0, 0), ToolTip = "新しい AI の会話を作り、このメールの件名と本文の誤字・脱字を Claude に確かめてもらう（見つけた所を一覧で答える。直すのは、そのあと頼んでから）。差出人が「AI に渡す」のアカウントのときだけ" };
         private readonly List<string> _paths = new List<string>();
         private readonly List<MimeEntity> _entities;
         private readonly List<string> _accountNames;
         private readonly Func<string> _bodyText;
         private readonly Action<bool> _lockBody;
         private readonly string _initialBody;
+
+        /// <summary>書き始めたときの、本文の添付フォルダのファイルの名前と中身の印（本文の字が同じでも、図を描き直すと変わる。2026-12-15 のレビュー）。</summary>
+        private readonly string _initialFiles;
         private bool _busy;
         private bool _done;
 
@@ -92,6 +96,8 @@ namespace Tsuzuri.Views
         public event Action<MailComposeView> Closed;
         /// <summary>「図を足す」を押した。</summary>
         public event Action<MailComposeView> DrawingRequested;
+        /// <summary>「誤字を見る」を押した（2026-12-17）。</summary>
+        public event Action<MailComposeView> ProofRequested;
 
         /// <param name="editor">本文のエディタ（MainWindow が作業用の .md で作る）。</param>
         /// <param name="bodyText">本文の今の字。</param>
@@ -103,6 +109,7 @@ namespace Tsuzuri.Views
             _bodyText = bodyText;
             _lockBody = lockBody;
             _initialBody = bodyText();
+            _initialFiles = FilesMark();
             _entities = draft.Entities.ToList();
             Background = DarkUi.Res("PageBackground");
             LastChildFill = true;
@@ -186,6 +193,7 @@ namespace Tsuzuri.Views
                 var handler = DrawingRequested;
                 if (handler != null) handler(this);
             };
+            _proof.Click += delegate { Request(ProofRequested); };
             var close = new Button { Content = "閉じる", VerticalAlignment = VerticalAlignment.Center };
             close.Click += delegate { RequestClose(); };
             _send.Click += delegate { Request(SendRequested); };
@@ -193,7 +201,7 @@ namespace Tsuzuri.Views
             // 本体の画面の中なので、本体のボタンの形（ToolButton）にそろえる。「送る」だけ青い AccentButton（Enter で送らないよう、IsDefault にはしない）
             var tool = Application.Current != null ? Application.Current.TryFindResource("ToolButton") as Style : null;
             var accent = Application.Current != null ? Application.Current.TryFindResource("AccentButton") as Style : null;
-            foreach (var button in new[] { _attach, _drawing, close, _save })
+            foreach (var button in new[] { _attach, _drawing, _proof, close, _save })
             {
                 if (tool != null) button.Style = tool;
                 button.Padding = new Thickness(12, 5, 12, 5);
@@ -204,6 +212,7 @@ namespace Tsuzuri.Views
             var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 6, 0, 0) };
             buttons.Children.Add(_attach);
             buttons.Children.Add(_drawing);
+            buttons.Children.Add(_proof);
             close.Margin = new Thickness(32, 0, 0, 0);
             buttons.Children.Add(close);
             buttons.Children.Add(_save);
@@ -567,8 +576,42 @@ namespace Tsuzuri.Views
             get
             {
                 return _bodyText() != _initialBody || _to.Text != Draft.To || _cc.Text != Draft.Cc || _bcc.Text != Draft.Bcc || _subject.Text != Draft.Subject
-                       || _paths.Count > 0 || _entities.Count != Draft.Entities.Count || AccountName != Draft.Account;
+                       || _paths.Count > 0 || _entities.Count != Draft.Entities.Count || AccountName != Draft.Account
+                       || FilesMark() != _initialFiles;   // 図だけを描き直した（同じ名前の .png・.json の中身が変わった）
             }
+        }
+
+        /// <summary>本文の添付フォルダのファイルの名前と中身の印（閉じるときに 1 度見るだけ。読めないファイルは大きさと時刻で代える）。</summary>
+        private string FilesMark()
+        {
+            var text = new System.Text.StringBuilder();
+            try
+            {
+                if (string.IsNullOrEmpty(BodyFolder) || !System.IO.Directory.Exists(BodyFolder)) return string.Empty;
+                using (var sha = System.Security.Cryptography.SHA256.Create())
+                {
+                    foreach (var file in System.IO.Directory.GetFiles(BodyFolder, "*", System.IO.SearchOption.AllDirectories).OrderBy(name => name, StringComparer.OrdinalIgnoreCase))
+                    {
+                        text.Append(file.Substring(BodyFolder.Length)).Append('\t');
+                        try
+                        {
+                            using (var stream = new System.IO.FileStream(file, System.IO.FileMode.Open, System.IO.FileAccess.Read, System.IO.FileShare.ReadWrite | System.IO.FileShare.Delete))
+                                text.Append(Convert.ToBase64String(sha.ComputeHash(stream)));
+                        }
+                        catch (Exception)
+                        {
+                            var info = new System.IO.FileInfo(file);
+                            text.Append(info.Exists ? info.Length + "@" + info.LastWriteTimeUtc.Ticks : "?");
+                        }
+                        text.Append('\n');
+                    }
+                }
+            }
+            catch (Exception)
+            {
+                text.Append("?");
+            }
+            return text.ToString();
         }
 
         private void Request(Action<MailComposeView> handler)
@@ -610,6 +653,7 @@ namespace Tsuzuri.Views
             _account.IsEnabled = !locked;
             _attach.IsEnabled = !locked;
             _drawing.IsEnabled = !locked;
+            _proof.IsEnabled = !locked;
             _files.IsEnabled = !locked;
         }
 

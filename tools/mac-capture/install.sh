@@ -140,4 +140,4 @@ else
     echo "  Tsuzuri の「ウィンドウを選ぶ」を一度押してから、システム設定 → プライバシーとセキュリティ → 画面収録 で TsuzuriCapture をオンにし、10 秒ほど置いてもう一度「ウィンドウを選ぶ」を押す。"
 fi
 echo "Windows からは \\\\Mac\\Home\\Library\\Application Support\\TsuzuriCapture に見えます（違う場所なら app.json の captureFolder に書く）。"
-echo "Tsuzuri とは、Parallels の VM とだけつながる網（10.211.55.2 など）でつながります。Mac のファイアウォールを入れていて「接続を受け付けますか」と尋ねられたら、許可してください。"
+echo "Tsuzuri とは、Parallels の VM とだけつながる網（10.211.55.2 など）か、Mac の LAN のアドレス（Mac 自身からの接続だけを受けます）でつながります。Mac のファイアウォールを入れていて「接続を受け付けますか」と尋ねられたら、許可してください。"

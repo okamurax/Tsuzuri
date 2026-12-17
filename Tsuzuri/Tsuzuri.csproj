@@ -72,6 +72,10 @@
     <PackageReference Include="Markdig">
       <Version>0.33.0</Version>
     </PackageReference>
+    <!-- Excel ビューワーの表示形式（数・日付の見せ方。MIT） -->
+    <PackageReference Include="ExcelNumberFormat">
+      <Version>1.1.0</Version>
+    </PackageReference>
   </ItemGroup>
   <!-- AI の欄の端末（SPEC 19章）。WebView2 の中で xterm.js を動かす。xterm.js は Terminal フォルダに同梱し、exe の隣にコピーする -->
   <ItemGroup>
@@ -89,6 +93,7 @@
     <Content Include="Ai\mesh.ps1"><CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory></Content>
     <Content Include="Ai\net.ps1"><CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory></Content>
     <Content Include="Ai\mattermost.ps1"><CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory></Content>
+    <Content Include="Ai\pdf.ps1"><CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory></Content>
     <Content Include="Ai\excel.ps1"><CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory></Content>
     <Content Include="Ai\outlook.ps1"><CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory></Content>
     <Content Include="Ai\mail.ps1"><CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory></Content>
@@ -100,6 +105,11 @@
     <Content Include="Terminal\addon-unicode11.js"><CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory></Content>
     <Content Include="Terminal\addon-webgl.js"><CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory></Content>
     <Content Include="Terminal\LICENSE-xterm.txt"><CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory></Content>
+  </ItemGroup>
+  <!-- PDF ビューワー（SPEC 25章。2026-12-16）。WebView2 の中で PDF.js の標準ビューワー（Apache 2.0。Pdf\LICENSE-pdfjs.txt）を動かす。
+       GitHub の配布物（pdfjs-6.5.438-dist.zip）から、ソースマップ・見本の PDF・デバッガー・PDF の中の台本を動かす部品・日本語と英語のほかの表示を除いたもの。tsuzuri-bridge.js は Tsuzuri の橋 -->
+  <ItemGroup>
+    <Content Include="Pdf\**\*" Exclude="Pdf\**\.DS_Store;Pdf\**\Thumbs.db"><CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory></Content>
   </ItemGroup>
   <!-- 同梱の新しい ConPTY（SPEC 19章。2026-10-30）。NuGet の Microsoft.Windows.Console.ConPTY（MIT）から取り出したもの。
        NuGet のまま入れると、AnyCPU では OpenConsole.exe がコピーされないので、ファイルで持つ。ConPty\README.txt -->
@@ -146,6 +156,10 @@
       <DependentUpon>App.xaml</DependentUpon>
       <SubType>Code</SubType>
     </Compile>
+    <Compile Include="MacNotice.cs" />
+    <Compile Include="NetDrive.cs" />
+    <Compile Include="NetShare.cs" />
+    <Compile Include="NetDriveRules.cs" />
     <Compile Include="MainWindow.xaml.cs">
       <DependentUpon>MainWindow.xaml</DependentUpon>
       <SubType>Code</SubType>
@@ -246,7 +260,22 @@
     <Compile Include="MainWindow.Mattermost.cs">
       <DependentUpon>MainWindow.xaml</DependentUpon>
     </Compile>
+    <Compile Include="MainWindow.Pdf.cs">
+      <DependentUpon>MainWindow.xaml</DependentUpon>
+    </Compile>
+    <Compile Include="MainWindow.ExcelViewer.cs">
+      <DependentUpon>MainWindow.xaml</DependentUpon>
+    </Compile>
+    <Compile Include="Office\XlsxFile.cs" />
+    <Compile Include="Office\CsvSheet.cs" />
+    <Compile Include="Office\XlsFile.cs" />
+    <Compile Include="Office\XlsxFormat.cs" />
+    <Compile Include="Office\XlsxDrawing.cs" />
+    <Compile Include="Views\SheetView.cs" />
     <Compile Include="MainWindow.Mesh.cs">
+      <DependentUpon>MainWindow.xaml</DependentUpon>
+    </Compile>
+    <Compile Include="MainWindow.MeshMore.cs">
       <DependentUpon>MainWindow.xaml</DependentUpon>
     </Compile>
     <Compile Include="MainWindow.Mail.cs">
@@ -287,6 +316,7 @@
     <Compile Include="AppCore.cs" />
     <Compile Include="AppSettings.cs" />
     <Compile Include="SharedTerminal.cs" />
+    <Compile Include="TerminalFlow.cs" />
     <Compile Include="TerminalText.cs" />
     <Compile Include="WordPress\HtmlToMarkdown.cs" />
     <Compile Include="WordPress\CrayonCodeRenderer.cs" />
@@ -319,11 +349,13 @@
     <Compile Include="Views\FileIcon.cs" />
     <Compile Include="Views\FilerView.cs" />
     <Compile Include="Views\FilerGit.cs" />
+    <Compile Include="Views\ShellThumbs.cs" />
     <Compile Include="Office\ExcelBridge.cs" />
     <Compile Include="Office\ExcelInstructions.cs" />
     <Compile Include="Office\ExcelScriptWords.cs" />
     <Compile Include="Office\ExcelFormulaCheck.cs" />
     <Compile Include="Web\PageTree.cs" />
+    <Compile Include="Web\FavoriteNotes.cs" />
     <Compile Include="Traffic\IpText.cs" />
     <Compile Include="Traffic\Wire.cs" />
     <Compile Include="Traffic\Lookup.cs" />
@@ -357,6 +389,12 @@
     <Compile Include="Remote\MeshLedger.cs" />
     <Compile Include="Remote\MeshLog.cs" />
     <Compile Include="Remote\MeshFiles.cs" />
+    <Compile Include="Remote\MeshTunnel.cs" />
+    <Compile Include="Remote\MeshTerminal.cs" />
+    <Compile Include="Remote\MeshTerminalText.cs" />
+    <Compile Include="Remote\MeshFileTunnel.cs" />
+    <Compile Include="Remote\MeshFileOps.cs" />
+    <Compile Include="Remote\MeshDesktop.cs" />
     <Compile Include="Views\AppSideTabs.cs" />
     <Compile Include="Views\AppWindow.cs" />
     <Compile Include="Mail\MailAccount.cs" />
@@ -406,12 +444,17 @@
     <Compile Include="NoteRules.cs" />
     <Compile Include="AiTopicText.cs" />
     <Compile Include="SafeFile.cs" />
+    <Compile Include="FileTransfer.cs" />
     <Compile Include="ScheduleNotifier.cs" />
     <Compile Include="Views\ScrollThumbLength.cs" />
     <Compile Include="Views\CodeCopyLayer.cs" />
     <Compile Include="Views\MattermostView.cs" />
+    <Compile Include="Views\PdfView.cs" />
     <Compile Include="Views\BrowserView.cs" />
     <Compile Include="Views\BrowserView.Favorites.cs">
+      <DependentUpon>BrowserView.cs</DependentUpon>
+    </Compile>
+    <Compile Include="Views\BrowserView.Notes.cs">
       <DependentUpon>BrowserView.cs</DependentUpon>
     </Compile>
     <Compile Include="Views\BrowserView.Chrome.cs">

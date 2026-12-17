@@ -260,6 +260,8 @@ internal static class Program
                 if (!Posts.ContainsKey(channel)) { Answer(context, 400, Error("api.draft.create_draft.can_not_draft_to_deleted.error", "Can not draft to deleted channel.", 400)); return; }
                 Drafts.RemoveAll(each => (string)each["channel_id"] == channel && (string)each["root_id"] == root);
                 var stored = new Dictionary<string, object> { { "user_id", Me }, { "channel_id", channel }, { "root_id", root }, { "message", draft["message"] }, { "delete_at", 0 } };
+                foreach (var key in new[] { "file_ids", "props", "priority" })
+                    if (draft.ContainsKey(key)) stored[key] = draft[key];
                 if ((string)draft["message"] != string.Empty) Drafts.Add(stored);
                 Answer(context, 201, Json.Write(stored));
                 return;
@@ -552,6 +554,61 @@ internal static class Program
             var overFiles = Refused(() => run("draft", A(new[] { "channel", "myteam/dev", "file", draftFile })));
             Check("下書き: 添付だけの下書きも、黙って置き換えない", overFiles != null && overFiles.Contains("もう下書きがある") && fake.Drafts.Contains(filesOnly), overFiles);
             fake.Drafts.Remove(filesOnly);
+            // 2026-12-15 のレビュー: 置き換えてよいかを「頭の 300 字」で比べさせていて、301 字目からの追記・付けた添付を見分けられず、-Replace で消えた
+            fake.Drafts.RemoveAll(draft => (string)draft["channel_id"] == dev);
+            var longText = new string('あ', 350);
+            File.WriteAllText(draftFile, longText);
+            run("draft", A(new[] { "channel", "myteam/dev", "file", draftFile }));
+            File.WriteAllText(draftFile, "直した文");
+            var mine = Refused(() => run("draft", A(new[] { "channel", "myteam/dev", "file", draftFile })));
+            Check("下書き: 置いたままの下書きは、「置いたままで変わっていない」と知らせる", mine != null && mine.Contains("もう下書きがある") && mine.Contains("置いたままで") && !mine.Contains("手を入れている"), mine);
+            var devDraft = fake.Drafts.First(draft => (string)draft["channel_id"] == dev);
+            devDraft["message"] = longText + "利用者の追記";
+            var touched = Refused(() => run("draft", A(new[] { "channel", "myteam/dev", "file", draftFile })));
+            Check("下書き: 301 字目からの追記も見分けて、「利用者が手を入れている」と知らせる", touched != null && touched.Contains("手を入れている") && !touched.Contains("置いたままで"), touched);
+            devDraft["message"] = longText;
+            devDraft["file_ids"] = new List<object> { Id('g') };
+            var attachedNow = Refused(() => run("draft", A(new[] { "channel", "myteam/dev", "file", draftFile })));
+            Check("下書き: 文が同じでも、付けた添付を見分ける", attachedNow != null && attachedNow.Contains("手を入れている") && attachedNow.Contains("添付"), attachedNow);
+            // 断りで知らせたあとに下書きが変わったら、-Replace でも置き換えない（置き換える直前に比べる）
+            devDraft["message"] = longText + "知らせたあとの追記";
+            var stale = Refused(() => run("draft", A(new[] { "channel", "myteam/dev", "file", draftFile, "replace", "1" })));
+            Check("下書き: 知らせたあとに変わった下書きは、-Replace でも置き換えない", stale != null && stale.Contains("置き換えていない") && (string)devDraft["message"] == longText + "知らせたあとの追記" && fake.Drafts.Contains(devDraft), stale);
+            // 今の下書きを知らせたあとの -Replace は置き換え、添付は残す
+            var kept = run("draft", A(new[] { "channel", "myteam/dev", "file", draftFile, "replace", "1" }));
+            var nowDraft = fake.Drafts.FirstOrDefault(draft => (string)draft["channel_id"] == dev);
+            Check("下書き: -Replace で置き換えても、付いていた添付は残す", kept.Contains("置き換えた") && nowDraft != null && (string)nowDraft["message"] == "直した文"
+                  && nowDraft.ContainsKey("file_ids") && ((System.Collections.IEnumerable)nowDraft["file_ids"]).Cast<object>().Select(each => (string)each).SequenceEqual(new[] { Id('g') }), kept);
+            // 一度も知らせていない下書きに、いきなり -Replace は効かない
+            fake.Drafts.RemoveAll(draft => (string)draft["channel_id"] == dev);
+            var users = new Dictionary<string, object> { { "user_id", fake.Me }, { "channel_id", dev }, { "root_id", string.Empty }, { "message", "利用者が書きかけ" }, { "delete_at", 0 } };
+            fake.Drafts.Add(users);
+            File.WriteAllText(draftFile, "いきなり");
+            var direct = Refused(() => run("draft", A(new[] { "channel", "myteam/dev", "file", draftFile, "replace", "1" })));
+            Check("下書き: 今の下書きを知らせる前の -Replace は、置き換えずに今の下書きを知らせる", direct != null && direct.Contains("利用者が書きかけ") && fake.Drafts.Contains(users) && (string)users["message"] == "利用者が書きかけ", direct);
+            fake.Drafts.Remove(users);
+            // 見直し: 添付つきの下書きを置き換えたあと（添付は残す）、利用者が何もしていなければ「置いたまま」
+            var withFile = new Dictionary<string, object> { { "user_id", fake.Me }, { "channel_id", dev }, { "root_id", string.Empty }, { "message", "添付つき" }, { "file_ids", new List<object> { Id('h') } }, { "delete_at", 0 } };
+            fake.Drafts.Add(withFile);
+            File.WriteAllText(draftFile, "一度目");
+            Refused(() => run("draft", A(new[] { "channel", "myteam/dev", "file", draftFile })));
+            run("draft", A(new[] { "channel", "myteam/dev", "file", draftFile, "replace", "1" }));
+            File.WriteAllText(draftFile, "二度目");
+            var keptSame = Refused(() => run("draft", A(new[] { "channel", "myteam/dev", "file", draftFile })));
+            Check("下書き: 添付を残して置き換えたあと、利用者が触っていなければ「置いたまま」", keptSame != null && keptSame.Contains("置いたままで") && !keptSame.Contains("手を入れている"), keptSame);
+            // 見直し: 同じ印のまま別の会話になったら（/clear など）、前の会話が置いた下書きを「この会話が置いた」と言わない・前の会話に知らせた形で -Replace を通さない
+            MattermostTool.Forget("#1");
+            var afterClear = Refused(() => run("draft", A(new[] { "channel", "myteam/dev", "file", draftFile, "replace", "1" })));
+            Check("下書き: 会話が替わったら、置いた覚えも知らせた覚えも忘れる", afterClear != null && afterClear.Contains("書きかけているものかもしれない") && !afterClear.Contains("置いたままで") && fake.Drafts.Any(draft => (string)draft["channel_id"] == dev && (string)draft["message"] == "一度目"), afterClear);
+            // 見直し: 会話が分からない頼み（印が空）には、「この会話の頼みで置いた」と言わない
+            Func<string, Dictionary<string, string>, string> runUnknown = (kind, args) => MattermostTool.Handle(client, kind, args, results, string.Empty, work);
+            fake.Drafts.RemoveAll(draft => (string)draft["channel_id"] == dev);
+            File.WriteAllText(draftFile, "印なし");
+            runUnknown("draft", A(new[] { "channel", "myteam/dev", "file", draftFile }));
+            File.WriteAllText(draftFile, "印なし 2");
+            var unknownTab = Refused(() => runUnknown("draft", A(new[] { "channel", "myteam/dev", "file", draftFile })));
+            Check("下書き: 会話が分からない頼みには、「この会話の頼みで置いたまま」と言わない", unknownTab != null && unknownTab.Contains("書きかけているものかもしれない") && !unknownTab.Contains("置いたままで"), unknownTab);
+            fake.Drafts.RemoveAll(draft => (string)draft["channel_id"] == dev);
             // チームに入っていないと、今の下書きを確かめられない。確かめられないときは置かない
             fake.NoTeams = true;
             var before0 = fake.Drafts.Count;

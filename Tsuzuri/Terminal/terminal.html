@@ -133,7 +133,9 @@
     if (document.visibilityState === 'visible' && !webglOn && webglTries < 99) { webglTries = Math.min(webglTries, 4); try { loadWebgl(); } catch (e) { } }
   });
 
-  fit.fit();
+  // 初めの大きさ。隠れたまま読み込まれた（畳まれている・裏で用意している）ときは測れず、2 桁 1 行などになるので、合わせない（80 桁 24 行のまま。
+  // エディタの側も同じ大きさで始める。見えたときに、下の fitSoon が合わせる。2026-12-15）
+  try { const first = fit.proposeDimensions(); if (first && first.cols >= 20 && first.rows >= 4) fit.fit(); } catch (e) { }
 
   // xterm が日本語入力を受ける見えない入力欄に、自動入力・自動修正・スペルチェックを使わない印を付ける（2026-10-25）。
   // 入力補完が勝手に確定して、日本語の入力がおかしくなったため。
@@ -303,13 +305,69 @@
   term.onTitleChange((title) => send({ type: 'title', title: title }));   // 端末のタイトル。AI の欄のタブのツールチップに出す
 
   // 欄の幅が変わったら、桁数と行数を合わせ直す。
-  new ResizeObserver(() => { try { fit.fit(); } catch (e) { } }).observe(document.getElementById('terminal'));
+  // 大きさを合わせる（2026-12-15。利用者の希望: VS Code の端末と同じ安定感に）。
+  // ・隠れている間（ページが見えていない）と、小さすぎる大きさ（畳まれている間に測ると 2 桁 1 行などになる）では合わせない。
+  //   合わせると、中の Claude Code がその狭い幅で画面を描き直し、描き直しの残骸がさかのぼった所にたまる。見えたときに合わせ直す。
+  //   小さすぎるかの数は Views/TerminalView.cs の MinColumns・MinRows と同じ
+  // ・桁の数が変わるときは、0.1 秒落ち着くのを待ってから合わせる（ウィンドウの端を引っぱっている間の途中の幅を、いちいち中のプログラムに伝えない。
+  //   伝えるたびに画面を描き直すので、残骸がたまる）。行の数だけが変わるときは、すぐ合わせる（軽い）
+  const MIN_COLS = 20, MIN_ROWS = 4;
+  const proposed = () => {
+    try {
+      if (document.visibilityState === 'hidden') return null;
+      const size = fit.proposeDimensions();
+      if (!size || !isFinite(size.cols) || !isFinite(size.rows) || size.cols < MIN_COLS || size.rows < MIN_ROWS) return null;
+      return size;
+    } catch (e) { return null; }
+  };
+  let fitTimer = null;
+  const fitNow = () => {
+    fitTimer = null;
+    const size = proposed();
+    if (!size || (size.cols === term.cols && size.rows === term.rows)) return;
+    try { fit.fit(); } catch (e) { }
+  };
+  const fitSoon = () => {
+    const size = proposed();
+    if (!size) return;
+    if (size.cols === term.cols) {
+      if (fitTimer === null) fitNow();   // 桁の変更を待っている最中なら、それと一緒に合わせる
+      return;
+    }
+    if (fitTimer !== null) clearTimeout(fitTimer);
+    fitTimer = setTimeout(fitNow, 100);
+  };
+  new ResizeObserver(fitSoon).observe(document.getElementById('terminal'));
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') fitSoon(); });
 
+  const ACK_SIZE = 5000;
+  let ackPending = 0;
+  let ackTimer = null;
+  const sendAck = () => {
+    if (ackTimer !== null) { clearTimeout(ackTimer); ackTimer = null; }
+    if (ackPending <= 0) return;
+    send({ type: 'ack', chars: ackPending });
+    ackPending = 0;
+  };
   if (host) {
     host.addEventListener('message', (e) => {
-      if (typeof e.data === 'string') term.write(e.data);
+      if (typeof e.data === 'string') {
+        // 描き終えた字の数を知らせる（2026-12-15。流れの制御。エディタ（Views/TerminalView.cs・TerminalFlow.cs）は、描き終えていない分が多い間は次を渡さない）。
+        // 5,000 字ごとにまとめて知らせ、端数は少し待ってから知らせる（数を合わせておく）
+        const count = e.data.length;
+        term.write(e.data, () => {
+          ackPending += count;
+          if (ackPending >= ACK_SIZE) sendAck();
+          else if (ackTimer === null) ackTimer = setTimeout(sendAck, 50);
+        });
+      }
       else if (e.data && e.data.type === 'focus') term.focus();
-      else if (e.data && e.data.type === 'options') shiftEnterNewline = !!e.data.shiftEnterNewline;
+      else if (e.data && e.data.type === 'options') {
+        shiftEnterNewline = !!e.data.shiftEnterNewline;
+        // 相手が ConPTY だと xterm.js に伝える（2026-12-15。VS Code の端末と同じ）。行が増えたときに、さかのぼった行を引き戻さなくなる
+        // （ConPTY が自分で画面を描き直すので、引き戻すと同じ行が 2 度出る）。古い ConPTY では、幅を変えたときの折り返しの直しもやめる
+        if (e.data.windowsPty) { try { term.options.windowsPty = e.data.windowsPty; } catch (error) { } }
+      }
     });
   }
 

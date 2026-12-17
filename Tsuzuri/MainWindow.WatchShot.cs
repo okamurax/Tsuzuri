@@ -29,13 +29,13 @@ namespace Tsuzuri
             var part = Rect.Empty;
             var frame = Rect.Empty;
             var clipped = false;
-            var target = AppCore.Settings.CaptureWindow;   // 測ってから撮るまでに、利用者が対象を替えていないかを、撮ったあとで確かめる
+            var target = ScreenTargetFor(owner);   // 測ってから撮るまでに、利用者が対象を替えていないかを、撮ったあとで確かめる
             if (reference > 0)
             {
-                if (!ScreenAllowed || target == null) return WatchAnswer("error", ScreenRefusal());
-                if (!ScreenIsBrowser())
+                if (target == null) return WatchAnswer("error", ScreenRefusal(owner));
+                if (!ScreenIsBrowserFor(owner))
                     return WatchAnswer("error", "部品の番号（-Ref。道具なら ref）で撮れるのは、今の状態の「画面を見る」の段の対象が「Tsuzuri のブラウザのウィンドウ」のとき（ブラウザの「AI に任せる」で付いた許し）だけ"
-                                                + "（「ウィンドウを選ぶ」でブラウザのウィンドウを選んだときも使えない。撮っていない）。範囲は -Area \"x,y,width,height\"（道具なら x・y・width・height。全体の絵の画素）で指す。");
+                                                + "（「ウィンドウを選ぶ」でブラウザのウィンドウを選んだときも、この会話で「ウィンドウを選ぶ」のウィンドウを選んでいる間も使えない。撮っていない）。範囲は -Area \"x,y,width,height\"（道具なら x・y・width・height。全体の絵の画素）で指す。");
                 Task<Tuple<Rect, bool>> measuring = null;
                 var unread = false;
                 var reached = AppDispatcher.Invoke(new Func<bool>(delegate
@@ -74,7 +74,7 @@ namespace Tsuzuri
             WatchRun run;
             var shot = StartWatch("0", "1000", false, owner, false, out run);
             if (!shot.StartsWith("ok\t", StringComparison.Ordinal) || run == null) return shot;
-            if (!ReferenceEquals(AppCore.Settings.CaptureWindow, target) || (reference > 0 && !ScreenIsBrowser()))
+            if (!ReferenceEquals(ScreenTargetFor(owner), target) || (reference > 0 && !ScreenIsBrowserFor(owner)))
                 return WatchAnswer("error", "撮っている間に、利用者が見る画面を替えた（切り出していない）。今の状態の「画面を見る」の段を見てから頼み直す。");
             if (reference > 0)
             {
@@ -115,7 +115,7 @@ namespace Tsuzuri
                 return WatchAnswer("error", "切り出せなかった（" + ex.Message + "）。全体の絵のファイル（Read で読む）: " + whole);
             }
 
-            if (!ScreenAllowed) return WatchAnswer("error", WatchRevoked);   // 切り出している間に許しが切れたら、渡さない
+            if (!WatchReadable(run)) return WatchAnswer("error", WatchRevoked(run));   // 切り出している間に許しが切れたら、渡さない
             var text = new StringBuilder();
             text.Append("「").Append(run.Window.Label).Append("」を撮り、全体 ").Append(image.PixelWidth).Append("×").Append(image.PixelHeight).Append(" のうち、")
                 .Append(cut).Append(" を切り出した（").Append(reference > 0 ? "部品 [" + reference + "] の周り。余白 " + ShotRegion.Margin + " 画素" + (clipped ? "。部品の一部がページの見えている所の外にあるので、見えている所だけ" : string.Empty) : "頼んだ範囲を絵に収めたもの").Append("）。");

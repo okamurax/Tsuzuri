@@ -14,7 +14,7 @@
 #   ... -Draft -With 'username' -Name <name> [-Replace]
 #   ... -Draft -ReplyTo <post id> -Name <name> [-Replace]
 #       leave a draft (not sent). The text is read from mattermost-draft-<name>.txt next to this script (UTF-8; write it
-#       first; -Name is letters, digits, - and _, up to 40). Refused when a draft is already there, unless -Replace.
+#       first; -Name is letters, digits, - and _, up to 40). Refused when a draft is already there; -Replace works only after such a refusal, and only while the draft is still as reported.
 #
 # It sends one line to the editor through the pipe (TSUZURI_AI_PIPE, set for the claude of each conversation)
 # and prints the answer. Exit code 1 when refused. Texts and answers travel as Base64 of UTF-8.

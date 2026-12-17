@@ -119,6 +119,19 @@ internal static class WatchCheck
         frame = link.Shoot(1, FrameDiff.MaxEdge, out kind, out problem);
         expect("許しを切ったら、断る", frame == null && kind == "denied", kind);
 
+        // いくつかの画面を同時に許す（2026-12-15。会話ごとに別の画面。偽の画面は番号 1 だけなので、もう 1 つは無い番号）
+        expect("いくつかの画面をまとめて許せる", link.Allow(new long[] { 777, 1 }, out problem), problem);
+        frame = link.Shoot(1, FrameDiff.MaxEdge, out kind, out problem);
+        expect("まとめて許したうちの 1 つを撮れる", frame != null && frame.Width == 800, kind + " " + problem);
+        frame = link.Shoot(777, FrameDiff.MaxEdge, out kind, out problem);
+        expect("まとめて許したうちの、無い画面は「許していない」ではなく「見つからない」", frame == null && kind == "gone", kind);
+        link.Allow(new long[] { 777 }, out problem);
+        frame = link.Shoot(1, FrameDiff.MaxEdge, out kind, out problem);
+        expect("許しの並びから外した画面は、もう撮らない", frame == null && kind == "denied", kind);
+        link.Allow(new long[0], out problem);
+        frame = link.Shoot(777, FrameDiff.MaxEdge, out kind, out problem);
+        expect("空の並びを送ると、許しが全部切れる", frame == null && kind == "denied", kind);
+
         // ---- 文字だけの所
         expect("読めない様子は null", WatchState.Parse("", "") == null && WatchState.Parse("running\t\tx\t1\t1", "") == null, null);
         var where = new Func<int, int, int, int, string>((x, y, w, h) => WatchState.Where(new WatchFrame { X = x, Y = y, Width = w, Height = h, FullWidth = 900, FullHeight = 900 }));

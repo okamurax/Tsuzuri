@@ -321,10 +321,18 @@ namespace Tsuzuri.Chat
         }
 
         /// <summary>下書きを置く（同じチャンネル・同じスレッドの下書きは置き換わる。送らない）。</summary>
-        public void PutDraft(string channel, string root, string message)
+        /// <param name="existing">置き換える前の下書き（あれば）。付いていた添付（file_ids）・props・priority は、そのまま付け直す（サーバーは送った形で丸ごと置き換えるので、送らないと添付が外れる。2026-12-15 のレビュー）。</param>
+        public void PutDraft(string channel, string root, string message, Dictionary<string, object> existing = null)
         {
             if (string.IsNullOrEmpty(message)) throw new MattermostRefusal("下書きの文が空（何もしていない）。");   // 空の文は、サーバーでは下書きを消す頼みになる
-            Call("POST", "/drafts", new Dictionary<string, object> { { "channel_id", channel }, { "root_id", root ?? string.Empty }, { "message", message } });
+            var draft = new Dictionary<string, object> { { "channel_id", channel }, { "root_id", root ?? string.Empty }, { "message", message } };
+            if (existing != null)
+                foreach (var key in new[] { "file_ids", "props", "priority" })
+                {
+                    object value;
+                    if (existing.TryGetValue(key, out value) && value != null) draft[key] = value;
+                }
+            Call("POST", "/drafts", draft);
         }
     }
 
@@ -362,7 +370,7 @@ namespace Tsuzuri.Chat
                 case "channels": return ChannelList(client, folder, tab);
                 case "read": return Read(client, arg("channel"), arg("with"), arg("before"), arg("since"), arg("count"), folder, tab);
                 case "thread": return Thread(client, arg("id"), folder, tab);
-                case "draft": return Draft(client, arg("channel"), arg("with"), arg("reply"), arg("file"), arg("replace") == "1", draftFolder);
+                case "draft": return Draft(client, arg("channel"), arg("with"), arg("reply"), arg("file"), arg("replace") == "1", draftFolder, tab);
                 default: throw new MattermostRefusal("知らない頼み（何もしていない）。");
             }
         }
@@ -610,7 +618,41 @@ namespace Tsuzuri.Chat
             return "スレッドの投稿 " + shown + " 件を書いた" + (more ? "（200 件までで、これより新しい返信は出ていない）" : string.Empty) + "。Read で読む: " + path;
         }
 
-        private static string Draft(MattermostClient client, string channel, string with, string reply, string file, bool replace, string draftFolder)
+        // 下書きを置き換えてよいかの確かめ（2026-12-15 のレビュー。前は、断りで返した「頭の 300 字」を Claude に比べさせていて、301 字目からの追記・付けた添付を見分けられなかった）。
+        // ・Placed: 宛先（チャンネルとスレッド）ごとの、Tsuzuri が最後に置いた下書きの文と、頼んだ会話。今の下書きが文の全部で同じ・添付なしなら「置いたままで変わっていない」と知らせる。
+        // ・Shown: 会話と宛先ごとの、最後の断りで知らせた下書きの形（文の全部と添付）。-Replace は、置き換える直前の下書きがこれと同じときだけ効く
+        //   （知らせたあとで利用者が手を入れていたら、置き換えずに知らせ直す。一度も知らせていない下書きも置き換えない）。
+        // どちらも Tsuzuri を起動している間だけ覚える（起動し直すと、置いた下書きも「利用者のものかもしれない」に戻る）。
+        private static readonly Dictionary<string, KeyValuePair<string, string>> Placed = new Dictionary<string, KeyValuePair<string, string>>(StringComparer.Ordinal);
+        private static readonly Dictionary<string, string> Shown = new Dictionary<string, string>(StringComparer.Ordinal);
+
+        /// <summary>
+        /// 会話が替わった・閉じた（同じ印のまま /clear・claude の起動し直し・プロジェクトフォルダの付け替えで、別の会話になる）。その印で覚えた分を忘れる
+        /// （新しい会話に「この会話の頼みで置いたまま」と言わない・前の会話に知らせた形で、新しい会話の -Replace を通さない）。
+        /// </summary>
+        public static void Forget(string tab)
+        {
+            if (string.IsNullOrEmpty(tab)) return;
+            lock (Shown)
+            {
+                foreach (var key in Placed.Where(pair => pair.Value.Key == tab).Select(pair => pair.Key).ToList()) Placed.Remove(key);
+                foreach (var key in Shown.Keys.Where(key => key.StartsWith(tab + "\n", StringComparison.Ordinal)).ToList()) Shown.Remove(key);
+            }
+        }
+
+        private static List<string> DraftFiles(Dictionary<string, object> draft)
+        {
+            object value;
+            var list = draft != null && draft.TryGetValue("file_ids", out value) && !(value is string) ? value as System.Collections.IEnumerable : null;
+            return list == null ? new List<string>() : list.Cast<object>().Select(each => Convert.ToString(each, CultureInfo.InvariantCulture)).ToList();
+        }
+
+        private static string DraftShape(Dictionary<string, object> draft)
+        {
+            return MattermostText.Text(draft, "message") + "\u0001" + string.Join(",", DraftFiles(draft));
+        }
+
+        private static string Draft(MattermostClient client, string channel, string with, string reply, string file, bool replace, string draftFolder, string tab)
         {
             // 下書きの文は、決まったフォルダの決まった名前のファイルからだけ読む（ほかのファイルの中身を Mattermost に送らせない）
             string full;
@@ -664,14 +706,41 @@ namespace Tsuzuri.Chat
             // 利用者が書きかけている下書きを、黙って置き換えない
             // 文が空でも、添付だけの下書きがある（置き換えると添付が外れる）ので、同じ宛先の下書きがあれば「ある」
             var existing = client.Drafts().FirstOrDefault(draft => MattermostText.Text(draft, "channel_id") == channelId && MattermostText.Text(draft, "root_id") == rootId);
-            if (existing != null && !replace)
+            var place = channelId + "\n" + rootId;
+            var asked = (tab ?? string.Empty) + "\n" + place;
+            var files = existing != null ? DraftFiles(existing).Count : 0;
+            if (existing != null)
             {
-                var old = MattermostText.Text(existing, "message");
-                if (old.Trim().Length == 0) old = "（文は無い。添付だけの下書き）";
-                if (old.Length > 300) old = old.Substring(0, 300) + "…";
-                throw new MattermostRefusal(label + " には、もう下書きがある（何もしていない。置き換えていない）。利用者が書きかけているものかもしれないので、置き換えてよいか利用者に確かめてから、-Replace を付けて頼み直す。今の下書きの頭: 「" + old.Replace("\r", " ").Replace("\n", " ⏎ ") + "」");
+                var shape = DraftShape(existing);
+                string shown;
+                bool known;
+                lock (Shown) known = Shown.TryGetValue(asked, out shown) && shown == shape;
+                if (!replace || !known)
+                {
+                    var placed = default(KeyValuePair<string, string>);
+                    bool had;
+                    // 会話が分からない頼み（印が空）は、どの会話が置いたかを言えないので、いつも「書きかけかもしれない」
+                    lock (Shown) had = !string.IsNullOrEmpty(tab) && Placed.TryGetValue(place, out placed) && placed.Key == tab;
+                    var same = had && placed.Value == shape;   // 置いたときの形（文の全部と、残した添付）のまま
+                    var old = MattermostText.Text(existing, "message");
+                    var length = old.Length;
+                    if (old.Trim().Length == 0) old = "（文は無い。添付だけの下書き）";
+                    if (old.Length > 300) old = old.Substring(0, 300) + "…";
+                    lock (Shown) Shown[asked] = shape;
+                    throw new MattermostRefusal(label + " には、もう下書きがある（何もしていない。置き換えていない）。"
+                        + (replace ? "-Replace が付いているが、今の下書きの形を、この会話にまだ知らせていない（か、前に知らせたあとで変わっている）ので、置き換えずに今の形を知らせる。" : string.Empty)
+                        + (same ? "この下書きは、この会話の頼みで Tsuzuri が置いたままで、そのあと変わっていない（文の全部と添付を、Tsuzuri が比べた）。利用者に頼まれて直すところなら、確かめずに -Replace を付けて頼み直してよい。"
+                           : had ? "この会話の頼みで Tsuzuri が置いたあと、利用者が手を入れている（文が変わった・添付が付いた。文の全部と添付を、Tsuzuri が比べた）。利用者が足した分が消えるので、置き換えてよいか利用者に確かめてから、-Replace を付けて頼み直す。"
+                           : "利用者が書きかけているものかもしれない（この会話が置いたものとは確かめられない）ので、置き換えてよいか利用者に確かめてから、-Replace を付けて頼み直す。")
+                        + "今の下書き（全部で " + length + " 字" + (files > 0 ? "・添付 " + files + " 個つき。置き換えても、添付は付けたまま残す" : string.Empty) + "）の頭: 「" + old.Replace("\r", " ").Replace("\n", " ⏎ ") + "」");
+                }
             }
-            client.PutDraft(channelId, rootId, message);
+            client.PutDraft(channelId, rootId, message, existing);
+            lock (Shown)
+            {
+                Placed[place] = new KeyValuePair<string, string>(tab ?? string.Empty, message + "\u0001" + string.Join(",", DraftFiles(existing)));   // DraftShape と同じ形（残した添付も）
+                Shown.Remove(asked);
+            }
             try
             {
                 File.Delete(full);   // 置けたら消す（下書きを置くたびに新しく作る）
@@ -679,7 +748,7 @@ namespace Tsuzuri.Chat
             catch (Exception)
             {
             }
-            return label + " に、下書きを置いた（" + message.Length + " 字。" + (existing != null ? "前の下書きを置き換えた" + (MattermostText.Text(existing, "message").Trim().Length == 0 ? "（添付だけの下書きだったので、添付が外れたかもしれない。利用者に伝える）" : string.Empty) + "。" : string.Empty) + "送っていない。送るのは利用者）。" +
+            return label + " に、下書きを置いた（" + message.Length + " 字。" + (existing != null ? "前の下書きを置き換えた" + (files > 0 ? "（付いていた添付 " + files + " 個は、付けたまま残した）" : string.Empty) + "。" : string.Empty) + "送っていない。送るのは利用者）。" +
                    "利用者には、Mattermost の「下書き」の一覧か、そのチャンネル（スレッド）の入力欄で見直して、自分で送るよう伝える（入力欄をもう開いていると、開き直すまで出ないことがある）。";
         }
 

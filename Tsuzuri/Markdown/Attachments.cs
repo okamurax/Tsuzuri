@@ -81,6 +81,63 @@ namespace Tsuzuri.Markdown
         /// </summary>
         public static string Combine(string documentPath, string target)
         {
+            return CombineCore(documentPath, target);
+        }
+
+        /// <summary>
+        /// リンク先のファイルの場所（2026-12-15 のレビュー。本文のエディタ・docx の書き出し・WordPress に送る画像で、同じ 1 つの探し方にする。前はそれぞれが「# から後ろを先に切る・%XX を先に解く」で、
+        /// 「shot.png#2.png」へのリンクで「shot.png」を、「quote%201.pdf」へのリンクで「quote 1.pdf」を指した）。
+        /// 探す順: 書いたままの綴り → その %XX を解いたもの → 「#」から後ろ（ページの中の場所）を除いた綴り → それを解いたもの。Tsuzuri はファイルの名前をそのままリンクに書くので、書いたままの名前のファイルを先に探す
+        /// （メールの本文の MailMarkdown.Candidates と同じ順）。初めに見つかったファイル。
+        /// どれも無ければ、「#」から後ろを除いて %XX を解いた場所（mustExist なら null）。「#」から後ろをページの中の場所として使ったときだけ、それを fragment に返す。
+        /// </summary>
+        public static string ResolveLink(string documentPath, string target, out string fragment, bool mustExist = false)
+        {
+            fragment = string.Empty;
+            if (string.IsNullOrEmpty(documentPath) || string.IsNullOrEmpty(target)) return null;
+
+            var hash = target.IndexOf('#');
+            if (hash > 0)
+            {
+                foreach (var spelling in Spellings(target))
+                {
+                    var whole = CombineCore(documentPath, spelling);
+                    if (whole != null && File.Exists(whole)) return whole;
+                }
+            }
+
+            var cleaned = hash >= 0 ? target.Substring(0, hash) : target;
+            if (cleaned.Length == 0) return null;
+            if (hash >= 0) fragment = target.Substring(hash + 1);
+
+            string last = null;
+            foreach (var spelling in Spellings(cleaned))
+            {
+                var path = CombineCore(documentPath, spelling);
+                if (path == null) continue;
+                if (File.Exists(path)) return path;
+                last = path;   // 無いときは、%XX を解いた場所（前と同じ）
+            }
+            return mustExist ? null : last;
+        }
+
+        /// <summary>書いたままの綴りと、%XX を解いた綴り（同じなら 1 つ）。</summary>
+        private static System.Collections.Generic.List<string> Spellings(string text)
+        {
+            var list = new System.Collections.Generic.List<string> { text };
+            try
+            {
+                var decoded = Uri.UnescapeDataString(text);
+                if (decoded.Length > 0 && decoded != text) list.Add(decoded);
+            }
+            catch (Exception)
+            {
+            }
+            return list;
+        }
+
+        private static string CombineCore(string documentPath, string target)
+        {
             try
             {
                 if (Path.IsPathRooted(target)) return Path.GetFullPath(target);
@@ -248,6 +305,10 @@ namespace Tsuzuri.Markdown
             var builder = new System.Text.StringBuilder();
             foreach (var page in document.Pages) builder.Append(page.Text ?? string.Empty).Append('\n');
 
+            // 保存していない編集があるときは、ファイルに保存してある本文も見る（2026-12-15 のレビュー。リンクを消して保存せずに「未参照の添付」で消し、文書を保存せずに閉じると、
+            // 保存してある本文のリンクの先が無くなった）。名前が保存してある本文のどこかに書いてあれば、候補にしない
+            builder.Append(SavedText(document));
+
             var raw = builder.ToString();
             var texts = new System.Collections.Generic.List<string> { raw };
 
@@ -285,6 +346,14 @@ namespace Tsuzuri.Markdown
         /// <summary>図のファイルの "file" の欄（AI が図に貼った画像の場所）。</summary>
         private static readonly System.Text.RegularExpressions.Regex DrawingFileField =
             new System.Text.RegularExpressions.Regex(@"""file""\s*:\s*""((?:[^""\\]|\\.)*)""", System.Text.RegularExpressions.RegexOptions.Compiled);
+
+        /// <summary>保存していない編集があるときの、ファイルに保存してある本文（読めなければ例外: 確かめられないまま消す候補を出さない）。編集が無ければ空。</summary>
+        private static string SavedText(PageDocument document)
+        {
+            if (!document.IsDirty || string.IsNullOrEmpty(document.FilePath) || !File.Exists(document.FilePath)) return string.Empty;
+            var bytes = File.ReadAllBytes(document.FilePath);
+            return new System.Text.UTF8Encoding(false).GetString(bytes);
+        }
 
         /// <summary>
         /// 添付フォルダの図のファイル（.json。図エディタの図の印があるもの）の "file" の欄の値（JSON の書き方を戻したもの）。読めないもの・大きすぎるものは飛ばす。
@@ -390,7 +459,20 @@ namespace Tsuzuri.Markdown
             {
             }
 
-            foreach (var candidate in new[] { decoded, target })
+            // 名前に「#」のあるファイル（report#1.pdf）へのリンクは、# から後ろを切らない綴りでも数える（2026-12-15 のレビュー。数えないと、参照しているのに「未参照」で消す候補に並ぶ）
+            string wholeDecoded = null;
+            if (hash >= 0)
+            {
+                try
+                {
+                    wholeDecoded = Uri.UnescapeDataString(url);
+                }
+                catch (Exception)
+                {
+                }
+            }
+
+            foreach (var candidate in new[] { decoded, target, hash >= 0 ? url : null, wholeDecoded })
             {
                 if (string.IsNullOrEmpty(candidate)) continue;
 

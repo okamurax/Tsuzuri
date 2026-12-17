@@ -144,6 +144,10 @@ try {
     }
 
     # from here a failure may come after the app got the request: a change may or may not have been made
+    # the request ends with the id of the conversation (MDEDITOR_AI_TAB): COM is turned on per conversation, and the app refuses
+    # a request from a conversation whose COM is off (or unknown)
+    $request += $tab + 'tab=' + [string]$env:MDEDITOR_AI_TAB
+
     $sent = $true
     $writer = New-Object System.IO.StreamWriter($client, (New-Object System.Text.UTF8Encoding($false)))
     $writer.WriteLine($request)

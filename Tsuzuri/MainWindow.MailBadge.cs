@@ -124,7 +124,7 @@ namespace Tsuzuri
             if (_mailWindow != null && _mailWindow.IsShown && _mailWindow.IsActive && _mailWindow.WindowState != WindowState.Minimized) return;
             var text = MailArrivals.Text(arrived, manyAccounts);
             if (text == null) return;
-            ScheduleNotifier.Notify(text.Item1, text.Item2, ShowMailFromNotice);
+            ScheduleNotifier.Notify("mail", text.Item1, text.Item2, ShowMailFromNotice);
         }
 
         /// <summary>新しいメールの通知を押した: メーラーのウィンドウを出して読み直す。</summary>

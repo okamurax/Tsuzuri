@@ -82,6 +82,19 @@ namespace Tsuzuri.Remote
             Append(at, text.ToString(), out problem);
         }
 
+        /// <summary>
+        /// 途中の出来事を書く（2026-12-15。対話の端末に届いた出力・送り受けの結果など）。id は BeforeSend の番号。書けなくても続ける（送る前の記録は BeforeSend で済んでいる）。
+        /// </summary>
+        public void Record(string id, string title, string body)
+        {
+            var at = DateTime.Now;
+            var text = new StringBuilder();
+            text.Append("---- ").Append(Stamp(at)).Append(' ').Append(Line(title)).Append(" [").Append(id).Append("]\n");
+            if (!string.IsNullOrEmpty(body)) Quote(text, body);
+            string problem;
+            Append(at, text.ToString(), out problem);
+        }
+
         /// <summary>その日のファイルに足す（ほかが開いていれば少し待ってやり直す）。</summary>
         private bool Append(DateTime at, string text, out string problem)
         {

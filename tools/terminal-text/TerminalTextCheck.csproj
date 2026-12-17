@@ -9,5 +9,6 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../../Tsuzuri/TerminalText.cs" />
+    <Compile Include="../../Tsuzuri/TerminalFlow.cs" />
   </ItemGroup>
 </Project>

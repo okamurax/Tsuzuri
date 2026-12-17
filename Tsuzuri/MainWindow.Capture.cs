@@ -14,7 +14,7 @@ namespace Tsuzuri
     // Mac と Windows の画面を同じ一覧から選べ、ほかの画面の裏にあっても撮れる（Dock にしまった・隠した・ほかの操作スペースの画面は撮れない。一覧に印を付ける）。
     // 選んだ瞬間に、Claude が見る・録画するのを許す（MainWindow.ScreenGrant.cs）。Claude が撮る・見張るのは MainWindow.Watch.cs。
     // 2026-12-10 に、「ウィンドウ範囲を選ぶ」と「キャプチャ画像を添付」（撮って会話に付ける）をやめた（利用者の判断: 見るだけにする）。
-    // 撮った画像は %LOCALAPPDATA%\Tsuzuri\ai\captures に置く（3 日で消す）。選んだ画面は会話どうしで共有し、app.json には覚えない。
+    // 撮った画像は %LOCALAPPDATA%\Tsuzuri\ai\captures に置く（3 日で消す）。選んだ画面は、選んだ会話だけのもの（会話ごとに別の画面を持てる。2026-12-15）で、app.json には覚えない。
     public partial class MainWindow
     {
         /// <summary>撮っている・一覧を聞いている最中（アプリで1つ）。</summary>
@@ -62,12 +62,15 @@ namespace Tsuzuri
             });
         }
 
+        /// <summary>「ウィンドウを選ぶ」を押したときに出していた会話（選んだ画面は、この会話にだけ許す）。</summary>
+        private static AiTab _capturePickTab;
+
         private static void ShowCaptureMenu(System.Collections.Generic.List<CaptureWindow> list, UIElement placement)
         {
             var menu = new ContextMenu { PlacementTarget = placement, Placement = System.Windows.Controls.Primitives.PlacementMode.Top };
             menu.Items.Add(Views.FilerView.MenuTitle("Claude が見るウィンドウ（動いても・裏に隠れても、そのウィンドウ）"));
             menu.Items.Add(new Separator());
-            var current = ScreenAllowed ? AppCore.Settings.CaptureWindow : null;
+            var current = _capturePickTab != null ? ScreenOwnWindow(_capturePickTab.Id) : null;
             // アプリごとにまとめる（並びは、そのアプリの一番前の画面の順）
             foreach (var group in list.GroupBy(window => window.Owner))
             {
@@ -81,8 +84,14 @@ namespace Tsuzuri
                     var item = new MenuItem { Header = label, IsCheckable = false, IsChecked = current != null && !current.Local && current.Id == window.Id };
                     item.Click += delegate
                     {
-                        AppCore.Settings.CaptureWindow = chosen;   // app.json には覚えない（起動し直すと空）
-                        SetScreenAllowed(true);   // 選んだ瞬間に許す（枠が出る）
+                        // 許すのは、「ウィンドウを選ぶ」を押したときに出していた会話だけ（2026-12-15。一覧を読んでいる間に会話を替えた・閉じたら、許さない）
+                        var tab = SessionBarTab();
+                        if (tab == null || tab != _capturePickTab)
+                        {
+                            SessionStatus("一覧を出したあとで会話を替えたので、選んでいません（もう一度「ウィンドウを選ぶ」を押してください）");
+                            return;
+                        }
+                        SetScreenWindow(tab, chosen);   // 選んだ瞬間に、この会話に許す（枠が出る。app.json には覚えない）
                     };
                     menu.Items.Add(item);
                 }

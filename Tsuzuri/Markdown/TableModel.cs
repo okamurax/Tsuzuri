@@ -139,9 +139,13 @@ namespace Tsuzuri.Markdown
             var aligns = new List<TableAlign>();
             var rows = new List<List<string>>();
 
+            // そろえ方の行は、受け渡しの 1 行目だけ（2026-12-15 のレビュー。前はどの行でも「#align」で始まれば そろえ方と読み、「#alignment」などで始まるセルの行が消えた）
+            var first = true;
             foreach (var line in (exchange ?? string.Empty).Replace("\r\n", "\n").Split('\n'))
             {
-                if (line.StartsWith("#align", StringComparison.Ordinal))
+                var head = first;
+                first = false;
+                if (head && (line == "#align" || line.StartsWith("#align\t", StringComparison.Ordinal)))
                 {
                     var parts = line.Split('\t');
                     for (var i = 1; i < parts.Length; i++) aligns.Add(AlignOf(parts[i]));
@@ -215,14 +219,21 @@ namespace Tsuzuri.Markdown
             for (var c = 0; c < ColumnCount; c++)
             {
                 widths[c] = 3;   // 区切り行の --- の分
-                foreach (var row in Rows) widths[c] = Math.Max(widths[c], DisplayWidth(Escape(row[c])));
+            }
+            // 書く字は、行ごとに先に決める（読み直して同じ列に分かれるのを確かめたもの。下の SafeCells）
+            var written = new List<List<string>>();
+            foreach (var row in Rows)
+            {
+                var cells = SafeCells(row);
+                written.Add(cells);
+                for (var c = 0; c < ColumnCount; c++) widths[c] = Math.Max(widths[c], DisplayWidth(cells[c]));
             }
 
             var builder = new StringBuilder();
             for (var r = 0; r < RowCount; r++)
             {
                 if (r > 0) builder.Append(newLine);
-                AppendRow(builder, Rows[r], widths);
+                AppendRow(builder, written[r], widths);
 
                 if (r == 0)
                 {
@@ -239,7 +250,7 @@ namespace Tsuzuri.Markdown
             builder.Append(_indent).Append('|');
             for (var c = 0; c < ColumnCount; c++)
             {
-                var text = Escape(row[c]);
+                var text = row[c];   // SafeCells で書く形にしたもの
                 var pad = widths[c] - DisplayWidth(text);
 
                 var left = Aligns[c] == TableAlign.Right ? pad : Aligns[c] == TableAlign.Center ? pad / 2 : 0;
@@ -349,7 +360,80 @@ namespace Tsuzuri.Markdown
             return true;
         }
 
-        /// <summary>セルの中の `|` を `\|` にする。`code` の中は、読むとき（SplitRow）と同じく触らない。</summary>
+        /// <summary>
+        /// 1 行のセルを、書く形にする（2026-12-15 のレビュー）。書いた行を読み直して（SplitRow）、同じ数の列に分かれ、どのセルも 1 つで書いたときと同じ字に読めるのを確かめる。
+        /// 合わなければ（` がセルをまたいで閉じて、間の区切りを飲み込むなど）、その行の ` を \` にして、コードの範囲ができないようにする（列がずれて隣のセルが落ちるより、字に \ が足されるほうへ倒す。見た目は同じ）。
+        /// </summary>
+        private List<string> SafeCells(List<string> row)
+        {
+            var cells = new List<string>();
+            for (var c = 0; c < ColumnCount; c++) cells.Add(Escape(c < row.Count ? row[c] : string.Empty));
+            if (ReadsBack(cells)) return cells;
+
+            // まず、1 つで読んだときに閉じていない ` のあるセルだけを逃がす（ほかのセルの正しい `code` は崩さない）。それでも合わなければ、行の全部を逃がす
+            var some = new List<string>();
+            for (var c = 0; c < ColumnCount; c++)
+            {
+                var text = c < row.Count ? row[c] : string.Empty;
+                some.Add(Escape(HasOpenTick(text) ? EscapeTicks(text) : text));
+            }
+            if (ReadsBack(some)) return some;
+
+            var plain = new List<string>();
+            for (var c = 0; c < ColumnCount; c++) plain.Add(Escape(EscapeTicks(c < row.Count ? row[c] : string.Empty)));
+            return plain;
+        }
+
+        /// <summary>セルの中に、コードの範囲として閉じていない（逃がしてもいない）` があるか。</summary>
+        private static bool HasOpenTick(string text)
+        {
+            text = text ?? string.Empty;
+            for (var i = 0; i < text.Length; i++)
+            {
+                if (text[i] != '`' || IsEscaped(text, i)) continue;
+                var end = CodeSpanEnd(text, i);
+                if (end > i)
+                {
+                    i = end - 1;
+                    continue;
+                }
+                if (i > 0 && text[i - 1] == '`' && !IsEscaped(text, i - 1)) continue;   // 並んだ ` の 2 つ目から（頭で判定済み）
+                return true;
+            }
+            return false;
+        }
+
+        private static bool ReadsBack(List<string> cells)
+        {
+            var line = new StringBuilder("|");
+            foreach (var cell in cells) line.Append(' ').Append(cell).Append(" |");
+            var back = SplitRow(line.ToString());
+            if (back.Count != cells.Count) return false;
+            for (var c = 0; c < cells.Count; c++)
+            {
+                var alone = SplitRow("| " + cells[c] + " |");
+                if (alone.Count != 1 || alone[0] != back[c]) return false;
+            }
+            return true;
+        }
+
+        /// <summary>逃がしていない ` を \` にする。</summary>
+        private static string EscapeTicks(string text)
+        {
+            text = text ?? string.Empty;
+            var builder = new StringBuilder();
+            for (var i = 0; i < text.Length; i++)
+            {
+                if (text[i] == '`' && !IsEscaped(text, i)) builder.Append('\\');
+                builder.Append(text[i]);
+            }
+            return builder.ToString();
+        }
+
+        /// <summary>
+        /// セルの中の `|` を `\|` にする。`code` の中は、読むとき（SplitRow）と同じく触らない。
+        /// もう \ で逃がしてある `|`（前の \ が奇数個。利用者が `\|` と打った）には足さない（2026-12-15 のレビュー。足すと `\\|` になり、読むときに「\ と、区切りの |」と読まれて列が割れ、隣のセルが落ちた）。
+        /// </summary>
         private static string Escape(string text)
         {
             text = text ?? string.Empty;
@@ -365,7 +449,7 @@ namespace Tsuzuri.Markdown
                     continue;
                 }
 
-                if (text[i] == '|') builder.Append('\\');
+                if (text[i] == '|' && !IsEscaped(text, i)) builder.Append('\\');
                 builder.Append(text[i]);
             }
 

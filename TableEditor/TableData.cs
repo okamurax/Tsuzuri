@@ -188,9 +188,13 @@ namespace TableEditor
             var aligns = new List<char>();
             var rows = new List<string[]>();
 
+            // そろえ方の行は、受け渡しの 1 行目だけ（2026-12-15 のレビュー。前はどの行でも「#align」で始まれば そろえ方と読み、「#alignment」などで始まるセルの行が消えた）
+            var first = true;
             foreach (var line in (exchange ?? string.Empty).Replace("\r\n", "\n").Split('\n'))
             {
-                if (line.StartsWith("#align", StringComparison.Ordinal))
+                var head = first;
+                first = false;
+                if (head && (line == "#align" || line.StartsWith("#align\t", StringComparison.Ordinal)))
                 {
                     var parts = line.Split('\t');
                     for (var i = 1; i < parts.Length; i++) aligns.Add(AlignCode(parts[i]));
@@ -385,12 +389,33 @@ namespace TableEditor
     /// </summary>
     internal static class FillSeries
     {
-        private static readonly Regex TrailingNumber = new Regex(@"^(.*?)(\d+)$");
+        private static readonly Regex TrailingNumber = new Regex(@"^(.*?)([0-9]+)$");   // 半角の数字だけ（\d は全角の数字にも当たり、long.Parse が例外になった。2026-12-15 のレビュー）
 
         /// <summary>
         /// source の続き count 個。backward なら source の前へさかのぼる（返すのは近いものから）。
         /// </summary>
         public static List<string> Extend(IList<string> source, int count, bool backward)
+        {
+            try
+            {
+                return Continue(source, count, backward);
+            }
+            catch (OverflowException)
+            {
+                // 大きすぎる数（差や続きが表せない）は、続けずに並びをくり返す（2026-12-15 のレビュー。例外のままだと、ドラッグの途中で止まった）
+                return Repeat(source, count, backward);
+            }
+        }
+
+        private static List<string> Repeat(IList<string> source, int count, bool backward)
+        {
+            var result = new List<string>(count);
+            var n = source.Count;
+            for (var k = 1; n > 0 && k <= count; k++) result.Add(backward ? source[n - 1 - (k - 1) % n] : source[(k - 1) % n]);
+            return result;
+        }
+
+        private static List<string> Continue(IList<string> source, int count, bool backward)
         {
             var result = new List<string>(count);
             var n = source.Count;
@@ -420,7 +445,7 @@ namespace TableEditor
                 var even = true;
                 if (n >= 2)
                 {
-                    var span = tails[n - 1] - tails[0];
+                    var span = checked(tails[n - 1] - tails[0]);
                     even = span % (n - 1) == 0;
                     step = span / (n - 1);
                 }
@@ -429,7 +454,7 @@ namespace TableEditor
                 {
                     for (var k = 1; k <= count; k++)
                     {
-                        var value = backward ? tails[0] - step * k : tails[n - 1] + step * k;
+                        var value = checked(backward ? tails[0] - step * k : tails[n - 1] + step * k);
                         if (value < 0) value = 0;
                         result.Add(prefix + value.ToString(CultureInfo.InvariantCulture).PadLeft(digits, '0'));
                     }
@@ -439,12 +464,7 @@ namespace TableEditor
             }
 
             // くり返す。さかのぼるときは、source の最後から前へ。
-            for (var k = 1; k <= count; k++)
-            {
-                result.Add(backward ? source[n - 1 - (k - 1) % n] : source[(k - 1) % n]);
-            }
-
-            return result;
+            return Repeat(source, count, backward);
         }
 
         private static bool AllNumbers(IList<string> source, out decimal[] numbers)
@@ -474,7 +494,7 @@ namespace TableEditor
                 if (prefix == null) prefix = head;
                 else if (prefix != head) return false;
 
-                tails[i] = long.Parse(match.Groups[2].Value, CultureInfo.InvariantCulture);
+                if (!long.TryParse(match.Groups[2].Value, NumberStyles.None, CultureInfo.InvariantCulture, out tails[i])) return false;
 
                 // 0 埋め（001 など）は桁を保つ。
                 if (match.Groups[2].Value.StartsWith("0", StringComparison.Ordinal))

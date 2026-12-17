@@ -39,6 +39,8 @@ namespace Tsuzuri.Views
             public List<FavoriteItem> Items { get; set; }
             /// <summary>フォルダを列で開いているか（2026-12-14。開き方を次の起動でも戻す）。</summary>
             public bool Open { get; set; }
+            /// <summary>付箋の置き場と結ぶ印（2026-12-17。初めて付箋のボタンを押したときに付ける。無ければ null。BrowserView.Notes.cs）。</summary>
+            public string Id { get; set; }
         }
 
         private List<FavoriteItem> _favorites = new List<FavoriteItem>();
@@ -305,6 +307,7 @@ namespace Tsuzuri.Views
                 AddRows(_favorites, 0, words);
                 if (_favoriteRows.Children.Count == 0) _favoriteRows.Children.Add(Note("「" + string.Join(" ", words) + "」を含むお気に入りはありません"));
             }
+            AddOrphanRows();   // 一番下に、リンク切れの付箋（BrowserView.Notes.cs）
             if (_favoriteSelected != null && OwnerOf(_favorites, _favoriteSelected) == null) _favoriteSelected = null;   // 消した
             if (_favoriteDelete != null) _favoriteDelete.IsEnabled = _favoriteSelected != null && !_favoritesBroken;
             UpdateStar();
@@ -357,6 +360,13 @@ namespace Tsuzuri.Views
                 var count = new TextBlock { Text = item.Items.Count.ToString(), FontSize = 11, Foreground = DarkUi.Res("TextMuted"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 4, 0) };
                 DockPanel.SetDock(count, Dock.Right);
                 line.Children.Add(count);
+            }
+            else if (!string.IsNullOrEmpty(item.Url))
+            {
+                // 右端に付箋のボタン（サイトの行だけ。BrowserView.Notes.cs）
+                var note = NoteButtonFor(item);
+                DockPanel.SetDock(note, Dock.Right);
+                line.Children.Add(note);
             }
             line.Children.Add(label);
             var selected = ReferenceEquals(item, _favoriteSelected);
@@ -421,6 +431,7 @@ namespace Tsuzuri.Views
                 e.Handled = true;
                 Select(item);
                 OpenTab(item.Url);
+                ShowNotesFor(item, false);   // 付箋があれば、その列も出す
             };
             row.MouseRightButtonUp += delegate { Select(item); };
             row.ContextMenu = ItemMenu(item);
@@ -537,7 +548,12 @@ namespace Tsuzuri.Views
                 var open = new MenuItem { Header = "開く" };
                 open.Click += delegate { Open(item); };
                 var newTab = new MenuItem { Header = "新しいタブで開く" };
-                newTab.Click += delegate { if (!string.IsNullOrEmpty(item.Url)) OpenTab(item.Url); };
+                newTab.Click += delegate
+                {
+                    if (string.IsNullOrEmpty(item.Url)) return;
+                    OpenTab(item.Url);
+                    ShowNotesFor(item, false);
+                };
                 menu.Items.Add(open);
                 menu.Items.Add(newTab);
                 menu.Items.Add(new Separator());
@@ -953,6 +969,7 @@ namespace Tsuzuri.Views
         {
             if (string.IsNullOrEmpty(item.Url)) return;
             Go(item.Url);
+            ShowNotesFor(item, false);   // 付箋があれば、その列も出す
             if (_web != null) _web.Focus();
         }
 

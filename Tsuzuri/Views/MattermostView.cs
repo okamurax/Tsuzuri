@@ -26,6 +26,19 @@ namespace Tsuzuri.Views
         private readonly CheckBox _ai = new CheckBox { Content = "Claude に読ませる・下書きを置かせる" };
         private readonly CheckBox _openSaved = new CheckBox { Content = "画面を読み込むたびに、右の「保存済みのメッセージ」を開く" };
         private bool _openSavedNow;
+        /// <summary>見えないまま（起動の下ごしらえ）読み込んだので、「保存済みのメッセージ」を開くのを、ウィンドウが出るまで待っている。</summary>
+        private bool _savedPending;
+
+        /// <summary>ウィンドウを利用者に出しているか（下ごしらえで見えないまま出している間は false。MainWindow.Mattermost.cs が入れる）。</summary>
+        public Func<bool> IsShown;
+
+        /// <summary>ウィンドウを出した（MainWindow.Mattermost.cs から）。待たせていた「保存済みのメッセージ」を開く。</summary>
+        public void WindowShown()
+        {
+            if (!_savedPending) return;
+            _savedPending = false;
+            if (_openSavedNow) OpenSavedPanel();
+        }
         private readonly TextBlock _tokenNote = new TextBlock();
         private readonly TextBlock _result = new TextBlock();
         private readonly Button _cancel;
@@ -289,15 +302,26 @@ namespace Tsuzuri.Views
         private void OpenSavedPanel()
         {
             if (_web == null || _web.CoreWebView2 == null) return;
+            // 起動のときは、ボタンが出た直後に押すと、そのあとチームとチャンネルを読み込むときに Mattermost が右の欄を閉じ直す（2026-12-15。起動のときだけ開かなかった）。
+            // チャンネルの画面が出る（か、ボタンが出てから 5 秒たつ）のを待ってから押し、押したあとも 20 秒は見ていて、開いたのを見たあとで閉じられたら押し直す（3 回まで）。
+            // 押し直すのは、開いたのを一度は見たときだけ（開いているかを見分けられない版で、押し直して閉じてしまわないように）。
+            // 押したあとで利用者がページを触ったら（マウスを押した・キーを打った。台本の click は数えない）、そこで見るのをやめる（利用者が自分で閉じた欄を、開き直さない。同じ日のレビュー）。
             const string script =
-                "(function(){if(window.top!==window||window.__tsuzuriSaved)return;window.__tsuzuriSaved=true;var n=0;var t=setInterval(function(){" +
+                "(function(){if(window.top!==window||window.__tsuzuriSaved)return;window.__tsuzuriSaved=true;var n=0,seen=0,clicks=0,after=0,opened=false,touched=false;" +
+                "var touch=function(e){if(e.isTrusted)touched=true;};document.addEventListener('pointerdown',touch,true);document.addEventListener('keydown',touch,true);" +
+                "var t=setInterval(function(){" +
                 "if(++n>300){clearInterval(t);return;}" +
                 "var b=document.getElementById('channelHeaderFlagButton');" +
                 "if(!b){var all=document.querySelectorAll('button[aria-label],a[aria-label]');for(var i=0;i<all.length;i++){" +
                 "if(/保存済み|Saved (messages|posts)/i.test(all[i].getAttribute('aria-label')||'')){b=all[i];break;}}}" +
-                "if(!b)return;clearInterval(t);" +
+                "if(!b)return;seen++;" +
                 "var on=b.getAttribute('aria-expanded')==='true'||b.getAttribute('aria-pressed')==='true'||/(^|\\s)(active|channel-header__icon--active)(\\s|$)/.test(b.className||'');" +
-                "if(!on)b.click();},1000);})();";
+                "if(clicks===0){if(on){clearInterval(t);return;}" +
+                "if(!document.querySelector('#channel_view,#post_textbox,#channelHeaderTitle')&&seen<5)return;" +
+                "b.click();clicks=1;return;}" +
+                "if(touched||++after>20){clearInterval(t);return;}" +
+                "if(on){opened=true;return;}" +
+                "if(opened&&clicks<3){b.click();clicks++;opened=false;}},1000);})();";
             try
             {
                 var unused = _web.CoreWebView2.ExecuteScriptAsync(script);
@@ -395,7 +419,14 @@ namespace Tsuzuri.Views
                     var open = OpenLink;
                     if (open != null) open(e.Uri);
                 };
-                core.NavigationCompleted += delegate { if (_openSavedNow) OpenSavedPanel(); };
+                // 見えないまま読み込んだとき（起動の下ごしらえ）は、ここでは押さない。見えない間に開いても、ウィンドウを出すまでに Mattermost が閉じていて、
+                // 押したあとの見張り（20 秒）はとうに終わっている（2026-12-17。利用者の指摘: 起動のときに開かない）。ウィンドウを出したときに押す（WindowShown）
+                core.NavigationCompleted += delegate
+                {
+                    if (!_openSavedNow) return;
+                    if (IsShown == null || IsShown()) OpenSavedPanel();
+                    else _savedPending = true;
+                };
                 core.DocumentTitleChanged += delegate { ReportUnread(); };
                 _web = web;
                 _unreadTimer = new System.Windows.Threading.DispatcherTimer(System.Windows.Threading.DispatcherPriority.Background, Dispatcher) { Interval = TimeSpan.FromSeconds(5) };

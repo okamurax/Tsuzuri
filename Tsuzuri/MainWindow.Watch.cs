@@ -34,15 +34,17 @@ namespace Tsuzuri
 
         private static readonly object WatchGate = new object();
 
-        /// <summary>今の、または最後の見張り（WatchGate の中で触る）。</summary>
-        private static WatchRun _watch;
+        /// <summary>前に知らせに出していた、動いている見張り（済んだものを 1 つずつ知らせるため。画面のスレッドで触る）。</summary>
+        private static readonly List<WatchRun> WatchShown = new List<WatchRun>();
 
-        /// <summary>会話ごとの、最後の見張り（記録とコマを読むのは、始めた会話だけ。ほかの会話が次を始めても、自分の記録は残る。WatchGate の中で触る）。</summary>
+        /// <summary>
+        /// 会話ごとの、今の・または最後の見張り（WatchGate の中で触る）。動かせるのは、会話ごとに 1 つ（2026-12-15。会話ごとに別の画面を同時に見張れる。前は全体で 1 つ）。
+        /// 記録とコマを読む・止めるのは、始めた会話だけ。
+        /// </summary>
         private static readonly Dictionary<string, WatchRun> WatchRuns = new Dictionary<string, WatchRun>(StringComparer.Ordinal);
 
-        /// <summary>始める頼みを受け口に出している最中（重ねて始めさせない）と、それを頼んだ会話。</summary>
-        private static bool _watchStarting;
-        private static string _watchStartingOwner;
+        /// <summary>始める頼みを出している最中の会話（同じ会話に重ねて始めさせない。WatchGate の中で触る）。</summary>
+        private static readonly HashSet<string> WatchStarting = new HashSet<string>(StringComparer.Ordinal);
 
         private static Window _watchNotice;
         private static TextBlock _watchNoticeText;
@@ -102,7 +104,7 @@ namespace Tsuzuri
             lock (WatchGate)
             {
                 if (live != null)
-                    foreach (var gone in WatchRuns.Where(pair => !live.Contains(pair.Key) && pair.Value.Done && !ReferenceEquals(pair.Value, _watch)).Select(pair => pair.Key).ToList()) WatchRuns.Remove(gone);
+                    foreach (var gone in WatchRuns.Where(pair => !live.Contains(pair.Key) && pair.Value.Done).Select(pair => pair.Key).ToList()) WatchRuns.Remove(gone);
                 keep = WatchRuns.Values.Where(run => run.Local != null).Select(run => run.Local).ToList();
             }
             MacCapture.Sweep(CaptureSaveFolder, MacCapture.SweepMaxBytes, keep);
@@ -141,20 +143,37 @@ namespace Tsuzuri
             }
         }
 
-        private const string WatchOthers = "今動いている見張りは、ほかの会話が始めたものなので、この会話からは止められない（何もしていない）。この会話で見張りたいときは、それが済むのを待つか、利用者に画面の右上の「止める」で止めてもらう。";
-        private const string WatchRevoked = "利用者が「停止」を押している（か、許しが切れた）。動いていた録画は止まり、撮ってあった記録とコマも、今は読めない。頼まれずに始め直さない。続けるには、利用者に「ウィンドウを選ぶ」で選び直してもらう（選び直せば、前の記録とコマはまた読める。ブラウザを画面で見ていたなら、ブラウザの「AI に任せる」を、図エディタを画面で見ていたなら、図エディタの「AI に見せる」を押し直してもらうのでもよい）。";
+        /// <summary>記録とコマを渡せないときの断り（頭の「この会話が撮った画面は、今は、この会話の対象でない」は rules-watch が引く）。</summary>
+        private static string WatchRevoked(WatchRun run)
+        {
+            const string head = "この会話が撮った画面は、今は、この会話の対象でない";
+            // ブラウザ・図エディタの画面を撮ったあとで、この会話でウィンドウを選んだ: 押し直しではなく、この会話のウィンドウを止めれば戻る
+            if (ScreenOwnWindow(run.Owner) != null && SameWindow(ScreenSharedWindow(), run.Window))
+                return head + "（撮ったのは「" + run.Window.Label + "」。そのあと、利用者がこの会話の「ウィンドウを選ぶ」でウィンドウを選んだので、この会話の対象はそのウィンドウに替わった）。動いていた録画は止まり、撮ってあった記録とコマも、今は読めない。頼まれずに始め直さない。前の記録とコマを読むには、利用者に、この会話の「画面」の行の「停止」を押してもらう（選んだウィンドウの許しが切れ、対象が「" + run.Window.Label + "」に戻る）。今の対象は、今の状態の「画面を見る」の段にある。";
+            return head + "（撮ったのは「" + run.Window.Label + "」。利用者が「停止」を押した・許しが切れた・この会話の対象がほかのウィンドウに替わった）。動いていた録画は止まり、撮ってあった記録とコマも、今は読めない。頼まれずに始め直さない。続けるには、利用者に、この会話の「画面」の行の「ウィンドウを選ぶ」で同じウィンドウを選び直してもらう（同じウィンドウがまたこの会話の対象になれば、前の記録とコマはまた読める。撮ったのが Tsuzuri のブラウザのウィンドウなら、ブラウザの「AI に任せる」を、図エディタのウィンドウなら、図エディタの「AI に見せる」を押し直してもらう）。今の対象（あれば）は、今の状態の「画面を見る」の段にある。";
+        }
+
+        /// <summary>同じウィンドウか（選び直すと別の物になるので、番号・ハンドルで比べる）。</summary>
+        private static bool SameWindow(CaptureWindow one, CaptureWindow other)
+        {
+            if (one == null || other == null) return false;
+            return one.Local == other.Local && (one.Local ? one.Handle == other.Handle : one.Id == other.Id);
+        }
+
+        /// <summary>
+        /// その見張りの記録とコマを、今、始めた会話に渡してよいか。その会話の今の対象が、撮ったのと同じウィンドウのときだけ
+        /// （許しを止めたあと・対象がほかのウィンドウに替わったあとは、前に撮った絵を渡さない）。
+        /// </summary>
+        private static bool WatchReadable(WatchRun run)
+        {
+            return SameWindow(ScreenTargetFor(run.Owner), run.Window);
+        }
 
         /// <summary>この会話が最後に始めた見張り（無ければ null。WatchGate の中で）。</summary>
         private static WatchRun MyWatch(string owner)
         {
             WatchRun run;
             return WatchRuns.TryGetValue(owner ?? string.Empty, out run) ? run : null;
-        }
-
-        /// <summary>今の（最後の）見張りが、ほかの会話のものか（WatchGate の中で）。</summary>
-        private static bool OthersWatch(WatchRun run, string owner)
-        {
-            return run != null && !string.Equals(run.Owner ?? string.Empty, owner ?? string.Empty, StringComparison.Ordinal);
         }
 
         private static string StartWatch(string secondsText, string intervalText, bool small, string owner, bool mcp)
@@ -212,21 +231,16 @@ namespace Tsuzuri
             if (options != null && options.KeepAll && ((long)seconds * 1000 + interval - 1) / interval + 1 > WatchAllFrames)
                 return WatchAnswer("error", "間引かずに残せるのは " + WatchAllFrames + " 枚まで（-Seconds " + seconds + "・-Interval " + (interval / 1000.0).ToString("0.0##", CultureInfo.InvariantCulture) + " では "
                                             + (((long)seconds * 1000 + interval - 1) / interval + 1) + " 枚になる。見張りは始めていない）。-Seconds を短くするか、-Interval を長くする（0.2 秒ごとなら 719 秒まで、1 秒ごとなら 3599 秒まで）。");
-            var target = AppCore.Settings.CaptureWindow;
-            if (!ScreenAllowed || target == null) return WatchAnswer("error", ScreenRefusal());
+            var target = ScreenTargetFor(owner);   // この会話の対象（この会話で選んだウィンドウ。無ければ、ブラウザ・図エディタの画面）
+            if (target == null) return WatchAnswer("error", ScreenRefusal(owner));
+            var key = owner ?? string.Empty;
             lock (WatchGate)
             {
-                if (_watchStarting || (_watch != null && !_watch.Done))
-                {
-                    var mine = _watchStarting ? string.Equals(_watchStartingOwner ?? string.Empty, owner ?? string.Empty, StringComparison.Ordinal) : !OthersWatch(_watch, owner);
-                    if (!mine && (_watchStarting || _watch.Seconds == 0))
-                        return WatchAnswer("error", "ほかの会話が今、画面を撮っている（一度に 1 つ。撮っていない）。数秒おいて 1 度だけ頼み直す（また断られたら、利用者に伝える）。");
-                    return WatchAnswer("error", mine
-                        ? "この会話が始めた見張りが、まだ動いている（一度に 1 つ。新しくは始めていない。-Shot もできない）。-Status で様子を見るか、-Stop で止めてから頼み直す。"
-                        : "ほかの会話が見張っている（一度に 1 つ。新しくは始めていない。この会話からは止められない）。済むのを待つか、利用者に画面の右上の「止める」で止めてもらう。");
-                }
-                _watchStarting = true;
-                _watchStartingOwner = owner;
+                // 動かせるのは、会話ごとに 1 つ（ほかの会話の見張りとは、同時に動く）
+                var mine = MyWatch(owner);
+                if (WatchStarting.Contains(key) || (mine != null && !mine.Done))
+                    return WatchAnswer("error", "この会話が始めた見張り（か、1 枚の撮影）が、まだ動いている（会話ごとに一度に 1 つ。新しくは始めていない。-Shot もできない）。-Status で様子を見るか、-Stop で止めてから頼み直す。");
+                WatchStarting.Add(key);
             }
             WatchRun run = null;
             try
@@ -236,28 +250,26 @@ namespace Tsuzuri
                 string problem;
                 LocalWatch engine;
                 IFrameSource source;
-                if (ScreenIsDrawing()) LoadDrawingBeforeShot();   // 図エディタ: Claude が書き換えた図を読み込んでから撮る（MainWindow.DrawingScreen.cs）
+                if (ScreenIsDrawingFor(owner)) LoadDrawingBeforeShot();   // 図エディタ: Claude が書き換えた図を読み込んでから撮る（MainWindow.DrawingScreen.cs）
                 if (target.Local) source = new WindowSource(new IntPtr(target.Handle));
                 else
                 {
                     // Mac のアプリのウィンドウ: 受け口に 1 枚ずつ撮ってもらう。許しは選んだときから送っているが、届く前に頼まれたときのために、ここでも送る
-                    string unsent;
-                    Link.Allow(target.Id, out unsent);
+                    BeatScreenNow();   // 許しているウィンドウを全部まとめて知らせる（1 つだけ知らせると、ほかの会話のウィンドウの許しが切れる）
                     source = new MacWindowSource(Link, target.Id);
                 }
                 // 許しは、撮るたびにここで聞く（利用者が「停止」を押した・ほかの画面を選び直したら止まる）
-                Func<bool> allowed = () => ScreenAllowed && ReferenceEquals(AppCore.Settings.CaptureWindow, target);
+                Func<bool> allowed = () => ReferenceEquals(ScreenTargetFor(owner), target);
                 if (!LocalWatch.Start(folder, source, WindowSource.Save, allowed, target.Label, interval, seconds, options != null && options.KeepAll ? WatchAllFrames : WatchMaxFrames, small, options, out engine, out problem))
                 {
                     // 撮る画面を閉じていた: 許しを切る（閉じた画面が欄に残らないように）
                     if (problem != null && problem.Contains("画面が見つからない"))
                     {
-                        AppDispatcher.BeginInvoke(new Action(delegate
-                        {
-                            if (ReferenceEquals(AppCore.Settings.CaptureWindow, target)) EndScreen("選んだウィンドウが見つからなくなった（閉じた・アプリを終えた）");
-                        }));
-                        string app;
-                        lock (ScreenGate) app = _screenApp;
+                        // 切るのは、撮ろうとした対象の許しだけ（ほかの会話のウィンドウの許しはそのまま）
+                        string app = null;
+                        if (!ReferenceEquals(ScreenOwnWindow(owner), target))
+                            lock (ScreenGate) app = _screenApp;
+                        AppDispatcher.BeginInvoke(new Action(delegate { EndScreenTarget(owner, target, "選んだウィンドウが見つからなくなった（閉じた・アプリを終えた）"); }));
                         return WatchAnswer("error", "選んであったウィンドウ「" + target.Label + "」が見つからない（閉じた・アプリを終えた・題が変わった。撮っていない）。許しも切った。"
                             + (app == ScreenBrowser ? "対象は Tsuzuri のブラウザのウィンドウだったので、ブラウザを任せるのもやめた（browser.ps1 も使えない）。続けるには、利用者にブラウザの「AI に任せる」を押し直してもらう。"
                                : app == ScreenDrawing ? "対象は Tsuzuri の図エディタのウィンドウだった。続けるには、利用者に図エディタの「AI に見せる」を押し直してもらう。"
@@ -266,24 +278,23 @@ namespace Tsuzuri
                     return WatchAnswer("error", "見張りを始められなかった（撮っていない）: " + problem);
                 }
                 // 許しを、頼んでいる間に外していた: 始まったものを止める
-                if (!ScreenAllowed)
+                if (!allowed())
                 {
                     engine.Stop();
-                    return WatchAnswer("error", ScreenRefusal());
+                    return WatchAnswer("error", ScreenAllowedFor(owner) ? "頼んでいる間に、利用者がこの会話の見る画面を替えた（撮っていない）。今の状態の「画面を見る」の段を見てから頼み直す。" : ScreenRefusal(owner));
                 }
                 run = new WatchRun { Owner = owner, Window = target, Seconds = seconds, IntervalMs = interval, Engine = engine, Local = engine.Directory };
                 lock (WatchGate)
                 {
-                    _watch = run;
-                    WatchRuns[owner ?? string.Empty] = run;
+                    WatchRuns[key] = run;
                 }
                 started = run;
             }
             finally
             {
-                lock (WatchGate) _watchStarting = false;
+                lock (WatchGate) WatchStarting.Remove(key);
             }
-            Task.Run(() => FollowWatch(run));
+            Task.Factory.StartNew(() => FollowWatch(run), TaskCreationOptions.LongRunning);   // 見張りごとに長く占める（会話の数だけ同時に動く）
             AppDispatcher.BeginInvoke(new Action(RefreshWatchUi));
             if (seconds == 0)
             {
@@ -367,20 +378,14 @@ namespace Tsuzuri
         {
             WatchRun run;
             WatchState state;
-            bool others;
             lock (WatchGate)
             {
                 run = MyWatch(owner);
                 state = run != null ? run.State : null;
-                others = _watch != null && !_watch.Done && OthersWatch(_watch, owner);
             }
-            if (run == null)
-            {
-                return WatchAnswer("error", "この会話の見張りの記録は無い（この起動では、この会話はまだ一度も始めていない）。"
-                    + (others ? "今は、ほかの会話が始めた見張りが動いている（その記録は読めない。済むまで、この会話からは始められない）。" : "-Start か -Shot で始める。"));
-            }
-            // 許しを外したあとは、前の記録も渡さない
-            if (!ScreenAllowed) return WatchAnswer("error", WatchRevoked);
+            if (run == null) return WatchAnswer("error", "この会話の見張りの記録は無い（この起動では、この会話はまだ一度も始めていない。ほかの会話の見張りの記録は読めない）。-Start か -Shot で始める。");
+            // 許しを外したあと（この会話の対象がほかのウィンドウに替わったあとも）は、前の記録も渡さない
+            if (!WatchReadable(run)) return WatchAnswer("error", WatchRevoked(run));
             if (state == null) return WatchAnswer("run", "見張りを始めたところ（まだ様子が届いていない）: 「" + run.Window.Label + "」");
             var engine = run.Engine;
             var text = state.Describe("「" + run.Window.Label + "」", run.Seconds, run.IntervalMs, engine != null ? engine.StartedUtc : (DateTime?)null,
@@ -417,8 +422,8 @@ namespace Tsuzuri
         /// <param name="mcp">MCP の受け口（TsuzuriMcp）からの頼み。答えの終わりに、画像のパスを並べた欄を足す（受け口が画像を道具の答えに付ける。2026-12-10）。</param>
         private static string WatchFrameAnswer(WatchRun run, int number, bool whole, bool mcp)
         {
-            // 許しを外したあとは、前に撮った絵も渡さない
-            if (!ScreenAllowed) return WatchAnswer("error", WatchRevoked);
+            // 許しを外したあと（この会話の対象がほかのウィンドウに替わったあとも）は、前に撮った絵も渡さない
+            if (!WatchReadable(run)) return WatchAnswer("error", WatchRevoked(run));
             lock (WatchGate)
             {
                 var state = run.State;
@@ -463,11 +468,7 @@ namespace Tsuzuri
         private static string StopWatchByClaude(string owner)
         {
             WatchRun run;
-            lock (WatchGate)
-            {
-                if (_watch != null && !_watch.Done && OthersWatch(_watch, owner)) return WatchAnswer("error", WatchOthers);
-                run = MyWatch(owner);
-            }
+            lock (WatchGate) run = MyWatch(owner);
             if (run == null || run.Done) return WatchAnswer("ok", "この会話の見張りは動いていない（止めるものが無い）。" + (run != null ? "この会話の最後の見張りの記録は -Status で読める。" : string.Empty));
             run.Engine.Stop();
             var until = DateTime.UtcNow.AddSeconds(3);
@@ -477,37 +478,71 @@ namespace Tsuzuri
             return WatchStatus(owner);
         }
 
-        /// <summary>利用者が止める（知らせの「止める」・下の段の「止める」・許しを外した）。</summary>
+        /// <summary>動いている見張りのうち、当てはまるものを今すぐ止める（Claude にも「止められた」と返る）。止めた数を返す。</summary>
+        private static int StopWatches(Func<WatchRun, bool> which)
+        {
+            List<WatchRun> runs;
+            lock (WatchGate) runs = WatchRuns.Values.Where(run => !run.Done && which(run)).ToList();
+            foreach (var run in runs)
+            {
+                EndWatchLocally(run, "stopped");
+                run.Engine.Stop();
+            }
+            return runs.Count;
+        }
+
+        /// <summary>利用者が止める（右上の知らせの「止める」。動いている見張りを全部）。</summary>
         private static void StopWatchByUser()
         {
-            WatchRun run;
-            lock (WatchGate) run = _watch;
-            if (run == null || run.Done) return;
-            // 今すぐ済んだことにする（Claude にも「止められた」と返る）
-            EndWatchLocally(run, "stopped");
-            run.Engine.Stop();
-            RefreshWatchUi();
+            if (StopWatches(run => true) > 0) RefreshWatchUi();
         }
 
-        /// <summary>終えるとき: 動いている見張りを止める頼みを置く（置けるまで少しだけ待つ。届かなくても、受け口が頼んだ長さで止める）。</summary>
+        /// <summary>その会話が動かしている見張りを止める（その会話の許しを止めた・選び直した・会話を閉じた。画面のスレッドで）。</summary>
+        private static void StopWatchesOf(string owner)
+        {
+            if (StopWatches(run => string.Equals(run.Owner ?? string.Empty, owner ?? string.Empty, StringComparison.Ordinal)) > 0) RefreshWatchUi();
+        }
+
+        /// <summary>その画面を撮っている見張りを止める（ブラウザ・図エディタの許しを止めた・替えた。画面のスレッドで）。</summary>
+        private static void StopWatchesOn(CaptureWindow target)
+        {
+            if (StopWatches(run => ReferenceEquals(run.Window, target)) > 0) RefreshWatchUi();
+        }
+
+        /// <summary>終えるとき: 動いている見張りを全部止める。</summary>
         internal static void StopWatchQuietly()
         {
-            WatchRun run;
-            lock (WatchGate) run = _watch;
-            if (run == null || run.Done) return;
-            EndWatchLocally(run, "stopped");
-            run.Engine.Stop();
+            StopWatches(run => true);
         }
 
-        /// <summary>見張っている最中なら、下の段と知らせに出す一言。していなければ null（画面のスレッドで）。</summary>
+        private static string WatchingText(WatchRun run)
+        {
+            var passed = (int)(DateTime.UtcNow - run.Started).TotalSeconds;
+            return run.Window.Label + "（" + Math.Min(passed, run.Seconds) + " / " + run.Seconds + " 秒）";
+        }
+
+        /// <summary>見張っている最中なら、右上の知らせに出す一言（全部の会話の分をまとめて）。していなければ null（画面のスレッドで）。</summary>
         private static string WatchingLabel()
         {
             lock (WatchGate)
             {
-                var run = _watch;
-                if (run == null || run.Done || run.Seconds == 0) return null;   // 1 枚撮るだけ（長さ 0）は、すぐ済むので出さない
-                var passed = (int)(DateTime.UtcNow - run.Started).TotalSeconds;
-                return "Claude が見張っています: " + run.Window.Label + "（" + Math.Min(passed, run.Seconds) + " / " + run.Seconds + " 秒）";
+                var runs = WatchRuns.Values.Where(run => !run.Done && run.Seconds > 0).OrderBy(run => run.Started).ToList();   // 1 枚撮るだけ（長さ 0）は、すぐ済むので出さない
+                if (runs.Count == 0) return null;
+                if (runs.Count == 1) return "Claude が見張っています: " + WatchingText(runs[0]);
+                var text = string.Join(" ・ ", runs.Select(WatchingText));
+                if (text.Length > 120) text = text.Substring(0, 120) + "…";
+                return "Claude が見張っています（" + runs.Count + " つ）: " + text;
+            }
+        }
+
+        /// <summary>その会話が見張っている最中なら、下の段に出す一言。していなければ null（画面のスレッドで）。</summary>
+        private static string WatchingLabelFor(string owner)
+        {
+            lock (WatchGate)
+            {
+                var run = MyWatch(owner);
+                if (run == null || run.Done || run.Seconds == 0) return null;
+                return "この会話の Claude が見張っています: " + WatchingText(run);
             }
         }
 
@@ -515,6 +550,18 @@ namespace Tsuzuri
         private static void RefreshWatchUi()
         {
             PaintSessionBarCapture();
+            // 済んだ見張りを、1 つずつ知らせる（いくつも動いているので、それぞれのわけと会話の名前で。1 枚撮るだけのものは知らせない）
+            List<WatchRun> running;
+            lock (WatchGate) running = WatchRuns.Values.Where(run => !run.Done && run.Seconds > 0).ToList();
+            foreach (var gone in WatchShown.Where(run => !running.Contains(run)).ToList())
+            {
+                string reason;
+                lock (WatchGate) reason = gone.State != null ? gone.State.Reason : null;
+                var tab = FindAiTab(gone.Owner);
+                SessionStatus((tab != null ? "会話 " + tab.Name + " の " : string.Empty) + "Claude の見張りが済んだ（" + WatchState.ReasonText(reason) + "）");
+            }
+            WatchShown.Clear();
+            WatchShown.AddRange(running);
             var label = WatchingLabel();
             if (label == null)
             {
@@ -525,9 +572,6 @@ namespace Tsuzuri
                     _watchNotice = null;
                     _watchNoticeText = null;
                     notice.Close();
-                    string reason;
-                    lock (WatchGate) reason = _watch != null && _watch.State != null ? _watch.State.Reason : null;
-                    SessionStatus("Claude の見張りが済んだ（" + WatchState.ReasonText(reason) + "）");
                 }
                 return;
             }
@@ -583,18 +627,16 @@ namespace Tsuzuri
             }
         }
 
-        /// <summary>今の状態の段に足す、動いている録画の一言（無ければ空）。</summary>
+        /// <summary>今の状態の段に足す、動いている録画の一言（無ければ空）。書くのは、その会話が始めたものだけ（ほかの会話の見張りは、この会話の撮影を妨げない）。</summary>
         private static string WatchRunningNote(string owner)
         {
             lock (WatchGate)
             {
-                if (_watch != null && !_watch.Done && _watch.Seconds > 0)
-                {
-                    if (owner == null) return "今、録画（見張り）が動いている（どの会話が始めたものかは分からない。-Status で確かめる）。";
-                    return OthersWatch(_watch, owner) ? "今、ほかの会話が始めた録画（見張り）が動いている（済むまで、この会話からは撮れない。-Shot も）。" : "今、この会話が始めた録画（見張り）が動いている。";
-                }
+                if (owner == null)
+                    return WatchRuns.Values.Any(run => !run.Done && run.Seconds > 0) ? "今、録画（見張り）が動いている（どの会話が始めたものかは分からない。-Status で確かめる）。" : string.Empty;
+                var mine = MyWatch(owner);
+                return mine != null && !mine.Done && mine.Seconds > 0 ? "今、この会話が始めた録画（見張り）が動いている。" : string.Empty;
             }
-            return string.Empty;
         }
     }
 }

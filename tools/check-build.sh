@@ -23,6 +23,22 @@ while read -r file; do
     fi
 done < <(cd "$root/Tsuzuri" && find . -name '*.cs' -not -path './obj/*' -not -path './bin/*' | sed 's#^\./##')
 [ "$missing" = 0 ] || { echo "Tsuzuri.csproj の <Compile Include> に足してください" >&2; exit 1; }
+# AI に渡す指示の文（Ai/Instructions/*.md）は exe に埋め込む。並べ忘れると、起動したときに読めずに落ちる（2026-12-18）ので、ここで確かめる。
+# 本体が読む名前（AiInstructionText.Load("…")）のファイルがあるかも見る
+for file in "$root/Tsuzuri/Ai/Instructions/"*.md; do
+    name="$(basename "$file")"
+    if ! grep -qF "<EmbeddedResource Include=\"Ai\\Instructions\\$name\"><LogicalName>Tsuzuri.AiInstructions.$name</LogicalName>" "$root/Tsuzuri/Tsuzuri.csproj"; then
+        echo "Tsuzuri.csproj に埋め込みとして並んでいないファイル: Tsuzuri/Ai/Instructions/$name" >&2
+        missing=1
+    fi
+done
+while read -r name; do
+    if [ ! -f "$root/Tsuzuri/Ai/Instructions/$name" ]; then
+        echo "AiInstructionText.Load が読むファイルがありません: Tsuzuri/Ai/Instructions/$name" >&2
+        missing=1
+    fi
+done < <(grep -rhoE 'AiInstructionText\.Load\("[^"]+"\)' "$root/Tsuzuri" --include='*.cs' | sed -E 's/.*\("([^"]+)"\)/\1/' | sort -u)
+[ "$missing" = 0 ] || exit 1
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 

@@ -83,6 +83,29 @@
       <Version>1.0.4258.31</Version>
     </PackageReference>
   </ItemGroup>
+  <!-- AI に渡す指示の文（基本の指示と、決まりのファイル）。exe に埋め込み、Ai/AiInstructionText.cs が読む。ファイルを足したらここにも並べる（tools/check-build.sh が見る） -->
+  <ItemGroup>
+    <EmbeddedResource Include="Ai\Instructions\instructions.md"><LogicalName>Tsuzuri.AiInstructions.instructions.md</LogicalName></EmbeddedResource>
+    <EmbeddedResource Include="Ai\Instructions\rules-browser.md"><LogicalName>Tsuzuri.AiInstructions.rules-browser.md</LogicalName></EmbeddedResource>
+    <EmbeddedResource Include="Ai\Instructions\rules-calendar.md"><LogicalName>Tsuzuri.AiInstructions.rules-calendar.md</LogicalName></EmbeddedResource>
+    <EmbeddedResource Include="Ai\Instructions\rules-document.md"><LogicalName>Tsuzuri.AiInstructions.rules-document.md</LogicalName></EmbeddedResource>
+    <EmbeddedResource Include="Ai\Instructions\rules-drawing.md"><LogicalName>Tsuzuri.AiInstructions.rules-drawing.md</LogicalName></EmbeddedResource>
+    <EmbeddedResource Include="Ai\Instructions\rules-excel.head.md"><LogicalName>Tsuzuri.AiInstructions.rules-excel.head.md</LogicalName></EmbeddedResource>
+    <EmbeddedResource Include="Ai\Instructions\rules-figure.md"><LogicalName>Tsuzuri.AiInstructions.rules-figure.md</LogicalName></EmbeddedResource>
+    <EmbeddedResource Include="Ai\Instructions\rules-folders.md"><LogicalName>Tsuzuri.AiInstructions.rules-folders.md</LogicalName></EmbeddedResource>
+    <EmbeddedResource Include="Ai\Instructions\rules-mail.head.md"><LogicalName>Tsuzuri.AiInstructions.rules-mail.head.md</LogicalName></EmbeddedResource>
+    <EmbeddedResource Include="Ai\Instructions\rules-mail.screen.md"><LogicalName>Tsuzuri.AiInstructions.rules-mail.screen.md</LogicalName></EmbeddedResource>
+    <EmbeddedResource Include="Ai\Instructions\rules-mattermost.md"><LogicalName>Tsuzuri.AiInstructions.rules-mattermost.md</LogicalName></EmbeddedResource>
+    <EmbeddedResource Include="Ai\Instructions\rules-mesh.md"><LogicalName>Tsuzuri.AiInstructions.rules-mesh.md</LogicalName></EmbeddedResource>
+    <EmbeddedResource Include="Ai\Instructions\rules-net.md"><LogicalName>Tsuzuri.AiInstructions.rules-net.md</LogicalName></EmbeddedResource>
+    <EmbeddedResource Include="Ai\Instructions\rules-notes.md"><LogicalName>Tsuzuri.AiInstructions.rules-notes.md</LogicalName></EmbeddedResource>
+    <EmbeddedResource Include="Ai\Instructions\rules-outlook.head.md"><LogicalName>Tsuzuri.AiInstructions.rules-outlook.head.md</LogicalName></EmbeddedResource>
+    <EmbeddedResource Include="Ai\Instructions\rules-pdf.md"><LogicalName>Tsuzuri.AiInstructions.rules-pdf.md</LogicalName></EmbeddedResource>
+    <EmbeddedResource Include="Ai\Instructions\rules-screen.md"><LogicalName>Tsuzuri.AiInstructions.rules-screen.md</LogicalName></EmbeddedResource>
+    <EmbeddedResource Include="Ai\Instructions\rules-ssh.md"><LogicalName>Tsuzuri.AiInstructions.rules-ssh.md</LogicalName></EmbeddedResource>
+    <EmbeddedResource Include="Ai\Instructions\rules-terminal.md"><LogicalName>Tsuzuri.AiInstructions.rules-terminal.md</LogicalName></EmbeddedResource>
+    <EmbeddedResource Include="Ai\Instructions\rules-watch.md"><LogicalName>Tsuzuri.AiInstructions.rules-watch.md</LogicalName></EmbeddedResource>
+  </ItemGroup>
   <ItemGroup>
     <Content Include="Ai\drawing-format.md"><CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory></Content>
     <Content Include="Ai\ssh-askpass.ps1"><CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory></Content>
@@ -259,6 +282,7 @@
     <Compile Include="Views\ViewerControls.cs" />
     <Compile Include="Ai\AiFiles.cs" />
     <Compile Include="Ai\AiText.cs" />
+    <Compile Include="Ai\AiInstructionText.cs" />
     <Compile Include="Ai\AiTalk.cs" />
     <Compile Include="Remote\MeshHost.cs" />
     <Compile Include="Remote\MeshHost.More.cs" />

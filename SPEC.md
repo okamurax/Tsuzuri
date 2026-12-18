@@ -3217,7 +3217,7 @@ WPF 標準のコントロールはそのままだと明るい前提の見た目�
   `--settings` で下のフックを渡す。どちらも `%LOCALAPPDATA%\Tsuzuri\ai\` に書く（Dropbox の外。同期を走らせない）
 - **アプリごとの決まりは「決まりのファイル」に分け、要るときだけ読ませる**（2026-12-07。利用者の判断: 指示が長い（Excel・Outlook・メーラーの決まりを合わせて約7万字）と、
   肝心の決まりが埋もれ、直すたびに別の所と食い違うため）。`--append-system-prompt-file` で毎回渡すのは芯（基本の指示。画面の作り・何を指すかの表・今の状態の呼び名・文書の扱い。約1.8万字）だけにし、
-  次を同じフォルダの `rules-*.md` に書く（起動のたびに書く。中身は `MainWindow.Ai.cs` の `AiRules`）:
+  次を同じフォルダの `rules-*.md` に書く（起動のたびに書く。並びは `MainWindow.Ai.cs` の `AiRules`。文は、基本の指示も決まりのファイルも `Tsuzuri/Ai/Instructions/*.md` に置き、exe に埋め込んで `Ai/AiInstructionText.cs` が読む。2026-12-18。前は C# の文字列だった。書き出す文は前と 1 字も変えていない。`rules-mail.md`・`rules-outlook.md`・`rules-excel.md` は、頭（`….head.md`。メーラーは続けて `rules-mail.screen.md`）に `MailInstructions` などの文をつないで作る。ファイルは「渡す文＋最後の改行 1 つ」で、読むときに最後の改行 1 つを外す。{…} を埋めるのは今までどおり `FillAiInstructions`）:
   `rules-mail.md`（Tsuzuri のメーラーの画面・メールの呼び名の決め方（Outlook か Tsuzuri のメーラーか）・`MailInstructions`）、`rules-outlook.md`、`rules-excel.md`（`OutlookInstructions`・`ExcelInstructions` の Tsuzuri の分）、
   `rules-calendar.md`、`rules-drawing.md`（図エディタの段の扱い。図の形は今までどおり `Ai\drawing-format.md`）、`rules-terminal.md`（共通ターミナル）、`rules-watch.md`（画面の見張り）、`rules-operate.md`（画面の操作。2026-12-10 にやめた）、`rules-browser.md`（ブラウザ）、`rules-ssh.md`。
   - 基本の指示の頭の「決まりのファイル」に、どの段・どの話のときにどれを読むかを並べ、「読まずに推し量って答える・書く・コマンドを動かすことはしない」と書く。今の状態の終わりにも毎回、読むよう一言添える

@@ -542,7 +542,7 @@ Tsuzuri/
 ├ Web/                   ブラウザのページの変化の解析（PageTree）
 ├ Pdf/                   PDF ビューワーの中身（PDF.js の標準のビューワー（build・web）と、Tsuzuri とつなぐ台本 tsuzuri-bridge.js。画面は Views/PdfView.cs、ウィンドウと Claude の道具は PdfHost.cs）
 ├ Mail/                  自前のメーラー（IMAP でつなぐ・手元に貯める・画面とのやり取り・AI の頼みに答える（mail.ps1）・PST ファイルを見るだけのアカウント。MailKit・XstReader）
-├ Ai/                    AI の置き場と会話ごとの作業ファイルの名前（AiFiles）・機能の側に渡す会話の形（AiTalk）・``` の囲み（AiText）、AI に読ませる図の書き方（drawing-format.md）と、AI が使う台本（SSH の askpass・ネットワーク機器への入り方・共通ターミナル・画面の見張り・ブラウザ・MeshCentral の端末・Excel を読み書きする・通信の解析・PDF ビューワーの PDF を読む）
+├ Ai/                    AI の置き場と会話ごとの作業ファイルの名前（AiFiles）・機能の側に渡す会話の形（AiTalk）・``` の囲み（AiText）、AI に渡す指示の文（Instructions/*.md。基本の指示と、アプリごとの決まりのファイル。exe に埋め込み、AiInstructionText が読む）、AI に読ませる図の書き方（drawing-format.md）と、AI が使う台本（SSH の askpass・ネットワーク機器への入り方・共通ターミナル・画面の見張り・ブラウザ・MeshCentral の端末・Excel を読み書きする・通信の解析・PDF ビューワーの PDF を読む）
 ├ Terminal/              AI の会話・共通ターミナルの端末の画面（xterm.js）
 └ ConPty/                端末で使う ConPTY（conpty.dll・OpenConsole.exe）
 TableEditor/             表エディタ（WPF。本体から DLL として読み込む）

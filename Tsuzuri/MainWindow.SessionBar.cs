@@ -217,7 +217,7 @@ namespace Tsuzuri
         {
             var tab = SessionBarTab();
             if (tab == null) return;
-            var host = tab.Host;
+            var host = AppAi;   // 受け持ちはアプリに 1 つ
             var folder = !string.IsNullOrEmpty(tab.Folder) ? tab.Folder : AppSessionFolder();
             var tsuzuri = new List<KeyValuePair<string, string>>
             {

@@ -78,7 +78,7 @@ namespace Tsuzuri
                 if (answer != MessageBoxResult.OK) return;
                 if (FindAiTab(tab.Id) != tab) return;   // 尋ねている間に閉じた・終えた
 
-                var host = tab.Host;
+                var host = AppAi;   // 受け持ちはアプリに 1 つ
                 var at = host.Tabs.IndexOf(tab);
                 var name = tab.Name;
                 DisposeAiTab(tab);

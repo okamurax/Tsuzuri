@@ -17,13 +17,13 @@ namespace Tsuzuri
     // ・中身（文字を置く・画面を読む・書き出す）は SharedTerminal。アプリの本体のもので、エディタの画面を閉じても切れない。アプリを終えるときに閉じる
     // ・次の起動では戻さない（中の PowerShell や ssh は続けられないため）
     // 2026-12-08 の組み替えの 3 で、エディタの AI の欄（とその下の共通ターミナル）は無くなった。共通ターミナルはここに並ぶものだけ。
-    public partial class MainWindow
+    internal static partial class TerminalsHost
     {
         /// <summary>共通ターミナル（名前の順とは限らない）。</summary>
         internal static readonly List<SharedTerminal> SessionShells = new List<SharedTerminal>();
 
         /// <summary>つまみの「共通ターミナル」のウィンドウ（アプリに1つ）と、その中身。</summary>
-        private static AppWindow _terminalsWindow;
+        internal static AppWindow _terminalsWindow;
         private static SharedTerminalsView _terminals;
 
         internal static bool TerminalsShown
@@ -32,7 +32,7 @@ namespace Tsuzuri
         }
 
         /// <summary>共通ターミナルのウィンドウを作る（出さない）。</summary>
-        private static SharedTerminalsView EnsureTerminals()
+        internal static SharedTerminalsView EnsureTerminals()
         {
             if (_terminalsWindow == null)
             {
@@ -58,7 +58,7 @@ namespace Tsuzuri
             var number = _nextShellNumber++;
             var made = new SharedTerminal("T" + number, () => Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
             SessionShells.Add(made);
-            PaintTabCounts();   // つまみの共通ターミナルの数
+            MainWindow.PaintTabCounts();   // つまみの共通ターミナルの数
             var view = EnsureTerminals();
             made.StatusChanged += text => { if (_terminals != null) _terminals.SetShellStatus(made.View, text, made.QueueCount > 0); };
             view.AddShell(made.Name, made.View, () => CloseSessionShellByUser(made), made.StopByUser);
@@ -85,7 +85,7 @@ namespace Tsuzuri
                 var message = shell.Label + " を閉じますか？" + Environment.NewLine + "中の PowerShell が終わり、つないでいる ssh なども切れます。";
                 if (shell.QueueCount > 0)
                     message += Environment.NewLine + "Claude が頼んだ行の残り " + shell.QueueCount + " 行も送らずに止まります（もう送った行は取り消せません）。";
-                var answer = Tsuzuri.Views.Dialog.Show(DialogOwnerFor(_terminalsWindow), message, "共通ターミナルを閉じる", MessageBoxButton.OKCancel, MessageBoxImage.Question, MessageBoxResult.Cancel);
+                var answer = Tsuzuri.Views.Dialog.Show(MainWindow.DialogOwnerFor(_terminalsWindow), message, "共通ターミナルを閉じる", MessageBoxButton.OKCancel, MessageBoxImage.Question, MessageBoxResult.Cancel);
                 if (answer != MessageBoxResult.OK) return;
             }
             CloseSessionShell(shell);
@@ -95,7 +95,7 @@ namespace Tsuzuri
         private static void CloseSessionShell(SharedTerminal shell)
         {
             if (!SessionShells.Remove(shell)) return;
-            PaintTabCounts();
+            MainWindow.PaintTabCounts();
             if (_terminals != null) _terminals.RemoveShell(shell.View);
             shell.Dispose();
             try
@@ -108,7 +108,7 @@ namespace Tsuzuri
         }
 
         /// <summary>アプリを終えるとき: 全部閉じる。</summary>
-        private static void CloseSessionShells()
+        internal static void CloseSessionShells()
         {
             foreach (var shell in SessionShells.ToList()) CloseSessionShell(shell);
         }
@@ -170,7 +170,7 @@ namespace Tsuzuri
         /// oneByOne は -Lines（複数行を、貼り付けの印を使わずに1行ずつ）。
         /// 返すのは「ok」か「error」と、Claude に見せる一言（タブ区切り）。
         /// </summary>
-        private static string ServeSessionShell(string kind, string name, string text, bool fresh, bool enter, bool oneByOne, string requester)
+        internal static string ServeSessionShell(string kind, string name, string text, bool fresh, bool enter, bool oneByOne, string requester)
         {
             // Enter まで押すときは、名前を付けさせる（2026-12-08 のレビュー。名前なしは「そのとき1つだけあるもの」に行くので、
             // 見ていたものを利用者が閉じて別のものを作ったあとだと、見ていないターミナルで実行してしまう。番号は使い回さないので、名前を付ければ取り違えない）
@@ -184,7 +184,7 @@ namespace Tsuzuri
                 var already = false;
                 try
                 {
-                    AppDispatcher.Invoke(new Action(delegate
+                    Application.Current.Dispatcher.Invoke(new Action(delegate
                     {
                         if (fresh || (SessionShells.Count == 0 && string.IsNullOrWhiteSpace(name))) shell = NewSessionShell();
                         else shell = PickSessionShell(name, out problem);
@@ -206,7 +206,7 @@ namespace Tsuzuri
             string why = null;
             try
             {
-                AppDispatcher.Invoke(new Action(delegate { target = PickSessionShell(name, out why); }), TimeSpan.FromSeconds(10));
+                Application.Current.Dispatcher.Invoke(new Action(delegate { target = PickSessionShell(name, out why); }), TimeSpan.FromSeconds(10));
             }
             catch (Exception)
             {
@@ -224,7 +224,7 @@ namespace Tsuzuri
             string answer = null;
             try
             {
-                answer = AppDispatcher.Invoke(new Func<string>(() =>
+                answer = Application.Current.Dispatcher.Invoke(new Func<string>(() =>
                     gaveUp[0] ? null : target.Type(text, screen != null && screen.Bracketed, enter, cursorLine, oneByOne, screen != null ? screen.Activity : -1, requester)), TimeSpan.FromSeconds(10)) as string;
             }
             catch (Exception)
@@ -244,7 +244,7 @@ namespace Tsuzuri
                 bool running;
                 try
                 {
-                    running = (bool)AppDispatcher.Invoke(new Func<bool>(() => shell != null && shell.IsRunning), TimeSpan.FromSeconds(5));
+                    running = (bool)Application.Current.Dispatcher.Invoke(new Func<bool>(() => shell != null && shell.IsRunning), TimeSpan.FromSeconds(5));
                 }
                 catch (Exception)
                 {
@@ -257,12 +257,12 @@ namespace Tsuzuri
         }
 
         /// <summary>話しかけられたときに、全部の共通ターミナルの画面を読んで覚える（パイプのスレッドから。今の状態に書く）。</summary>
-        private static void CaptureSessionShellScreens()
+        internal static void CaptureSessionShellScreens()
         {
             List<SharedTerminal> shells;
             try
             {
-                shells = AppDispatcher.Invoke(new Func<List<SharedTerminal>>(() => SessionShells.ToList()), TimeSpan.FromSeconds(5)) as List<SharedTerminal>;
+                shells = Application.Current.Dispatcher.Invoke(new Func<List<SharedTerminal>>(() => SessionShells.ToList()), TimeSpan.FromSeconds(5)) as List<SharedTerminal>;
             }
             catch (Exception)
             {
@@ -278,7 +278,7 @@ namespace Tsuzuri
         }
 
         /// <summary>今の状態に足す、共通ターミナルの段（画面のスレッドで。名前の順に、動いているもの全部）。無ければ何も足さない。</summary>
-        private static void AppendSessionShellsContext(StringBuilder text)
+        internal static void AppendSessionShellsContext(StringBuilder text)
         {
             var shells = SessionShells.OrderBy(shell => shell.Name.Length).ThenBy(shell => shell.Name, StringComparer.Ordinal).ToList();
             if (shells.Count == 0) return;

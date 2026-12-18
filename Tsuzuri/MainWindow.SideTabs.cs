@@ -68,7 +68,7 @@ namespace Tsuzuri
         internal static void PaintTabCounts()
         {
             var unsaved = OpenWindows.SelectMany(window => window._stack).Select(view => view.Owner).Where(owner => owner != null && owner.IsDirty).Distinct().Count();
-            AppCore.SetCounts(unsaved, AllAiTabs.Count(), SessionShells.Count);
+            AppCore.SetCounts(unsaved, AllAiTabs.Count(), TerminalsHost.SessionShells.Count);
         }
 
         /// <summary>つまみの色と説明を塗り直す（どのウィンドウのつまみも。出した・隠した・未読の数が変わった）。</summary>

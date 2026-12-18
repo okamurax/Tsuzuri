@@ -45,7 +45,7 @@ namespace Tsuzuri
                 {
                     // 共通ターミナル（2026-11-08。terminal.ps1）。全部を書き出す・文字を置く・出す（2026-11-21）。
                     // 頼みの形（2026-12-08）: shell-open→会話の番号→名前→new、shell-dump→会話の番号→名前、shell-type→Base64→会話の番号→名前→enter→lines（後ろは無くてもよい）。
-                    // どれかはセッションの切り替えのウィンドウの右に並ぶものから名前で選ぶ（MainWindow.SessionShells.cs）
+                    // どれかはセッションの切り替えのウィンドウの右に並ぶものから名前で選ぶ（TerminalsHost.cs）
                     var fields = request.Split('\t');
                     var kind = fields[0];
                     var typed = kind == "shell-type";
@@ -61,7 +61,7 @@ namespace Tsuzuri
                         {
                         }
                     }
-                    var answer = ServeSessionShell(kind, field(typed ? 3 : 2), text, kind == "shell-open" && field(3) == "new", typed && field(4) == "enter", typed && field(5) == "lines", field(typed ? 2 : 1));
+                    var answer = TerminalsHost.ServeSessionShell(kind, field(typed ? 3 : 2), text, kind == "shell-open" && field(3) == "new", typed && field(4) == "enter", typed && field(5) == "lines", field(typed ? 2 : 1));
 
                     return new AiPipeReply(answer.Replace("\r", " ").Replace("\n", " "));
                 }

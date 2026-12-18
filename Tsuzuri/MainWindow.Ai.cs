@@ -1081,7 +1081,7 @@ AiInstructionText.Load("instructions.md");
             ComAccess.AppendComContext(text, AppAi.Key, TalkOf(tab));   // COM（Excel・Outlook）のオン・オフと、オンなら開いているブック・Outlook・作業ファイル（2026-12-10。Office/ComAccess.cs）
             AppendMailContext(text);   // 自前のメーラーの AI に渡すアカウント・開いているフォルダ・選んだメール（2026-11-29。MainWindow.Mail.cs）
             AppendMailFiles(text, tab);   // この会話のメーラーの下書きの作業ファイル
-            AppendSessionShellsContext(text);   // 共通ターミナル（つまみの「共通ターミナル」のウィンドウに並ぶもの。MainWindow.SessionShells.cs）
+            TerminalsHost.AppendSessionShellsContext(text);   // 共通ターミナル（つまみの「共通ターミナル」のウィンドウに並ぶもの。TerminalsHost.cs）
             WatchHost.AppendScreenGrantContext(text, tab != null ? tab.Id : null);   // 画面を見る（利用者が許している間だけ。Capture/WatchHost.Grant.cs）
             BrowserHost.AppendBrowserContext(text);   // つまみのブラウザ（出しているときだけ。任せていなければ場所も題も書かない。Web/BrowserHost.cs）
             MeshHost.AppendMeshContext(text, tab != null ? tab.Id : null);   // MeshCentral の端末（利用者が許している間だけ。Remote/MeshHost.cs）

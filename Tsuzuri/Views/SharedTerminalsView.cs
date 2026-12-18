@@ -12,7 +12,7 @@ namespace Tsuzuri.Views
     /// <summary>
     /// つまみの「共通ターミナル」のウィンドウの中身（2026-12-09。利用者の判断: セッションの切り替えのウィンドウの右の列から、つまみで出す自分のウィンドウへ移す）。
     /// 共通ターミナル（利用者と Claude が一緒に使う PowerShell。T1・T2…）をタイルで並べる: 1つなら全部、2つなら左右、3〜4つなら 2×2…（列は ⌈√個数⌉）。
-    /// 上の段の「＋ 共通ターミナル」で足し、タイルの「閉じる」で閉じる。中身（PowerShell・Claude の頼み）は MainWindow.SessionShells.cs と SharedTerminal。
+    /// 上の段の「＋ 共通ターミナル」で足し、タイルの「閉じる」で閉じる。中身（PowerShell・Claude の頼み）は TerminalsHost.cs と SharedTerminal。
     /// </summary>
     public sealed class SharedTerminalsView : DockPanel
     {
@@ -35,7 +35,7 @@ namespace Tsuzuri.Views
         /// <summary>共通ターミナルにキーボードを渡す前に、いったん移す見えない欄（会話の端末と同じ。日本語の変換が窓の左上に出ないように）。</summary>
         private readonly TextBox _sink = new TextBox { Width = 1, Height = 1, Opacity = 0, IsTabStop = false, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top };
 
-        /// <summary>「＋ 共通ターミナル」を押した（作るのは MainWindow.SessionShells.cs）。</summary>
+        /// <summary>「＋ 共通ターミナル」を押した（作るのは TerminalsHost.cs）。</summary>
         public Action NewShell;
 
         private Window _hooked;

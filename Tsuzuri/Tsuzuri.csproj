@@ -223,9 +223,7 @@
     <Compile Include="MainWindow.Sessions.cs">
       <DependentUpon>MainWindow.xaml</DependentUpon>
     </Compile>
-    <Compile Include="MainWindow.SessionShells.cs">
-      <DependentUpon>MainWindow.xaml</DependentUpon>
-    </Compile>
+    <Compile Include="TerminalsHost.cs" />
     <Compile Include="MainWindow.SessionBar.cs">
       <DependentUpon>MainWindow.xaml</DependentUpon>
     </Compile>

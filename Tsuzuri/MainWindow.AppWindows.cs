@@ -352,7 +352,7 @@ namespace Tsuzuri
                 _appAi.Store();   // 打ったままのプロジェクトフォルダなども、終える前に覚える（2026-12-08 のレビュー。止めたあとは書かない）
                 _appAi.Stop();
             }
-            CloseSessionShells();
+            TerminalsHost.CloseSessionShells();
             WatchHost.StopWatchQuietly();   // Claude の画面の見張りが動いていれば、止めさせる（Capture/WatchHost.cs）
             WatchHost.StopScreenQuietly();   // Claude が画面を見る許しを切る（Capture/WatchHost.Grant.cs）
             if (OpenWindows.Count == 0 && Application.Current != null) Application.Current.Shutdown();
@@ -534,7 +534,7 @@ namespace Tsuzuri
             add("メーラーの一覧", done => { Warm(_mailWindow); WarmShow(_mailWindow, done); });   // 読み込んだ一覧の行も済ませてから、見えないまま一度出す
             // Excel ビューワーも、見えないまま一度出しておく（2026-12-16。利用者の指摘: つまみで替えたときに少しちらついた。ファイルを開いていなくても出せるウィンドウ）
             // 共通ターミナルとブラウザのウィンドウも（2026-12-16。利用者の希望: つまみで替えたときのちらつきを無くす。ブラウザは、ページを出す部品（WebView2）もここで起きる）
-            add("共通ターミナル", done => { EnsureTerminals(); Warm(_terminalsWindow); WarmShow(_terminalsWindow, done); });
+            add("共通ターミナル", done => { TerminalsHost.EnsureTerminals(); Warm(TerminalsHost._terminalsWindow); WarmShow(TerminalsHost._terminalsWindow, done); });
             add("ブラウザ", done => { BrowserHost.EnsureBrowser(); Warm(BrowserHost._browserWindow); WarmShow(BrowserHost._browserWindow, done); });
             add("PDF ビューワー", done => { PdfHost.EnsurePdfWindow(); Warm(PdfHost._pdfWindow); WarmShow(PdfHost._pdfWindow, done); });   // PDF ビューワーのウィンドウも同じ（PDF を読む部品は、PDF を開いたときに作る）
             add("Excel ビューワー", done => { SheetHost.EnsureSheetWindow(); Warm(SheetHost._sheetWindow); WarmShow(SheetHost._sheetWindow, done); });

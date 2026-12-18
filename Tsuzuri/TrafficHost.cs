@@ -65,7 +65,7 @@ namespace Tsuzuri
             {
                 try
                 {
-                    shells = Application.Current.Dispatcher.Invoke(new Func<List<SharedTerminal>>(() => MainWindow.SessionShells.ToList()), TimeSpan.FromSeconds(5)) as List<SharedTerminal>;
+                    shells = Application.Current.Dispatcher.Invoke(new Func<List<SharedTerminal>>(() => TerminalsHost.SessionShells.ToList()), TimeSpan.FromSeconds(5)) as List<SharedTerminal>;
                 }
                 catch (Exception)
                 {

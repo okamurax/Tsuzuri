@@ -45,7 +45,7 @@ namespace Tsuzuri
         /// <summary>この会話のプロジェクトフォルダ（2026-11-22。MainWindow.AiProject.cs）。無ければ null。</summary>
         public string Project;
 
-        /// <summary>この会話の題（カードの見出しに「#1  題」と出す。2026-11-22。MainWindow.AiTopic.cs）。無ければ null。</summary>
+        /// <summary>この会話の題（カードの見出しに「#1  題」と出す。2026-11-22。Ai/AiTopicHost.cs）。無ければ null。</summary>
         public string Topic;
 
         /// <summary>このターミナルの付箋のフォルダの印（exe の隣の notes\印。2026-12-12。NotesHost.cs）。#1 の名前は使い直されるので、名前とは別に持つ。</summary>

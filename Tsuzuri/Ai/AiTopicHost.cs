@@ -19,7 +19,7 @@ namespace Tsuzuri
     // 「題を付け直す」（2026-12-14。利用者の希望: 最初の頼みから付けた題が、会話が進むと全然関係なくなる。長めに、分かるように）:
     // セッションの切り替えの端末の上の段のボタンで、その時点の会話の記録（.jsonl）の最初の頼み・全体から拾った途中の頼み・最近のやり取りから、長めの題を Haiku に付け直させる（AiTopicText）。
     // 2026-12-18: 途中の頼みを足した（利用者の指摘: 最後の話の中身だけで題が付く。前は最初の頼みと最近のやり取りだけを渡し、指示も「今の話題を中心に」だった）。
-    public partial class MainWindow
+    internal static partial class AiTopicHost
     {
         /// <summary>最初の頼みから作る題の長さの上限（これより長い答えは捨てる）。</summary>
         private const int AiTopicMaxLength = 40;
@@ -34,47 +34,47 @@ namespace Tsuzuri
         /// 「題を付け直す」を押した（画面のスレッド。id は端末を出している会話の番号）。会話の記録の最初の頼みと最近のやり取りから、長めの題を付け直す。
         /// 本の会話には何も足さない。付け直した題は app.json に覚え、最初の頼みからの題で上書きしない。
         /// </summary>
-        private static void RetitleSession(string id)
+        internal static void RetitleSession(string id)
         {
-            var tab = FindAiTab(id);
+            var tab = MainWindow.FindAiTab(id);
             if (tab == null) return;
             if (_retitling.Contains(id))
             {
-                SessionStatus("この会話の題は、もう付け直しています");
+                MainWindow.SessionStatus("この会話の題は、もう付け直しています");
                 return;
             }
             var log = NotesHost.ConversationLog(tab);
             if (log == null)
             {
-                SessionStatus("この会話はまだ始まっていないので、題を付け直せません（一度話しかけてから）");
+                MainWindow.SessionStatus("この会話はまだ始まっていないので、題を付け直せません（一度話しかけてから）");
                 return;
             }
-            var claude = FindClaude();
+            var claude = MainWindow.FindClaude();
             if (claude == null)
             {
-                SessionStatus("claude（Claude Code）が見つからないので、題を付け直せません");
+                MainWindow.SessionStatus("claude（Claude Code）が見つからないので、題を付け直せません");
                 return;
             }
             var name = tab.Name;
             _retitling.Add(id);
-            SessionStatus(name + " の題を、今の会話の中身から付け直しています（会話には何も足しません。しばらくかかります）");
+            MainWindow.SessionStatus(name + " の題を、今の会話の中身から付け直しています（会話には何も足しません。しばらくかかります）");
             var path = log.FullName;
             Task.Run(() => AskAiRetitle(claude, path)).ContinueWith(done =>
             {
                 var topic = done.Status == TaskStatus.RanToCompletion ? done.Result : null;
-                AppDispatcher.BeginInvoke(new Action(delegate
+                Application.Current.Dispatcher.BeginInvoke(new Action(delegate
                 {
                     _retitling.Remove(id);
-                    if (!AllAiTabs.Contains(tab)) return;   // 待つ間に閉じた
+                    if (!MainWindow.AllAiTabs.Contains(tab)) return;   // 待つ間に閉じた
                     if (topic == null)
                     {
-                        SessionStatus(name + " の題を付け直せませんでした（会話の記録を読めない・claude が答えなかった・時間を越えた）");
+                        MainWindow.SessionStatus(name + " の題を付け直せませんでした（会話の記録を読めない・claude が答えなかった・時間を越えた）");
                         return;
                     }
                     tab.Topic = topic;
                     tab.TopicRequested = true;   // 最初の頼みからの題を、あとから重ねない
-                    AppAi.Store();
-                    SessionStatus(name + " の題を付け直しました: " + topic);
+                    MainWindow.AppAi.Store();
+                    MainWindow.SessionStatus(name + " の題を付け直しました: " + topic);
                 }));
             });
         }
@@ -106,7 +106,7 @@ namespace Tsuzuri
         /// 話しかけられたとき（画面のスレッド）。その会話に題が無ければ、話しかけた文から題を作るよう裏で頼む（この起動の中で1回だけ）。
         /// スラッシュコマンド（/clear など）や空の文では作らない。
         /// </summary>
-        private static void RequestAiTopic(AiHost host, AiTab tab, string prompt)
+        internal static void RequestAiTopic(MainWindow.AiHost host, AiTab tab, string prompt)
         {
             if (tab == null || tab.TopicRequested || !string.IsNullOrWhiteSpace(tab.Topic)) return;
             var text = (prompt ?? string.Empty).Trim();
@@ -116,7 +116,7 @@ namespace Tsuzuri
             Task.Run(() => AskAiTopic(text)).ContinueWith(done =>
             {
                 var topic = done.Status == TaskStatus.RanToCompletion ? done.Result : null;
-                AppDispatcher.BeginInvoke(new Action(delegate
+                Application.Current.Dispatcher.BeginInvoke(new Action(delegate
                 {
                     if (topic == null || !host.Tabs.Contains(tab) || !string.IsNullOrWhiteSpace(tab.Topic)) return;   // 待つ間に閉じた・付いた
                     tab.Topic = topic;
@@ -134,7 +134,7 @@ namespace Tsuzuri
         /// </summary>
         private static string AskAiTopic(string prompt)
         {
-            var claude = FindClaude();
+            var claude = MainWindow.FindClaude();
             if (claude == null) return null;
             if (prompt.Length > 4000) prompt = prompt.Substring(0, 4000);
 

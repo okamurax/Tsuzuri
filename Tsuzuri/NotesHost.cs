@@ -303,7 +303,7 @@ namespace Tsuzuri
             _notesTabId = tab != null ? tab.Id : null;
             _notesStamp = NotesStamp(_notesTabId);
             _notesList.Children.Clear();
-            _notesHead.Text = tab != null ? MainWindow.AiTabHeaderText(tab) + " の付箋" : "付箋";
+            _notesHead.Text = tab != null ? AiTopicHost.AiTabHeaderText(tab) + " の付箋" : "付箋";
             _notesHead.ToolTip = NotesFolderOf(tab);
             if (tab != null && _summarizing.ContainsKey(tab.Id))
                 _notesList.Children.Add(NoteCard(null, "要約を作っています…", new List<string> { "長い会話は数分かかる" }, null));
@@ -501,7 +501,7 @@ namespace Tsuzuri
                 MainWindow.SessionStatus("図の付箋を置くターミナルを選んでいません");
                 return;
             }
-            MainWindow.NewDrawing(folder, MainWindow.AiTabHeaderText(tab).Replace("\r", " ").Replace("\n", " "));
+            MainWindow.NewDrawing(folder, AiTopicHost.AiTabHeaderText(tab).Replace("\r", " ").Replace("\n", " "));
         }
 
         /// <summary>図エディタが図の付箋を置く前に: そのフォルダのターミナルが今もあるか（閉じた会話のフォルダを作り直さない）。</summary>
@@ -938,7 +938,7 @@ namespace Tsuzuri
                 MainWindow.SessionStatus("claude（Claude Code）が見つからないので、要約を作れません");
                 return;
             }
-            var name = MainWindow.AiTabHeaderText(tab);
+            var name = AiTopicHost.AiTabHeaderText(tab);
             var topic = tab.Topic;
             var notes = tab.Notes;
             var folder = !string.IsNullOrEmpty(tab.Folder) && Directory.Exists(tab.Folder) ? tab.Folder : MainWindow.AppSessionFolder();
@@ -954,9 +954,9 @@ namespace Tsuzuri
                 var arguments = "-p \"標準入力の指示のとおりに、この会話の要約を書く\" --resume " + session + " --fork-session --no-session-persistence";
                 // 読む道具も断る（AI に渡さない場所の番をするフックはこの写しに付かないので、読ませない。2026-12-09 のレビュー）。時間を越えたときはやり直さない
                 var watch = System.Diagnostics.Stopwatch.StartNew();
-                var answer = MainWindow.RunClaudeOnce(claude, arguments + " --tools \"\"", SummaryInstruction, folder, SummaryTimeout);
+                var answer = AiTopicHost.RunClaudeOnce(claude, arguments + " --tools \"\"", SummaryInstruction, folder, SummaryTimeout);
                 if (string.IsNullOrWhiteSpace(answer) && watch.ElapsedMilliseconds < SummaryTimeout / 2)
-                    answer = MainWindow.RunClaudeOnce(claude, arguments + " --permission-mode plan --strict-mcp-config --disallowedTools Bash Edit Write MultiEdit NotebookEdit Read Grep Glob LS WebFetch WebSearch Task Agent PowerShell TodoWrite Skill ExitPlanMode BashOutput KillShell NotebookRead",
+                    answer = AiTopicHost.RunClaudeOnce(claude, arguments + " --permission-mode plan --strict-mcp-config --disallowedTools Bash Edit Write MultiEdit NotebookEdit Read Grep Glob LS WebFetch WebSearch Task Agent PowerShell TodoWrite Skill ExitPlanMode BashOutput KillShell NotebookRead",
                                            SummaryInstruction, folder, SummaryTimeout);
                 Application.Current.Dispatcher.BeginInvoke(new Action(delegate
                 {
@@ -1047,7 +1047,7 @@ namespace Tsuzuri
                          "書いてある作業は、頼まれるまで始めない。利用者が決めたこと・好み・気をつけることは、前の会話での決まりとして参考にする（今の頼みと食い違えば、今の頼みを取る）。";
             var tab = MainWindow.AddSwitcherTab(MainWindow.Quote(prompt), null);
             tab.Notes = key;   // 写した付箋のフォルダを、この新しいターミナルのものにする（まだ起動していないので、ほかに使った所は無い）
-            tab.Topic = topic != null ? (topic.Length > MainWindow.AiRetitleMaxLength - 4 ? topic.Substring(0, MainWindow.AiRetitleMaxLength - 4) : topic) + "（続き）" : null;
+            tab.Topic = topic != null ? (topic.Length > AiTopicHost.AiRetitleMaxLength - 4 ? topic.Substring(0, AiTopicHost.AiRetitleMaxLength - 4) : topic) + "（続き）" : null;
             tab.TopicRequested = tab.Topic != null;
             MainWindow.AppAi.Store();
             MainWindow.ShowSessions(true);
@@ -1076,7 +1076,7 @@ namespace Tsuzuri
                     text.Append("このターミナルは、").Append(tab.NotesCarriedWhy ?? "前の会話を戻せなかったので").Append("、新しい会話で始めた。そのときにあった付箋は前の会話のもの（"
                         + (oldClaude ? "前の会話の Claude の要約（要約 Claude.md）は、まだ名前を替えられていない（Tsuzuri が話しかけられるたびに替え直す）。替えられるまでは、一覧の「Claude の要約（前の会話のもの）」は直さず、この会話の Claude の要約も書かない（区切りの決まりも使わない。頼まれたら、前の会話の要約 Claude.md が残っていて今は書けないことを伝え、そのカードを消すか、少し待ってもらう）"
                                      : "前の会話の Claude の要約があれば「引き継ぎの要約」に名前を替えてある") + "）。\n");
-                text.Append("この会話のターミナル ").Append(MainWindow.AiTabHeaderText(tab).Replace("\r", " ").Replace("\n", " ")).Append(" の付箋のフォルダ: ").Append(own).Append("（ここの直下の .md と、図の付箋の .json は、ふつうは尋ねられずに書ける・直せる。頼まれて書くときに尋ねられたら利用者の答えを待つ。頼まれずに書くときは、やめてよい）\n");
+                text.Append("この会話のターミナル ").Append(AiTopicHost.AiTabHeaderText(tab).Replace("\r", " ").Replace("\n", " ")).Append(" の付箋のフォルダ: ").Append(own).Append("（ここの直下の .md と、図の付箋の .json は、ふつうは尋ねられずに書ける・直せる。頼まれて書くときに尋ねられたら利用者の答えを待つ。頼まれずに書くときは、やめてよい）\n");
                 var mine = ReadNotes(tab);
                 var length = oldClaude ? null : ConversationLength(tab, mine.Any(entry => entry.Kind == NoteKind.ClaudeSummary));
                 if (!mine.Any(entry => entry.Kind == NoteKind.ClaudeSummary) && tab.ClaudeSummaryRemoved != null && tab.ClaudeSummaryRemoved == (tab.SessionId ?? string.Empty))
@@ -1105,13 +1105,13 @@ namespace Tsuzuri
             var note = tab != null ? " 件（読むだけ）:\n" : " 件（この会話のものかは分からない。読むだけ）:\n";
             foreach (var item in others.Take(20))
             {
-                text.Append(label).Append(MainWindow.AiTabHeaderText(item.Tab).Replace("\r", " ").Replace("\n", " ")).Append(" の付箋 ").Append(item.Notes.Count).Append(note);
+                text.Append(label).Append(AiTopicHost.AiTabHeaderText(item.Tab).Replace("\r", " ").Replace("\n", " ")).Append(" の付箋 ").Append(item.Notes.Count).Append(note);
                 foreach (var entry in item.Notes.Take(10)) AppendNoteLine(text, entry);
                 if (item.Notes.Count > 10) text.Append("- ほか ").Append(item.Notes.Count - 10).Append(" 件（フォルダ ").Append(Path.GetDirectoryName(item.Notes[0].Path)).Append(" にある）\n");
             }
             // 20 を越えたターミナルは、一覧を省いて名前とフォルダだけ（どのフォルダかが分かるように。2026-12-12 の 2 回目の見直し）
             foreach (var item in others.Skip(20))
-                text.Append(label).Append(MainWindow.AiTabHeaderText(item.Tab).Replace("\r", " ").Replace("\n", " ")).Append(" の付箋 ").Append(item.Notes.Count).Append(" 件（一覧は省いた。読むだけ）: フォルダ ").Append(Path.GetDirectoryName(item.Notes[0].Path)).Append('\n');
+                text.Append(label).Append(AiTopicHost.AiTabHeaderText(item.Tab).Replace("\r", " ").Replace("\n", " ")).Append(" の付箋 ").Append(item.Notes.Count).Append(" 件（一覧は省いた。読むだけ）: フォルダ ").Append(Path.GetDirectoryName(item.Notes[0].Path)).Append('\n');
         }
 
         /// <summary>今の状態で、この会話の付箋の初めの数行も添える件数（新しい順）。</summary>

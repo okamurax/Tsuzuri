@@ -71,7 +71,7 @@ namespace Tsuzuri
                     NewSession = NewSessionIn,
                     MoveSession = MoveSessionTo,   // 左の列のカードをつかんで並べ替えた（2026-12-14）
                 };
-                _sessions.Retitle = RetitleSession;   // 「題を付け直す」（2026-12-14。MainWindow.AiTopic.cs）
+                _sessions.Retitle = AiTopicHost.RetitleSession;   // 「題を付け直す」（2026-12-14。Ai/AiTopicHost.cs）
                 _sessions.SaveSummary = NotesHost.SaveSessionSummary;   // 「要約保存」と右の列のターミナルごとの付箋（2026-12-12。NotesHost.cs）
                 _sessions.Side = NotesHost.BuildNotesPanel();
                 _sessions.SelectedChanged += NotesHost.OnSessionSelected;   // 選ぶターミナルが替わったら、右の列もそのターミナルの付箋に
@@ -112,7 +112,7 @@ namespace Tsuzuri
                 cards.Add(new SessionCardInfo
                 {
                     Id = tab.Id,
-                    Title = AiTabHeaderText(tab),
+                    Title = AiTopicHost.AiTabHeaderText(tab),
                     Folder = !string.IsNullOrEmpty(tab.Project) ? "プロジェクトフォルダ: " + tab.Project : string.Empty,
                     Where = string.Empty,
                 });

@@ -51,7 +51,7 @@ namespace Tsuzuri.Views
         /// <summary>会話の並びを変える（番号と、並びの中の新しい位置。2026-12-14。カードをつかんで動かした）。</summary>
         public Action<string, int> MoveSession;
 
-        /// <summary>「題を付け直す」を押した（出している会話の番号。付けるのは MainWindow.AiTopic.cs）。</summary>
+        /// <summary>「題を付け直す」を押した（出している会話の番号。付けるのは Ai/AiTopicHost.cs）。</summary>
         public Action<string> Retitle;
 
         /// <summary>「要約保存」を押した（出している会話の番号。作るのは NotesHost.cs）。</summary>

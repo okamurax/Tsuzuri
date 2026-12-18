@@ -307,9 +307,7 @@
     <Compile Include="MainWindow.SideTabs.cs">
       <DependentUpon>MainWindow.xaml</DependentUpon>
     </Compile>
-    <Compile Include="MainWindow.AiTopic.cs">
-      <DependentUpon>MainWindow.xaml</DependentUpon>
-    </Compile>
+    <Compile Include="Ai\AiTopicHost.cs" />
     <Compile Include="MainWindow.Screen.cs">
       <DependentUpon>MainWindow.xaml</DependentUpon>
     </Compile>

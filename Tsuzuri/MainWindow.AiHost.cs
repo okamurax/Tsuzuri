@@ -443,7 +443,7 @@ namespace Tsuzuri
             /// </summary>
             private string HandlePrompt(AiTab tab, string prompt = null)
             {
-                RequestAiTopic(this, tab, prompt);   // 題がまだ無ければ、話しかけた文から作る（2026-11-22。MainWindow.AiTopic.cs）
+                AiTopicHost.RequestAiTopic(this, tab, prompt);   // 題がまだ無ければ、話しかけた文から作る（2026-11-22。Ai/AiTopicHost.cs）
 
                 string skipped = null;
                 if (_promptHandling) skipped = "前の頼みに応えている最中だった";

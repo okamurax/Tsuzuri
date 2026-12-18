@@ -3212,6 +3212,7 @@ WPF 標準のコントロールはそのままだと明るい前提の見た目�
   - claude が見つからなければ、知らせの行と端末にそう出す（2026-10-27。前は黙って PowerShell だけになった）
 - **アプリは 32 ビットを優先しない**（`Prefer32Bit` を false。2026-10-24）。32 ビットだと System32 が SysWOW64 に振り替えられ、
   ConPTY が裏で使う conhost.exe が見つからない（ARM 版 Windows で、中のプログラムがすぐ終わった）
+- フック・台本（`Ai\*.ps1`）・MCP の受け口からの頼みは、名前付きパイプで受ける。口を開いて待つ・1 行読む・答えを 1 行書くのは `Ai/AiPipeServer.cs`（運ぶだけ。入れるのは Tsuzuri を動かしている利用者だけで、ネットワーク越しは断る）、頼みの頭の語で受け持つ所（〜Host）に振り分けて返す 1 行を作るのは `MainWindow.AiRoute.cs` の `Route`（2026-12-18 に分けた。前は `MainWindow.AiHost.cs` の `Serve` に、読む・書くと振り分けが一緒にあった。動きは変えていない）。答えを返さないのは `session`・`ended` の知らせだけ
 - claude.exe は `%USERPROFILE%\.local\bin` か PATH の通った場所から探す。ログインは Claude Code のものをそのまま使う
 - 起動するときに、`--append-system-prompt-file` でファイルの形式（ページの印・サブページのリンク・添付のフォルダ）を教え、
   `--settings` で下のフックを渡す。どちらも `%LOCALAPPDATA%\Tsuzuri\ai\` に書く（Dropbox の外。同期を走らせない）

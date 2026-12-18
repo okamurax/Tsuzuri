@@ -829,19 +829,6 @@ AiInstructionText.Load("instructions.md");
         }
 
         /// <summary>
-        /// パイプに入れるのは、このエディタを動かしている利用者だけ（2026-10-27）。ネットワーク越しのつなぎは断る。
-        /// 前は既定の権限で、ほかの利用者やネットワーク越しからも「prompt」を送って保存させることができた。
-        /// </summary>
-        private static PipeSecurity AiPipeSecurity()
-        {
-            var security = new PipeSecurity();
-            security.AddAccessRule(new PipeAccessRule(WindowsIdentity.GetCurrent().User, PipeAccessRights.FullControl, AccessControlType.Allow));
-            security.AddAccessRule(new PipeAccessRule(new SecurityIdentifier(WellKnownSidType.NetworkSid, null),
-                PipeAccessRights.FullControl, AccessControlType.Deny));
-            return security;
-        }
-
-        /// <summary>
         /// ダイアログを出している最中か。このアプリのダイアログはどれもこの窓が親なので、出ている間は Windows がこの窓を操作できなくする。それで見分ける。
         /// 画面の中の確かめの帯（MainWindow.Confirm.cs）は窓を止めないので、帯も見る（2026-12-08 のレビュー。AI の会話が別のウィンドウになり、
         /// 帯に答える前に話しかけられるようになった。前は帯の最中に保存・読み直しが走り、「保存しない」つもりの編集が先に保存された）。

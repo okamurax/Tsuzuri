@@ -250,6 +250,9 @@
     <Compile Include="MainWindow.AiHost.cs">
       <DependentUpon>MainWindow.xaml</DependentUpon>
     </Compile>
+    <Compile Include="MainWindow.AiRoute.cs">
+      <DependentUpon>MainWindow.xaml</DependentUpon>
+    </Compile>
     <Compile Include="MainWindow.AiHttp.cs">
       <DependentUpon>MainWindow.xaml</DependentUpon>
     </Compile>
@@ -283,6 +286,7 @@
     <Compile Include="Ai\AiFiles.cs" />
     <Compile Include="Ai\AiText.cs" />
     <Compile Include="Ai\AiInstructionText.cs" />
+    <Compile Include="Ai\AiPipeServer.cs" />
     <Compile Include="Ai\AiTalk.cs" />
     <Compile Include="Remote\MeshHost.cs" />
     <Compile Include="Remote\MeshHost.More.cs" />

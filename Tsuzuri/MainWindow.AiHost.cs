@@ -31,6 +31,7 @@ namespace Tsuzuri
             internal AiHost(string key)
             {
                 Key = key;
+                _pipe = new AiPipeServer(PipeName, Route);
             }
 
             /// <summary>
@@ -56,10 +57,8 @@ namespace Tsuzuri
             /// </summary>
             private bool _promptHandling;
 
-            private Thread _listener;
-
-            /// <summary>つながりを待っている口（閉じるときに閉じて、待つスレッドを終わらせる）。</summary>
-            private volatile NamedPipeServerStream _waiting;
+            /// <summary>フック・台本・MCP の受け口からの頼みを受けるパイプの口。</summary>
+            private readonly AiPipeServer _pipe;
 
             /// <summary>閉じている最中か。閉じるときに claude が終わっても、開いていた会話の覚えを消さないようにする。</summary>
             internal volatile bool Stopping;
@@ -206,18 +205,7 @@ namespace Tsuzuri
                 Stopping = true;
                 StopHttp();
 
-                // つながりを待っている口を閉じて、待つスレッドを終わらせる。
-                var waiting = _waiting;
-                if (waiting != null)
-                {
-                    try
-                    {
-                        waiting.Dispose();
-                    }
-                    catch (Exception)
-                    {
-                    }
-                }
+                _pipe.Stop();   // つながりを待っている口を閉じて、待つスレッドを終わらせる。
 
                 foreach (var tab in Tabs)
                 {
@@ -247,56 +235,13 @@ namespace Tsuzuri
                 SettingsPath = null;
             }
             /// <summary>
-            /// フックからの頼みを受ける。待つのは別のスレッドで、頼まれたことは画面のスレッドでやる。
-            /// 「prompt」は、保存と状態の書き出しが済むまで待ってから「ok」を返す（フックはそのあとで状態を読む）。
-            /// つながったら、そのつながりは別のスレッドに任せて、すぐ次の口を開く（2026-10-27）。前は口が1つだけで、
-            /// あるタブの「prompt」に応えている間（保存の確かめのダイアログを出している間など）、ほかのタブの知らせがつながらずに落ちた。
+            /// フックからの頼みを受け始める。口を開いて待つ・読む・書くのは AiPipeServer、頼みの振り分けは Route（MainWindow.AiRoute.cs）。
             /// </summary>
             internal void StartListener()
             {
-                if (_listener != null) return;
+                if (_pipe.Started) return;
                 WatchHost.StartCaptureSweep();   // 撮った絵の掃除（起動のときと 1 時間ごと）
-
-                // 受け持ちを閉じたら（Stop）、待っている口を閉じてループを抜ける（2026-11-02）。前は止めず、スレッドが残っていた。
-                _listener = new Thread(delegate ()
-                {
-                    while (!Stopping)
-                    {
-                        NamedPipeServerStream server = null;
-                        try
-                        {
-                            server = new NamedPipeServerStream(PipeName, PipeDirection.InOut, NamedPipeServerStream.MaxAllowedServerInstances,
-                                PipeTransmissionMode.Byte, PipeOptions.None, 0, 0, AiPipeSecurity());
-                            _waiting = server;
-                            if (Stopping) throw new ObjectDisposedException(PipeName);
-                            server.WaitForConnection();
-                            _waiting = null;
-                        }
-                        catch (Exception)
-                        {
-                            // つないですぐ切られた等。少し置いて待ち直す。閉じたのなら終わる。
-                            _waiting = null;
-                            if (server != null) server.Dispose();
-                            if (Stopping) break;
-                            Thread.Sleep(100);
-                            continue;
-                        }
-
-                        var connection = server;
-                        try
-                        {
-                            var worker = new Thread(delegate () { Serve(connection); });
-                            worker.IsBackground = true;   // 終了を止めない
-                            worker.Start();
-                        }
-                        catch (Exception)
-                        {
-                            connection.Dispose();   // スレッドを作れなかった。落ちずに待ち受けを続ける（2026-11-26 のレビュー）
-                        }
-                    }
-                });
-                _listener.IsBackground = true;   // 終了を止めない
-                _listener.Start();
+                _pipe.Start();
             }
 
             /// <summary>
@@ -405,194 +350,6 @@ namespace Tsuzuri
             }
 
             private static int _reloadQueued;
-
-            /// <summary>つながった1つの頼みに応える（そのつながり用のスレッドで）。</summary>
-            internal void Serve(NamedPipeServerStream server)
-            {
-                try
-                {
-                    using (server)
-                    {
-                        var reader = new StreamReader(server, new UTF8Encoding(false), false, 256, true);
-                        var request = reader.ReadLine();
-                        // つないですぐ切れた相手（何も送らなかった）には答えない（下の「書き換えたあと」の扱いに落として、図の描き直しや一覧の読み直しを走らせないように。2026-11-26 のレビュー）
-                        if (request == null) return;
-
-                        if (request == "prompt" || (request != null && request.StartsWith("prompt\t", StringComparison.Ordinal)))
-                        {
-                            // 「prompt→タブの番号」（2026-11-22。会話ごとのプロジェクトフォルダを渡すため）。前の形（番号なし）も受ける
-                            // 書けたときだけ「ok」。書けなければ「stale」で、フックは前の状態に断りを付けて出す（2026-11-22）
-                            string written = null;
-                            try
-                            {
-                                written = PreparePrompt(request.Length > 7 ? request.Substring(7) : null, null);
-                            }
-                            catch (Exception)
-                            {
-                            }
-
-                            var writer = new StreamWriter(server, new UTF8Encoding(false), 256, true);
-                            writer.WriteLine(written != null ? "ok" : "stale");
-                            writer.Flush();
-                            server.WaitForPipeDrain();
-                        }
-                        else if (request != null && (request == "shell-dump" || request == "shell-open" || request.StartsWith("shell-dump\t", StringComparison.Ordinal)
-                                                     || request.StartsWith("shell-open\t", StringComparison.Ordinal) || request.StartsWith("shell-type\t", StringComparison.Ordinal)))
-                        {
-                            // 共通ターミナル（2026-11-08。terminal.ps1）。全部を書き出す・文字を置く・出す（2026-11-21）。
-                            // 頼みの形（2026-12-08）: shell-open→会話の番号→名前→new、shell-dump→会話の番号→名前、shell-type→Base64→会話の番号→名前→enter→lines（後ろは無くてもよい）。
-                            // どれかはセッションの切り替えのウィンドウの右に並ぶものから名前で選ぶ（MainWindow.SessionShells.cs）
-                            var fields = request.Split('\t');
-                            var kind = fields[0];
-                            var typed = kind == "shell-type";
-                            Func<int, string> field = index => fields.Length > index ? fields[index] : string.Empty;
-                            string text = null;
-                            if (typed)
-                            {
-                                try
-                                {
-                                    text = Encoding.UTF8.GetString(Convert.FromBase64String(field(1)));
-                                }
-                                catch (FormatException)
-                                {
-                                }
-                            }
-                            var answer = ServeSessionShell(kind, field(typed ? 3 : 2), text, kind == "shell-open" && field(3) == "new", typed && field(4) == "enter", typed && field(5) == "lines", field(typed ? 2 : 1));
-
-                            var writer = new StreamWriter(server, new UTF8Encoding(false), 256, true);
-                            writer.WriteLine(answer.Replace("\r", " ").Replace("\n", " "));
-                            writer.Flush();
-                            server.WaitForPipeDrain();
-                        }
-                        else if (request != null && request.StartsWith("browser\t", StringComparison.Ordinal))
-                        {
-                            // つまみのブラウザ（2026-12-09。browser.ps1。Web/BrowserHost.cs）。答えは「ok・error」と Base64 で包んだ文の1行
-                            var answer = BrowserHost.ServeBrowser(request);
-                            var writer = new StreamWriter(server, new UTF8Encoding(false), 256, true);
-                            writer.WriteLine(answer);
-                            writer.Flush();
-                            server.WaitForPipeDrain();
-                        }
-                        else if (request != null && request.StartsWith("pdf\t", StringComparison.Ordinal))
-                        {
-                            // PDF ビューワーで開いている PDF のページの文字・画像（2026-12-16。pdf.ps1。PdfHost.cs）。答えは「ok・error」と Base64 で包んだ文の1行
-                            var answer = PdfHost.ServePdf(request);
-                            var writer = new StreamWriter(server, new UTF8Encoding(false), 256, true);
-                            writer.WriteLine(answer);
-                            writer.Flush();
-                            server.WaitForPipeDrain();
-                        }
-                        else if (request != null && request.StartsWith("mattermost\t", StringComparison.Ordinal))
-                        {
-                            // Mattermost を読む・下書きを置く（2026-12-14。mattermost.ps1。Chat/MattermostHost.cs）。答えは「ok・error」と Base64 で包んだ文の1行。API を呼ぶ間、パイプのスレッドで待つ
-                            var answer = MattermostHost.ServeMattermost(request);
-                            var writer = new StreamWriter(server, new UTF8Encoding(false), 256, true);
-                            writer.WriteLine(answer);
-                            writer.Flush();
-                            server.WaitForPipeDrain();
-                        }
-                        else if (request != null && request.StartsWith("net\t", StringComparison.Ordinal))
-                        {
-                            // 通信の解析（2026-12-12。net.ps1・MCP の net_*。TrafficHost.cs）。答えは「ok・error」と Base64 で包んだ文の1行。-Lan は 50 秒まで待つ
-                            var answer = TrafficHost.ServeTraffic(request);
-                            var writer = new StreamWriter(server, new UTF8Encoding(false), 256, true);
-                            writer.WriteLine(answer);
-                            writer.Flush();
-                            server.WaitForPipeDrain();
-                        }
-                        else if (request != null && request.StartsWith("mesh-", StringComparison.Ordinal))
-                        {
-                            // MeshCentral の端末でコマンドを動かす（2026-12-10。mesh.ps1。Remote/MeshHost.cs）。答えは「ok・run・error」と Base64 で包んだ文の1行。済むまで待つ（540 秒まで）
-                            Action delivered;
-                            var answer = MeshHost.ServeMesh(request, out delivered);
-                            var writer = new StreamWriter(server, new UTF8Encoding(false), 256, true);
-                            writer.WriteLine(answer);
-                            writer.Flush();
-                            server.WaitForPipeDrain();
-                            if (delivered != null) delivered();   // 相手が読んでから「渡した」にする（台本が先に切れていれば、次の -Status で渡す）
-                        }
-                        else if (request != null && request.StartsWith("watch-", StringComparison.Ordinal))
-                        {
-                            // 画面の見張り（2026-12-09。watch.ps1。Capture/WatchHost.cs）。答えは「ok・run・error」と Base64 で包んだ文の1行
-                            var answer = WatchHost.ServeWatch(request);
-                            var writer = new StreamWriter(server, new UTF8Encoding(false), 256, true);
-                            writer.WriteLine(answer);
-                            writer.Flush();
-                            server.WaitForPipeDrain();
-                        }
-                        else if (request != null && (request.StartsWith("excel-read\t", StringComparison.Ordinal) || request.StartsWith("excel-write\t", StringComparison.Ordinal)
-                                                     || request.StartsWith("excel-script\t", StringComparison.Ordinal) || request.StartsWith("excel-overview\t", StringComparison.Ordinal)))
-                        {
-                            // Excel を範囲を指定して読む・書く・COM の台本を動かす（2026-11-24・25。excel.ps1。Office/ExcelHost.cs）。画面のスレッドは使わない
-                            MaybeDeleteStaleAiFiles();
-                            // その会話で COM がオフなら断る（2026-12-10。2026-12-15 から会話ごと: 頼みの終わりの「tab=会話の印」で見分ける。Office/ComAccess.cs。台本の答えだけは中身を Base64 で包む形）
-                            var comTab = ComAccess.TakeComTab(ref request);
-                            var answer = !ComAccess.ComOnFor(comTab) ? (request.StartsWith("excel-script\t", StringComparison.Ordinal) ? ExcelHost.ExcelScriptAnswer(false, ComAccess.ComRefusal("Excel", comTab)) : "error\t" + ComAccess.ComRefusal("Excel", comTab))
-                                         : request.StartsWith("excel-read\t", StringComparison.Ordinal) ? ExcelHost.ServeExcelRead(request)
-                                         : request.StartsWith("excel-write\t", StringComparison.Ordinal) ? ExcelHost.ServeExcelWrite(request, Status)
-                                         : request.StartsWith("excel-overview\t", StringComparison.Ordinal) ? ExcelHost.ServeExcelOverview(request) : ExcelHost.ServeExcelScript(request, Status);
-                            var writer = new StreamWriter(server, new UTF8Encoding(false), 256, true);
-                            writer.WriteLine(answer.Replace("\r", " ").Replace("\n", " "));
-                            writer.Flush();
-                            server.WaitForPipeDrain();
-                        }
-                        else if (Tsuzuri.Mail.MailAi.Handles(request))
-                        {
-                            // 自前のメーラーを探す・読む・下書きに保存する（2026-11-29。mail.ps1。MainWindow.Mail.cs・Mail/MailAi.cs）。画面のスレッドは、書いているメールを読む・直すとき（-Compose・-ComposeSet）だけ使う（20 秒まで待つ）
-                            var answer = ServeMail(request);
-                            var writer = new StreamWriter(server, new UTF8Encoding(false), 256, true);
-                            writer.WriteLine(answer.Replace("\r", " ").Replace("\n", " "));
-                            writer.Flush();
-                            server.WaitForPipeDrain();
-                        }
-                        else if (Tsuzuri.Office.OutlookLink.Handles(request))
-                        {
-                            // Outlook を探す・読む・下書きに保存する（2026-11-26。outlook.ps1。Office/OutlookHost.cs・Office/OutlookLink.cs）。画面のスレッドは使わない
-                            var comTab = ComAccess.TakeComTab(ref request);
-                            var answer = OutlookHost.ServeOutlook(request, comTab);
-                            var writer = new StreamWriter(server, new UTF8Encoding(false), 256, true);
-                            writer.WriteLine(answer.Replace("\r", " ").Replace("\n", " "));
-                            writer.Flush();
-                            server.WaitForPipeDrain();
-                        }
-                        else if (request != null && request.StartsWith("guard\t", StringComparison.Ordinal))
-                        {
-                            // 読み書きの前（2026-11-09。AiGuard）。画面のスレッドは使わない
-                            var answer = CheckGuard(request);
-                            var writer = new StreamWriter(server, new UTF8Encoding(false), 256, true);
-                            writer.WriteLine(answer ?? "ok");
-                            writer.Flush();
-                            server.WaitForPipeDrain();
-                        }
-                        else if (request != null && (request.StartsWith("session\t", StringComparison.Ordinal)
-                                                     || request.StartsWith("ended\t", StringComparison.Ordinal)))
-                        {
-                            var parts = request.Split('\t');
-                            if (parts.Length >= 3)
-                                AppDispatcher.BeginInvoke(new Action(delegate
-                                {
-                                    OnSession(parts[0] == "session", parts[1], parts[2], parts.Length > 3 ? parts[3] : null);
-                                }));
-                        }
-                        else
-                        {
-                            // 図の画像を先に作る（読み直した本文に、新しい図が出るように）。待つのは 20 秒まで。
-                            // 「changed→書いたファイル→フォルダ」。
-                            var parts = (request ?? string.Empty).Split('\t');
-                            var problem = HandleChanged(parts.Length > 1 ? parts[1] : null, parts.Length > 2 ? parts[2] : null);
-
-                            var writer = new StreamWriter(server, new UTF8Encoding(false), 256, true);
-                            writer.WriteLine(problem == null ? "ok" : problem.Replace("\r", " ").Replace("\n", " "));
-                            writer.Flush();
-                            server.WaitForPipeDrain();
-                        }
-                    }
-                }
-                catch (Exception)
-                {
-                    // つないですぐ切られた・エディタを閉じている途中等。フックは前の状態を出す。
-                }
-            }
 
             /// <summary>見て回って作れなかった図の .json と、そのときの更新時刻。同じ中身のままなら、2度は試さない。</summary>
             private readonly Dictionary<string, DateTime> _drawingFailures = new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);

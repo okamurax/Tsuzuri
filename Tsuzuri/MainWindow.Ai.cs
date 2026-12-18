@@ -1008,8 +1008,8 @@ AiInstructionText.Load("instructions.md");
             AppendDrawingContext(text, tab == null);   // 図エディタを出していれば、図のファイル・選んでいる図形（2026-11-23。MainWindow.Drawing.cs）
             PdfHost.AppendPdfContext(text);   // PDF ビューワーで開いている PDF（見えているタブのファイル・ページ・選んでいる文字・囲んだ範囲。2026-12-16。PdfHost.cs）
             ComAccess.AppendComContext(text, AppAi.Key, TalkOf(tab));   // COM（Excel・Outlook）のオン・オフと、オンなら開いているブック・Outlook・作業ファイル（2026-12-10。Office/ComAccess.cs）
-            AppendMailContext(text);   // 自前のメーラーの AI に渡すアカウント・開いているフォルダ・選んだメール（2026-11-29。MainWindow.Mail.cs）
-            AppendMailFiles(text, tab);   // この会話のメーラーの下書きの作業ファイル
+            MailHost.AppendMailContext(text);   // 自前のメーラーの AI に渡すアカウント・開いているフォルダ・選んだメール（2026-11-29。Mail/MailHost.Ai.cs）
+            MailHost.AppendMailFiles(text, tab);   // この会話のメーラーの下書きの作業ファイル
             TerminalsHost.AppendSessionShellsContext(text);   // 共通ターミナル（つまみの「共通ターミナル」のウィンドウに並ぶもの。TerminalsHost.cs）
             WatchHost.AppendScreenGrantContext(text, tab != null ? tab.Id : null);   // 画面を見る（利用者が許している間だけ。Capture/WatchHost.Grant.cs）
             BrowserHost.AppendBrowserContext(text);   // つまみのブラウザ（出しているときだけ。任せていなければ場所も題も書かない。Web/BrowserHost.cs）
@@ -1034,7 +1034,7 @@ AiInstructionText.Load("instructions.md");
             else if (subject != null)
             {
                 // メールを書く画面を出している間（2026-11-29）は、メールの図のつもりの頼みが下の文書に描かれないよう、先に念を押す
-                if (ComposeOpen)
+                if (MailHost.ComposeOpen)
                     text.Append("メールを書く画面を出している。図の頼みがメールの図のつもりか、話題の文書の図のつもりか分からなければ尋ねる")
                         .Append(_drawing != null && _drawing.ForCompose
                             ? "（図エディタで見えている図はメールの本文に入れた図で、AI に渡さない場所にあるので書き換えられない。直すのは利用者が図エディタで。新しく描くなら、「図エディタ」の段で見えている図が「新しく描いている図」ならそれに描き、そうでなければ利用者に書く画面の「図を足す」で新しい図を開いてもらう）。\n"
@@ -1161,7 +1161,7 @@ AiInstructionText.Load("instructions.md");
         /// <summary>メーラー（「メール」の一覧）が見えているか（ウィンドウを出していても、メールを書く画面・写しを見る画面・大きく見る画面を2つ並べていれば見えていない）。</summary>
         private static bool MailVisible
         {
-            get { return MailOpen && _mailPanes.Count < 2; }
+            get { return MailHost.MailOpen && MailHost.MailPanes.Count < 2; }
         }
 
         /// <summary>最後に触ったウィンドウの、AI に渡す呼び名（指示の表の行の名前とそろえる）。出していないウィンドウなら、エディタ。</summary>
@@ -1169,7 +1169,7 @@ AiInstructionText.Load("instructions.md");
         {
             switch (AppCore.LastTouchedApp)
             {
-                case "mail": return MailOpen ? "Tsuzuri のメーラー" : "エディタ";
+                case "mail": return MailHost.MailOpen ? "Tsuzuri のメーラー" : "エディタ";
                 case "calendar": return CalendarOnTop ? "カレンダー" : "エディタ";
                 case "launcher": return LauncherShown ? "ランチャー" : "エディタ";
                 case "drawing": return DrawingShown ? "図エディタ" : "エディタ";
@@ -1193,16 +1193,16 @@ AiInstructionText.Load("instructions.md");
 
             // Tsuzuri のメーラー
             text.Append("- Tsuzuri のメーラー: ");
-            if (!MailOpen) text.Append("出していない（「メール」の一覧は見えていない）");
-            else if (_mailPanes.Count == 0) text.Append("出している（「メール」の一覧が見えている。ウィンドウの中で最後に触ったのは「メール」の一覧）");
+            if (!MailHost.MailOpen) text.Append("出していない（「メール」の一覧は見えていない）");
+            else if (MailHost.MailPanes.Count == 0) text.Append("出している（「メール」の一覧が見えている。ウィンドウの中で最後に触ったのは「メール」の一覧）");
             else
             {
                 // 2026-12-07 から、書く画面・見る画面は左右に2つまで並ぶ（1つ目は右半分で、左半分は一覧のまま。2つ目は左半分で、一覧は隠れる）
-                text.Append("出している。ウィンドウの右半分に").Append(MailPaneFacts(_mailPanes[0])).Append("を出し、左半分")
-                    .Append(_mailPanes.Count > 1 ? "に" + MailPaneFacts(_mailPanes[1]) + "を出している（「メール」の一覧は見えていない）" : "は「メール」の一覧が見えている");
-                var touched = _mailPanes.Contains(_mailTouched) ? _mailTouched : null;
+                text.Append("出している。ウィンドウの右半分に").Append(MailPaneFacts(MailHost.MailPanes[0])).Append("を出し、左半分")
+                    .Append(MailHost.MailPanes.Count > 1 ? "に" + MailPaneFacts(MailHost.MailPanes[1]) + "を出している（「メール」の一覧は見えていない）" : "は「メール」の一覧が見えている");
+                var touched = MailHost.MailTouchedPane;
                 text.Append("。ウィンドウの中で最後に触ったのは")
-                    .Append(touched == null ? "「メール」の一覧" : (touched == _mailPanes[0] ? "右半分の" : "左半分の") + MailPaneName(touched));
+                    .Append(touched == null ? "「メール」の一覧" : (touched == MailHost.MailPanes[0] ? "右半分の" : "左半分の") + MailPaneName(touched));
             }
             text.Append("\n");
 
@@ -1249,28 +1249,28 @@ AiInstructionText.Load("instructions.md");
         /// <summary>メーラーのウィンドウの中の書く画面・見る画面の呼び名（指示の表の行の名前とそろえる）。</summary>
         private static string MailPaneName(object pane)
         {
-            if (pane is ComposeSession) return "メールを書く画面";
-            return ((SavedMailSession)pane).Server != null ? "メールを大きく見る画面" : "メールの写しを見る画面";
+            if (pane is MailHost.ComposeSession) return "メールを書く画面";
+            return ((MailHost.SavedMailSession)pane).Server != null ? "メールを大きく見る画面" : "メールの写しを見る画面";
         }
 
         /// <summary>「開いているウィンドウ」の段の、書く画面・見る画面1つの中身（呼び名と、どのメールか）。</summary>
         private static string MailPaneFacts(object pane)
         {
-            if (pane is ComposeSession)
+            if (pane is MailHost.ComposeSession)
                 return "メールを書く画面（書いているメールの宛先・件名・本文はここには書いていない。読めるか・直せるかは「Tsuzuri のメーラー」の段）";
-            var saved = (SavedMailSession)pane;
+            var saved = (MailHost.SavedMailSession)pane;
             var large = saved.Server;
             if (large != null)
                 return "メールを大きく見る画面（利用者が一覧でメールをダブルクリックして出した、サーバーのメール。見えているのはそのメールの件名・差出人・宛先・メールの本文。"
-                       + (MailAccountForAi(large.Account)
+                       + (MailHost.MailAccountForAi(large.Account)
                            ? "そのメールは、アカウント「" + large.Account + "」・フォルダ「" + large.Folder + "」・ID " + Tsuzuri.Mail.MailAi.IdOf(large.Validity, large.Uid) + "。アカウント・フォルダ・ID のほか（差出人・宛先・件名・メールの本文）は AI に渡していない。中身が要れば、このアカウント・フォルダ・ID で読む）"
                            : "AI に渡さないアカウントのメールなので、どのメールかも中身も渡していない）");
             var savedPath = saved.View.FilePath;
             return "メールの写しを見る画面（カレンダーに登録したメールの、登録したときの写し。サーバーのメールではない。見えているのは写しのメールの件名・差出人・宛先・メールの本文。"
                    + (AiGuard.IsGuarded(savedPath) ? "写しのファイルは AI に渡さない場所にあるので、場所も中身も渡していない）"
-                       : !MailAccountForAi(saved.Account) ? "写しは AI に渡さないアカウントのメール（か、どのアカウントのメールか分からない）なので、場所も中身も渡していない）"
-                       : ScheduleMailText(savedPath) == null ? "写しを文字にできなかったので、場所も中身も渡していない）"
-                       : "写しのファイル: " + ScheduleMailText(savedPath) + "）");
+                       : !MailHost.MailAccountForAi(saved.Account) ? "写しは AI に渡さないアカウントのメール（か、どのアカウントのメールか分からない）なので、場所も中身も渡していない）"
+                       : MailHost.ScheduleMailText(savedPath) == null ? "写しを文字にできなかったので、場所も中身も渡していない）"
+                       : "写しのファイル: " + MailHost.ScheduleMailText(savedPath) + "）");
         }
 
         /// <summary>「開いているウィンドウ」の段のランチャーの行。出していればファイラーで見ているフォルダ（AI に渡さない場所なら場所は書かない）。</summary>

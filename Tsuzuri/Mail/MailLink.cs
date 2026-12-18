@@ -54,7 +54,7 @@ namespace Tsuzuri.Mail
         private const int CheckMinutes = 5;
 
         /// <summary>
-        /// 書く画面を出す（2026-11-29。MainWindow が本文の場所を覆って出す（2026-12-03 からアウトラインは覆わない）。MainWindow.MailCompose.cs）。出せなければ null（MainWindow が知らせる）。
+        /// 書く画面を出す（2026-11-29。MainWindow が本文の場所を覆って出す（2026-12-03 からアウトラインは覆わない）。Mail/MailHost.Compose.cs）。出せなければ null（MainWindow が知らせる）。
         /// </summary>
         public Func<List<MailAccount>, MailDraft, MailComposeView> ComposeHost;
 
@@ -64,7 +64,7 @@ namespace Tsuzuri.Mail
         /// <summary>読む欄の「カレンダーに登録」で日を選んだ（2026-11-29。アカウントの名前・メール・日。MainWindow が写しを保存して予定に入れる）。</summary>
         public event Action<string, MimeMessage, DateTime> CalendarRequested;
 
-        /// <summary>一覧のメールをダブルクリックした: 大きく見る画面を出す（2026-12-03。メール・題。MainWindow.ScheduleMail.cs が本文の場所に出す）。</summary>
+        /// <summary>一覧のメールをダブルクリックした: 大きく見る画面を出す（2026-12-03。メール・題。Mail/MailHost.Schedule.cs が本文の場所に出す）。</summary>
         public event Action<MailRequest, MimeMessage, string> LargeRequested;
 
         public MailLink(Func<Window> owner)

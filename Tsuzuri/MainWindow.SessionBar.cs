@@ -247,7 +247,7 @@ namespace Tsuzuri
         private static string ShownAppsLabel()
         {
             var names = new List<string>();
-            if (MailOpen) names.Add("メーラー");
+            if (MailHost.MailOpen) names.Add("メーラー");
             if (CalendarOnTop) names.Add("カレンダー");
             if (LauncherShown) names.Add("ランチャー");
             if (DrawingShown) names.Add("図エディタ");

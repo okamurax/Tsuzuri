@@ -1,4 +1,5 @@
 using System;
+using System.Windows;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -11,7 +12,7 @@ namespace Tsuzuri
     // MainWindow の一部: 自前のメーラーを AI に扱わせるつなぎ（2026-11-29。利用者の判断。SPEC 23章）。
     // 今の状態の「Tsuzuri のメーラー」「Tsuzuri のメーラーで選んだメール」「Tsuzuri のメーラーの作業ファイル」の段と、mail.ps1 の頼みに答える所（中身は Mail/MailAi.cs）。
     // 渡すのは、メールの設定で「AI に渡す」にしたアカウントのものだけ。渡さないアカウントは、名前も中身も書かない。
-    public partial class MainWindow
+    internal static partial class MailHost
     {
         /// <summary>今の状態に書く、選んだメールの数の上限（超えた分は数だけ）。</summary>
         private const int MailsInContext = 20;
@@ -19,7 +20,7 @@ namespace Tsuzuri
         private static MailAi _mailAi;   // アプリに1つ（2026-12-08。会話の受け持ちがエディタの画面とアプリの本体に分かれたので）
 
         /// <summary>mail.ps1 の頼みに答える（パイプのスレッドから。画面のスレッドは、書いているメールを読む・直すときだけ使う。設定は頼みのたびに mail.json から読む）。</summary>
-        private static string ServeMail(string request)
+        internal static string ServeMail(string request)
         {
             var ai = _mailAi;
             if (ai == null)
@@ -36,13 +37,13 @@ namespace Tsuzuri
                 ai.ComposeRead = () =>
                 {
                     // 書く画面が無ければ null。時間内に始まらなければ NoAnswer（null と見分けるため、無いときは false を返させる）
-                    var result = AppDispatcher.Invoke(new Func<object>(() => _compose != null ? (object)_compose.View.Snapshot() : false), TimeSpan.FromSeconds(20));
+                    var result = Application.Current.Dispatcher.Invoke(new Func<object>(() => _compose != null ? (object)_compose.View.Snapshot() : false), TimeSpan.FromSeconds(20));
                     return result == null ? ComposeSnapshot.NoAnswer : result as ComposeSnapshot;
                 };
                 ai.ComposeApply = edit =>
                 {
                     // 直せたら空の字（時間内に始まらなかった null と見分ける）
-                    var result = AppDispatcher.Invoke(new Func<string>(() => ApplyComposeEdit(edit) ?? string.Empty), TimeSpan.FromSeconds(20)) as string;
+                    var result = Application.Current.Dispatcher.Invoke(new Func<string>(() => ApplyComposeEdit(edit) ?? string.Empty), TimeSpan.FromSeconds(20)) as string;
                     return result == null ? ComposeApplyTimedOut : result.Length == 0 ? null : result;
                 };
                 _mailAi = ai;
@@ -62,7 +63,7 @@ namespace Tsuzuri
             if (session.View.AccountName != edit.Account) return "差出人のアカウントが替わっていた（もう一度 -Compose で読んでから）";
             if (!string.Equals(session.View.Snapshot().Version, edit.Version, StringComparison.OrdinalIgnoreCase)) return "-Compose で読んだあとに、書く画面の中身が変わっている（もう一度 -Compose で読み直してから）";
             // 図エディタを書く画面の上に重ねている間は、本文を替えない（保存した図のリンクを、カーソルの位置に入れるため。本文を全部替えるとカーソルがずれる。2026-12-03 のレビュー）
-            if (_drawings.Any(drawing => drawing.ForCompose) && edit.Body != null) return "図エディタで書く画面のメールの本文の図を開いているので、本文は直せない（利用者が図を保存するか閉じてから）";
+            if (MainWindow.ComposeDrawingOpen && edit.Body != null) return "図エディタで書く画面のメールの本文の図を開いているので、本文は直せない（利用者が図を保存するか閉じてから）";
             session.View.SetFields(edit.To, edit.Cc, edit.Bcc, edit.Subject);
             if (edit.Body != null)
             {
@@ -96,7 +97,7 @@ namespace Tsuzuri
         /// 今の状態の「Tsuzuri のメーラー」の段（いつも1行）と、AI に渡すアカウントのメールを選んでいれば「Tsuzuri のメーラーで選んだメール」の段。
         /// AI に渡すアカウントは mail.json から読む（Tsuzuri のメーラーを出していなくても書けるように）。
         /// </summary>
-        private static void AppendMailContext(StringBuilder text)
+        internal static void AppendMailContext(StringBuilder text)
         {
             string store, problem;
             bool missing;
@@ -175,7 +176,7 @@ namespace Tsuzuri
         }
 
         /// <summary>今の状態の「Tsuzuri のメーラーの作業ファイル」の段（この会話が下書きの中身を書くファイル。mail.ps1 は環境変数 TSUZURI_AI_NAME で同じ名前を選ぶ）。AI に渡すアカウントが無ければ書かない。</summary>
-        private static void AppendMailFiles(StringBuilder text, AiTab tab)
+        internal static void AppendMailFiles(StringBuilder text, AiTab tab)
         {
             string store, problem;
             bool missing;

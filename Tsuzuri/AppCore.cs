@@ -201,7 +201,7 @@ namespace Tsuzuri
             if (key == "terminals" && _shellCount > 0) return tip + "。共通ターミナル " + _shellCount + " 個";
             if (key == "mattermost" && _chatBadge == "!") return tip + "。未読の見回りが Mattermost につながらない（新着の通知も出ない。30 秒おきに試し直している）" + (string.IsNullOrEmpty(_chatProblem) ? string.Empty : ": " + _chatProblem);
             if (key == "mattermost" && _chatBadge != null) return tip + (_chatBadge == "\u25CF" ? "。未読がある（自分宛てではない）" : "。自分宛て（メンションとダイレクトメッセージ）の未読 " + _chatBadge + " 件");
-            return key == "mail" && key != owner ? tip + MainWindow.MailBadgeTip() : tip;
+            return key == "mail" && key != owner ? tip + MailHost.MailBadgeTip() : tip;
         }
 
         /// <summary>

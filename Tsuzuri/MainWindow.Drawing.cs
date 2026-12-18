@@ -133,6 +133,18 @@ namespace Tsuzuri
         /// </summary>
         private static bool _caretInCompose;
 
+        /// <summary>カーソルがメールを書く画面の本文にあるか、を覚える（書く画面を触ったら true、閉じたら false。Mail/MailHost.Compose.cs から）。</summary>
+        internal static void SetCaretInCompose(bool inCompose)
+        {
+            _caretInCompose = inCompose;
+        }
+
+        /// <summary>図エディタで、メールを書く画面の本文の図を開いているか（開いている間、Claude に本文を直させない）。</summary>
+        internal static bool ComposeDrawingOpen
+        {
+            get { return _drawings.Any(drawing => drawing.ForCompose); }
+        }
+
         /// <summary>新しい図を置く作業用のフォルダ（文書に入れるまで。AI が読み書きできる）。</summary>
         private static string DrawingWorkStore
         {
@@ -444,13 +456,13 @@ namespace Tsuzuri
                 return;
             }
 
-            var forCompose = _compose != null && (folder ?? string.Empty).StartsWith(_compose.Root, StringComparison.OrdinalIgnoreCase);
-            if (forCompose && _compose.View.IsBusy)
+            var forCompose = MailHost.ComposeOpen && (folder ?? string.Empty).StartsWith(MailHost.ComposeRoot, StringComparison.OrdinalIgnoreCase);
+            if (forCompose && MailHost.ComposeBusy)
             {
                 // 送っている途中に出すと、送り終わって作業用のフォルダを消したあとに、直した図が行き場を失う（2026-11-29 のレビュー）
                 const string busy = "メールを送っている途中は、図エディタを出せません。終わるまで待ってください";
                 EditorStatus(busy);
-                MailStatus(busy);   // 押したのはメールを書く画面の本文（2026-12-08 のレビュー。エディタをしまっていると、知らせが見えなかった）
+                MailHost.MailStatus(busy);   // 押したのはメールを書く画面の本文（2026-12-08 のレビュー。エディタをしまっていると、知らせが見えなかった）
                 return;
             }
 
@@ -623,7 +635,7 @@ namespace Tsuzuri
         /// </summary>
         private static MarkdownView DrawingInsertTarget()
         {
-            if (_caretInCompose && ComposeEditor != null) return ComposeEditor;
+            if (_caretInCompose && MailHost.ComposeEditor != null) return MailHost.ComposeEditor;
             var front = Editor();
             return front != null ? front.Active : null;
         }
@@ -641,7 +653,7 @@ namespace Tsuzuri
             string refusal = null;
             if (target == null || string.IsNullOrEmpty(target.FilePath))
                 refusal = "図を入れる本文がありません。文書を開いて、入れたい所にカーソルを置いてから、もう一度押してください。";
-            else if (target == ComposeEditor && _compose.View.IsBusy)
+            else if (target == MailHost.ComposeEditor && MailHost.ComposeBusy)
                 refusal = "メールを送っている途中なので、書く画面の本文に図を入れられません。終わるまで待ってください。";
             else if (target.IsReadOnly)
                 refusal = "入れる先のページはファイルから消えているため、図を入れられません。";
@@ -679,13 +691,13 @@ namespace Tsuzuri
             target.InsertAtCaret("![" + EscapeLabel(stem) + "](" + ToLinkTarget(stem + ".png") + ")");
             // 隠れているエディタに入れた（InsertAtCaret は本文にキーボードを移す）: ほかの図がまだ開いていて図エディタが残るなら、図エディタを前に出し直す
             // （隠れたエディタがキーボードを受けると、見えているウィンドウへ渡し直す仕組みが、図エディタでないウィンドウを選ぶことがあるため。2026-12-08 のレビュー）
-            if (target != ComposeEditor && FrontWindow() == null && _drawings.Count > 1)
+            if (target != MailHost.ComposeEditor && FrontWindow() == null && _drawings.Count > 1)
                 AppDispatcher.BeginInvoke(new Action(delegate { if (_drawingWindow != null && _drawingWindow.IsShown && _drawings.Count > 0) _drawingWindow.Activate(); }), DispatcherPriority.ApplicationIdle);
             session.InsertedInto = target;
             RefreshDrawingImages();
-            var message = "図を入れました（" + (target == ComposeEditor ? "メールを書く画面の本文" : Path.GetFileName(target.FilePath)) + "）: " + Path.GetFileName(folder) + "/" + stem + ".png";
+            var message = "図を入れました（" + (target == MailHost.ComposeEditor ? "メールを書く画面の本文" : Path.GetFileName(target.FilePath)) + "）: " + Path.GetFileName(folder) + "/" + stem + ".png";
             _drawingWindow.Status(message);
-            if (target == ComposeEditor) MailStatus(message);
+            if (target == MailHost.ComposeEditor) MailHost.MailStatus(message);
             else foreach (var window in OpenWindows.Where(window => window._stack.Contains(target))) window.Status(message);
             return true;
         }
@@ -695,7 +707,7 @@ namespace Tsuzuri
         {
             foreach (var window in OpenWindows)
                 foreach (var view in window.AllViews.ToList()) view.RefreshImages();
-            if (ComposeEditor != null) ComposeEditor.RefreshImages();
+            if (MailHost.ComposeEditor != null) MailHost.ComposeEditor.RefreshImages();
         }
 
         /// <summary>新しい図の作業用のフォルダを消す（消せなくても止めない）。</summary>
@@ -717,7 +729,7 @@ namespace Tsuzuri
 
             if (session.IsNew) DeleteDrawingWork(session.Folder);   // 入れた図は文書の添付フォルダに書いてある。入れなかった図は捨てる
             else if (!session.View.WasSaved && RestoreDrawingFiles(session)) RefreshDrawingImages();
-            else if (ComposeEditor != null) ComposeEditor.RefreshImages();   // メールを書く画面の本文の図も描き直す
+            else if (MailHost.ComposeEditor != null) MailHost.ComposeEditor.RefreshImages();   // メールを書く画面の本文の図も描き直す
 
             var index = _drawings.IndexOf(session);
             _drawings.Remove(session);
@@ -764,10 +776,10 @@ namespace Tsuzuri
 
             // 図を入れた本文・図を開いた所へ戻す
             var back = session.InsertedInto;
-            if (back != null && back == ComposeEditor || back == null && ComposeEditor != null && ComposeOpen && session.ForCompose)
+            if (back != null && back == MailHost.ComposeEditor || back == null && MailHost.ComposeEditor != null && MailHost.ComposeOpen && session.ForCompose)
             {
-                ShowMail(true);   // メールの図なら、書く画面のあるメーラーのウィンドウを前に出す（最後に触ったウィンドウもメーラーになる）
-                ComposeEditor.TextArea.Focus();
+                MailHost.ShowMail(true);   // メールの図なら、書く画面のあるメーラーのウィンドウを前に出す（最後に触ったウィンドウもメーラーになる）
+                MailHost.ComposeEditor.TextArea.Focus();
                 return;
             }
             var owner = back != null ? OpenWindows.FirstOrDefault(window => window._stack.Contains(back)) : null;
@@ -782,7 +794,7 @@ namespace Tsuzuri
         /// メールを書く画面を閉じるとき（作業用のフォルダを消すので。2026-12-07）: その本文の図を開いているタブを片付ける。
         /// 変えていなければ尋ねずに閉じる。保存していない手直しがあれば、捨てずに、まだ文書に入れていない新しい図に移す（「カーソル位置に挿入」で入れ直せる。2026-12-07 のレビュー）。
         /// </summary>
-        private static void DropComposeDrawings()
+        internal static void DropComposeDrawings()
         {
             foreach (var session in _drawings.Where(session => session.ForCompose).ToList())
             {
@@ -1107,8 +1119,8 @@ namespace Tsuzuri
             var hidden = FrontWindow() != null
                 ? "前に出ているエディタの画面の本文のカーソル"
                 : "エディタは今隠れているが、隠れる前に前に出ていた画面の本文のカーソル。エディタを出さなくても、押せば入る。入れた図が最後に開いている図なら、図エディタが隠れてエディタが出る。ほかの図を開いていれば、エディタは隠れたまま入る";
-            if (target == ComposeEditor && _compose.View.IsBusy) return "メールを書く画面の本文（ただし今は送っている途中で、押しても入らない）";
-            if (target == ComposeEditor) return "メールを書く画面の本文のカーソルの位置";
+            if (target == MailHost.ComposeEditor && MailHost.ComposeBusy) return "メールを書く画面の本文（ただし今は送っている途中で、押しても入らない）";
+            if (target == MailHost.ComposeEditor) return "メールを書く画面の本文のカーソルの位置";
             if (target.IsReadOnly) return "なし（エディタで見ている文書（「ファイル」の行の文書）のページはファイルから消えていて、押しても入らない）";
             if (Attachments.IsBare(target.FilePath)) return "なし（エディタで見ている文書（「ファイル」の行の文書）は" + (Attachments.IsPlainText(target.FilePath) ? "テキストファイル（.txt）" : "添付フォルダを作らずに開いた文書") + "で添付フォルダが無く、押しても入らない）";
             if (AiGuard.IsGuarded(target.FilePath)) return "エディタで開いている文書（AI に渡さない場所の文書）のカーソルの位置（" + hidden + "）";

@@ -2,7 +2,7 @@ namespace Tsuzuri.Mail
 {
     /// <summary>
     /// AI に渡す指示のうち、自前のメーラーの項目（2026-11-29。利用者の判断。Tsuzuri だけ）。{mail} は指示を書き出すときに台本のパスで埋める。
-    /// 変えたら、決まりのとおり、別のエージェントのレビューを通す（今の状態の「Tsuzuri のメーラー」の段（MainWindow.Mail.cs）と食い違わないか）。
+    /// 変えたら、決まりのとおり、別のエージェントのレビューを通す（今の状態の「Tsuzuri のメーラー」の段（Mail/MailHost.Ai.cs）と食い違わないか）。
     /// </summary>
     public static class MailInstructions
     {

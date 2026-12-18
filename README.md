@@ -523,7 +523,7 @@ Windows で `powershell -NoProfile -ExecutionPolicy Bypass -File tools\excel-gua
 ```
 Tsuzuri/
 ├ MainWindow.xaml(.cs)   画面の骨格。受け持ちごとに MainWindow.*.cs に分けている
-│                        （Stack: ページの並び／Outline: アウトライン／Overlays: ランチャー／Ai: AI に渡す指示と今の状態／AiHost: AI の会話の受け持ち／AiRoute: パイプに届いた頼みの振り分け／Sessions・SessionBar: セッションの切り替えの会話と下の段／WordPress など。エディタの画面に頼らない機能は、MainWindow の外の static のクラス（〜Host）に切り出している: TerminalsHost（共通ターミナルのウィンドウと Claude の頼み）・NotesHost（ターミナルごとの付箋の列・要約・今の状態の段）・AiTopicHost（会話の題を作る・付け直す）・MeshHost・ExcelHost・SheetHost・ComAccess・OutlookHost・PdfHost・MattermostHost・TrafficHost・BrowserHost・WatchHost）
+│                        （Stack: ページの並び／Outline: アウトライン／Overlays: ランチャー／Ai: AI に渡す指示と今の状態／AiHost: AI の会話の受け持ち／AiRoute: パイプに届いた頼みの振り分け／Sessions・SessionBar: セッションの切り替えの会話と下の段／WordPress など。エディタの画面に頼らない機能は、MainWindow の外の static のクラス（〜Host）に切り出している: TerminalsHost（共通ターミナルのウィンドウと Claude の頼み）・NotesHost（ターミナルごとの付箋の列・要約・今の状態の段）・AiTopicHost（会話の題を作る・付け直す）・MailHost（メーラーのウィンドウ・書く画面と見る画面・つまみの数・カレンダーに付けたメール・今の状態の段。Mail/MailHost*.cs）・MeshHost・ExcelHost・SheetHost・ComAccess・OutlookHost・PdfHost・MattermostHost・TrafficHost・BrowserHost・WatchHost）
 ├ AppCore.cs・AppCatalog.cs  アプリ全体の管理（アプリのウィンドウ・つまみ・設定）と、つまみで出すアプリの一覧（呼び名・つまみの絵・出し方・次の起動で出し直す順。アプリを足すときは AppCatalog に 1 行）
 ├ ScheduleNotifier.cs    カレンダーの予定の通知（Mac の受け口に渡す。渡せなければ Windows の通知）
 ├ NetDrive.cs           プロジェクトフォルダがネットワークのパスのときに、一時のドライブを割り当てて外す（決まりは NetDriveRules.cs）
@@ -541,7 +541,7 @@ Tsuzuri/
 ├ Traffic/               通信の解析（LAN の洗い出し・名乗りの読み方・知らせを聞く・接続の記録・ページの通信のまとめ・宛先の見分け。Windows に頼る所は WinNet.cs）
 ├ Web/                   ブラウザのページの変化の解析（PageTree）
 ├ Pdf/                   PDF ビューワーの中身（PDF.js の標準のビューワー（build・web）と、Tsuzuri とつなぐ台本 tsuzuri-bridge.js。画面は Views/PdfView.cs、ウィンドウと Claude の道具は PdfHost.cs）
-├ Mail/                  自前のメーラー（IMAP でつなぐ・手元に貯める・画面とのやり取り・AI の頼みに答える（mail.ps1）・PST ファイルを見るだけのアカウント。MailKit・XstReader）
+├ Mail/                  自前のメーラー（IMAP でつなぐ・手元に貯める・画面とのやり取り・AI の頼みに答える（mail.ps1）・PST ファイルを見るだけのアカウント。MailKit・XstReader）と、メーラーのウィンドウの受け持ち（MailHost*.cs。2026-12-18 に MainWindow から切り出した）
 ├ Ai/                    AI の置き場と会話ごとの作業ファイルの名前（AiFiles）・機能の側に渡す会話の形（AiTalk）・``` の囲み（AiText）、フック・台本・MCP の受け口からの頼みを受けるパイプの口（AiPipeServer。口を開く・1 行読む・1 行返すだけ）、AI に渡す指示の文（Instructions/*.md。基本の指示と、アプリごとの決まりのファイル。exe に埋め込み、AiInstructionText が読む）、AI に読ませる図の書き方（drawing-format.md）と、AI が使う台本（SSH の askpass・ネットワーク機器への入り方・共通ターミナル・画面の見張り・ブラウザ・MeshCentral の端末・Excel を読み書きする・通信の解析・PDF ビューワーの PDF を読む）
 ├ Terminal/              AI の会話・共通ターミナルの端末の画面（xterm.js）
 └ ConPty/                端末で使う ConPTY（conpty.dll・OpenConsole.exe）

@@ -247,7 +247,7 @@ namespace Tsuzuri
 
             RebuildStack(false);
 
-            StartMailBadge();   // つまみ「メール」の未読の数（2026-12-01。アプリで一度だけ）
+            MailHost.StartMailBadge();   // つまみ「メール」の未読の数（2026-12-01。アプリで一度だけ）
             MattermostHost.StartMattermostWatch();   // つまみ「Mattermost」の未読の数と新着の通知（2026-12-14。アプリで一度だけ）
             PerfLog.BootStep("画面" + _windowNumber + ":組み立て計", building);
 
@@ -407,7 +407,7 @@ namespace Tsuzuri
         // 出しっぱなしにすると、ずっと前のエラーが残り続けて紛らわしい。
         // ---------------------------------------------------------------
 
-        private void Status(string message)
+        internal void Status(string message)
         {
             StatusText.Text = message;
 
@@ -509,7 +509,7 @@ namespace Tsuzuri
         /// </summary>
         private void KeepUnsavedQuietly()
         {
-            SaveComposeWork();   // メールを書く画面の本文も、作業用のフォルダに書く（2026-11-29）
+            MailHost.SaveComposeWork();   // メールを書く画面の本文も、作業用のフォルダに書く（2026-11-29）
             var done = new List<PageDocument>();
 
             foreach (var view in _stack.ToList())

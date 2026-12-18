@@ -16,14 +16,14 @@ namespace Tsuzuri
     // MainWindow の一部: メールをカレンダーに登録する・登録したメールの写しを見る（2026-11-29。SPEC 22・23章。利用者の判断）。
     // ・メーラーの読む欄の「カレンダーに登録」で日を選ぶと、そのメールの写し（.eml）を予定のファイルの添付フォルダの mail\ に保存し、その日の予定を足す（<!-- mail: mail/… -->）。
     //   サーバーのメールとは結ばない（一方通行。サーバーで消えても動いても、写しを開く）。
-    // ・カレンダーでその帯を2度押すと、写しを見る画面を、メーラーのウィンドウの中に出す（2026-12-07 から、書く画面・ほかの見る画面と左右に並べる。MainWindow.MailHost.cs の AddMailPane）。
+    // ・カレンダーでその帯を2度押すと、写しを見る画面を、メーラーのウィンドウの中に出す（2026-12-07 から、書く画面・ほかの見る画面と左右に並べる。Mail/MailHost.cs の AddMailPane）。
     //   返信・転送は、写しを見る画面を残したまま、隣に書く画面を開く（2026-12-07。前は閉じてから開いた）。
     //   写しを見る画面を「閉じる」とカレンダーのウィンドウを前に出す。
     // ・メーラーの一覧でメールをダブルクリックしても、同じ画面でそのメールを大きく見る（2026-12-03。利用者の希望。SavedMailSession.Server。写しではなくサーバーのメール）。
     //   返信・転送は一覧の右クリックと同じ（返信済みの印も付く。この画面は残す）。「閉じる」・Esc で閉じる。
-    public partial class MainWindow
+    internal static partial class MailHost
     {
-        private sealed class SavedMailSession
+        internal sealed class SavedMailSession
         {
             public MailSavedView View;
             /// <summary>出す前にカレンダーを出していた（閉じたら戻す）。</summary>
@@ -37,7 +37,7 @@ namespace Tsuzuri
         }
 
         /// <summary>出している写しを見る画面・大きく見る画面（Server が null でない）。メーラーのウィンドウの中に、書く画面と合わせて2つまで（2026-12-07）。</summary>
-        private static System.Collections.Generic.IEnumerable<SavedMailSession> SavedMails
+        internal static System.Collections.Generic.IEnumerable<SavedMailSession> SavedMails
         {
             get { return _mailPanes.OfType<SavedMailSession>(); }
         }
@@ -45,22 +45,22 @@ namespace Tsuzuri
         /// <summary>メールの写しを置くフォルダ（予定のファイルの添付フォルダの mail）。</summary>
         private static string ScheduleMailFolder
         {
-            get { return Path.Combine(Attachments.FolderOf(ScheduleFilePath), "mail"); }
+            get { return Path.Combine(Attachments.FolderOf(MainWindow.ScheduleFilePath), "mail"); }
         }
 
         /// <summary>予定の mail の行（「mail/…」）から、写しのファイルの場所。添付フォルダの外を指していれば null。</summary>
-        private static string ScheduleMailPath(ScheduleItem item)
+        internal static string ScheduleMailPath(ScheduleItem item)
         {
             if (item == null || !item.IsMail) return null;
-            var inside = MailMarkdown.Inside(Attachments.FolderOf(ScheduleFilePath), item.Mail, false);
-            return inside == null ? null : Path.Combine(Attachments.FolderOf(ScheduleFilePath), inside.Replace('/', Path.DirectorySeparatorChar));
+            var inside = MailMarkdown.Inside(Attachments.FolderOf(MainWindow.ScheduleFilePath), item.Mail, false);
+            return inside == null ? null : Path.Combine(Attachments.FolderOf(MainWindow.ScheduleFilePath), inside.Replace('/', Path.DirectorySeparatorChar));
         }
 
         /// <summary>
         /// 写し（.eml）の隣の、見出しと本文を文字にした .txt（AI に渡すのはこちら。.eml は本文が Base64 などで符号化されていて、文字として読んでも本文が出ないことがある。
         /// 2026-11-29 の別のスレッドのレビュー）。無ければ作る。作れなければ null。
         /// </summary>
-        private static string ScheduleMailText(string eml)
+        internal static string ScheduleMailText(string eml)
         {
             if (string.IsNullOrEmpty(eml)) return null;
             var text = Path.ChangeExtension(eml, ".txt");
@@ -79,7 +79,7 @@ namespace Tsuzuri
         /// <summary>読む欄の「カレンダーに登録」で日を選んだ: 写しを保存し、予定のファイルにその日の予定を足す。</summary>
         private static void RegisterMailOnCalendar(string account, MimeMessage message, DateTime date)
         {
-            var schedule = ScheduleFilePath;
+            var schedule = MainWindow.ScheduleFilePath;
             string name;
             try
             {
@@ -163,7 +163,7 @@ namespace Tsuzuri
         /// メールの写しを AI に渡してよいか（2026-11-29）。登録したときのアカウントが、今も設定で「AI に渡す」になっているときだけ（アカウントが分からない・消えたものは渡さない。
         /// メーラーの「AI に渡すアカウントだけ」の決まりを、カレンダーを通しても破らないように）。
         /// </summary>
-        private static bool MailAccountForAi(string account)
+        internal static bool MailAccountForAi(string account)
         {
             if (string.IsNullOrEmpty(account)) return false;
             string store, problem;
@@ -173,12 +173,12 @@ namespace Tsuzuri
         }
 
         /// <summary>カレンダーで、メールを登録した予定を2度押した: 写しを見る画面を、メーラーのウィンドウの中に出す（閉じたらカレンダーのウィンドウを前に出す）。</summary>
-        private static void OpenScheduleMail(ScheduleItem item)
+        internal static void OpenScheduleMail(ScheduleItem item)
         {
             var path = ScheduleMailPath(item);
             if (path == null || !File.Exists(path))
             {
-                CalendarStatus("メールの写しが見つかりません（消したか動かした）: " + (item != null ? item.Mail : string.Empty));
+                MainWindow.CalendarStatus("メールの写しが見つかりません（消したか動かした）: " + (item != null ? item.Mail : string.Empty));
                 return;
             }
             MimeMessage message;
@@ -188,14 +188,14 @@ namespace Tsuzuri
             }
             catch (Exception ex)
             {
-                CalendarStatus("メールの写しを読めませんでした: " + ex.Message);
+                MainWindow.CalendarStatus("メールの写しを読めませんでした: " + ex.Message);
                 return;
             }
             // 同じ写しをもう出していれば、それを前に（2つ並べない）
-            var same = SavedMails.FirstOrDefault(each => each.Server == null && SamePath(each.View.FilePath, path));
-            var fromCalendar = _calendar != null;
+            var same = SavedMails.FirstOrDefault(each => each.Server == null && MainWindow.SamePath(each.View.FilePath, path));
+            var fromCalendar = MainWindow.CalendarReady;
             // 写しはメーラーのウィンドウの中に出す。メーラーを出していなければ、カレンダーのウィンドウの場所に出す（カレンダーは隠れる。別のウィンドウを増やさない。2026-12-08。利用者の指摘）
-            AppCore.SummonApp("mail", _calendarWindow);
+            AppCore.SummonApp("mail", MainWindow.CalendarWindow);
             if (same != null)
             {
                 _mailTouched = same;
@@ -211,7 +211,7 @@ namespace Tsuzuri
                 // カレンダーに戻ってから消す（消したことと Ctrl+Z で戻せることが、カレンダーの知らせに出る）
                 EndSavedMail(session, false);
                 AppCore.SummonApp("calendar", _mailWindow);   // カレンダーを出していなければ、メーラーのウィンドウの場所に戻す
-                if (_calendar != null) _calendar.DeleteMail(session.Item);
+                MainWindow.DeleteCalendarMail(session.Item);
             };
             // 返信・転送は、この画面を残したまま隣に書く画面を出す（2026-12-07。利用者の判断: 左右に並べる）
             view.ReplyRequested += all =>
@@ -277,7 +277,7 @@ namespace Tsuzuri
                 if (_mailTouched == session) _mailTouched = null;
                 return;
             }
-            AppDispatcher.BeginInvoke(new Action(delegate
+            Application.Current.Dispatcher.BeginInvoke(new Action(delegate
             {
                 if (!_mailPanes.Contains(session)) return;
                 Keyboard.Focus(session.View);

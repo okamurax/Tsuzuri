@@ -287,21 +287,11 @@
     <Compile Include="Ai\AiTab.cs" />
     <Compile Include="Remote\MeshHost.cs" />
     <Compile Include="Remote\MeshHost.More.cs" />
-    <Compile Include="MainWindow.Mail.cs">
-      <DependentUpon>MainWindow.xaml</DependentUpon>
-    </Compile>
-    <Compile Include="MainWindow.MailHost.cs">
-      <DependentUpon>MainWindow.xaml</DependentUpon>
-    </Compile>
-    <Compile Include="MainWindow.MailBadge.cs">
-      <DependentUpon>MainWindow.xaml</DependentUpon>
-    </Compile>
-    <Compile Include="MainWindow.MailCompose.cs">
-      <DependentUpon>MainWindow.xaml</DependentUpon>
-    </Compile>
-    <Compile Include="MainWindow.ScheduleMail.cs">
-      <DependentUpon>MainWindow.xaml</DependentUpon>
-    </Compile>
+    <Compile Include="Mail\MailHost.Ai.cs" />
+    <Compile Include="Mail\MailHost.cs" />
+    <Compile Include="Mail\MailHost.Badge.cs" />
+    <Compile Include="Mail\MailHost.Compose.cs" />
+    <Compile Include="Mail\MailHost.Schedule.cs" />
     <Compile Include="Office\ExcelHost.cs" />
     <Compile Include="Office\ComAccess.cs" />
     <Compile Include="MainWindow.SideTabs.cs">

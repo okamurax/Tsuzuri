@@ -11,10 +11,16 @@ namespace Tsuzuri
     // 2026-12-04 から独立したウィンドウ（Views/AppWindow。アプリに1つ。MainWindow.AppWindows.cs。利用者の判断）。左下のつまみの上から2つ目で出す（つまみは出す・前に出す。閉じるのはウィンドウの ×・光っているつまみ。キー Alt+M は 2026-12-08 にやめた。利用者の判断: 使っていない）。
     // メールを書く画面・写しを見る画面・大きく見る画面は、メーラーのウィンドウの中に出す（2026-12-07 から左右に並べる。利用者の判断: 1つ目はウィンドウの右半分（左半分は一覧のまま）、
     // 2つ目は左半分（一覧は隠れる）。右のを閉じると左のが右へ移る。出せるのは2つまで。前は一覧の上に1つだけ重ねていた）。中身は Mail/MailLink.cs と Views/MailListView.cs。
-    public partial class MainWindow
+    internal static partial class MailHost
     {
         /// <summary>メーラーのウィンドウ（初めて出すときに作る）。</summary>
         private static AppWindow _mailWindow;
+
+        /// <summary>メーラーのウィンドウ（まだ作っていなければ null）。ダイアログの親・起動のときの下ごしらえに渡す。</summary>
+        internal static AppWindow MailWindow
+        {
+            get { return _mailWindow; }
+        }
 
         /// <summary>メーラーのウィンドウの中身（左右の2列。一覧（_mailRoot）と、書く画面・見る画面の枠を置く）。</summary>
         private static Grid _mailLayers;
@@ -31,6 +37,18 @@ namespace Tsuzuri
         /// <summary>メーラーのウィンドウの中で最後に触った画面（_mailPanes のどれか。一覧なら null）。AI に渡す「このメール」などを決める。</summary>
         private static object _mailTouched;
 
+        /// <summary>出している書く画面・見る画面（今の状態の「メーラー」の行に書く）。[0] が右半分、[1] が左半分。</summary>
+        internal static System.Collections.Generic.IReadOnlyList<object> MailPanes
+        {
+            get { return _mailPanes; }
+        }
+
+        /// <summary>メーラーのウィンドウの中で最後に触った画面（出している画面のどれか）。一覧なら・もう閉じた画面なら null。</summary>
+        internal static object MailTouchedPane
+        {
+            get { return _mailPanes.Contains(_mailTouched) ? _mailTouched : null; }
+        }
+
         /// <summary>メーラーのウィンドウを出しているか（しまっていても出しているうち）。</summary>
         internal static bool MailOpen
         {
@@ -43,7 +61,7 @@ namespace Tsuzuri
         internal static void ShowMail(bool activate)
         {
             var created = Mail == null;
-            if (created) MeasureSideTab("メーラー（作る）");
+            if (created) MainWindow.MeasureSideTab("メーラー（作る）");
             EnsureMail();
             AppCore.ShowAppWindow(_mailWindow, activate);
             if (created || !_mailRefreshed)
@@ -55,54 +73,34 @@ namespace Tsuzuri
 
         private static bool _mailRefreshed;
 
+        /// <summary>
+        /// 起動のときの下ごしらえ: 初めの読み込み（手元の一覧を出す・サーバーに合わせ始める）を、尋ねずに済ませておく。
+        /// 尋ねることがあるときはしない（そのときは今までどおり、出したときに読む）。
+        /// </summary>
+        internal static void RefreshMailQuietlyOnce()
+        {
+            if (!_mailRefreshed && Mail.RefreshQuietly()) _mailRefreshed = true;
+        }
+
         /// <summary>メーラーの知らせ（ウィンドウの下の行。まだ無ければエディタのステータスバー）。</summary>
-        private static void MailStatus(string message)
+        internal static void MailStatus(string message)
         {
             if (_mailWindow != null && _mailWindow.IsShown) _mailWindow.Status(message);
             else
             {
-                var editor = Editor();
+                var editor = MainWindow.Editor();
                 if (editor != null) editor.Status(message);
             }
         }
 
-        /// <summary>
-        /// 画面の出し入れの記録 ui-log.txt（%LOCALAPPDATA%\Tsuzuri）に、何が起きたかと、どこから呼ばれたか（呼んだ順）を書く（2026-11-30。利用者の不具合:
-        /// ごみ箱のメールを消す確かめのダイアログで画面がバラけてちらつき、メーラーが閉じてエディタに戻った。コードを読んでも分からなかったので、起きた順を残す）。
-        /// メーラーを閉じた・前に出る画面が替わった・見えなくしていた画面がダイアログで前に出た・バラけた画面を隠し直した、を書く。100 KB を超えたら前の分を捨てる。
-        /// </summary>
-        internal static void NoteUi(string what)
-        {
-            try
-            {
-                var frames = new System.Diagnostics.StackTrace(1, false).GetFrames() ?? new System.Diagnostics.StackFrame[0];
-                var names = new System.Collections.Generic.List<string>();
-                foreach (var frame in frames)
-                {
-                    var method = frame.GetMethod();
-                    if (method == null || method.DeclaringType == null) continue;
-                    names.Add(method.DeclaringType.Name + "." + method.Name);
-                    if (names.Count >= 12) break;
-                }
-                var path = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Tsuzuri", "ui-log.txt");
-                var info = new System.IO.FileInfo(path);
-                if (info.Exists && info.Length > 100 * 1024) info.Delete();
-                System.IO.File.AppendAllText(path, DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss.fff") + " " + what + ": " + string.Join(" ← ", names) + "\n", new System.Text.UTF8Encoding(false));
-            }
-            catch (Exception)
-            {
-                // 書けなくても続ける
-            }
-        }
-
         /// <summary>メーラーを作って、上の段（題と「新規作成」「設定」）と一緒にメーラーのウィンドウに入れる（初めて出すとき）。</summary>
-        private static void EnsureMail()
+        internal static void EnsureMail()
         {
             if (Mail != null) return;
-            Mail = new Tsuzuri.Mail.MailLink(() => DialogOwnerFor(_mailWindow));   // ダイアログはメーラーのウィンドウの前に
-            Mail.ComposeHost = (accounts, draft) => ShowCompose(accounts, draft);   // 書く画面は、メーラーのウィンドウの中に出す（左右に並べる。MainWindow.MailCompose.cs）
+            Mail = new Tsuzuri.Mail.MailLink(() => MainWindow.DialogOwnerFor(_mailWindow));   // ダイアログはメーラーのウィンドウの前に
+            Mail.ComposeHost = (accounts, draft) => ShowCompose(accounts, draft);   // 書く画面は、メーラーのウィンドウの中に出す（左右に並べる。Mail/MailHost.Compose.cs）
             Mail.ComposeBusy = () => _compose != null;   // 書く画面を出せないときは、返信の元のメールも出さない
-            Mail.CalendarRequested += (account, message, date) => RegisterMailOnCalendar(account, message, date);   // 読む欄の「カレンダーに登録」（MainWindow.ScheduleMail.cs）
+            Mail.CalendarRequested += (account, message, date) => RegisterMailOnCalendar(account, message, date);   // 読む欄の「カレンダーに登録」（Mail/MailHost.Schedule.cs）
             Mail.LargeRequested += (request, message, heading) => OpenLargeMail(request, message, heading);   // 一覧のメールをダブルクリック: メーラーのウィンドウの中に大きく見る（2026-12-03）
             // 列の幅は app.json に覚え、次に出したとき・次の起動で戻す（2026-11-29。全部の画面で共有）
             Mail.View.SetColumns(AppCore.Settings.MailFolderWidth, AppCore.Settings.MailListWidth);

@@ -13,7 +13,7 @@ namespace Tsuzuri
     // メーラーを出したことのある画面があれば、そのメーラーが 5 分ごとの読み直しと既読にしたときに数を知らせる。
     // どの画面もメーラーを出していなければ、起動して少しあとと 5 分ごとに、裏で受信トレイの数だけを数える（パスワードは尋ねない。覚えていないアカウントは数えない）。
     // 同じ見回りで、新しく届いたメールを Windows の通知で知らせる（2026-12-05。利用者の希望。メーラーを出していても見回る。Mail/MailArrivals.cs）。
-    public partial class MainWindow
+    internal static partial class MailHost
     {
         /// <summary>裏の見回り（アプリで1つ）。</summary>
         private static DispatcherTimer _badgeTimer;
@@ -28,13 +28,13 @@ namespace Tsuzuri
         /// 起動のとき: つまみのバッジを数の変化に合わせて出し直すようにし、裏の見回りを始める（アプリで一度だけ。2 回目からは何もしない）。
         /// つまみはどの画面のものも AppCore が塗るので、画面ごとにはつながない（2026-12-08。組み替えの 1b）。
         /// </summary>
-        private static void StartMailBadge()
+        internal static void StartMailBadge()
         {
             if (_badgeTimer != null) return;
             MailBadge.Shared.Changed += PaintMailBadge;
             PaintMailBadge();
             // 起動の邪魔をしないよう、初めは少し待ってから。あとは 5 分ごと（メーラーの読み直しと同じ）
-            _badgeTimer = new DispatcherTimer(DispatcherPriority.Background, AppDispatcher) { Interval = TimeSpan.FromSeconds(20) };
+            _badgeTimer = new DispatcherTimer(DispatcherPriority.Background, Application.Current.Dispatcher) { Interval = TimeSpan.FromSeconds(20) };
             _badgeTimer.Tick += delegate
             {
                 _badgeTimer.Interval = TimeSpan.FromMinutes(5);

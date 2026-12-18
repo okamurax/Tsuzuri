@@ -251,7 +251,7 @@ namespace Tsuzuri
 
         private void Save_Click(object sender, RoutedEventArgs e)
         {
-            // メールを書く画面の Ctrl+S は、2026-12-04 からメーラーのウィンドウが受ける（MainWindow.MailHost.cs）。ここはいつも文書
+            // メールを書く画面の Ctrl+S は、2026-12-04 からメーラーのウィンドウが受ける（Mail/MailHost.cs）。ここはいつも文書
             if (!HasDocument)
             {
                 Status("開いているファイルがありません。");

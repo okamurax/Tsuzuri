@@ -848,7 +848,7 @@ namespace Tsuzuri
         /// 尋ねられたときだけ覚えておき（CanonicalCache）、尋ねられなければ今までどおり別のファイルとみなす。
         /// 同じと決めるのは Windows が同じ実体だと答えたときだけなので、別のファイルを同じとみなすことは無い。
         /// </summary>
-        private static bool SamePath(string a, string b)
+        internal static bool SamePath(string a, string b)
         {
             if (string.IsNullOrEmpty(a) || string.IsNullOrEmpty(b)) return false;
             if (string.Equals(a, b, StringComparison.OrdinalIgnoreCase)) return true;

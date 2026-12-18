@@ -38,36 +38,36 @@ namespace Tsuzuri
         /// ・http(s)・mailto は、行き先を見せて確かめてから開く（読む欄の HTML と同じ）
         /// ・手元のファイルは、作業用の添付フォルダの中の画像・図だけ（図は図エディタで描き直す）。外（UNC の //相手のサーバー/… を含む）は、場所を確かめにも行かない
         /// </summary>
-        private static void OnComposeLinkActivated(LinkActivatedEventArgs e)
+        internal static void OnComposeLinkActivated(LinkActivatedEventArgs e)
         {
             var target = e.Target;
-            if (_compose != null && _compose.View.IsBusy)
+            if (MailHost.ComposeBusy)
             {
-                MailStatus("送っている途中です。終わるまで待ってください");
+                MailHost.MailStatus("送っている途中です。終わるまで待ってください");
                 return;
             }
             var bare = target.Split('#')[0];
             if (target.StartsWith("#", StringComparison.Ordinal) || IsMarkdown(bare))
             {
-                MailStatus("メールの本文からは、ページや文書へは移れません");
+                MailHost.MailStatus("メールの本文からは、ページや文書へは移れません");
                 return;
             }
             if (target.StartsWith("http://", StringComparison.OrdinalIgnoreCase) || target.StartsWith("https://", StringComparison.OrdinalIgnoreCase)
                 || target.StartsWith("mailto:", StringComparison.OrdinalIgnoreCase))
             {
-                var answer = Tsuzuri.Views.Dialog.Show(DialogOwnerFor(_mailWindow), "このリンクを開きますか？\n\n" + target, "メール", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No);
-                if (answer == MessageBoxResult.Yes) Launch(target, MailStatus);
+                var answer = Tsuzuri.Views.Dialog.Show(DialogOwnerFor(MailHost.MailWindow), "このリンクを開きますか？\n\n" + target, "メール", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No);
+                if (answer == MessageBoxResult.Yes) Launch(target, MailHost.MailStatus);
                 return;
             }
-            var inside = _compose != null ? Tsuzuri.Mail.MailMarkdown.Inside(_compose.View.BodyFolder, target) : null;
+            var inside = MailHost.ComposeOpen ? Tsuzuri.Mail.MailMarkdown.Inside(MailHost.ComposeBodyFolder, target) : null;
             if (inside == null || !e.IsImage)
             {
-                MailStatus("メールの本文からは、添付フォルダの中の画像・図のほかは開きません: " + target);
+                MailHost.MailStatus("メールの本文からは、添付フォルダの中の画像・図のほかは開きません: " + target);
                 return;
             }
-            var local = Path.Combine(_compose.View.BodyFolder, inside.Replace('/', Path.DirectorySeparatorChar));
+            var local = Path.Combine(MailHost.ComposeBodyFolder, inside.Replace('/', Path.DirectorySeparatorChar));
             if (TryEditDrawing(local)) return;
-            Launch(local, MailStatus);
+            Launch(local, MailHost.MailStatus);
         }
 
         // ---- 開くまでの印（2026-12-17。利用者の希望: リンクを押してから開くまでの間、何か分かるように）
@@ -127,7 +127,7 @@ namespace Tsuzuri
             var target = e.Target;
 
             // メールを書く画面の本文は、エディタの画面に頼らない受け手（OnComposeLinkActivated）が受ける
-            if (view == ComposeEditor)
+            if (view == MailHost.ComposeEditor)
             {
                 OnComposeLinkActivated(e);
                 return;
@@ -612,7 +612,7 @@ namespace Tsuzuri
         /// メールを書く画面の本文に、落とす・貼るの受け手を付ける（2026-12-08 のレビュー）。書く画面はメーラーのウィンドウにあって、どのエディタの画面のものでもないので、
         /// エディタの画面に頼らない（前はそのときのエディタの画面に頼んでいて、エディタの画面が無いと黙って効かず、知らせもエディタの下の段に出ていた）。
         /// </summary>
-        private static void AddComposeHandlers(TextArea area)
+        internal static void AddComposeHandlers(TextArea area)
         {
             var over = new DragEventHandler(Compose_DragOver);
             var drop = new DragEventHandler(Compose_Drop);
@@ -634,7 +634,7 @@ namespace Tsuzuri
             e.Handled = true;
             try
             {
-                e.Effects = ComposeEditor != null && GetDroppedFiles(e).Length > 0 ? DragDropEffects.Copy : DragDropEffects.None;
+                e.Effects = MailHost.ComposeEditor != null && GetDroppedFiles(e).Length > 0 ? DragDropEffects.Copy : DragDropEffects.None;
             }
             catch (Exception)
             {
@@ -650,11 +650,11 @@ namespace Tsuzuri
             _composeHandledDrop = e.Data;
             try
             {
-                InsertFiles(GetDroppedFiles(e), ComposeEditor, MailStatus);
+                InsertFiles(GetDroppedFiles(e), MailHost.ComposeEditor, MailHost.MailStatus);
             }
             catch (Exception ex)
             {
-                MailStatus("ドロップで例外: " + ex.GetType().Name + " — " + ex.Message);
+                MailHost.MailStatus("ドロップで例外: " + ex.GetType().Name + " — " + ex.Message);
             }
         }
 
@@ -674,19 +674,19 @@ namespace Tsuzuri
                 if (Clipboard.ContainsFileDropList())
                 {
                     e.Handled = true;
-                    InsertFiles(Clipboard.GetFileDropList().Cast<string>().Where(File.Exists).ToArray(), ComposeEditor, MailStatus);
+                    InsertFiles(Clipboard.GetFileDropList().Cast<string>().Where(File.Exists).ToArray(), MailHost.ComposeEditor, MailHost.MailStatus);
                     return;
                 }
                 if (Clipboard.ContainsText()) return;   // 文字もあるなら文字を優先する（文書と同じ）
                 var png = ReadClipboardPng();
                 if (png == null) return;
                 e.Handled = true;
-                InsertPastedImage(png, ComposeEditor, MailStatus);
+                InsertPastedImage(png, MailHost.ComposeEditor, MailHost.MailStatus);
             }
             catch (Exception ex)
             {
                 e.Handled = true;
-                MailStatus("貼り付けで例外: " + ex.GetType().Name + " — " + ex.Message);
+                MailHost.MailStatus("貼り付けで例外: " + ex.GetType().Name + " — " + ex.Message);
             }
         }
 
@@ -701,7 +701,7 @@ namespace Tsuzuri
             }
 
             // メールを書く画面の本文（2026-11-29。画像の貼り付け・ファイルの取り込みは文書と同じ）
-            var compose = ComposeEditor;
+            var compose = MailHost.ComposeEditor;
             if (compose != null && ReferenceEquals(compose.TextArea, area)) return compose;
 
             return null;

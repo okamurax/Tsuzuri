@@ -35,7 +35,7 @@ namespace Tsuzuri
         public static readonly IReadOnlyList<AppDefinition> All = new[]
         {
             new AppDefinition { Key = "editor", Name = "エディタ", Icon = "\uE8A5", IsShown = MainWindow.EditorShown, Show = null, Restore = 0 },
-            new AppDefinition { Key = "mail", Name = "メール", Icon = "\uE715", IsShown = () => MainWindow.MailOpen, Show = MainWindow.ShowMail, Restore = 3 },
+            new AppDefinition { Key = "mail", Name = "メール", Icon = "\uE715", IsShown = () => MailHost.MailOpen, Show = MailHost.ShowMail, Restore = 3 },
             new AppDefinition { Key = "calendar", Name = "カレンダー", Icon = "\uE787", IsShown = () => MainWindow.CalendarOnTop, Show = MainWindow.ShowCalendarWindow, Restore = 2 },
             new AppDefinition { Key = "launcher", Name = "ランチャー", Icon = "\uE8A9", IsShown = () => MainWindow.LauncherShown, Show = MainWindow.ShowLauncherWindow, Restore = 1 },
             new AppDefinition { Key = "drawing", Name = "図エディタ", Icon = "\uE70F", IsShown = () => MainWindow.DrawingShown, Show = activate => MainWindow.ShowDrawingWindow(), Restore = 0 },

@@ -218,7 +218,7 @@ namespace Tsuzuri
             if (screen == null || string.IsNullOrEmpty(screen.SideTab)) return;
             var started = PerfLog.Start();
             if (screen.SideTab == "calendar") ShowCalendarWindow(false);
-            else if (screen.SideTab == "mail") ShowMail(false);
+            else if (screen.SideTab == "mail") MailHost.ShowMail(false);
             PerfLog.BootStep("画面" + _windowNumber + ":つまみ" + screen.SideTab, started);
         }
 

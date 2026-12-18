@@ -37,11 +37,29 @@ namespace Tsuzuri
         /// <summary>カレンダーのウィンドウ（初めて出すときに作る）。</summary>
         private static AppWindow _calendarWindow;
 
+        /// <summary>カレンダーのウィンドウ（まだ作っていなければ null。カレンダーからメーラーを呼び出すときの元のウィンドウに渡す）。</summary>
+        internal static AppWindow CalendarWindow
+        {
+            get { return _calendarWindow; }
+        }
+
+        /// <summary>カレンダーを作ってあるか。</summary>
+        internal static bool CalendarReady
+        {
+            get { return _calendar != null; }
+        }
+
+        /// <summary>カレンダーの予定に付けたメールを消す（カレンダーを作っていなければ何もしない）。</summary>
+        internal static void DeleteCalendarMail(Tsuzuri.Markdown.ScheduleItem item)
+        {
+            if (_calendar != null) _calendar.DeleteMail(item);
+        }
+
         /// <summary>
         /// 予定の保存先。app.json の scheduleFile。無ければ app.json の隣の schedule.md。
         /// 人が直接開かないファイルなので、名前に日本語を使わない（2026-11-21。前は 予定.md。前の名前からの移し替えは持たない）。
         /// </summary>
-        private static string ScheduleFilePath
+        internal static string ScheduleFilePath
         {
             get { return SchedulePathOf(AppCore.Settings); }
         }
@@ -92,7 +110,7 @@ namespace Tsuzuri
                                                  heights, delegate { WriteWeekHeights(heights); },
                                                  settings.CalendarRowHeight ?? 0, WriteRowHeight,
                                                  SendScheduleToGoogle);
-                _calendarKept.OpenMail = OpenScheduleMail;   // メーラーから登録した予定を2度押したら、写しを見る（MainWindow.ScheduleMail.cs）
+                _calendarKept.OpenMail = MailHost.OpenScheduleMail;   // メーラーから登録した予定を2度押したら、写しを見る（Mail/MailHost.Schedule.cs）
                 if (_calendarWindow == null)
                 {
                     _calendarWindow = AppCore.CreateAppWindow("カレンダー — Tsuzuri", _calendarKept, "calendar");
@@ -107,7 +125,7 @@ namespace Tsuzuri
         }
 
         /// <summary>カレンダーの知らせ（ウィンドウの下の行。まだ無ければエディタのステータスバー）。</summary>
-        private static void CalendarStatus(string message)
+        internal static void CalendarStatus(string message)
         {
             if (_calendarWindow != null && _calendarWindow.IsShown) _calendarWindow.Status(message);
             else
@@ -203,13 +221,13 @@ namespace Tsuzuri
                     if (item.IsLinked) text.Append("（文書の見出しと結んだ予定: ").Append(item.LinkFile).Append(" の「").Append(item.LinkHeading).Append("」）");
                     if (item.IsMail)
                     {
-                        var copy = ScheduleMailPath(item);
+                        var copy = MailHost.ScheduleMailPath(item);
                         text.Append("（Tsuzuri のメーラーから登録したメールの予定。")
                             .Append(copy == null ? "写しの場所が予定のファイルの添付フォルダの外を指していて開けない"
                                     : AiGuard.IsGuarded(copy) ? "写しは AI に渡さない場所にあるので、場所は伏せた"
-                                    : !MailAccountForAi(item.MailAccount) ? "写しは AI に渡さないアカウントのメール（か、どのアカウントのメールか分からない）なので、場所は伏せた。予定の名前とメモ（件名・差出人）は予定として渡している"
-                                    : ScheduleMailText(copy) == null ? "写しを文字にできなかったので、場所は伏せた"
-                                    : "写し: " + ScheduleMailText(copy))
+                                    : !MailHost.MailAccountForAi(item.MailAccount) ? "写しは AI に渡さないアカウントのメール（か、どのアカウントのメールか分からない）なので、場所は伏せた。予定の名前とメモ（件名・差出人）は予定として渡している"
+                                    : MailHost.ScheduleMailText(copy) == null ? "写しを文字にできなかったので、場所は伏せた"
+                                    : "写し: " + MailHost.ScheduleMailText(copy))
                             .Append("）");
                     }
                     text.Append(item.Memo.Trim().Length > 0 ? "（メモあり。保存先を読む）" : string.Empty).Append('\n');

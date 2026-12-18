@@ -102,7 +102,7 @@
 
 ついでに見つかった、中身に気をつけたいもの（急がない）:
 - `mail\...\imap-log.txt`（`MailLog.cs`）に、送ったメールの本文と添付が平文で最大 2MB 残るおそれ（こちらの送った行 `C:` を切り詰めていない。MailKit が APPEND の中身を LogClient に渡すかを確かめてから決める）
-- `ui-log.txt`（`MainWindow.MailHost.cs`）を設定に関係なくいつも書いている（調べもの用の記録の残り）
+- `ui-log.txt`（`Mail/MailHost.cs`）を設定に関係なくいつも書いている（調べもの用の記録の残り）
 - `mesh-log` は消さない。パスワードを打った出力も残りうる
 - `%LOCALAPPDATA%\Tsuzuri\ssh\` の写しは、元の `ssh\` をフォルダごと消すと残り続ける（秘密鍵とパスワードの列が平文の config.txt）
 - `ai\` の古い結果（メールの本文・添付）を消すのは、会話を始めたときか Excel を頼まれたときだけ（7 の outlook-read と同じ話）

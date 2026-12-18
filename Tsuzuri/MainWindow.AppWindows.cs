@@ -102,7 +102,7 @@ namespace Tsuzuri
         {
             try
             {
-                SaveComposeWork();
+                MailHost.SaveComposeWork();
             }
             catch (Exception)
             {
@@ -312,10 +312,10 @@ namespace Tsuzuri
                 if (!CloseAllTables()) return false;
             }
             // メールを書く画面を出していれば、先に閉じる（書いた中身があれば捨てるか尋ねる。送っている途中なら閉じない。2026-11-29）
-            if (_compose != null)
+            if (MailHost.ComposeOpen)
             {
-                ShowMail(true);
-                if (!CloseComposeForClosing()) return false;
+                MailHost.ShowMail(true);
+                if (!MailHost.CloseComposeForClosing()) return false;
             }
             // カレンダーの欄で打ちかけの予定は、閉じる前に保存する（保存できない日付なら、閉じない。SPEC 22章）。
             // しまっている・隠しているカレンダーにも打ちかけが残りうるので、作ってあるもの（_calendarKept）を見る（2026-12-08 のレビュー）
@@ -476,7 +476,7 @@ namespace Tsuzuri
             var keys = AppCatalog.Restored.Select(app => app.Key).ToArray();   // 次の起動で出し直すアプリ（AppCatalog.cs）
             var anything = settings.AppWindows != null && settings.AppWindows.Any(state => state != null && state.Open && (state.Key == "frame" || keys.Contains(state.Key)));
             if (!anything) return false;
-            StartMailBadge();
+            MailHost.StartMailBadge();
             MattermostHost.StartMattermostWatch();
             RestoreAppWindows();
             AppDispatcher.BeginInvoke(new Action(RestoreSessionTabs), DispatcherPriority.ApplicationIdle);
@@ -520,10 +520,10 @@ namespace Tsuzuri
             add("カレンダー", done => { EnsureCalendar(); Warm(_calendarWindow); done(); });
             add("メーラー", done =>
             {
-                EnsureMail();
+                MailHost.EnsureMail();
                 // 初めの読み込み（手元の一覧を出す・サーバーに合わせ始める）も済ませておく（尋ねることがあるときはしない。そのときは今までどおり、出したときに読む）
-                if (!_mailRefreshed && Mail.RefreshQuietly()) _mailRefreshed = true;
-                Warm(_mailWindow);
+                MailHost.RefreshMailQuietlyOnce();
+                Warm(MailHost.MailWindow);
                 done();
             });
             add("セッションの切り替え", done => { EnsureSessions(); Warm(_sessionsWindow); WarmShow(_sessionsWindow, done); });
@@ -531,7 +531,7 @@ namespace Tsuzuri
             add("図エディタ", done => { EnsureDrawingWindow(); Warm(_drawingWindow); done(); });
             // 表エディタも同じく、見えないまま出すことはしない（表を開いていないと出せないウィンドウ）
             add("表エディタ", done => { EnsureTableWindow(); Warm(_tableWindow); done(); });
-            add("メーラーの一覧", done => { Warm(_mailWindow); WarmShow(_mailWindow, done); });   // 読み込んだ一覧の行も済ませてから、見えないまま一度出す
+            add("メーラーの一覧", done => { Warm(MailHost.MailWindow); WarmShow(MailHost.MailWindow, done); });   // 読み込んだ一覧の行も済ませてから、見えないまま一度出す
             // Excel ビューワーも、見えないまま一度出しておく（2026-12-16。利用者の指摘: つまみで替えたときに少しちらついた。ファイルを開いていなくても出せるウィンドウ）
             // 共通ターミナルとブラウザのウィンドウも（2026-12-16。利用者の希望: つまみで替えたときのちらつきを無くす。ブラウザは、ページを出す部品（WebView2）もここで起きる）
             add("共通ターミナル", done => { TerminalsHost.EnsureTerminals(); Warm(TerminalsHost._terminalsWindow); WarmShow(TerminalsHost._terminalsWindow, done); });
@@ -646,6 +646,35 @@ namespace Tsuzuri
             if (!(source is System.Windows.Media.Visual)) return;
             AppCore.Touch("editor");
             _caretInCompose = false;   // 図エディタの「カーソル位置に挿入」は、エディタの文書へ（2026-12-07）
+        }
+
+        /// <summary>
+        /// 画面の出し入れの記録 ui-log.txt（%LOCALAPPDATA%\Tsuzuri）に、何が起きたかと、どこから呼ばれたか（呼んだ順）を書く（2026-11-30。利用者の不具合:
+        /// ごみ箱のメールを消す確かめのダイアログで画面がバラけてちらつき、メーラーが閉じてエディタに戻った。コードを読んでも分からなかったので、起きた順を残す）。
+        /// メーラーを閉じた・前に出る画面が替わった・見えなくしていた画面がダイアログで前に出た・バラけた画面を隠し直した、を書く。100 KB を超えたら前の分を捨てる。
+        /// </summary>
+        internal static void NoteUi(string what)
+        {
+            try
+            {
+                var frames = new System.Diagnostics.StackTrace(1, false).GetFrames() ?? new System.Diagnostics.StackFrame[0];
+                var names = new System.Collections.Generic.List<string>();
+                foreach (var frame in frames)
+                {
+                    var method = frame.GetMethod();
+                    if (method == null || method.DeclaringType == null) continue;
+                    names.Add(method.DeclaringType.Name + "." + method.Name);
+                    if (names.Count >= 12) break;
+                }
+                var path = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Tsuzuri", "ui-log.txt");
+                var info = new System.IO.FileInfo(path);
+                if (info.Exists && info.Length > 100 * 1024) info.Delete();
+                System.IO.File.AppendAllText(path, DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss.fff") + " " + what + ": " + string.Join(" ← ", names) + "\n", new System.Text.UTF8Encoding(false));
+            }
+            catch (Exception)
+            {
+                // 書けなくても続ける
+            }
         }
     }
 }

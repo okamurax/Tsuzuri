@@ -190,7 +190,7 @@ namespace Tsuzuri
                 return;
             }
 
-            var name = view == ComposeEditor ? "メールの本文" : string.IsNullOrEmpty(view.FilePath) ? "文書" : Path.GetFileNameWithoutExtension(view.FilePath);
+            var name = view == MailHost.ComposeEditor ? "メールの本文" : string.IsNullOrEmpty(view.FilePath) ? "文書" : Path.GetFileNameWithoutExtension(view.FilePath);
             TextAnchor start, end;
             view.AnchorTable(firstLine, out start, out end);
             var session = new TableSession
@@ -354,7 +354,7 @@ namespace Tsuzuri
             var markdown = model.Serialize(view.NewLine);
 
             // 表を開いたページが、しまってあるタブ（同じ文書のタブ。MainWindow.DocTabs.cs）にあれば、そのタブを出してから書き戻す（出すときに、文書の今の中身に合わせる）
-            if (view != ComposeEditor)
+            if (view != MailHost.ComposeEditor)
             {
                 foreach (var window in OpenWindows)
                 {
@@ -364,8 +364,8 @@ namespace Tsuzuri
                     break;
                 }
             }
-            var alive = view == ComposeEditor || OpenWindows.Any(window => window._stack.Contains(view));
-            if (alive && view == ComposeEditor && _compose != null && _compose.View.IsBusy)
+            var alive = view == MailHost.ComposeEditor || OpenWindows.Any(window => window._stack.Contains(view));
+            if (alive && view == MailHost.ComposeEditor && MailHost.ComposeBusy)
             {
                 Tsuzuri.Views.Dialog.Show(TableDialogOwner, "メールを送っている途中なので、書く画面の本文の表に書き戻せません。終わるまで待ってください。", "表エディタ", MessageBoxButton.OK, MessageBoxImage.Information);
                 return false;
@@ -379,9 +379,9 @@ namespace Tsuzuri
             if (alive && view.ReplaceTable(session.Document, session.Anchor, session.AnchorEnd, session.Original, session.Unique, markdown, confirm))
             {
                 session.Done = view;
-                var message = "表を書き戻しました（" + (view == ComposeEditor ? "メールを書く画面の本文" : Path.GetFileName(view.FilePath)) + "）";
+                var message = "表を書き戻しました（" + (view == MailHost.ComposeEditor ? "メールを書く画面の本文" : Path.GetFileName(view.FilePath)) + "）";
                 _tableWindow.Status(message);
-                if (view == ComposeEditor) MailStatus(message);
+                if (view == MailHost.ComposeEditor) MailHost.MailStatus(message);
                 else foreach (var window in OpenWindows.Where(window => window._stack.Contains(view))) window.Status(message);
                 return true;
             }
@@ -411,7 +411,7 @@ namespace Tsuzuri
             string refusal = null;
             if (target == null)
                 refusal = "表を入れる本文がありません。文書を開いて、入れたい所にカーソルを置いてから、もう一度押してください。";
-            else if (target == ComposeEditor && _compose != null && _compose.View.IsBusy)
+            else if (target == MailHost.ComposeEditor && MailHost.ComposeBusy)
                 refusal = "メールを送っている途中なので、書く画面の本文に表を入れられません。終わるまで待ってください。";
             var model = TableModel.Parse(new[] { "| |", "| --- |" });
             if (refusal == null && (model == null || !model.ReplaceWith(exchange))) refusal = "表を Markdown の表にできませんでした。";
@@ -423,12 +423,12 @@ namespace Tsuzuri
             }
 
             // 隠れているエディタに入れた（InsertTableBlock は本文にキーボードを移す）: ほかの表がまだ開いていて表エディタが残るなら、表エディタを前に出し直す（図エディタと同じ）
-            if (target != ComposeEditor && FrontWindow() == null && _tables.Count > 1)
+            if (target != MailHost.ComposeEditor && FrontWindow() == null && _tables.Count > 1)
                 AppDispatcher.BeginInvoke(new Action(delegate { if (_tableWindow != null && _tableWindow.IsShown && _tables.Count > 0) _tableWindow.Activate(); }), DispatcherPriority.ApplicationIdle);
             session.Done = target;
-            var message = "表を入れました（" + (target == ComposeEditor ? "メールを書く画面の本文" : Path.GetFileName(target.FilePath)) + "）";
+            var message = "表を入れました（" + (target == MailHost.ComposeEditor ? "メールを書く画面の本文" : Path.GetFileName(target.FilePath)) + "）";
             _tableWindow.Status(message);
-            if (target == ComposeEditor) MailStatus(message);
+            if (target == MailHost.ComposeEditor) MailHost.MailStatus(message);
             else foreach (var window in OpenWindows.Where(window => window._stack.Contains(target))) window.Status(message);
             return true;
         }
@@ -473,11 +473,11 @@ namespace Tsuzuri
         {
             if (ExitingApp) return;
             var back = session.Done ?? session.Source;
-            if (back != null && back == ComposeEditor)
+            if (back != null && back == MailHost.ComposeEditor)
             {
-                if (!ComposeOpen) return;
-                ShowMail(true);
-                ComposeEditor.TextArea.Focus();
+                if (!MailHost.ComposeOpen) return;
+                MailHost.ShowMail(true);
+                MailHost.ComposeEditor.TextArea.Focus();
                 return;
             }
             var owner = back != null ? OpenWindows.FirstOrDefault(window => window._stack.Contains(back)) : null;

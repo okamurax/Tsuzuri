@@ -117,8 +117,8 @@ namespace Tsuzuri
                 }
                 else if (Tsuzuri.Mail.MailAi.Handles(request))
                 {
-                    // 自前のメーラーを探す・読む・下書きに保存する（2026-11-29。mail.ps1。MainWindow.Mail.cs・Mail/MailAi.cs）。画面のスレッドは、書いているメールを読む・直すとき（-Compose・-ComposeSet）だけ使う（20 秒まで待つ）
-                    var answer = ServeMail(request);
+                    // 自前のメーラーを探す・読む・下書きに保存する（2026-11-29。mail.ps1。Mail/MailHost.Ai.cs・Mail/MailAi.cs）。画面のスレッドは、書いているメールを読む・直すとき（-Compose・-ComposeSet）だけ使う（20 秒まで待つ）
+                    var answer = MailHost.ServeMail(request);
                     return new AiPipeReply(answer.Replace("\r", " ").Replace("\n", " "));
                 }
                 else if (Tsuzuri.Office.OutlookLink.Handles(request))

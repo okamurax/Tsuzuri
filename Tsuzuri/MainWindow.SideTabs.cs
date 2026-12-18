@@ -29,7 +29,7 @@ namespace Tsuzuri
         /// つまみで出すものを出すまでの時間を perf.log に書く（2026-11-30。app.json の perfLog が true のときだけ）。初めて出す（作る）ときと、残しておいたものを出すときの差を見るため。
         /// 行は「[ページ移動] つまみ 名前」。出し始めから、配置後・描画・落ち着きまでの経過と、その間の重い処理（PerfLog）を書く。
         /// </summary>
-        private static void MeasureSideTab(string label)
+        internal static void MeasureSideTab(string label)
         {
             if (!PerfLog.Enabled) return;
             PerfLog.BeginSteps("つまみ " + label);

@@ -15,7 +15,7 @@ namespace Tsuzuri
     // 利用者が「ウィンドウを選ぶ」で選ぶと、その瞬間から「停止」を押すまで、Claude は、そのウィンドウを自分の好きなときに見る・しばらく録画する（watch.ps1）ことができる。
     // 対象は、そのウィンドウそのもの（動いても・裏に隠れても追う）。周りに赤い枠が出る（Mac の受け口が出す）。回数や時間の上限は無い（起動のたびに切）。
     // ブラウザの「AI に任せる」でも、Tsuzuri のブラウザのウィンドウを対象に許す（Web/BrowserHost.cs。ページの中身を読む・押すのは browser.ps1 で、ブラウザだけの働き）。
-    // 図エディタの「AI に見せる」でも、図エディタのウィンドウを対象に許す（2026-12-13。MainWindow.DrawingScreen.cs。利用者の考え: 図エディタも Claude が自分で画面を見られるように）。
+    // 図エディタの「AI に見せる」でも、図エディタのウィンドウを対象に許す（2026-12-13。DrawingHost.Screen.cs。利用者の考え: 図エディタも Claude が自分で画面を見られるように）。
     //
     // Mac のアプリのウィンドウを撮るのは Mac の受け口（tools/mac-capture。MacLink）。受け口は、Tsuzuri がつながりの上で「許している」と知らせ続けている間だけ、その番号の画面だけを撮る。
     // ブラウザ・図エディタのウィンドウは、Tsuzuri の中で撮る（2026-12-10。Capture/WindowSource.cs。受け口には許しを知らせないので、受け口の赤い枠は出ない。ページ・図の周りの赤い枠は、それぞれのウィンドウが出す）。
@@ -41,7 +41,7 @@ namespace Tsuzuri
         /// <summary>
         /// 会話を限らない許しが、どのボタンで付いたか（ScreenBrowser・ScreenDrawing。無ければ null）。ScreenGate の中で触る。
         /// ブラウザは「AI に任せる」で付き、ブラウザの「停止」・隠す・しまう・閉じると切れる（Web/BrowserHost.cs）。画面の右上の「停止」を押すと、ブラウザを任せるのもやめる。
-        /// 図エディタは「AI に見せる」で付き、図エディタの「停止」・隠す・しまうと切れる（MainWindow.DrawingScreen.cs）。
+        /// 図エディタは「AI に見せる」で付き、図エディタの「停止」・隠す・しまうと切れる（DrawingHost.Screen.cs）。
         /// </summary>
         private static string _screenApp;
 
@@ -224,7 +224,7 @@ namespace Tsuzuri
             if (before != null) StopWatchesOn(before);
             MainWindow.RefreshSessionBar();
             RefreshScreenUi();
-            MainWindow.RefreshDrawingScreen();
+            DrawingHost.RefreshDrawingScreen();
             if (allowed && app == ScreenDrawing) MainWindow.SessionStatus("図エディタを見せたので、Claude が図エディタのウィンドウを見る・録画することを許した（どの会話からも。「停止」を押すまで）");
             else if (allowed && app == ScreenBrowser) MainWindow.SessionStatus("ブラウザを任せたので、Claude がブラウザのウィンドウを見る・録画することも許した（どの会話からも。「停止」を押すまで）");
             else if (was) MainWindow.SessionStatus("Claude がブラウザ・図エディタの画面を見ることを、止めた");

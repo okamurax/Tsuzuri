@@ -385,12 +385,12 @@ namespace Tsuzuri
                 return;
             }
             string refusal;
-            if (!MainWindow.NewDrawingFrom(json, System.IO.Path.GetFileNameWithoutExtension(_sheetFile.Path) + " " + sheet.Name, out refusal))
+            if (!DrawingHost.NewDrawingFrom(json, System.IO.Path.GetFileNameWithoutExtension(_sheetFile.Path) + " " + sheet.Name, out refusal))
             {
                 _sheetWindow.Status("図エディタで開けませんでした" + (refusal != null ? ": " + refusal : string.Empty));
                 return;
             }
-            if (images > 0 && MainWindow._drawingWindow != null) MainWindow._drawingWindow.Status("Excel の図形を写しました（画像 " + images + " 個は写していません）。「カーソル位置に挿入」で本文に入れられます");
+            if (images > 0) DrawingHost.DrawingWindowStatus("Excel の図形を写しました（画像 " + images + " 個は写していません）。「カーソル位置に挿入」で本文に入れられます");
         }
     }
 }

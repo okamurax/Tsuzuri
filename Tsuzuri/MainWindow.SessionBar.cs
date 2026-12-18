@@ -250,7 +250,7 @@ namespace Tsuzuri
             if (MailHost.MailOpen) names.Add("メーラー");
             if (CalendarOnTop) names.Add("カレンダー");
             if (LauncherShown) names.Add("ランチャー");
-            if (DrawingShown) names.Add("図エディタ");
+            if (DrawingHost.DrawingShown) names.Add("図エディタ");
             return names.Count > 0 ? string.Join("・", names) : "出しているアプリなし";
         }
     }

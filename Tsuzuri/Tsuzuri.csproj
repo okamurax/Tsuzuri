@@ -227,12 +227,8 @@
     <Compile Include="MainWindow.SessionBar.cs">
       <DependentUpon>MainWindow.xaml</DependentUpon>
     </Compile>
-    <Compile Include="MainWindow.Drawing.cs">
-      <DependentUpon>MainWindow.xaml</DependentUpon>
-    </Compile>
-    <Compile Include="MainWindow.DrawingScreen.cs">
-      <DependentUpon>MainWindow.xaml</DependentUpon>
-    </Compile>
+    <Compile Include="DrawingHost.cs" />
+    <Compile Include="DrawingHost.Screen.cs" />
     <Compile Include="MainWindow.Table.cs">
       <DependentUpon>MainWindow.xaml</DependentUpon>
     </Compile>

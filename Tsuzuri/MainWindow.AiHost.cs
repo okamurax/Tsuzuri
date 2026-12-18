@@ -471,10 +471,10 @@ namespace Tsuzuri
                 // 外で書き換わった文書を、渡す前に読み直す（2026-11-22。Claude が書いた直後は、書き換えの知らせの読み直しより先にここへ来ることがあり、古い行番号を渡していた）
                 if (skipped == null) ReloadDocuments(true);   // 書かれたばかりでも、ここでは待って読み直す（後回しにしない）
 
-                // 図エディタを出していれば、今の図をファイルに書いてから渡す（2026-11-23。Claude はファイルを読むので。MainWindow.Drawing.cs）
+                // 図エディタを出していれば、今の図をファイルに書いてから渡す（2026-11-23。Claude はファイルを読むので。DrawingHost.cs）
                 string drawingNote = null;
-                if (skipped == null) drawingNote = FlushDrawingForAi();
-                else foreach (var drawing in _drawings) drawing.FileIsCurrent = false;
+                if (skipped == null) drawingNote = DrawingHost.FlushDrawingForAi();
+                else DrawingHost.MarkDrawingFilesStale();
 
                 var note = skipped == null ? null : "Tsuzuri は" + skipped + "ため、今回は保存していない（図エディタの図と、外で書き換わった文書も読み直していない）。";
                 if (drawingNote != null) note = note == null ? drawingNote : note + "\n" + drawingNote;

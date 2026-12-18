@@ -28,7 +28,7 @@ namespace Tsuzuri
     public partial class MainWindow
     {
         /// <summary>開いている画面。作った順。先頭が最初の画面。</summary>
-        private static readonly List<MainWindow> OpenWindows = new List<MainWindow>();
+        internal static readonly List<MainWindow> OpenWindows = new List<MainWindow>();
 
         private static int _windowsCreated;
 
@@ -630,7 +630,7 @@ namespace Tsuzuri
         }
 
         /// <summary>前に出ている画面。無ければ、見えている画面のどれか。</summary>
-        private static MainWindow FrontWindow()
+        internal static MainWindow FrontWindow()
         {
             if (_frontWindow != null && OpenWindows.Contains(_frontWindow) && _frontWindow.IsOnScreen) return _frontWindow;
             return OpenWindows.FirstOrDefault(window => window.IsOnScreen);

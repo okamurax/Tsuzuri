@@ -63,7 +63,7 @@ namespace Tsuzuri
             if (session.View.AccountName != edit.Account) return "差出人のアカウントが替わっていた（もう一度 -Compose で読んでから）";
             if (!string.Equals(session.View.Snapshot().Version, edit.Version, StringComparison.OrdinalIgnoreCase)) return "-Compose で読んだあとに、書く画面の中身が変わっている（もう一度 -Compose で読み直してから）";
             // 図エディタを書く画面の上に重ねている間は、本文を替えない（保存した図のリンクを、カーソルの位置に入れるため。本文を全部替えるとカーソルがずれる。2026-12-03 のレビュー）
-            if (MainWindow.ComposeDrawingOpen && edit.Body != null) return "図エディタで書く画面のメールの本文の図を開いているので、本文は直せない（利用者が図を保存するか閉じてから）";
+            if (DrawingHost.ComposeDrawingOpen && edit.Body != null) return "図エディタで書く画面のメールの本文の図を開いているので、本文は直せない（利用者が図を保存するか閉じてから）";
             session.View.SetFields(edit.To, edit.Cc, edit.Bcc, edit.Subject);
             if (edit.Body != null)
             {

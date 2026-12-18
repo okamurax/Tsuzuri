@@ -91,7 +91,7 @@ namespace Tsuzuri
             catch (Exception)
             {
             }
-            foreach (var session in _drawings)
+            foreach (var session in DrawingHost.OpenDrawings)
             {
                 if (session.IsNew || string.IsNullOrEmpty(session.Folder)) continue;
                 var folder = session.Folder.TrimEnd('\\');
@@ -359,11 +359,11 @@ namespace Tsuzuri
         // 図エディタ（DrawingEditor）で直線・四角・丸・文字・寸法線を描き、文書の添付フォルダに
         // 同じ名前の .png（本文に表示する・Word に載る）と .json（描き直すため）で置く。本文には画像のリンクを入れる。
         // 本文の図を押すと、同じ名前の .json がある画像なら、図エディタで描き直せる（OnLinkActivated）。
-        // 2026-12-07 から、図を作るのは図エディタから（「＋ 新しい図」と「カーソル位置に挿入」。MainWindow.Drawing.cs）。ツールバーの「図を追加」はやめた（利用者の判断）。
+        // 2026-12-07 から、図を作るのは図エディタから（「＋ 新しい図」と「カーソル位置に挿入」。DrawingHost.cs）。ツールバーの「図を追加」はやめた（利用者の判断）。
         // ---------------------------------------------------------------
 
         /// <summary>
-        /// 本文の画像を押したとき、それが図（同じ名前の .json が図エディタの図）なら、図エディタで描き直す（MainWindow.Drawing.cs）。
+        /// 本文の画像を押したとき、それが図（同じ名前の .json が図エディタの図）なら、図エディタで描き直す（DrawingHost.cs）。
         /// 図でなければ false（いつもどおり Windows の既定のアプリで開く）。
         /// </summary>
         internal static bool TryEditDrawing(string imagePath)
@@ -385,12 +385,12 @@ namespace Tsuzuri
 
             if (!DrawingEditor.DrawingEditorHost.IsDrawing(json)) return false;
 
-            OpenDrawingEditor(Path.GetDirectoryName(imagePath), Path.GetFileNameWithoutExtension(imagePath), json);
+            DrawingHost.OpenDrawingEditor(Path.GetDirectoryName(imagePath), Path.GetFileNameWithoutExtension(imagePath), json);
             return true;
         }
 
         /// <summary>ファイルの更新時刻。読めなければ DateTime.MinValue。</summary>
-        private static DateTime LastWriteOf(string path)
+        internal static DateTime LastWriteOf(string path)
         {
             try
             {
@@ -413,7 +413,7 @@ namespace Tsuzuri
         /// ・図エディタは開いたままにする（2026-11-23。前は閉じてから「開き直すか」を尋ねていた）。直してから、もう一度保存できる
         /// </summary>
         /// <param name="isNew">新しい図。同じ名前が先にできていても上書きしない。</param>
-        private static bool WriteDrawing(string folder, string stem, DrawingEditor.DrawingResult result, bool isNew)
+        internal static bool WriteDrawing(string folder, string stem, DrawingEditor.DrawingResult result, bool isNew)
         {
             var error = folder == null
                 ? "添付フォルダが分かりませんでした。"
@@ -431,7 +431,7 @@ namespace Tsuzuri
             }
             message.Append("図エディタは開いたままです。直してから、もう一度保存（新しい図なら「カーソル位置に挿入」）してください。");
 
-            Tsuzuri.Views.Dialog.Show(DrawingDialogOwner, message.ToString(), "図エディタ", MessageBoxButton.OK, MessageBoxImage.Warning);
+            Tsuzuri.Views.Dialog.Show(DrawingHost.DrawingDialogOwner, message.ToString(), "図エディタ", MessageBoxButton.OK, MessageBoxImage.Warning);
             if (recovered != null) EditorStatus("図を保存できませんでした。控え: " + recovered);
             return false;
         }
@@ -462,7 +462,7 @@ namespace Tsuzuri
         }
 
         /// <summary>図のファイルを一時ファイルから置き換えて書く。ディスクまで書き切る（PageDocument.WriteAtomically）。新しい図（isNew）は、同じ名前が先にできていれば投げる。</summary>
-        private static void WriteDrawingFile(string path, byte[] data, bool isNew)
+        internal static void WriteDrawingFile(string path, byte[] data, bool isNew)
         {
             // 新しい図は、置く所で上書きを断る（確かめてから置くまでの間に、同期や AI が同じ名前を作っても消さない。2026-12-09 のレビュー）
             if (isNew)

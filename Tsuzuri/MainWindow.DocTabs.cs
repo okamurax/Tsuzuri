@@ -93,7 +93,7 @@ namespace Tsuzuri
         }
 
         /// <summary>この画面のページすべて（出していないタブの並びも）。見た目の設定を配る・外での書き換えを入れ直す所で使う。</summary>
-        private IEnumerable<MarkdownView> AllViews
+        internal IEnumerable<MarkdownView> AllViews
         {
             get { return _stack.Concat(_otherTabs.SelectMany(tab => tab.Views)); }
         }

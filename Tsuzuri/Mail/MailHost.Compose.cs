@@ -152,13 +152,13 @@ namespace Tsuzuri
             // 「図を足す」: 図エディタに新しい図を開く。描いたら図エディタの「カーソル位置に挿入」で、この本文のカーソルの位置に入れる（2026-12-07）
             view.DrawingRequested += delegate
             {
-                MainWindow.SetCaretInCompose(true);
-                MainWindow.NewDrawing();
+                DrawingHost.SetCaretInCompose(true);
+                DrawingHost.NewDrawing();
             };
             view.ProofRequested += delegate { ProofCompose(session); };
             // 「カーソル位置に挿入」の入れ先: 利用者が書く画面の本文を押した・そこで打ったとき（メーラーのウィンドウを前に出しただけでキーボードが戻るのは数えない。レビュー）
-            editor.TextArea.PreviewMouseDown += delegate { MainWindow.SetCaretInCompose(true); };
-            editor.TextArea.PreviewKeyDown += delegate { MainWindow.SetCaretInCompose(true); };
+            editor.TextArea.PreviewMouseDown += delegate { DrawingHost.SetCaretInCompose(true); };
+            editor.TextArea.PreviewKeyDown += delegate { DrawingHost.SetCaretInCompose(true); };
             LoadAddressSuggestions(view, accounts);
             view.Closed += delegate { EndCompose(session); };
             _compose = session;
@@ -259,9 +259,9 @@ namespace Tsuzuri
             if (session != _compose) return;
             session.View.IsOpen = false;
             _compose = null;
-            MainWindow.SetCaretInCompose(false);
+            DrawingHost.SetCaretInCompose(false);
             RemoveMailPane(session);
-            MainWindow.DropComposeDrawings();   // このメールの本文の図を開いていれば閉じる（作業用のフォルダを消すので。2026-12-07）
+            DrawingHost.DropComposeDrawings();   // このメールの本文の図を開いていれば閉じる（作業用のフォルダを消すので。2026-12-07）
             DeleteComposeFolder(session.Root);
         }
 

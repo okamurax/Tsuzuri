@@ -14,7 +14,7 @@ namespace Tsuzuri
     // 図エディタの「停止」・画面の「停止」（右上の知らせ・セッションの切り替えの下の段）・図エディタを隠す・しまうと切れる。見せている間は、図の周りに赤い枠を出す。
     // 撮るのは Tsuzuri の中（Capture/WindowSource.cs。ブラウザと同じ）。見るだけで、図を描く・直すのは今までどおり .json を書き換える（rules-drawing）。
     // 撮る直前に、Claude などが書き換えた .json を図エディタに読み込む（書いた直後に撮っても、新しい図が写るように）。
-    public partial class MainWindow
+    internal static partial class DrawingHost
     {
         private static Button _drawingShow, _drawingStop;
 
@@ -108,14 +108,14 @@ namespace Tsuzuri
             try
             {
                 var loaded = false;
-                var reached = AppDispatcher.Invoke(new Func<bool>(delegate
+                var reached = Application.Current.Dispatcher.Invoke(new Func<bool>(delegate
                 {
                     if (WatchHost.ScreenIsDrawing() && _drawings.Count > 0) loaded = ReloadDrawingIfChanged();
                     return true;
                 }), TimeSpan.FromSeconds(5)) is bool;
                 if (!reached) return;
                 // 描き直し（Render）が済むまで待つ（ほかのきっかけで読み込んだばかりで、まだ描いていないこともあるので、いつも）。自分で読み込んだら、画面に出るまで少しおく
-                AppDispatcher.Invoke(new Action(delegate { }), DispatcherPriority.ContextIdle, TimeSpan.FromSeconds(5));
+                Application.Current.Dispatcher.Invoke(new Action(delegate { }), DispatcherPriority.ContextIdle, TimeSpan.FromSeconds(5));
                 System.Threading.Thread.Sleep(loaded ? 150 : 50);
             }
             catch (Exception)

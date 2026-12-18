@@ -245,7 +245,7 @@ namespace Tsuzuri
                 string problem;
                 LocalWatch engine;
                 IFrameSource source;
-                if (ScreenIsDrawingFor(owner)) MainWindow.LoadDrawingBeforeShot();   // 図エディタ: Claude が書き換えた図を読み込んでから撮る（MainWindow.DrawingScreen.cs）
+                if (ScreenIsDrawingFor(owner)) DrawingHost.LoadDrawingBeforeShot();   // 図エディタ: Claude が書き換えた図を読み込んでから撮る（DrawingHost.Screen.cs）
                 if (target.Local) source = new WindowSource(new IntPtr(target.Handle));
                 else
                 {

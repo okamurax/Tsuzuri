@@ -87,6 +87,12 @@ namespace Tsuzuri
         /// <summary>開いているページの連鎖。末尾がいちばん右（SPEC 6章）。</summary>
         private readonly List<MarkdownView> _stack = new List<MarkdownView>();
 
+        /// <summary>この画面に、その編集面（ページの並びのどれか）があるか。</summary>
+        internal bool HoldsView(MarkdownView view)
+        {
+            return _stack.Contains(view);
+        }
+
         /// <summary>いま画面に出ているページ。いつも連鎖の末尾の1つだけ（2026-10-27。前は最大2つ）。</summary>
         private readonly List<MarkdownView> _visible = new List<MarkdownView>();
 
@@ -331,7 +337,7 @@ namespace Tsuzuri
         }
 
         /// <summary>フォーカスのあるページ。無ければいちばん右（SPEC 7章）。</summary>
-        private MarkdownView Active
+        internal MarkdownView Active
         {
             get
             {

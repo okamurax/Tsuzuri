@@ -446,7 +446,7 @@ namespace Tsuzuri
                 MainWindow.SessionStatus("図エディタの図として開けませんでした: " + Path.GetFileName(entry.Path));
                 return;
             }
-            MainWindow.MarkDrawingFromNotes(entry.Path);
+            DrawingHost.MarkDrawingFromNotes(entry.Path);
         }
 
         /// <summary>「＋ 付箋」: 選んでいるターミナルに新しい付箋（.md）を作り、広げて書けるようにする。</summary>
@@ -491,7 +491,7 @@ namespace Tsuzuri
             }
         }
 
-        /// <summary>「＋ 図」: 選んでいるターミナルの図の付箋を、図エディタで描き始める（「保存」でこのターミナルの付箋のフォルダに置く。MainWindow.Drawing.cs）。</summary>
+        /// <summary>「＋ 図」: 選んでいるターミナルの図の付箋を、図エディタで描き始める（「保存」でこのターミナルの付箋のフォルダに置く。DrawingHost.cs）。</summary>
         private static void NewNoteDrawing()
         {
             var tab = MainWindow.FindAiTab(_notesTabId);
@@ -501,7 +501,7 @@ namespace Tsuzuri
                 MainWindow.SessionStatus("図の付箋を置くターミナルを選んでいません");
                 return;
             }
-            MainWindow.NewDrawing(folder, AiTopicHost.AiTabHeaderText(tab).Replace("\r", " ").Replace("\n", " "));
+            DrawingHost.NewDrawing(folder, AiTopicHost.AiTabHeaderText(tab).Replace("\r", " ").Replace("\n", " "));
         }
 
         /// <summary>図エディタが図の付箋を置く前に: そのフォルダのターミナルが今もあるか（閉じた会話のフォルダを作り直さない）。</summary>
@@ -692,7 +692,7 @@ namespace Tsuzuri
         private static void RemoveNote(NoteEntry entry)
         {
             // 図エディタで開いている図の付箋は消さない（閉じるときに、開く前のファイルを書き戻すことがある）
-            if (entry.Kind == NoteKind.Drawing && MainWindow.DrawingIsOpen(entry.Path))
+            if (entry.Kind == NoteKind.Drawing && DrawingHost.DrawingIsOpen(entry.Path))
             {
                 MainWindow.SessionStatus("この図は図エディタで開いています。図エディタで閉じてから消してください");
                 return;

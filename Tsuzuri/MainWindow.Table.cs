@@ -15,7 +15,7 @@ namespace Tsuzuri
 {
     // MainWindow の一部: 表エディタのウィンドウ（2026-12-11。SPEC 8.4.2。利用者の考え: 表エディタもつまみにする。そうしないと表を挿入できない）。
     //
-    // 図エディタ（MainWindow.Drawing.cs）と同じ形: つまみで出す独立したウィンドウ（Views/AppWindow。アプリに1つ。キーは "table"）に、表をタブでいくつでも開く。
+    // 図エディタ（DrawingHost.cs）と同じ形: つまみで出す独立したウィンドウ（Views/AppWindow。アプリに1つ。キーは "table"）に、表をタブでいくつでも開く。
     // ・新しい表は、タブの並びの「＋ 新しい表」（つまみで出したときに表を1つも開いていなければ、新しい表を1つ開く）。
     //   「カーソル位置に挿入」で、最後にカーソルを置いた本文（文書か、メールを書く画面。図エディタと同じ入れ先）のカーソルのある段落の下に入れて、そのタブを閉じる
     // ・本文の表を押すと、その表をタブで開く（もう開いていれば、そのタブに切り替える）。「保存」で元の表と置き換えて、そのタブを閉じる
@@ -407,7 +407,7 @@ namespace Tsuzuri
                 return false;
             }
 
-            var target = DrawingInsertTarget();
+            var target = DrawingHost.DrawingInsertTarget();
             string refusal = null;
             if (target == null)
                 refusal = "表を入れる本文がありません。文書を開いて、入れたい所にカーソルを置いてから、もう一度押してください。";

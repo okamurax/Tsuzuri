@@ -52,7 +52,7 @@ namespace Tsuzuri
         }
 
         /// <summary>エディタの画面のステータスバーに知らせる（エディタの画面が無ければ何もしない）。</summary>
-        private static void EditorStatus(string message)
+        internal static void EditorStatus(string message)
         {
             var editor = Editor();
             if (editor != null) editor.Status(message);
@@ -300,10 +300,10 @@ namespace Tsuzuri
         private static bool CloseAppsForExit()
         {
             // 図エディタで図を開いていれば先に閉じる（変えていればそれぞれ保存するかを尋ねる。キャンセル・保存できなければ終えない。2026-11-23）
-            if (_drawings.Count > 0)
+            if (DrawingHost.OpenDrawings.Count > 0)
             {
-                AppCore.ShowAppWindow(_drawingWindow, true);
-                if (!CloseAllDrawings()) return false;
+                AppCore.ShowAppWindow(DrawingHost.DrawingWindow, true);
+                if (!DrawingHost.CloseAllDrawings()) return false;
             }
             // 表エディタで表を開いていれば先に閉じる（変えていればそれぞれ書き戻すか・入れるかを尋ねる。キャンセル・書き戻せなければ終えない。2026-12-11）
             if (_tables.Count > 0)
@@ -427,7 +427,7 @@ namespace Tsuzuri
             AppDispatcher.BeginInvoke(new Action(() => shown.NoteEditorState("エディタを出して落ち着いた")), DispatcherPriority.ApplicationIdle);
             // エディタを最後に触ったものにする（出したエディタを AI への「これ」にする。2026-12-07 のレビュー）
             AppCore.Touch("editor");
-            _caretInCompose = false;
+            DrawingHost.SetCaretInCompose(false);
             RememberEditorShown(true);
             AppCore.PaintTabs();
         }
@@ -528,7 +528,7 @@ namespace Tsuzuri
             });
             add("セッションの切り替え", done => { EnsureSessions(); Warm(_sessionsWindow); WarmShow(_sessionsWindow, done); });
             // 図エディタは、見えないまま出すことはしない（図を開いていないと出せないウィンドウ。出しているかで「図を開いている」を見る所がある）
-            add("図エディタ", done => { EnsureDrawingWindow(); Warm(_drawingWindow); done(); });
+            add("図エディタ", done => { DrawingHost.EnsureDrawingWindow(); Warm(DrawingHost.DrawingWindow); done(); });
             // 表エディタも同じく、見えないまま出すことはしない（表を開いていないと出せないウィンドウ）
             add("表エディタ", done => { EnsureTableWindow(); Warm(_tableWindow); done(); });
             add("メーラーの一覧", done => { Warm(MailHost.MailWindow); WarmShow(MailHost.MailWindow, done); });   // 読み込んだ一覧の行も済ませてから、見えないまま一度出す
@@ -645,7 +645,7 @@ namespace Tsuzuri
         {
             if (!(source is System.Windows.Media.Visual)) return;
             AppCore.Touch("editor");
-            _caretInCompose = false;   // 図エディタの「カーソル位置に挿入」は、エディタの文書へ（2026-12-07）
+            DrawingHost.SetCaretInCompose(false);   // 図エディタの「カーソル位置に挿入」は、エディタの文書へ（2026-12-07）
         }
 
         /// <summary>

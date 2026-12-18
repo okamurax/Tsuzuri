@@ -616,7 +616,7 @@ namespace Tsuzuri
         }
 
         /// <summary>リンクの表示名に入ると記法を壊す文字を逃がす。</summary>
-        private static string EscapeLabel(string label)
+        internal static string EscapeLabel(string label)
         {
             var builder = new StringBuilder(label.Length);
 
@@ -661,7 +661,7 @@ namespace Tsuzuri
         /// <summary>
         /// 記法を壊す文字を含むパスは CommonMark の書き方に合わせて &lt;...&gt; で囲む。
         /// </summary>
-        private static string ToLinkTarget(string path)
+        internal static string ToLinkTarget(string path)
         {
             var risky = path.IndexOf(' ') >= 0
                 || path.IndexOf('(') >= 0

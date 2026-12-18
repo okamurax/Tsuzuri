@@ -435,7 +435,7 @@ namespace Tsuzuri
         }
 
         /// <summary>ランチャーのウィンドウから文書を開いたあと、開いた文書の見えるエディタの窓を前に出す（2026-12-04）。</summary>
-        private void BringEditorForward()
+        internal void BringEditorForward()
         {
             if (FrontWindow() == null)
             {

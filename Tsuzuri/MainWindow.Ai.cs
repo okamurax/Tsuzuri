@@ -682,7 +682,7 @@ AiInstructionText.Load("instructions.md");
                 return false;
             }
             if (string.IsNullOrEmpty(folder)) return false;
-            if (folder.StartsWith(DrawingWorkStore.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase)) return true;
+            if (folder.StartsWith(DrawingHost.DrawingWorkStore.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase)) return true;
             // 付箋のフォルダ（図の付箋。2026-12-15 のレビュー: 印の無い図を書くと、画像もカードも知らせも出なかった）
             if (NoteRules.Inside(NotesHost.NotesRoot, path)) return true;
             return views.Select(view => view.FilePath).Where(file => !string.IsNullOrEmpty(file)).Select(Attachments.FolderOf)
@@ -1005,7 +1005,7 @@ AiInstructionText.Load("instructions.md");
             foreach (var line in unsaved.ToString().Split('\n').Where(line => line.Length > 0).Distinct()) text.Append(line).Append('\n');
             if (editor != null) editor.AppendOtherDocuments(text, hasView && !viewGuarded ? view.Owner : null);
             AppendCalendarContext(text);  // カレンダーを開いていれば、出している週・選んでいる日（2026-11-21）
-            AppendDrawingContext(text, tab == null);   // 図エディタを出していれば、図のファイル・選んでいる図形（2026-11-23。MainWindow.Drawing.cs）
+            DrawingHost.AppendDrawingContext(text, tab == null);   // 図エディタを出していれば、図のファイル・選んでいる図形（2026-11-23。DrawingHost.cs）
             PdfHost.AppendPdfContext(text);   // PDF ビューワーで開いている PDF（見えているタブのファイル・ページ・選んでいる文字・囲んだ範囲。2026-12-16。PdfHost.cs）
             ComAccess.AppendComContext(text, AppAi.Key, TalkOf(tab));   // COM（Excel・Outlook）のオン・オフと、オンなら開いているブック・Outlook・作業ファイル（2026-12-10。Office/ComAccess.cs）
             MailHost.AppendMailContext(text);   // 自前のメーラーの AI に渡すアカウント・開いているフォルダ・選んだメール（2026-11-29。Mail/MailHost.Ai.cs）
@@ -1019,24 +1019,24 @@ AiInstructionText.Load("instructions.md");
             // 図の頼みは、最初の指示に書くだけでは罫線で描かれた（2026-11-01）。話しかけるたびに1行だけ念を押す（書き方そのものは渡さない）。
             // 形は決め打ちせず、指定が無ければ利用者に尋ねさせる（2026-11-01）。話題の文書で決める（2026-11-22）
             // 図エディタで図を開いていても、最後に触ったのがほかのウィンドウなら、どちらの図か分からなければ尋ねる（2026-12-04 のレビュー。図エディタは本文を覆わなくなった）
-            if (_drawing != null && tab != null && LastTouchedLabel() != "図エディタ")
-                text.Append(_drawing.ForCompose
+            if (DrawingHost.CurrentDrawing != null && tab != null && LastTouchedLabel() != "図エディタ")
+                text.Append(DrawingHost.CurrentDrawing.ForCompose
                     ? "図エディタで見えている図は、メールを書く画面のメールの本文の図（AI からは書き換えられない。最後に触ったウィンドウは図エディタではない）。\n"
                     : "図エディタで図を開いている（最後に触ったウィンドウは図エディタではない）。断りの無い図の頼みが、図エディタの図のことか話題の文書の図のことか分からなければ尋ねる。\n");
-            if (_drawing != null && tab != null && LastTouchedLabel() == "図エディタ" && !AiGuard.IsGuarded(_drawing.JsonPath) && !DrawingNoteGone(_drawing))
+            if (DrawingHost.CurrentDrawing != null && tab != null && LastTouchedLabel() == "図エディタ" && !AiGuard.IsGuarded(DrawingHost.CurrentDrawing.JsonPath) && !DrawingHost.DrawingNoteGone(DrawingHost.CurrentDrawing))
             {
                 // 最後に触ったのが図エディタなら、図の頼みは図エディタの図に描かせる（2026-11-23。形を尋ねさせない）。
                 // どの会話か分からないときは、ふだんの念押しのまま
                 text.Append("断りの無い図を描く・足す・直す頼みは、形を尋ねずに、上の「図エディタ」の段の「図のファイル」の .json を書き換える（新しい .json は作らない。書き方は ")
                     .Append(AiDrawingFormat).Append("。形（罫線・Mermaid）や、ほかの文書・ほかの図をはっきり指していれば、それに従う。「図エディタで描いて」が形の指定か開いている図のことか分からなければ（特に「新しい図を描いて」のように新しく作る頼みなら）尋ねる。タブの名前（「新しい図 1」など）を指しているとはっきりしていれば、そのタブの図）");
-                text.Append(_drawing.FileIsCurrent ? "。\n" : "。ただし段に「今の図を書けていない」とあるので、直す前に利用者に確かめる。\n");
+                text.Append(DrawingHost.CurrentDrawing.FileIsCurrent ? "。\n" : "。ただし段に「今の図を書けていない」とあるので、直す前に利用者に確かめる。\n");
             }
             else if (subject != null)
             {
                 // メールを書く画面を出している間（2026-11-29）は、メールの図のつもりの頼みが下の文書に描かれないよう、先に念を押す
                 if (MailHost.ComposeOpen)
                     text.Append("メールを書く画面を出している。図の頼みがメールの図のつもりか、話題の文書の図のつもりか分からなければ尋ねる")
-                        .Append(_drawing != null && _drawing.ForCompose
+                        .Append(DrawingHost.CurrentDrawing != null && DrawingHost.CurrentDrawing.ForCompose
                             ? "（図エディタで見えている図はメールの本文に入れた図で、AI に渡さない場所にあるので書き換えられない。直すのは利用者が図エディタで。新しく描くなら、「図エディタ」の段で見えている図が「新しく描いている図」ならそれに描き、そうでなければ利用者に書く画面の「図を足す」で新しい図を開いてもらう）。\n"
                             : "（メールの本文に入れた図は、書く画面の作業用のフォルダ（AI に渡さない場所）にあるので、AI からは直せない。新しく描くなら、「図エディタ」の段で見えている図が「新しく描いている図」ならそれに描き、そうでなければ利用者に書く画面の「図を足す」で新しい図を開いてもらう）。\n");
                 if (subject.IsPlain)
@@ -1172,7 +1172,7 @@ AiInstructionText.Load("instructions.md");
                 case "mail": return MailHost.MailOpen ? "Tsuzuri のメーラー" : "エディタ";
                 case "calendar": return CalendarOnTop ? "カレンダー" : "エディタ";
                 case "launcher": return LauncherShown ? "ランチャー" : "エディタ";
-                case "drawing": return DrawingShown ? "図エディタ" : "エディタ";
+                case "drawing": return DrawingHost.DrawingShown ? "図エディタ" : "エディタ";
                 case "pdf": return PdfHost.PdfShown ? "PDF ビューワー" : "エディタ";
                 default: return "エディタ";
             }
@@ -1210,7 +1210,7 @@ AiInstructionText.Load("instructions.md");
             text.Append("- カレンダー: ").Append(CalendarOnTop ? "出している（中身は「カレンダー」の段）" : "出していない").Append("\n");
 
             // 図エディタ
-            text.Append("- 図エディタ: ").Append(!DrawingShown ? "出していない" : _drawing != null ? "出している（図をタブで " + _drawings.Count + " 個開いている。中身は「図エディタ」の段）" : "出している（図は開いていない）").Append("\n");
+            text.Append("- 図エディタ: ").Append(!DrawingHost.DrawingShown ? "出していない" : DrawingHost.CurrentDrawing != null ? "出している（図をタブで " + DrawingHost.OpenDrawings.Count + " 個開いている。中身は「図エディタ」の段）" : "出している（図は開いていない）").Append("\n");
 
             // PDF ビューワー（2026-12-16。PdfHost.cs）
             PdfHost.AppendPdfWindowLine(text);
@@ -1458,7 +1458,7 @@ AiInstructionText.Load("instructions.md");
             if (LauncherShown) ReloadFilersIfChanged();   // ランチャーのウィンドウのファイラーの一覧も、フォルダの中身が変わっていれば読み直す（2026-11-24）
             if (ComAccess.ComOn) ExcelHost.RefreshExcelListSoon();   // 開いているブックの一覧も（2026-11-24。COM がオンのときだけ。Office/ExcelHost.cs）。続けて来る分は 1.5 秒まとめる（2026-11-26 のレビュー）
             foreach (var view in _stack) view.RecheckImages();      // 画像は、ここでだけ確かめ直す（スクロールでは確かめない。2026-11-23）
-            ReloadDrawingIfChanged();   // 図エディタで開いている図を Claude などが書き換えたら、図エディタに読み込む（2026-11-23）
+            DrawingHost.ReloadDrawingIfChanged();   // 図エディタで開いている図を Claude などが書き換えたら、図エディタに読み込む（2026-11-23）
 
             var documents = _stack.Select(view => view.Owner).Where(owner => owner != null).Distinct().ToList();
             var reloaded = new List<PageDocument>();

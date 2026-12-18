@@ -753,7 +753,7 @@ namespace Tsuzuri
                 foreach (var tab in window.TabOrder())
                 {
                     WindowList.Children.Add(tab == null
-                        ? CreateWindowTab(window, labels[i], OpenWindows.Count > 1 || window._otherTabs.Count > 0)
+                        ? CreateWindowTab(window, labels[i], OpenWindows.Count > 1 || window._tabs.Others.Count > 0)
                         : CreateDocTabHeader(window, tab, labels[i]));
                     WindowList.Children.Add(new Border
                     {
@@ -804,7 +804,7 @@ namespace Tsuzuri
                 var close = new Button
                 {
                     Content = "\uE711",
-                    ToolTip = window._otherTabs.Count > 0 ? "このタブを閉じる（同じ文書のほかのタブは残る。文書は開いたまま）" : "この画面を閉じる（ほかの画面はそのまま。未保存なら保存するか尋ねる）",
+                    ToolTip = window._tabs.Others.Count > 0 ? "このタブを閉じる（同じ文書のほかのタブは残る。文書は開いたまま）" : "この画面を閉じる（ほかの画面はそのまま。未保存なら保存するか尋ねる）",
                     FontFamily = IconFont,
                     FontSize = 9,
                     Width = 20,
@@ -905,7 +905,7 @@ namespace Tsuzuri
             // 同じ文書のタブがほかにあれば、真ん中のボタンでこのタブだけを閉じる（出していないタブと同じ）
             tab.MouseDown += (sender, e) =>
             {
-                if (e.ChangedButton != System.Windows.Input.MouseButton.Middle || window._otherTabs.Count == 0) return;
+                if (e.ChangedButton != System.Windows.Input.MouseButton.Middle || window._tabs.Others.Count == 0) return;
                 e.Handled = true;
                 window.CloseShownDocTab();
             };
@@ -928,28 +928,13 @@ namespace Tsuzuri
         /// </summary>
         private static int WindowSteps(MainWindow window, int tabSteps)
         {
-            var index = OpenWindows.IndexOf(window);
-            if (index < 0) return 0;
-            var direction = Math.Sign(tabSteps);
-
-            // 動かす向きにある、自分の画面のタブの分は数えない（その上を通っても、画面は動かない。2026-12-18 のレビュー）
-            var left = Math.Abs(tabSteps) - (direction > 0 ? window._otherTabs.Count - window._tabIndex : window._tabIndex);
-            if (left <= 0) return 0;
-            var crossed = 0;
-            for (var i = index + direction; i >= 0 && i < OpenWindows.Count; i += direction)
-            {
-                var cost = 1 + OpenWindows[i]._otherTabs.Count;
-                if (left * 2 < cost) break;
-                left -= cost;
-                crossed++;
-            }
-            return crossed * direction;
+            return DocTabSteps.WindowSteps(OpenWindows.Select(each => each._tabs.Others.Count).ToList(), OpenWindows.IndexOf(window), window._tabs.ShownIndex, tabSteps);
         }
 
         /// <summary>同じ文書のタブの数と、どれを出しているか（タブの段を組み直すかを決めるのに使う）。</summary>
         private string DocTabSignature()
         {
-            return _otherTabs.Count + "@" + _tabIndex;
+            return _tabs.Others.Count + "@" + _tabs.ShownIndex;
         }
 
         /// <summary>

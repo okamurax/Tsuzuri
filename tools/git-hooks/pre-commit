@@ -14,6 +14,7 @@
 # Mattermost の道具（Tsuzuri/Chat/・TsuzuriMcp/Json.cs・tools/mattermost-check/）を変えたコミットなら、偽の Mattermost での試験（tools/mattermost-check.sh）を回し、NG なら止める（2026-12-14）。
 # ブラウザのページの変化の解析とお気に入りの付箋の決まり（Tsuzuri/Web/PageTree.cs・FavoriteNotes.cs・tools/page-diff/）を変えたコミットなら、その試験（tools/page-diff.sh）を回し、NG なら止める（2026-12-12）。
 # 通信の解析（Tsuzuri/Traffic/・TsuzuriMcp/Json.cs・tools/traffic-check/）を変えたコミットなら、その試験（tools/traffic-check.sh）を回し、NG なら止める（2026-12-12）。
+# 同じ文書のタブの並び（Tsuzuri/DocTabOrder.cs・tools/doc-tabs/）を変えたコミットなら、その試験（tools/doc-tabs.sh）を回し、NG なら止める（2026-12-18）。
 # ターミナルごとの付箋の決まり（Tsuzuri/NoteRules.cs・tools/note-check/）を変えたコミットなら、その試験（tools/note-check.sh）を回し、NG なら止める（2026-12-12）。
 # Excel の台本の断る語と -Write で書く式の確かめ（Tsuzuri/Office/ExcelScriptWords.cs・ExcelFormulaCheck.cs・tools/excel-words/）を変えたコミットなら、その試験（tools/excel-words.sh）を回し、NG なら止める（2026-12-12）。
 # PDF ビューワーの橋と同梱の PDF.js（Tsuzuri/Pdf/・tools/pdf-check/）を変えたコミットなら、頭の無い Chrome での試験（tools/pdf-check.sh）を回し、NG なら止める（2026-12-16）。
@@ -36,6 +37,15 @@ if git diff --cached --name-only | grep -qE '^(Tsuzuri/Pdf/|tools/pdf-check)'; t
     if ! bash "$root/tools/pdf-check.sh"; then
         echo
         echo "PDF ビューワーの確かめが通らなかったので、コミットを止めました。" >&2
+        exit 1
+    fi
+fi
+
+if git diff --cached --name-only | grep -qE '^(Tsuzuri/DocTabOrder.cs|tools/doc-tabs)'; then
+    echo "同じ文書のタブの並びが変わったので、確かめます（tools/doc-tabs.sh）…"
+    if ! bash "$root/tools/doc-tabs.sh" > /dev/null; then
+        echo
+        echo "同じ文書のタブの並びの確かめが通らなかったので、コミットを止めました（bash tools/doc-tabs.sh で中身を見る）。" >&2
         exit 1
     fi
 fi

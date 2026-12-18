@@ -272,6 +272,7 @@
     <Compile Include="Views\SheetView.cs" />
     <Compile Include="PipeAnswer.cs" />
     <Compile Include="AppCatalog.cs" />
+    <Compile Include="DocTabOrder.cs" />
     <Compile Include="Views\ViewerControls.cs" />
     <Compile Include="Ai\AiFiles.cs" />
     <Compile Include="Ai\AiText.cs" />

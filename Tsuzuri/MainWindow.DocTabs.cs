@@ -72,8 +72,8 @@ namespace Tsuzuri
             tab.SpineScroll = null;
         }
 
-        /// <summary>この画面の、出していないタブ。タブの並びの順（出しているタブを除いて）。</summary>
-        private readonly List<DocTab> _otherTabs = new List<DocTab>();
+        /// <summary>この画面の、同じ文書のタブの並び（出しているタブの場所と、出していないタブ。足し引きは DocTabOrder が決める）。</summary>
+        private readonly DocTabOrder<DocTab> _tabs = new DocTabOrder<DocTab>();
 
         /// <summary>
         /// その編集面が、しまってあるタブ（同じ文書のタブ）にあれば、そのタブを出す（表エディタの書き戻しの前に。出すときに、文書の今の中身に合わせる）。
@@ -81,14 +81,11 @@ namespace Tsuzuri
         /// </summary>
         internal bool ShowDocTabHolding(MarkdownView view)
         {
-            var tab = _otherTabs.FirstOrDefault(each => each.Views.Contains(view));
+            var tab = _tabs.Others.FirstOrDefault(each => each.Views.Contains(view));
             if (tab == null) return false;
             ShowDocTab(tab);
             return true;
         }
-
-        /// <summary>タブの並びの中の、出しているタブの場所（_otherTabs の何番目の前か。0 ならいちばん左）。</summary>
-        private int _tabIndex;
 
         /// <summary>
         /// この画面のページの中身が変わった数（どのページでも。OnViewTextChanged）。しまっている間にほかのタブで書き換えたタブは、出すときに元に戻すの履歴を捨てる
@@ -99,15 +96,13 @@ namespace Tsuzuri
         /// <summary>タブの並び（左から。出しているタブは null、ほかはそのタブ）。</summary>
         private List<DocTab> TabOrder()
         {
-            var order = new List<DocTab>(_otherTabs);
-            order.Insert(Math.Max(0, Math.Min(_tabIndex, order.Count)), null);
-            return order;
+            return _tabs.Order();
         }
 
         /// <summary>この画面のページすべて（出していないタブの並びも）。見た目の設定を配る・外での書き換えを入れ直す所で使う。</summary>
         internal IEnumerable<MarkdownView> AllViews
         {
-            get { return _stack.Concat(_otherTabs.SelectMany(tab => tab.Views)); }
+            get { return _stack.Concat(_tabs.Others.SelectMany(tab => tab.Views)); }
         }
 
         /// <summary>
@@ -151,8 +146,8 @@ namespace Tsuzuri
                     if (_stack.Contains(copies[i])) copies[i].RestorePosition(places[i].Line, places[i].Column, places[i].Scroll);
                 }
             };
-            _otherTabs.Insert(Math.Max(0, Math.Min(_tabIndex, _otherTabs.Count)), tab);   // 今のタブのすぐ右
-            if (!ShowDocTab(tab)) _otherTabs.Remove(tab);   // まだ並べていないので、入れ物は無い
+            _tabs.InsertRightOfShown(tab);   // 今のタブのすぐ右
+            if (!ShowDocTab(tab)) _tabs.Remove(tab);   // まだ並べていないので、入れ物は無い
         }
 
         /// <summary>
@@ -169,7 +164,7 @@ namespace Tsuzuri
         private bool ShowDocTab(DocTab tab, out DocTab stowed)
         {
             stowed = null;
-            if (!_otherTabs.Contains(tab) || _stack.Count == 0) return false;
+            if (!_tabs.Contains(tab) || _stack.Count == 0) return false;
 
             var root = _stack[0].Owner;
             var keep = _stack.TakeWhile(view => ReferenceEquals(view.Owner, root) && !view.IsLost).ToList();
@@ -197,14 +192,7 @@ namespace Tsuzuri
             }
 
             // タブの場所はそのまま: 今のタブのあった場所にしまったタブ、押したタブのあった場所が出しているタブ
-            var order = TabOrder();
-            var shownAt = order.IndexOf(null);
-            var tabAt = order.IndexOf(tab);
-            order[shownAt] = old;
-            order[tabAt] = null;
-            _tabIndex = tabAt;
-            _otherTabs.Clear();
-            _otherTabs.AddRange(order.Where(each => each != null));
+            _tabs.Swap(tab, old);
 
             // 出すタブ: 無くなったページから右は外し、文書の今の中身に合わせてから、打てるようにする
             var views = tab.Views;
@@ -278,7 +266,7 @@ namespace Tsuzuri
             // 出したタブのエディタにフォーカスを置く。前のタブのエディタは画面から外れたので、置かないとキーがどこにも届かず、
             // Ctrl+PageUp・PageDown で回る途中、同じ文書のタブのある所で止まる（2026-12-18）。ほかのウィンドウ（表エディタなど）を使っている間は取らず、
             // この画面が前に出たときに置く（隣の画面から回ってきたときは、タブを出してから画面を前に出すので、まだ前に出ていない）
-            NoteUi("画面 " + _windowNumber + " の同じ文書のタブ " + (_tabIndex + 1) + "/" + (_otherTabs.Count + 1) + " を出す");
+            NoteUi("画面 " + _windowNumber + " の同じ文書のタブ " + (_tabs.ShownIndex + 1) + "/" + (_tabs.Others.Count + 1) + " を出す");
             var target = _focused;
             Action focus = delegate
             {
@@ -309,11 +297,8 @@ namespace Tsuzuri
         /// <summary>出していないタブを閉じる。文書は、出しているタブが開いたままなので、何も尋ねない。</summary>
         private void CloseDocTab(DocTab tab)
         {
-            var at = _otherTabs.IndexOf(tab);
-            if (at < 0) return;
-            if (at < _tabIndex) _tabIndex--;
+            if (!_tabs.Remove(tab)) return;
             DropHost(tab);
-            _otherTabs.RemoveAt(at);
             DropOutlineStashesOf(tab.Views);
             _windowListSignature = null;
             RefreshWindowLists();
@@ -326,8 +311,8 @@ namespace Tsuzuri
         /// </summary>
         private bool CloseShownDocTab()
         {
-            if (_otherTabs.Count == 0) return false;
-            var next = _otherTabs[Math.Min(_tabIndex, _otherTabs.Count - 1)];
+            var next = _tabs.Neighbor();
+            if (next == null) return false;
             DocTab stowed;
             if (ShowDocTab(next, out stowed)) CloseDocTab(stowed);   // 取りやめたら、何も閉じない
             return true;
@@ -338,21 +323,15 @@ namespace Tsuzuri
         /// </summary>
         private void DropStaleTabs()
         {
-            if (_otherTabs.Count == 0) return;
+            if (_tabs.Others.Count == 0) return;
             var path = _stack.Count > 0 ? _stack[0].FilePath : null;
-            foreach (var tab in _otherTabs.ToList())
-            {
-                if (tab.Views.Count > 0 && path != null && SamePath(tab.Views[0].FilePath, path)) continue;
-                DropHost(tab);
-                _otherTabs.Remove(tab);
-            }
-            _tabIndex = Math.Max(0, Math.Min(_tabIndex, _otherTabs.Count));
+            foreach (var tab in _tabs.RemoveWhere(tab => !(tab.Views.Count > 0 && path != null && SamePath(tab.Views[0].FilePath, path)))) DropHost(tab);
         }
 
         /// <summary>出していないタブの状態（次の起動で戻す。ページの並び・カーソル・スクロール）。無ければ null。</summary>
         private List<ScreenState> CaptureDocTabs()
         {
-            return _otherTabs.Count == 0 ? null : _otherTabs.Select(tab => CaptureScreen(tab.Views, tab.Focused)).ToList();
+            return _tabs.Others.Count == 0 ? null : _tabs.Others.Select(tab => CaptureScreen(tab.Views, tab.Focused)).ToList();
         }
 
         /// <summary>
@@ -360,7 +339,7 @@ namespace Tsuzuri
         /// </summary>
         private void RestoreDocTabs(ScreenState screen)
         {
-            if (screen == null || screen.Subs == null || _stack.Count == 0 || _otherTabs.Count > 0) return;
+            if (screen == null || screen.Subs == null || _stack.Count == 0 || _tabs.Others.Count > 0) return;
             var root = _stack[0].Owner;
             if (root == null || WordPressLinkOf(_stack[0]) != null) return;
 
@@ -392,10 +371,10 @@ namespace Tsuzuri
                         if (_stack.Contains(views[i])) views[i].RestorePosition(places[i].Line, places[i].Column, places[i].Scroll);
                     }
                 };
-                _otherTabs.Add(tab);
+                _tabs.Add(tab);
             }
 
-            _tabIndex = Math.Max(0, Math.Min(screen.MainTab, _otherTabs.Count));
+            _tabs.SetShownIndex(screen.MainTab);
             _windowListSignature = null;
             RefreshWindowLists();
         }

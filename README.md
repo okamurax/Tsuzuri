@@ -462,6 +462,8 @@ Parallels Desktop の Windows の VM に Visual Studio を入れてあれば、M
 
 `bash tools/capture-check.sh`（Mac で）で、AI の会話の「画面」の Mac の受け口（`tools/mac-capture`）を作業用のフォルダで動かし、本体の `Capture/MacCapture.cs`（`MacLink`）・`ScreenWatch.cs` でつないで、合言葉・画面の一覧・許していなければ撮らない・許した画面だけ撮る（本物の画面）・画面に出ていない画面や無い画面を断る・止まった受け口を断るか、範囲を指して撮るときの範囲の計算（`Capture/ShotRegion.cs`）、Tsuzuri の中で撮る見張り（`Capture/FrameDiff.cs`・`LocalWatch.cs`。決まった絵を返す偽の相手で、比べ方・コマ・止める・許しが切れる・相手が無くなる・上限。比べ方は受け口と同じ絵で同じ答えになるか）を確かめます。画面の見張り（受け口から届いた絵を Tsuzuri の中で比べる・コマ・記録の文・許しの知らせが途切れたら止まる・画面が無くなる・受け口が起動し直してもつなぎ直す）は、受け口をもう 1 つ、試験が書いた絵を画面として撮る形で動かして確かめます。`Tsuzuri/Capture/` か `tools/mac-capture/` を変えたら回してください。
 
+`bash tools/doc-tabs.sh` で、同じ文書のタブの並び（`Tsuzuri/DocTabOrder.cs`）を確かめます（足す・出すタブを替える・閉じる・戻すで並びが合うかを、でたらめな操作でも素直な作りと比べる。タブの段のドラッグの数え方も）。
+
 `bash tools/mcp-check.sh` で、MCP の受け口（`TsuzuriMcp/`）を、偽の Tsuzuri と本物の名前付きパイプで動かし、道具の一覧・頼みの形（画面を見る道具・ブラウザの道具・MeshCentral の道具）・画像を答えに付けるか・断りを isError で返すか、許可を尋ねない道具が画面を見る道具・ブラウザの読むだけの道具・MeshCentral の道具だけかを確かめます。`TsuzuriMcp/` を変えたら回してください（コミットの前のフックも回します）。
 
 `bash tools/traffic-check.sh` で、通信の解析（`Tsuzuri/Traffic/`）を、本物のネットワークに送らずに確かめます: 手で組んだ答え（DNS・mDNS・NetBIOS・SSDP と UPnP の説明・WS-Discovery・SNMP・HTTP の題と文字コード・SSH や Telnet のあいさつ）の読み方と、でたらめなパケットで落ちないか、種類の見当、メーカーとクラウドの表の引き方、接続の記録、ブラウザの通信のまとめ、知らせを聞く所、偽の部品（ARP・接続の表・ブラウザ）を差し込んだ受け持ち（TrafficHub）の答え、MeshCentral の端末から調べた答え（手で組んだ JSON と壊れた JSON）の読み方と、答えの終わりの比べる用の一覧。`Tsuzuri/Traffic/` を変えたら回してください（コミットの前のフックも回します）。
@@ -524,6 +526,7 @@ Windows で `powershell -NoProfile -ExecutionPolicy Bypass -File tools\excel-gua
 Tsuzuri/
 ├ MainWindow.xaml(.cs)   画面の骨格。受け持ちごとに MainWindow.*.cs に分けている
 │                        （Stack: ページの並び／Outline: アウトライン／Overlays: ランチャー／Ai: AI に渡す指示と今の状態／AiHost: AI の会話の受け持ち／AiRoute: パイプに届いた頼みの振り分け／Sessions・SessionBar: セッションの切り替えの会話と下の段／WordPress など。エディタの画面に頼らない機能は、MainWindow の外の static のクラス（〜Host）に切り出している: TerminalsHost（共通ターミナルのウィンドウと Claude の頼み）・NotesHost（ターミナルごとの付箋の列・要約・今の状態の段）・AiTopicHost（会話の題を作る・付け直す）・DrawingHost（図エディタのウィンドウとタブ・保存と本文への挿入・Claude に見せる今の図・今の状態の段）・TableHost（表エディタのウィンドウとタブ・本文への書き戻し）・MailHost（メーラーのウィンドウ・書く画面と見る画面・つまみの数・カレンダーに付けたメール・今の状態の段。Mail/MailHost*.cs）・MeshHost・ExcelHost・SheetHost・ComAccess・OutlookHost・PdfHost・MattermostHost・TrafficHost・BrowserHost・WatchHost）
+├ DocTabOrder.cs         同じ文書のタブの並び（どのタブがどこにあるか。画面に頼らない。試験は tools/doc-tabs.sh）
 ├ AppCore.cs・AppCatalog.cs  アプリ全体の管理（アプリのウィンドウ・つまみ・設定）と、つまみで出すアプリの一覧（呼び名・つまみの絵・出し方・次の起動で出し直す順。アプリを足すときは AppCatalog に 1 行）
 ├ ScheduleNotifier.cs    カレンダーの予定の通知（Mac の受け口に渡す。渡せなければ Windows の通知）
 ├ NetDrive.cs           プロジェクトフォルダがネットワークのパスのときに、一時のドライブを割り当てて外す（決まりは NetDriveRules.cs）

@@ -328,7 +328,7 @@ namespace Tsuzuri
 
             var screen = CaptureScreen();
             screen.Subs = CaptureDocTabs();   // 同じ文書の、出していないタブ（MainWindow.DocTabs.cs）
-            screen.MainTab = _otherTabs.Count == 0 ? 0 : _tabIndex;
+            screen.MainTab = _tabs.Others.Count == 0 ? 0 : _tabs.ShownIndex;
 
             // WordPress の記事は一時ファイルなので、ページの並びではなく記事を覚える（起動したときに読み込み直す。2026-10-31）。
             var link = _stack.Count > 0 ? WordPressLinkOf(_stack[0]) : null;

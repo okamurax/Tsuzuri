@@ -366,7 +366,7 @@ namespace Tsuzuri
         /// 本文の画像を押したとき、それが図（同じ名前の .json が図エディタの図）なら、図エディタで描き直す（MainWindow.Drawing.cs）。
         /// 図でなければ false（いつもどおり Windows の既定のアプリで開く）。
         /// </summary>
-        private static bool TryEditDrawing(string imagePath)
+        internal static bool TryEditDrawing(string imagePath)
         {
             if (!string.Equals(Path.GetExtension(imagePath), ".png", StringComparison.OrdinalIgnoreCase)) return false;
 

@@ -6,7 +6,7 @@ using System.Text.RegularExpressions;
 namespace Tsuzuri
 {
     /// <summary>
-    /// ターミナルごとの付箋（2026-12-12。MainWindow.Notes.cs）の、画面と Windows に頼らない決まり。tools/note-check で確かめる。
+    /// ターミナルごとの付箋（2026-12-12。NotesHost.cs）の、画面と Windows に頼らない決まり。tools/note-check で確かめる。
     /// ・置き場所: exe の隣の notes\&lt;印&gt;\ の .md（印はターミナルごとに 1 つ。app.json の sessionTabs に覚える）。図の付箋は、同じ所の .json（図エディタの図）と同じ名前の .png
     /// ・Claude が尋ねずに書いてよいのは、自分のターミナルのフォルダの直下の .md と .json だけ（CanWrite。フックで permissionDecision allow を返す。.png は Tsuzuri が作るので通さない）
     /// パスは文字のまま比べる（Path.GetFullPath に頼らない。Mac の試験でも Windows の形を確かめられるように）。分けられない形は書かせない側（尋ねる）に倒す。

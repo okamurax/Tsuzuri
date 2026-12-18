@@ -16,7 +16,7 @@ namespace Tsuzuri
 {
     public partial class MainWindow
     {
-        private sealed partial class AiHost
+        internal sealed partial class AiHost
         {
             /// <summary>
             /// パイプに届いた頼みの 1 行を見て、受け持つ所に振り分け、返す 1 行を作る（2026-12-18。前は Serve の中で、読む・書くと一緒だった）。

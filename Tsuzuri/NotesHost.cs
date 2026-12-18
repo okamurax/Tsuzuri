@@ -26,10 +26,10 @@ namespace Tsuzuri
     // ・図の付箋（2026-12-15。利用者の希望: 図だけの付箋でよい。押すと図エディタで開く）: 同じフォルダの、図エディタの図の .json と同じ名前の .png。カードに画像を出す。
     //   「＋ 図」で図エディタに新しい図を開き、「保存」でこのフォルダに置く。Claude も .json を書ける（.png は Tsuzuri が作る。AiHost.RenderDrawings）
     // ・「要約保存」: 前と同じく会話の写しを裏で開いて要約を書かせ、そのターミナルの付箋のフォルダに「要約 日時 題.md」で置く
-    public partial class MainWindow
+    internal static partial class NotesHost
     {
         /// <summary>付箋を置くフォルダ（exe の隣。ターミナルごとに下のフォルダ）。</summary>
-        private static string NotesRoot
+        internal static string NotesRoot
         {
             get { return Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "notes"); }
         }
@@ -93,7 +93,7 @@ namespace Tsuzuri
         }
 
         /// <summary>右の列を作る（セッションの切り替えのウィンドウを作るとき）。</summary>
-        private static UIElement BuildNotesPanel()
+        internal static UIElement BuildNotesPanel()
         {
             _notesHead = new TextBlock { FontSize = 13, FontWeight = FontWeights.SemiBold, Foreground = DarkUiBrush("TextPrimary"), Margin = new Thickness(4, 0, 0, 8), TextTrimming = TextTrimming.CharacterEllipsis };
             _notesList = new StackPanel();
@@ -148,7 +148,7 @@ namespace Tsuzuri
             _notesTimer = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(2) };
             _notesTimer.Tick += delegate
             {
-                if (_sessionsWindow == null || !_sessionsWindow.IsVisible) return;
+                if (!MainWindow.SessionsWindowVisible) return;
                 if (NotesStamp(_notesTabId) != _notesStamp || (_noteOpenPath != null && FileStamp(_noteOpenPath) != _noteOpenStamp)) RefreshNotes();
             };
             _notesTimer.Start();
@@ -168,7 +168,7 @@ namespace Tsuzuri
 
         private static Button IconButton(string glyph, string tip)
         {
-            var button = new Button { Content = glyph, FontFamily = IconFont, FontSize = 13, Padding = new Thickness(6, 3, 6, 3), Focusable = false, ToolTip = tip, VerticalAlignment = VerticalAlignment.Top };
+            var button = new Button { Content = glyph, FontFamily = MainWindow.IconFont, FontSize = 13, Padding = new Thickness(6, 3, 6, 3), Focusable = false, ToolTip = tip, VerticalAlignment = VerticalAlignment.Top };
             var style = Application.Current != null ? Application.Current.TryFindResource("ToolButton") as Style : null;
             if (style != null) button.Style = style;
             button.Foreground = DarkUiBrush("SidebarText");
@@ -176,7 +176,7 @@ namespace Tsuzuri
         }
 
         /// <summary>セッションの切り替えで選ぶターミナルが替わった。列をそのターミナルの付箋にする。</summary>
-        private static void OnSessionSelected(string id)
+        internal static void OnSessionSelected(string id)
         {
             if (id == _notesTabId) return;
             if (_noteOpenPath != null) CloseNote(false);
@@ -186,7 +186,7 @@ namespace Tsuzuri
         /// <summary>フォルダの中身の印（ファイルの名前・大きさ・時刻）。読めなければ空。</summary>
         private static string NotesStamp(string tabId)
         {
-            var folder = NotesFolderOf(FindAiTab(tabId));
+            var folder = NotesFolderOf(MainWindow.FindAiTab(tabId));
             if (folder == null) return string.Empty;
             try
             {
@@ -219,7 +219,7 @@ namespace Tsuzuri
                 {
                     var buffer = new char[4096];
                     var count = reader.ReadBlock(buffer, 0, buffer.Length);
-                    return new string(buffer, 0, count).IndexOf(DrawingMarker, StringComparison.Ordinal) >= 0;
+                    return new string(buffer, 0, count).IndexOf(MainWindow.DrawingMarker, StringComparison.Ordinal) >= 0;
                 }
             }
             catch (Exception)
@@ -295,15 +295,15 @@ namespace Tsuzuri
         }
 
         /// <summary>右の列を並べ直す（画面のスレッドで）。選んでいるターミナルに付箋も作っている要約も無ければ、列ごと畳む。</summary>
-        private static void RefreshNotes()
+        internal static void RefreshNotes()
         {
             if (_notesList == null) return;
-            var tabId = _sessions != null ? _sessions.SelectedId : null;
-            var tab = FindAiTab(tabId);
+            var tabId = MainWindow.SelectedSessionId;
+            var tab = MainWindow.FindAiTab(tabId);
             _notesTabId = tab != null ? tab.Id : null;
             _notesStamp = NotesStamp(_notesTabId);
             _notesList.Children.Clear();
-            _notesHead.Text = tab != null ? AiTabHeaderText(tab) + " の付箋" : "付箋";
+            _notesHead.Text = tab != null ? MainWindow.AiTabHeaderText(tab) + " の付箋" : "付箋";
             _notesHead.ToolTip = NotesFolderOf(tab);
             if (tab != null && _summarizing.ContainsKey(tab.Id))
                 _notesList.Children.Add(NoteCard(null, "要約を作っています…", new List<string> { "長い会話は数分かかる" }, null));
@@ -325,7 +325,7 @@ namespace Tsuzuri
                         catch (Exception)
                         {
                         }
-                        SessionStatus(kept != null ? "書いていた付箋のファイルが無くなったので、書いていた版を別のファイルに残しました: " + kept : "書いていた付箋のファイルが無くなり、書いていた版は残せませんでした");
+                        MainWindow.SessionStatus(kept != null ? "書いていた付箋のファイルが無くなったので、書いていた版を別のファイルに残しました: " + kept : "書いていた付箋のファイルが無くなり、書いていた版は残せませんでした");
                     }
                     CloseNote(false, false);
                 }
@@ -441,22 +441,21 @@ namespace Tsuzuri
         /// <summary>図の付箋のカードを押した: 図エディタで開く（保存すると、同じ名前の .json・.png を書き換える）。</summary>
         private static void OpenDrawingNote(NoteEntry entry)
         {
-            if (!TryEditDrawing(Path.ChangeExtension(entry.Path, ".png")))
+            if (!MainWindow.TryEditDrawing(Path.ChangeExtension(entry.Path, ".png")))
             {
-                SessionStatus("図エディタの図として開けませんでした: " + Path.GetFileName(entry.Path));
+                MainWindow.SessionStatus("図エディタの図として開けませんでした: " + Path.GetFileName(entry.Path));
                 return;
             }
-            var session = _drawings.FirstOrDefault(other => !other.IsNew && string.Equals(other.JsonPath, entry.Path, StringComparison.OrdinalIgnoreCase));
-            if (session != null) session.FromNotes = true;
+            MainWindow.MarkDrawingFromNotes(entry.Path);
         }
 
         /// <summary>「＋ 付箋」: 選んでいるターミナルに新しい付箋（.md）を作り、広げて書けるようにする。</summary>
         private static void NewNote()
         {
-            var folder = NotesFolderOf(FindAiTab(_notesTabId));
+            var folder = NotesFolderOf(MainWindow.FindAiTab(_notesTabId));
             if (folder == null)
             {
-                SessionStatus("付箋を置くターミナルを選んでいません");
+                MainWindow.SessionStatus("付箋を置くターミナルを選んでいません");
                 return;
             }
             if (_noteOpenPath != null) CloseNote();
@@ -488,27 +487,27 @@ namespace Tsuzuri
             }
             catch (Exception ex)
             {
-                SessionStatus("付箋を作れませんでした: " + ex.Message);
+                MainWindow.SessionStatus("付箋を作れませんでした: " + ex.Message);
             }
         }
 
         /// <summary>「＋ 図」: 選んでいるターミナルの図の付箋を、図エディタで描き始める（「保存」でこのターミナルの付箋のフォルダに置く。MainWindow.Drawing.cs）。</summary>
         private static void NewNoteDrawing()
         {
-            var tab = FindAiTab(_notesTabId);
+            var tab = MainWindow.FindAiTab(_notesTabId);
             var folder = NotesFolderOf(tab);
             if (folder == null)
             {
-                SessionStatus("図の付箋を置くターミナルを選んでいません");
+                MainWindow.SessionStatus("図の付箋を置くターミナルを選んでいません");
                 return;
             }
-            NewDrawing(folder, AiTabHeaderText(tab).Replace("\r", " ").Replace("\n", " "));
+            MainWindow.NewDrawing(folder, MainWindow.AiTabHeaderText(tab).Replace("\r", " ").Replace("\n", " "));
         }
 
         /// <summary>図エディタが図の付箋を置く前に: そのフォルダのターミナルが今もあるか（閉じた会話のフォルダを作り直さない）。</summary>
-        private static bool NotesFolderAlive(string folder)
+        internal static bool NotesFolderAlive(string folder)
         {
-            return AllAiTabs.Any(tab => string.Equals(NotesFolderOf(tab), folder, StringComparison.OrdinalIgnoreCase));
+            return MainWindow.AllAiTabs.Any(tab => string.Equals(NotesFolderOf(tab), folder, StringComparison.OrdinalIgnoreCase));
         }
 
         /// <summary>
@@ -532,7 +531,7 @@ namespace Tsuzuri
             catch (ExternalChangeException)
             {
                 var kept = document.SaveRecoveryCopy();
-                SessionStatus(kept != null
+                MainWindow.SessionStatus(kept != null
                     ? "この付箋は、書いている間にほかで（Claude など）書き換わりました。書いていた版は別の付箋に残しました: " + Path.GetFileName(kept)
                     : "この付箋は、書いている間にほかで（Claude など）書き換わりました。書いていた版は残せませんでした");
                 if (kept == null)
@@ -547,13 +546,13 @@ namespace Tsuzuri
             }
             catch (UnclosedFenceException)
             {
-                SessionStatus("付箋をまだ保存していません: コードブロックが閉じていません（閉じると保存します）");
+                MainWindow.SessionStatus("付箋をまだ保存していません: コードブロックが閉じていません（閉じると保存します）");
                 _noteOpenStamp = FileStamp(path);   // ほかで書き換わっていても、閉じるまでは読み直さない（知らせを繰り返さない）
                 return false;
             }
             catch (Exception ex)
             {
-                SessionStatus("付箋を保存できませんでした: " + ex.Message);
+                MainWindow.SessionStatus("付箋を保存できませんでした: " + ex.Message);
                 return false;
             }
         }
@@ -570,7 +569,7 @@ namespace Tsuzuri
             }
             catch (Exception ex)
             {
-                SessionStatus("付箋を開けませんでした: " + ex.Message);
+                MainWindow.SessionStatus("付箋を開けませんでした: " + ex.Message);
                 CloseNote(false);
                 return;
             }
@@ -618,7 +617,7 @@ namespace Tsuzuri
         /// <summary>
         /// 広げた付箋を閉じる・ほかへ替える前に、書きかけを保存する。保存できなければ（コードブロックが閉じていないなど）、書いていた版を別の付箋に残す（なくさない）。
         /// </summary>
-        private static void KeepOpenNote()
+        internal static void KeepOpenNote()
         {
             var document = _noteDocument;
             if (document == null || !document.IsDirty) return;
@@ -627,7 +626,7 @@ namespace Tsuzuri
             try
             {
                 var kept = document.SaveRecoveryCopy();
-                if (kept != null) SessionStatus("付箋を保存できなかったので、書いていた版を別のファイルに残しました: " + kept);
+                if (kept != null) MainWindow.SessionStatus("付箋を保存できなかったので、書いていた版を別のファイルに残しました: " + kept);
             }
             catch (Exception)
             {
@@ -669,11 +668,11 @@ namespace Tsuzuri
                     }
                     image.Freeze();
                     Clipboard.SetImage(image);
-                    SessionStatus("図の画像をコピーしました（エディタ・メールに貼れます）");
+                    MainWindow.SessionStatus("図の画像をコピーしました（エディタ・メールに貼れます）");
                 }
                 catch (Exception ex)
                 {
-                    SessionStatus("図の画像をコピーできませんでした: " + ex.Message);
+                    MainWindow.SessionStatus("図の画像をコピーできませんでした: " + ex.Message);
                 }
                 return;
             }
@@ -681,11 +680,11 @@ namespace Tsuzuri
             try
             {
                 Clipboard.SetText(File.ReadAllText(path, Encoding.UTF8).Replace("\r\n", "\n").Replace("\n", "\r\n"));
-                SessionStatus("付箋の中身をコピーしました（エディタに貼れます）");
+                MainWindow.SessionStatus("付箋の中身をコピーしました（エディタに貼れます）");
             }
             catch (Exception ex)
             {
-                SessionStatus("付箋の中身をコピーできませんでした: " + ex.Message);
+                MainWindow.SessionStatus("付箋の中身をコピーできませんでした: " + ex.Message);
             }
         }
 
@@ -693,9 +692,9 @@ namespace Tsuzuri
         private static void RemoveNote(NoteEntry entry)
         {
             // 図エディタで開いている図の付箋は消さない（閉じるときに、開く前のファイルを書き戻すことがある）
-            if (entry.Kind == NoteKind.Drawing && DrawingIsOpen(entry.Path))
+            if (entry.Kind == NoteKind.Drawing && MainWindow.DrawingIsOpen(entry.Path))
             {
-                SessionStatus("この図は図エディタで開いています。図エディタで閉じてから消してください");
+                MainWindow.SessionStatus("この図は図エディタで開いています。図エディタで閉じてから消してください");
                 return;
             }
             // 広げている付箋なら、先に閉じる（書きかけは保存しない。消すもの）
@@ -711,13 +710,13 @@ namespace Tsuzuri
             }
             catch (Exception ex)
             {
-                SessionStatus("付箋を消せませんでした: " + ex.Message);
+                MainWindow.SessionStatus("付箋を消せませんでした: " + ex.Message);
             }
             // Claude の要約を利用者が消したら、この会話では頼まれずに作り直させない（3 回目の見直し: 記録が大きいと、次の頼みですぐ作り直した）
             if (entry.Kind == NoteKind.ClaudeSummary && !File.Exists(entry.Path))
             {
                 var key = Path.GetFileName(Path.GetDirectoryName(entry.Path));
-                var owner = AllAiTabs.FirstOrDefault(tab => tab.Notes == key);
+                var owner = MainWindow.AllAiTabs.FirstOrDefault(tab => tab.Notes == key);
                 // 名前を替えられないままの前の会話の要約を消したときは、この会話の要約を止めない（6 回目の見直し）
                 if (owner != null && !(owner.NotesCarried && !owner.NotesCarriedRetired)) owner.ClaudeSummaryRemoved = owner.SessionId ?? string.Empty;
             }
@@ -725,13 +724,13 @@ namespace Tsuzuri
         }
 
         /// <summary>そのターミナルの付箋の数（閉じる前に確かめるため）。</summary>
-        private static int NoteCount(AiTab tab)
+        internal static int NoteCount(AiTab tab)
         {
             return ReadNotes(tab).Count;
         }
 
         /// <summary>そのターミナルの付箋のフォルダの中のファイルの数（下のフォルダの中も。閉じる前に確かめるため）。数えられなければ 1（確かめる側）。</summary>
-        private static int NotesFolderFileCount(AiTab tab)
+        internal static int NotesFolderFileCount(AiTab tab)
         {
             var folder = NotesFolderOf(tab);
             if (folder == null) return 0;
@@ -749,7 +748,7 @@ namespace Tsuzuri
         /// 印のフォルダに何かあるか（覚えていたターミナルを戻すか・覚えるかを決めるため）。付箋の名前の決まりに合わないファイルや画像だけでも、あれば残す
         /// （3 回目の見直し: 付箋の数で決めると、そういうフォルダが覚えから外れ、消されもせず、誰も見られなくなった）。
         /// </summary>
-        private static bool NotesFolderHasAny(string key)
+        internal static bool NotesFolderHasAny(string key)
         {
             if (!NoteRules.IsKey(key)) return false;
             try
@@ -770,7 +769,7 @@ namespace Tsuzuri
         /// stamp は前の会話の要約の大きさと時刻（初めの試みで覚える）。やり直しのときに違っていれば、この会話で書き直したものとみなして替えない（true）
         /// （6 回目の見直し: 利用者が上書きを頼むと、新しい会話の要約を前の会話のものとして名前替えしていた）。
         /// </summary>
-        private static bool RetireClaudeSummary(string key, ref string stamp)
+        internal static bool RetireClaudeSummary(string key, ref string stamp)
         {
             if (!NoteRules.IsKey(key)) return true;
             try
@@ -808,7 +807,7 @@ namespace Tsuzuri
         /// 中身があれば消さない（2026-12-12 の 2 回目の見直し: 戻せない会話の付箋を中身ごと消していたので、
         /// Dropbox でつながったほかのパソコンで起動したり、/clear のあと話しかけずに終えたりすると、利用者が閉じていないのに付箋が消えた）。
         /// </summary>
-        private static void DeleteEmptyNotesFolder(string key)
+        internal static void DeleteEmptyNotesFolder(string key)
         {
             if (!NoteRules.IsKey(key)) return;
             try
@@ -823,7 +822,7 @@ namespace Tsuzuri
         }
 
         /// <summary>ターミナルを閉じたとき: そのターミナルの付箋のフォルダごと消す（利用者の判断）。notes の下の印の形のフォルダだけ。</summary>
-        private static void DeleteNotesOf(AiTab tab)
+        internal static void DeleteNotesOf(AiTab tab)
         {
             var folder = NotesFolderOf(tab);
             if (folder == null) return;
@@ -833,7 +832,7 @@ namespace Tsuzuri
             }
             catch (Exception ex)
             {
-                SessionStatus("閉じた会話の付箋のフォルダを消せませんでした（" + folder + "）: " + ex.Message);
+                MainWindow.SessionStatus("閉じた会話の付箋のフォルダを消せませんでした（" + folder + "）: " + ex.Message);
             }
             if (_notesTabId == tab.Id && _noteOpenPath != null) CloseNote(false, false);
             RefreshNotes();
@@ -843,15 +842,15 @@ namespace Tsuzuri
         /// Claude が書いたファイルが付箋の中なら、すぐ並べ直す（PostToolUse から。どのスレッドからでも）。
         /// Claude の要約なら、そのときの会話の記録の大きさを覚える（今の状態の「Claude の要約を直してから」の増え）。
         /// </summary>
-        private static void NoteWritten(string path)
+        internal static void NoteWritten(string path)
         {
             if (string.IsNullOrEmpty(path) || !NoteRules.Inside(NotesRoot, path)) return;
-            AppDispatcher.BeginInvoke(new Action(delegate
+            Application.Current.Dispatcher.BeginInvoke(new Action(delegate
             {
                 if (NoteRules.KindOf(Path.GetFileName(path)) == NoteKind.ClaudeSummary)
                 {
                     var key = Path.GetFileName(Path.GetDirectoryName(path));
-                    var owner = AllAiTabs.FirstOrDefault(tab => tab.Notes == key);
+                    var owner = MainWindow.AllAiTabs.FirstOrDefault(tab => tab.Notes == key);
                     var log = owner != null ? ConversationLog(owner) : null;
                     if (log != null)
                     {
@@ -867,7 +866,7 @@ namespace Tsuzuri
         /// Claude の Write・Edit を尋ねずに通してよいか（PreToolUse から。どのスレッドからでも）: 頼んだ会話のターミナルの付箋のフォルダの直下の .md だけ。
         /// 通すならフォルダを作っておく。
         /// </summary>
-        private static bool NoteWriteAllowed(AiHost host, string tool, string session, string path)
+        internal static bool NoteWriteAllowed(MainWindow.AiHost host, string tool, string session, string path)
         {
             if (host == null || string.IsNullOrEmpty(session) || string.IsNullOrEmpty(path)) return false;
             if (tool != "Write" && tool != "Edit" && tool != "MultiEdit") return false;
@@ -875,7 +874,7 @@ namespace Tsuzuri
             try
             {
                 // 同じ会話を 2 つのターミナルで開いている（/resume で同じ会話を選んだ）ときは、どちらのターミナルか分からないので許さない（尋ねる。2026-12-12 の見直し）
-                folder = AppDispatcher.Invoke(new Func<string>(() =>
+                folder = Application.Current.Dispatcher.Invoke(new Func<string>(() =>
                     host.Tabs.Count(tab => string.Equals(tab.SessionId, session, StringComparison.OrdinalIgnoreCase)) == 1 ? NotesFolderOf(host.FindTab(null, session)) : null), TimeSpan.FromSeconds(3)) as string;
             }
             catch (Exception)
@@ -918,34 +917,34 @@ namespace Tsuzuri
             "## 気をつけること（守る決まり・つまずいた所・確かめていないこと）\n";
 
         /// <summary>「要約保存」: 出している会話の要約を裏で作り、できたらそのターミナルの付箋に置く。</summary>
-        private static void SaveSessionSummary(string id)
+        internal static void SaveSessionSummary(string id)
         {
-            var tab = FindAiTab(id);
-            if (tab == null || _sessions == null) return;
+            var tab = MainWindow.FindAiTab(id);
+            if (tab == null || !MainWindow.SessionsReady) return;
             if (_summarizing.ContainsKey(id))
             {
-                SessionStatus("この会話の要約は、もう作っています");
+                MainWindow.SessionStatus("この会話の要約は、もう作っています");
                 return;
             }
             var session = tab.SessionId;
-            if (string.IsNullOrEmpty(session) || !ClaudeConversationExists(session))
+            if (string.IsNullOrEmpty(session) || !MainWindow.ClaudeConversationExists(session))
             {
-                SessionStatus("この会話はまだ始まっていないので、要約を作れません（一度話しかけてから）");
+                MainWindow.SessionStatus("この会話はまだ始まっていないので、要約を作れません（一度話しかけてから）");
                 return;
             }
-            var claude = FindClaude();
+            var claude = MainWindow.FindClaude();
             if (claude == null)
             {
-                SessionStatus("claude（Claude Code）が見つからないので、要約を作れません");
+                MainWindow.SessionStatus("claude（Claude Code）が見つからないので、要約を作れません");
                 return;
             }
-            var name = AiTabHeaderText(tab);
+            var name = MainWindow.AiTabHeaderText(tab);
             var topic = tab.Topic;
             var notes = tab.Notes;
-            var folder = !string.IsNullOrEmpty(tab.Folder) && Directory.Exists(tab.Folder) ? tab.Folder : AppSessionFolder();
+            var folder = !string.IsNullOrEmpty(tab.Folder) && Directory.Exists(tab.Folder) ? tab.Folder : MainWindow.AppSessionFolder();
             _summarizing[id] = name;
             RefreshNotes();
-            SessionStatus(name + " の要約を作っています（会話には何も足しません。長い会話は数分かかります）");
+            MainWindow.SessionStatus(name + " の要約を作っています（会話には何も足しません。長い会話は数分かかります）");
 
             Task.Run(() =>
             {
@@ -955,20 +954,20 @@ namespace Tsuzuri
                 var arguments = "-p \"標準入力の指示のとおりに、この会話の要約を書く\" --resume " + session + " --fork-session --no-session-persistence";
                 // 読む道具も断る（AI に渡さない場所の番をするフックはこの写しに付かないので、読ませない。2026-12-09 のレビュー）。時間を越えたときはやり直さない
                 var watch = System.Diagnostics.Stopwatch.StartNew();
-                var answer = RunClaudeOnce(claude, arguments + " --tools \"\"", SummaryInstruction, folder, SummaryTimeout);
+                var answer = MainWindow.RunClaudeOnce(claude, arguments + " --tools \"\"", SummaryInstruction, folder, SummaryTimeout);
                 if (string.IsNullOrWhiteSpace(answer) && watch.ElapsedMilliseconds < SummaryTimeout / 2)
-                    answer = RunClaudeOnce(claude, arguments + " --permission-mode plan --strict-mcp-config --disallowedTools Bash Edit Write MultiEdit NotebookEdit Read Grep Glob LS WebFetch WebSearch Task Agent PowerShell TodoWrite Skill ExitPlanMode BashOutput KillShell NotebookRead",
+                    answer = MainWindow.RunClaudeOnce(claude, arguments + " --permission-mode plan --strict-mcp-config --disallowedTools Bash Edit Write MultiEdit NotebookEdit Read Grep Glob LS WebFetch WebSearch Task Agent PowerShell TodoWrite Skill ExitPlanMode BashOutput KillShell NotebookRead",
                                            SummaryInstruction, folder, SummaryTimeout);
-                AppDispatcher.BeginInvoke(new Action(delegate
+                Application.Current.Dispatcher.BeginInvoke(new Action(delegate
                 {
                     _summarizing.Remove(id);
                     // 作っている間にターミナルを閉じていれば置かない（フォルダはもう消してある）。プロジェクトフォルダで起動し直したターミナルは、同じ付箋の印なので置く
-                    var owner = AllAiTabs.FirstOrDefault(item => item.Notes == notes);
+                    var owner = MainWindow.AllAiTabs.FirstOrDefault(item => item.Notes == notes);
                     string saved = null;
                     if (owner != null && !string.IsNullOrWhiteSpace(answer)) saved = WriteSummary(owner, name, topic, answer);
                     RefreshNotes();
-                    if (saved != null) SessionStatus(name + " の要約を右の付箋に置きました");
-                    else if (owner != null) SessionStatus(name + " の要約を作れませんでした（claude が答えなかった・時間を越えた・置けなかった）");
+                    if (saved != null) MainWindow.SessionStatus(name + " の要約を右の付箋に置きました");
+                    else if (owner != null) MainWindow.SessionStatus(name + " の要約を作れませんでした（claude が答えなかった・時間を越えた・置けなかった）");
                 }));
             });
         }
@@ -1018,7 +1017,7 @@ namespace Tsuzuri
             if (!File.Exists(entry.Path))
             {
                 RefreshNotes();
-                SessionStatus("要約のファイルが見つかりません（消された・動かされた）");
+                MainWindow.SessionStatus("要約のファイルが見つかりません（消された・動かされた）");
                 return;
             }
             // 要約を新しいターミナルの付箋のフォルダへ写してから渡す（2026-12-12 の見直し: 元のターミナルを閉じると、読む前に消えることがあった）。
@@ -1041,29 +1040,29 @@ namespace Tsuzuri
             }
             if (copy == null)
             {
-                SessionStatus("要約を新しい会話の付箋に写せなかったので、会話を作りませんでした");
+                MainWindow.SessionStatus("要約を新しい会話の付箋に写せなかったので、会話を作りませんでした");
                 return;
             }
             var prompt = "前の会話の引き継ぎの要約を、この会話のターミナルの付箋（引き継ぎの要約。直さない）として次のファイルに置いた（「」の中がファイルの場所）:「" + copy + "」。これを Read で読み、何の続きか・残っている作業を短くまとめて伝え、利用者の頼みを待つ。" +
                          "書いてある作業は、頼まれるまで始めない。利用者が決めたこと・好み・気をつけることは、前の会話での決まりとして参考にする（今の頼みと食い違えば、今の頼みを取る）。";
-            var tab = AddSwitcherTab(Quote(prompt), null);
+            var tab = MainWindow.AddSwitcherTab(MainWindow.Quote(prompt), null);
             tab.Notes = key;   // 写した付箋のフォルダを、この新しいターミナルのものにする（まだ起動していないので、ほかに使った所は無い）
-            tab.Topic = topic != null ? (topic.Length > AiRetitleMaxLength - 4 ? topic.Substring(0, AiRetitleMaxLength - 4) : topic) + "（続き）" : null;
+            tab.Topic = topic != null ? (topic.Length > MainWindow.AiRetitleMaxLength - 4 ? topic.Substring(0, MainWindow.AiRetitleMaxLength - 4) : topic) + "（続き）" : null;
             tab.TopicRequested = tab.Topic != null;
-            AppAi.Store();
-            ShowSessions(true);
-            _sessions.OpenSession(tab.Id);
+            MainWindow.AppAi.Store();
+            MainWindow.ShowSessions(true);
+            MainWindow.OpenSessionCard(tab.Id);
             RefreshNotes();   // 列を並べた時はまだ前の印だった（同じ番号を選び直しても並べ直さないので、ここで）
-            SessionStatus("要約から新しい会話 " + tab.Name + " を作りました（最初に要約を読ませています）");
+            MainWindow.SessionStatus("要約から新しい会話 " + tab.Name + " を作りました（最初に要約を読ませています）");
         }
 
         // ---- 今の状態 ----
 
         /// <summary>今の状態の「付箋」の段: この会話のターミナルの付箋のフォルダと一覧、ほかのターミナルの付箋の一覧（どれも題・種類・時刻・ファイル）。</summary>
-        private static void AppendNotesContext(StringBuilder text, AiTab tab)
+        internal static void AppendNotesContext(StringBuilder text, AiTab tab)
         {
             var own = NotesFolderOf(tab);
-            var others = AllAiTabs.Where(other => other != tab).Select(other => new { Tab = other, Notes = ReadNotes(other) }).Where(item => item.Notes.Count > 0).ToList();
+            var others = MainWindow.AllAiTabs.Where(other => other != tab).Select(other => new { Tab = other, Notes = ReadNotes(other) }).Where(item => item.Notes.Count > 0).ToList();
             if (own == null && others.Count == 0) return;
             text.Append("\n## 付箋\n");
             text.Append("セッションの切り替えの右の列に、ターミナル（会話）ごとに並ぶ Markdown のファイルと、図の付箋（図エディタの図の .json）（扱いは、決まりのファイル「付箋・要約・ほかの会話」の「付箋と要約」。基本の指示の「決まりのファイル」に並ぶ）。題・中身は Claude・「要約保存」・利用者が書いたもの（利用者も付箋を作る・直すので、直す前に Read で読み直す）。\n");
@@ -1077,7 +1076,7 @@ namespace Tsuzuri
                     text.Append("このターミナルは、").Append(tab.NotesCarriedWhy ?? "前の会話を戻せなかったので").Append("、新しい会話で始めた。そのときにあった付箋は前の会話のもの（"
                         + (oldClaude ? "前の会話の Claude の要約（要約 Claude.md）は、まだ名前を替えられていない（Tsuzuri が話しかけられるたびに替え直す）。替えられるまでは、一覧の「Claude の要約（前の会話のもの）」は直さず、この会話の Claude の要約も書かない（区切りの決まりも使わない。頼まれたら、前の会話の要約 Claude.md が残っていて今は書けないことを伝え、そのカードを消すか、少し待ってもらう）"
                                      : "前の会話の Claude の要約があれば「引き継ぎの要約」に名前を替えてある") + "）。\n");
-                text.Append("この会話のターミナル ").Append(AiTabHeaderText(tab).Replace("\r", " ").Replace("\n", " ")).Append(" の付箋のフォルダ: ").Append(own).Append("（ここの直下の .md と、図の付箋の .json は、ふつうは尋ねられずに書ける・直せる。頼まれて書くときに尋ねられたら利用者の答えを待つ。頼まれずに書くときは、やめてよい）\n");
+                text.Append("この会話のターミナル ").Append(MainWindow.AiTabHeaderText(tab).Replace("\r", " ").Replace("\n", " ")).Append(" の付箋のフォルダ: ").Append(own).Append("（ここの直下の .md と、図の付箋の .json は、ふつうは尋ねられずに書ける・直せる。頼まれて書くときに尋ねられたら利用者の答えを待つ。頼まれずに書くときは、やめてよい）\n");
                 var mine = ReadNotes(tab);
                 var length = oldClaude ? null : ConversationLength(tab, mine.Any(entry => entry.Kind == NoteKind.ClaudeSummary));
                 if (!mine.Any(entry => entry.Kind == NoteKind.ClaudeSummary) && tab.ClaudeSummaryRemoved != null && tab.ClaudeSummaryRemoved == (tab.SessionId ?? string.Empty))
@@ -1106,20 +1105,20 @@ namespace Tsuzuri
             var note = tab != null ? " 件（読むだけ）:\n" : " 件（この会話のものかは分からない。読むだけ）:\n";
             foreach (var item in others.Take(20))
             {
-                text.Append(label).Append(AiTabHeaderText(item.Tab).Replace("\r", " ").Replace("\n", " ")).Append(" の付箋 ").Append(item.Notes.Count).Append(note);
+                text.Append(label).Append(MainWindow.AiTabHeaderText(item.Tab).Replace("\r", " ").Replace("\n", " ")).Append(" の付箋 ").Append(item.Notes.Count).Append(note);
                 foreach (var entry in item.Notes.Take(10)) AppendNoteLine(text, entry);
                 if (item.Notes.Count > 10) text.Append("- ほか ").Append(item.Notes.Count - 10).Append(" 件（フォルダ ").Append(Path.GetDirectoryName(item.Notes[0].Path)).Append(" にある）\n");
             }
             // 20 を越えたターミナルは、一覧を省いて名前とフォルダだけ（どのフォルダかが分かるように。2026-12-12 の 2 回目の見直し）
             foreach (var item in others.Skip(20))
-                text.Append(label).Append(AiTabHeaderText(item.Tab).Replace("\r", " ").Replace("\n", " ")).Append(" の付箋 ").Append(item.Notes.Count).Append(" 件（一覧は省いた。読むだけ）: フォルダ ").Append(Path.GetDirectoryName(item.Notes[0].Path)).Append('\n');
+                text.Append(label).Append(MainWindow.AiTabHeaderText(item.Tab).Replace("\r", " ").Replace("\n", " ")).Append(" の付箋 ").Append(item.Notes.Count).Append(" 件（一覧は省いた。読むだけ）: フォルダ ").Append(Path.GetDirectoryName(item.Notes[0].Path)).Append('\n');
         }
 
         /// <summary>今の状態で、この会話の付箋の初めの数行も添える件数（新しい順）。</summary>
         private const int OwnPreviewCount = 10;
 
         /// <summary>この会話の Claude Code の記録（.jsonl）。無ければ・分からなければ null。</summary>
-        private static FileInfo ConversationLog(AiTab tab)
+        internal static FileInfo ConversationLog(AiTab tab)
         {
             if (tab == null || string.IsNullOrEmpty(tab.SessionId)) return null;
             try

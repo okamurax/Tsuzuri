@@ -262,9 +262,7 @@
     </Compile>
     <Compile Include="Capture\WatchHost.Pick.cs" />
     <Compile Include="Web\BrowserHost.cs" />
-    <Compile Include="MainWindow.Notes.cs">
-      <DependentUpon>MainWindow.xaml</DependentUpon>
-    </Compile>
+    <Compile Include="NotesHost.cs" />
     <Compile Include="Capture\WatchHost.Grant.cs" />
     <Compile Include="Capture\WatchHost.cs" />
     <Compile Include="Capture\WatchHost.Shot.cs" />

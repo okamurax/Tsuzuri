@@ -23,7 +23,7 @@ namespace Tsuzuri
         /// どのエディタの画面にも属さないので、エディタの画面を閉じても止まらない。
         /// 中の会話から MainWindow の部品（文書・図エディタ・メーラーなど）を使うので、MainWindow の中の型にしている。
         /// </summary>
-        private sealed partial class AiHost
+        internal sealed partial class AiHost
         {
             /// <summary>受け持ちを見分ける名前（パイプ・設定・今の状態のファイルの名前に使う。「プロセスの番号-app」）。</summary>
             internal readonly string Key;
@@ -211,7 +211,7 @@ namespace Tsuzuri
                 {
                     if (_sessions != null) _sessions.Remove(tab.View);   // セッションの切り替えのウィンドウから外す
                     tab.View.Dispose();
-                    if (tab.SessionId == null) DeleteEmptyNotesFolder(tab.Notes);   // 覚えに書かないターミナル（会話も付箋も無い）の空のフォルダだけ片付ける。付箋があれば覚えに書いてある（Store）
+                    if (tab.SessionId == null) NotesHost.DeleteEmptyNotesFolder(tab.Notes);   // 覚えに書かないターミナル（会話も付箋も無い）の空のフォルダだけ片付ける。付箋があれば覚えに書いてある（Store）
                 }
 
                 var tabContexts = Tabs.Select(TabContextPath).Concat(Tabs.Select(tab => McpConfigPath(tab.Id))).Where(path => path != null).ToList();
@@ -327,7 +327,7 @@ namespace Tsuzuri
             {
                 // 割り当てたドライブのパスは、ネットワークのパスに戻す（2026-12-15。開いている文書はネットワークのパスで覚えているので、戻さないと読み直しが当たらない）
                 var written = WrittenPath(NetDrive.ToUncMade(file), NetDrive.ToUncMade(folder));
-                NoteWritten(written);   // 付箋なら右の列をすぐ並べ直す（2026-12-12）
+                NotesHost.NoteWritten(written);   // 付箋なら右の列をすぐ並べ直す（2026-12-12）
                 string problem = null;
                 try
                 {
@@ -587,7 +587,7 @@ namespace Tsuzuri
             {
                 if (Stopping) return;
 
-                var tabs = Tabs.Where(tab => tab.SessionId != null || NotesFolderHasAny(tab.Notes))
+                var tabs = Tabs.Where(tab => tab.SessionId != null || NotesHost.NotesFolderHasAny(tab.Notes))
                                .Select(tab => new AiTabState { Session = tab.SessionId, Folder = tab.Folder, Name = tab.Name, Project = tab.Project, Topic = tab.Topic, Notes = tab.Notes, Drive = tab.Drive })
                                .ToList();
                 AppCore.Settings.SessionTabs = tabs.Count > 0 ? tabs : null;

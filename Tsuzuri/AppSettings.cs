@@ -428,7 +428,7 @@ namespace Tsuzuri
         [DataMember(Name = "topic", EmitDefaultValue = false)]
         public string Topic { get; set; }
 
-        /// <summary>このターミナルの付箋のフォルダの印（exe の隣の notes\印。2026-12-12。MainWindow.Notes.cs）。次の起動でも同じフォルダを使う。</summary>
+        /// <summary>このターミナルの付箋のフォルダの印（exe の隣の notes\印。2026-12-12。NotesHost.cs）。次の起動でも同じフォルダを使う。</summary>
         [DataMember(Name = "notes", EmitDefaultValue = false)]
         public string Notes { get; set; }
 

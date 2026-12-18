@@ -88,9 +88,9 @@ namespace Tsuzuri
                 // 新しい会話なので、前の会話の Claude の要約は引き継ぎの要約に名前を替える（2026-12-12 の他スレッドのレビュー: 新しい会話が前の要約を書き換えうる）。
                 // 付箋だけで戻したターミナルと同じ扱い（替えられなければ、今の状態を書くたびにやり直す）
                 string stamp = null;
-                fresh.NotesCarried = NotesFolderHasAny(fresh.Notes);   // 付箋が無ければ、今の状態に何も足さない
+                fresh.NotesCarried = NotesHost.NotesFolderHasAny(fresh.Notes);   // 付箋が無ければ、今の状態に何も足さない
                 fresh.NotesCarriedWhy = "利用者がプロジェクトフォルダで起動し直したので";
-                fresh.NotesCarriedRetired = RetireClaudeSummary(fresh.Notes, ref stamp);
+                fresh.NotesCarriedRetired = NotesHost.RetireClaudeSummary(fresh.Notes, ref stamp);
                 fresh.NotesCarriedStamp = stamp;
                 fresh.Project = folder;
                 fresh.Folder = folder;

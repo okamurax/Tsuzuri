@@ -23,6 +23,30 @@ namespace Tsuzuri
 
         private static SessionSwitcherView _sessions;
 
+        /// <summary>セッションの切り替えのウィンドウが見えているか（最小化していても見えている扱い。付箋の列の見回りに使う）。</summary>
+        internal static bool SessionsWindowVisible
+        {
+            get { return _sessionsWindow != null && _sessionsWindow.IsVisible; }
+        }
+
+        /// <summary>セッションの切り替えのウィンドウの中身を作ってあるか。</summary>
+        internal static bool SessionsReady
+        {
+            get { return _sessions != null; }
+        }
+
+        /// <summary>セッションの切り替えで選んでいる会話の印。ウィンドウをまだ作っていなければ null。</summary>
+        internal static string SelectedSessionId
+        {
+            get { return _sessions != null ? _sessions.SelectedId : null; }
+        }
+
+        /// <summary>セッションの切り替えで、その会話を選んで開く（ウィンドウは作ってあること）。</summary>
+        internal static void OpenSessionCard(string id)
+        {
+            _sessions.OpenSession(id);
+        }
+
         internal static bool SessionsShown
         {
             get { return _sessionsWindow != null && _sessionsWindow.IsShown && _sessionsWindow.WindowState != WindowState.Minimized; }
@@ -48,9 +72,9 @@ namespace Tsuzuri
                     MoveSession = MoveSessionTo,   // 左の列のカードをつかんで並べ替えた（2026-12-14）
                 };
                 _sessions.Retitle = RetitleSession;   // 「題を付け直す」（2026-12-14。MainWindow.AiTopic.cs）
-                _sessions.SaveSummary = SaveSessionSummary;   // 「要約保存」と右の列のターミナルごとの付箋（2026-12-12。MainWindow.Notes.cs）
-                _sessions.Side = BuildNotesPanel();
-                _sessions.SelectedChanged += OnSessionSelected;   // 選ぶターミナルが替わったら、右の列もそのターミナルの付箋に
+                _sessions.SaveSummary = NotesHost.SaveSessionSummary;   // 「要約保存」と右の列のターミナルごとの付箋（2026-12-12。NotesHost.cs）
+                _sessions.Side = NotesHost.BuildNotesPanel();
+                _sessions.SelectedChanged += NotesHost.OnSessionSelected;   // 選ぶターミナルが替わったら、右の列もそのターミナルの付箋に
                 _sessions.Footer = BuildSessionBar();   // 端末の下の段（渡した状態・ファイル・プロジェクトフォルダ・画面。MainWindow.SessionBar.cs）
                 _sessions.LiveChanged += OnSessionLiveChanged;
                 _sessionsWindow = AppCore.CreateAppWindow("セッション — Tsuzuri", _sessions, "sessions", false);
@@ -96,7 +120,7 @@ namespace Tsuzuri
         }
 
         /// <summary>アプリの中の会話を番号で探す。無ければ null。</summary>
-        private static AiTab FindAiTab(string id)
+        internal static AiTab FindAiTab(string id)
         {
             return AllAiTabs.FirstOrDefault(item => item.Id == id);
         }
@@ -180,14 +204,14 @@ namespace Tsuzuri
                     AddSwitcherTab(null, state);
                     continue;
                 }
-                if (!NotesFolderHasAny(state.Notes))
+                if (!NotesHost.NotesFolderHasAny(state.Notes))
                 {
-                    DeleteEmptyNotesFolder(state.Notes);
+                    NotesHost.DeleteEmptyNotesFolder(state.Notes);
                     continue;
                 }
                 // 新しい会話なので、前の会話のフォルダでは起動しない（今の状態が「続きから起動した」と言わないように）。プロジェクトフォルダがあればそこ、無ければ Tsuzuri のフォルダ
                 string stamp = null;
-                var retired = RetireClaudeSummary(state.Notes, ref stamp);
+                var retired = NotesHost.RetireClaudeSummary(state.Notes, ref stamp);
                 var carried = AddSwitcherTab(string.Empty, new AiTabState { Session = null, Folder = state.Project, Name = state.Name, Project = state.Project, Topic = state.Topic, Notes = state.Notes });
                 carried.NotesCarried = true;
                 carried.NotesCarriedWhy = "前の会話を戻せなかった（記録がこのパソコンに無い・claude を終えていた・話しかける前に終えた）ので、Tsuzuri を起動したときに";
@@ -222,8 +246,8 @@ namespace Tsuzuri
                 }
                 var state = SessionSwitcherView.StateOf(lines);
                 // 消すのはフォルダごとなので、付箋の決まりに合わないファイル（画像など）も数える（2026-12-12 の他スレッドのレビュー: 画像だけのフォルダが確かめずに消えた）
-                var notes = NoteCount(found);
-                var others = Math.Max(0, NotesFolderFileCount(found) - notes);
+                var notes = NotesHost.NoteCount(found);
+                var others = Math.Max(0, NotesHost.NotesFolderFileCount(found) - notes);
                 var notesNote = notes > 0 || others > 0
                     ? "この会話の" + (notes > 0 ? "付箋 " + notes + " 件" : string.Empty) + (notes > 0 && others > 0 ? "と、" : string.Empty)
                       + (others > 0 ? "付箋のフォルダのほかのファイル " + others + " 件（画像など）" : string.Empty) + "も消えます（残したいものは、カードのコピーでエディタへ）。"
@@ -248,7 +272,7 @@ namespace Tsuzuri
                 }
                 if (FindAiTab(id) != found) return;   // 尋ねている間に閉じた・終えた
                 DisposeAiTab(found);
-                DeleteNotesOf(found);   // 閉じたターミナルの付箋はフォルダごと消す（2026-12-12。利用者の判断）
+                NotesHost.DeleteNotesOf(found);   // 閉じたターミナルの付箋はフォルダごと消す（2026-12-12。利用者の判断）
                 if (_sessions != null) _sessions.Reload();
             }
             finally

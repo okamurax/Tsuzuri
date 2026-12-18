@@ -25,7 +25,7 @@ namespace Tsuzuri
         private const int AiTopicMaxLength = 40;
 
         /// <summary>「題を付け直す」で作る題の長さの上限（これより長い答えは捨てる）。「復元してスレッド作成」の題（「題（続き）」）もここまで。</summary>
-        private const int AiRetitleMaxLength = 100;   // 2026-12-14 に 60 から（利用者の希望: もう少し細かく付ける）
+        internal const int AiRetitleMaxLength = 100;   // 2026-12-14 に 60 から（利用者の希望: もう少し細かく付ける）
 
         /// <summary>題を付け直している会話の番号（同じ会話で重ねて頼まない）。画面のスレッドで触る。</summary>
         private static readonly HashSet<string> _retitling = new HashSet<string>();
@@ -43,7 +43,7 @@ namespace Tsuzuri
                 SessionStatus("この会話の題は、もう付け直しています");
                 return;
             }
-            var log = ConversationLog(tab);
+            var log = NotesHost.ConversationLog(tab);
             if (log == null)
             {
                 SessionStatus("この会話はまだ始まっていないので、題を付け直せません（一度話しかけてから）");
@@ -97,7 +97,7 @@ namespace Tsuzuri
         }
 
         /// <summary>タブの見出し。「#1 題」（題が無ければ「#1」）。</summary>
-        private static string AiTabHeaderText(AiTab tab)
+        internal static string AiTabHeaderText(AiTab tab)
         {
             return string.IsNullOrWhiteSpace(tab.Topic) ? tab.Name : tab.Name + "  " + tab.Topic;
         }
@@ -149,7 +149,7 @@ namespace Tsuzuri
         }
 
         /// <summary>claude を1回動かし、標準出力を返す。終わりの番号が 0 でない・時間（既定 90 秒）を越えた・動かせなければ null。folder は動かすフォルダ（既定は AI の置き場所）。</summary>
-        private static string RunClaudeOnce(string claude, string arguments, string input, string folder = null, int milliseconds = 90000)
+        internal static string RunClaudeOnce(string claude, string arguments, string input, string folder = null, int milliseconds = 90000)
         {
             try
             {

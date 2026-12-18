@@ -48,7 +48,7 @@ namespace Tsuzuri
         /// <summary>この会話の題（カードの見出しに「#1  題」と出す。2026-11-22。MainWindow.AiTopic.cs）。無ければ null。</summary>
         public string Topic;
 
-        /// <summary>このターミナルの付箋のフォルダの印（exe の隣の notes\印。2026-12-12。MainWindow.Notes.cs）。#1 の名前は使い直されるので、名前とは別に持つ。</summary>
+        /// <summary>このターミナルの付箋のフォルダの印（exe の隣の notes\印。2026-12-12。NotesHost.cs）。#1 の名前は使い直されるので、名前とは別に持つ。</summary>
         public string Notes = NoteRules.NewKey();
 
         /// <summary>Claude の要約を書いた・直したときの会話の記録の大きさと、そのときの会話（今の状態の「直してから増えた」。この起動の中だけ）。</summary>

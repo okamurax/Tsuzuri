@@ -57,7 +57,7 @@ namespace Tsuzuri
 
             /// <summary>
             /// 図の付箋として描き始めた新しい図（2026-12-15。セッションの切り替えの「＋ 図」）なら、置く先の付箋のフォルダと、そのターミナルの呼び名。ほかは null。
-            /// 「カーソル位置に挿入」の代わりに「保存」を出し、保存でそのフォルダに置く（MainWindow.Notes.cs）。
+            /// 「カーソル位置に挿入」の代わりに「保存」を出し、保存でそのフォルダに置く（NotesHost.cs）。
             /// </summary>
             public string NoteFolder;
             public string NoteOwner;
@@ -260,13 +260,13 @@ namespace Tsuzuri
         private static bool _closingAllDrawings;
 
         /// <summary>新しい図をタブで開く（2026-12-07。作業用のフォルダに置き、「カーソル位置に挿入」で文書に入れる）。</summary>
-        private static void NewDrawing()
+        internal static void NewDrawing()
         {
             NewDrawing(null, null);
         }
 
         /// <summary>同じ。noteFolder があれば、図の付箋として描き始める（「保存」で、その付箋のフォルダに置く。2026-12-15）。</summary>
-        private static void NewDrawing(string noteFolder, string noteOwner)
+        internal static void NewDrawing(string noteFolder, string noteOwner)
         {
             string refusal;
             var view = DrawingEditor.DrawingEditorView.Create(null, out refusal);
@@ -510,7 +510,7 @@ namespace Tsuzuri
             if (!WriteDrawing(session.Folder, session.Stem, result, false)) return false;
 
             RefreshDrawingImages();   // 同じ図を見せているページすべてで、画像を読み直す
-            RefreshNotes();           // 図の付箋なら、カードの画像も
+            NotesHost.RefreshNotes();           // 図の付箋なら、カードの画像も
             DrawingNotice("図を保存しました: " + session.Stem + ".png");
             return true;
         }
@@ -522,7 +522,7 @@ namespace Tsuzuri
         private static bool SaveNoteDrawing(DrawingSession session, DrawingEditor.DrawingResult result)
         {
             if (!ConfirmDrawingFile(session, "保存")) return false;
-            if (!NotesFolderAlive(session.NoteFolder))
+            if (!NotesHost.NotesFolderAlive(session.NoteFolder))
             {
                 session.NoteFolder = null;
                 session.NoteOwner = null;
@@ -561,7 +561,7 @@ namespace Tsuzuri
                 return false;
             }
 
-            RefreshNotes();
+            NotesHost.RefreshNotes();
             var message = "図の付箋を置きました（" + session.NoteOwner + "）: " + stem;
             _drawingWindow.Status(message);
             SessionStatus(message);
@@ -574,11 +574,18 @@ namespace Tsuzuri
         /// </summary>
         private static bool DrawingNoteGone(DrawingSession session)
         {
-            return !session.IsNew && NoteRules.Inside(NotesRoot, session.JsonPath) && !NotesFolderAlive(session.Folder);
+            return !session.IsNew && NoteRules.Inside(NotesHost.NotesRoot, session.JsonPath) && !NotesHost.NotesFolderAlive(session.Folder);
+        }
+
+        /// <summary>図エディタで開いているその図（.json）に、付箋から開いた印を付ける（付箋のカードから開いたとき）。開いていなければ何もしない。</summary>
+        internal static void MarkDrawingFromNotes(string jsonPath)
+        {
+            var session = _drawings.FirstOrDefault(other => !other.IsNew && string.Equals(other.JsonPath, jsonPath, StringComparison.OrdinalIgnoreCase));
+            if (session != null) session.FromNotes = true;
         }
 
         /// <summary>その図のファイル（.json）を、図エディタで開いているか（付箋のカードの削除の前に）。</summary>
-        private static bool DrawingIsOpen(string jsonPath)
+        internal static bool DrawingIsOpen(string jsonPath)
         {
             return _drawings.Any(session => !session.IsNew && string.Equals(session.JsonPath, jsonPath, StringComparison.OrdinalIgnoreCase));
         }
@@ -1143,7 +1150,7 @@ namespace Tsuzuri
                 text.Append("  これは、まだ置いていない図の付箋（利用者がセッションの切り替えの「＋ 図」で描き始めた図。ファイルは新しい図の置き場にある。AI に渡す場所）。利用者が図エディタの「保存」を押すと、Tsuzuri がターミナル ").Append(session.NoteOwner)
                     .Append(" の付箋のフォルダに「図 日時.json」と .png で写し、このタブを閉じる（文書・メールには入らない。この図には「カーソル位置に挿入」も「入れる先」も無い。保存せずに閉じると捨てるので、閉じるときに保存するか尋ねられる）。リンクは書かず、ファイルをほかへ写さない。文書・メールの本文に入れる図は、この図に描かない\n");
             }
-            else if (!session.IsNew && NoteRules.Inside(NotesRoot, session.JsonPath))
+            else if (!session.IsNew && NoteRules.Inside(NotesHost.NotesRoot, session.JsonPath))
             {
                 text.Append("  これは図の付箋（付箋のフォルダの図。文書の図ではないので、リンクは書かない。利用者が図エディタで「保存」を押すと、付箋のカードの画像も変わる）。「付箋」の段の「この会話のターミナル … の付箋のフォルダ」の中の図なら、この会話の図の付箋。ほかのフォルダなら（その行が無いときも）、ほかのターミナルの図の付箋で、利用者がこの図を直すようはっきり頼んだときだけ書き換える（Claude Code が尋ねる。利用者の答えを待つ）\n");
             }

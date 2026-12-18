@@ -34,13 +34,13 @@ namespace Tsuzuri
         /// <summary>アプリの本体の会話の受け持ち（セッションの切り替えの会話。アプリに1つ。初めて使うときに作る）。</summary>
         private static AiHost _appAi;
 
-        private static AiHost AppAi
+        internal static AiHost AppAi
         {
             get { return _appAi ?? (_appAi = new AiHost(Process.GetCurrentProcess().Id + "-app")); }
         }
 
         /// <summary>アプリの中の全部の会話（セッションの切り替えの会話）。</summary>
-        private static IEnumerable<AiTab> AllAiTabs
+        internal static IEnumerable<AiTab> AllAiTabs
         {
             get
             {
@@ -117,7 +117,7 @@ AiInstructionText.Load("instructions.md");
         /// セッションの切り替えのウィンドウの会話を足す（2026-12-07。2026-12-08 からアプリの本体の受け持ちで、どのエディタの画面にも属さない）。
         /// 端末はセッションの切り替えのウィンドウに置く。作業フォルダは決まった1か所（AppSessionFolder）。戻す会話は、記録のあるフォルダで（作業フォルダを決めた前の会話も続きから開けるように）。
         /// </summary>
-        private static AiTab AddSwitcherTab(string start, AiTabState restore)
+        internal static AiTab AddSwitcherTab(string start, AiTabState restore)
         {
             var usable = restore != null && !string.IsNullOrEmpty(restore.Folder) && Directory.Exists(restore.Folder) && !AiGuard.IsGuarded(restore.Folder);
             var tab = NewAiTab(AppAi, start, restore, () => usable ? restore.Folder : AppSessionFolder());
@@ -175,7 +175,7 @@ AiInstructionText.Load("instructions.md");
         }
 
         /// <summary>アイコンのフォント（ファイラー・検索欄の ↑↓ と同じ）。</summary>
-        private static readonly FontFamily IconFont = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets");
+        internal static readonly FontFamily IconFont = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets");
 
         /// <summary>アプリの中の会話で、その名前を使っているか。</summary>
         private static bool AiTabNameUsed(string name)
@@ -233,7 +233,7 @@ AiInstructionText.Load("instructions.md");
         /// 会話のファイルは projects の一段下（フォルダの名前の中）にしか置かれないので、一段目のフォルダだけを見る（2026-11-30。前は下の全部の階層を探していて、
         /// 会話が増えるほど（サブエージェントの記録なども下にある）、画面を初めて見せたときの戻しが遅くなった）。
         /// </summary>
-        private static bool ClaudeConversationExists(string session)
+        internal static bool ClaudeConversationExists(string session)
         {
             try
             {
@@ -288,7 +288,7 @@ AiInstructionText.Load("instructions.md");
         /// 入れた場所（%USERPROFILE%\.local\bin）か、PATH の通った場所の claude.exe。無ければ null。
         /// （2026-11-06。前は使っていない Views/ChatView にあった。ChatView ごと消してここへ移した）
         /// </summary>
-        private static string FindClaude()
+        internal static string FindClaude()
         {
             var local = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".local", "bin", "claude.exe");
             if (File.Exists(local)) return local;
@@ -400,7 +400,7 @@ AiInstructionText.Load("instructions.md");
         }
 
         /// <summary>PowerShell の文字列（'...'）にする。中の ' は2つ重ねる。</summary>
-        private static string Quote(string text)
+        internal static string Quote(string text)
         {
             // PowerShell は ‘ ’ ‚ ‛ も ' と同じ区切りに読むので、これらも重ねる（題などが入ると、そこで文字列が切れていた。2026-12-09 のレビュー）
             var quoted = text;
@@ -503,12 +503,12 @@ AiInstructionText.Load("instructions.md");
             // ターミナルごとの付箋のフォルダ（exe の隣の notes。2026-12-12）も、ほかのターミナルの付箋を尋ねずに読めるように足す（書くのは自分のターミナルの分だけを、PreToolUse のフックで許す）
             try
             {
-                Directory.CreateDirectory(NotesRoot);
+                Directory.CreateDirectory(NotesHost.NotesRoot);
             }
             catch (Exception)
             {
             }
-            var directories = string.Join(",", new[] { AiFiles.Folder, NotesRoot }.Select(folder => "\"" + folder.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\""));
+            var directories = string.Join(",", new[] { AiFiles.Folder, NotesHost.NotesRoot }.Select(folder => "\"" + folder.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\""));
             return "{\"permissions\":{\"additionalDirectories\":[" + directories + "]," +
                    "\"allow\":[" + string.Join(",", new[] { watchRule, meshRule, netRule }.Concat(changeRules).Select(rule => "\"" + rule.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\"")) + "," + string.Join(",", McpAllowed.Select(tool => "\"mcp__tsuzuri__" + tool + "\"")) + "]}," +
                    "\"hooks\":{" +
@@ -660,7 +660,7 @@ AiInstructionText.Load("instructions.md");
             }
         }
 
-        private const string DrawingMarker = "markdown-editor-drawing";
+        internal const string DrawingMarker = "markdown-editor-drawing";
 
         /// <summary>
         /// Claude が書いた .json が、図のつもりのものか。"kind" の印があれば図。印を書き忘れていても、名前か中身で見分けるが、
@@ -684,7 +684,7 @@ AiInstructionText.Load("instructions.md");
             if (string.IsNullOrEmpty(folder)) return false;
             if (folder.StartsWith(DrawingWorkStore.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase)) return true;
             // 付箋のフォルダ（図の付箋。2026-12-15 のレビュー: 印の無い図を書くと、画像もカードも知らせも出なかった）
-            if (NoteRules.Inside(NotesRoot, path)) return true;
+            if (NoteRules.Inside(NotesHost.NotesRoot, path)) return true;
             return views.Select(view => view.FilePath).Where(file => !string.IsNullOrEmpty(file)).Select(Attachments.FolderOf)
                         .Any(attachments => attachments != null && string.Equals(attachments.TrimEnd('\\'), folder.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase));
         }
@@ -1014,7 +1014,7 @@ AiInstructionText.Load("instructions.md");
             WatchHost.AppendScreenGrantContext(text, tab != null ? tab.Id : null);   // 画面を見る（利用者が許している間だけ。Capture/WatchHost.Grant.cs）
             BrowserHost.AppendBrowserContext(text);   // つまみのブラウザ（出しているときだけ。任せていなければ場所も題も書かない。Web/BrowserHost.cs）
             MeshHost.AppendMeshContext(text, tab != null ? tab.Id : null);   // MeshCentral の端末（利用者が許している間だけ。Remote/MeshHost.cs）
-            AppendNotesContext(text, tab);   // 付箋と要約（この会話のターミナルの付箋のフォルダと一覧・ほかのターミナルの付箋。MainWindow.Notes.cs）
+            NotesHost.AppendNotesContext(text, tab);   // 付箋と要約（この会話のターミナルの付箋のフォルダと一覧・ほかのターミナルの付箋。NotesHost.cs）
 
             // 図の頼みは、最初の指示に書くだけでは罫線で描かれた（2026-11-01）。話しかけるたびに1行だけ念を押す（書き方そのものは渡さない）。
             // 形は決め打ちせず、指定が無ければ利用者に尋ねさせる（2026-11-01）。話題の文書で決める（2026-11-22）
@@ -1090,7 +1090,7 @@ AiInstructionText.Load("instructions.md");
         }
 
         /// <summary>セッションの切り替えの会話の作業フォルダ（%LOCALAPPDATA%\Tsuzuri\ai-app。無ければ作る。作れなければ利用者のフォルダ）。</summary>
-        private static string AppSessionFolder()
+        internal static string AppSessionFolder()
         {
             var folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Tsuzuri", "ai-app");
             try

@@ -54,10 +54,10 @@ namespace Tsuzuri.Views
         /// <summary>「題を付け直す」を押した（出している会話の番号。付けるのは MainWindow.AiTopic.cs）。</summary>
         public Action<string> Retitle;
 
-        /// <summary>「要約保存」を押した（出している会話の番号。作るのは MainWindow.Notes.cs）。</summary>
+        /// <summary>「要約保存」を押した（出している会話の番号。作るのは NotesHost.cs）。</summary>
         public Action<string> SaveSummary;
 
-        /// <summary>右の列（選んでいるターミナルの付箋の一覧。2026-12-12。中身は MainWindow.Notes.cs が作る。前は全部の会話の要約、その前は共通ターミナルを並べていた）。</summary>
+        /// <summary>右の列（選んでいるターミナルの付箋の一覧。2026-12-12。中身は NotesHost.cs が作る。前は全部の会話の要約、その前は共通ターミナルを並べていた）。</summary>
         public UIElement Side
         {
             set

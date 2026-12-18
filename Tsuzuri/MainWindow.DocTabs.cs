@@ -75,6 +75,18 @@ namespace Tsuzuri
         /// <summary>この画面の、出していないタブ。タブの並びの順（出しているタブを除いて）。</summary>
         private readonly List<DocTab> _otherTabs = new List<DocTab>();
 
+        /// <summary>
+        /// その編集面が、しまってあるタブ（同じ文書のタブ）にあれば、そのタブを出す（表エディタの書き戻しの前に。出すときに、文書の今の中身に合わせる）。
+        /// 出したら true。この画面のしまってあるタブに無ければ false。
+        /// </summary>
+        internal bool ShowDocTabHolding(MarkdownView view)
+        {
+            var tab = _otherTabs.FirstOrDefault(each => each.Views.Contains(view));
+            if (tab == null) return false;
+            ShowDocTab(tab);
+            return true;
+        }
+
         /// <summary>タブの並びの中の、出しているタブの場所（_otherTabs の何番目の前か。0 ならいちばん左）。</summary>
         private int _tabIndex;
 

@@ -21,7 +21,7 @@ namespace Tsuzuri
         {
             Settings = settings;
             AppWindow.ClosingLast = ClosingLast;
-            MarkdownView.TableEditing = MainWindow.OpenTableEditor;   // 本文の表を押したら、表エディタのタブで開く（2026-12-11）
+            MarkdownView.TableEditing = TableHost.OpenTableEditor;   // 本文の表を押したら、表エディタのタブで開く（2026-12-11）
             // 図に入れる画像のファイル（AI が file で指したもの）は、AI に渡さない場所のものを、その場所の外の図に入れない（2026-12-13。DrawingEditor/ImageImport.cs）
             DrawingEditor.DrawingEditorHost.ImageRefuser = (path, folder) =>
             {

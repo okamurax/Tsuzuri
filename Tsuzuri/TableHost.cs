@@ -23,7 +23,7 @@ namespace Tsuzuri
     //   書き戻す前に、元の表のまま（開いたときと同じ字）かを確かめる。外の書き換えで読み直して印が消えても、開いたときも今も同じ字の表が文書に1つだけならそこに書き戻す。
     //   表が変わった・消えた・同じ字の表が2つ以上あるなら書き戻さず、編集した表をクリップボードに入れて知らせ、タブは開いたまま
     // ・表の中身は AI に渡さない（今の状態に表エディタの段は無く、最後に触ったウィンドウにも数えない。決まりのファイル rules-screen.md の「画面の作り」のつまみの並びにだけ書く）
-    public partial class MainWindow
+    internal static partial class TableHost
     {
         /// <summary>表エディタで開いている表（タブ1つ）。</summary>
         private sealed class TableSession
@@ -57,6 +57,12 @@ namespace Tsuzuri
         /// <summary>表エディタで開いている表（タブの並びの順。アプリに1つの表エディタ）。</summary>
         private static readonly List<TableSession> _tables = new List<TableSession>();
 
+        /// <summary>表エディタで表を開いているか（アプリを閉じる前の確かめに使う）。</summary>
+        internal static bool AnyTableOpen
+        {
+            get { return _tables.Count > 0; }
+        }
+
         /// <summary>表エディタで見えている表（選んでいるタブ）。表を開いていなければ null。</summary>
         private static TableSession _table;
 
@@ -65,6 +71,12 @@ namespace Tsuzuri
 
         /// <summary>表エディタのウィンドウ（初めて出すときに作る）。</summary>
         private static AppWindow _tableWindow;
+
+        /// <summary>表エディタのウィンドウ（まだ作っていなければ null）。閉じる前に前へ出す・起動のときの下ごしらえに渡す。</summary>
+        internal static AppWindow TableWindow
+        {
+            get { return _tableWindow; }
+        }
 
         /// <summary>表エディタのウィンドウの中身（上にタブの並び、その下に見えている表）。</summary>
         private static StackPanel _tableStrip;
@@ -76,7 +88,7 @@ namespace Tsuzuri
         /// <summary>表エディタの確かめのダイアログの親（表エディタのウィンドウを出していればその前に出す）。</summary>
         private static Window TableDialogOwner
         {
-            get { return DialogOwnerFor(_tableWindow); }
+            get { return MainWindow.DialogOwnerFor(_tableWindow); }
         }
 
         /// <summary>表エディタのウィンドウを出しているか。</summary>
@@ -98,7 +110,7 @@ namespace Tsuzuri
             if (_table != null) FocusTable(_table);
         }
 
-        private static void EnsureTableWindow()
+        internal static void EnsureTableWindow()
         {
             if (_tableWindow != null) return;
 
@@ -148,7 +160,7 @@ namespace Tsuzuri
         }
 
         /// <summary>開いている表をすべて閉じる（それぞれのタブに切り替えてから「閉じる」と同じ。キャンセルされたらそこで止める）。すべて閉じたら true。</summary>
-        private static bool CloseAllTables()
+        internal static bool CloseAllTables()
         {
             if (_closingAllTables) return false;
             _closingAllTables = true;
@@ -299,7 +311,7 @@ namespace Tsuzuri
         /// <summary>キー入力を表のマス目へ移す（組み版のあとで）。</summary>
         private static void FocusTable(TableSession session)
         {
-            AppDispatcher.BeginInvoke(new Action(delegate
+            Application.Current.Dispatcher.BeginInvoke(new Action(delegate
             {
                 if (_table == session && _tableWindow.IsActive) session.View.FocusEditor();
             }), DispatcherPriority.Loaded);
@@ -356,15 +368,12 @@ namespace Tsuzuri
             // 表を開いたページが、しまってあるタブ（同じ文書のタブ。MainWindow.DocTabs.cs）にあれば、そのタブを出してから書き戻す（出すときに、文書の今の中身に合わせる）
             if (view != MailHost.ComposeEditor)
             {
-                foreach (var window in OpenWindows)
+                foreach (var window in MainWindow.OpenWindows)
                 {
-                    var tab = window._otherTabs.FirstOrDefault(each => each.Views.Contains(view));
-                    if (tab == null) continue;
-                    window.ShowDocTab(tab);
-                    break;
+                    if (window.ShowDocTabHolding(view)) break;
                 }
             }
-            var alive = view == MailHost.ComposeEditor || OpenWindows.Any(window => window._stack.Contains(view));
+            var alive = view == MailHost.ComposeEditor || MainWindow.OpenWindows.Any(window => window.HoldsView(view));
             if (alive && view == MailHost.ComposeEditor && MailHost.ComposeBusy)
             {
                 Tsuzuri.Views.Dialog.Show(TableDialogOwner, "メールを送っている途中なので、書く画面の本文の表に書き戻せません。終わるまで待ってください。", "表エディタ", MessageBoxButton.OK, MessageBoxImage.Information);
@@ -382,7 +391,7 @@ namespace Tsuzuri
                 var message = "表を書き戻しました（" + (view == MailHost.ComposeEditor ? "メールを書く画面の本文" : Path.GetFileName(view.FilePath)) + "）";
                 _tableWindow.Status(message);
                 if (view == MailHost.ComposeEditor) MailHost.MailStatus(message);
-                else foreach (var window in OpenWindows.Where(window => window._stack.Contains(view))) window.Status(message);
+                else foreach (var window in MainWindow.OpenWindows.Where(window => window.HoldsView(view))) window.Status(message);
                 return true;
             }
 
@@ -423,13 +432,13 @@ namespace Tsuzuri
             }
 
             // 隠れているエディタに入れた（InsertTableBlock は本文にキーボードを移す）: ほかの表がまだ開いていて表エディタが残るなら、表エディタを前に出し直す（図エディタと同じ）
-            if (target != MailHost.ComposeEditor && FrontWindow() == null && _tables.Count > 1)
-                AppDispatcher.BeginInvoke(new Action(delegate { if (_tableWindow != null && _tableWindow.IsShown && _tables.Count > 0) _tableWindow.Activate(); }), DispatcherPriority.ApplicationIdle);
+            if (target != MailHost.ComposeEditor && MainWindow.FrontWindow() == null && _tables.Count > 1)
+                Application.Current.Dispatcher.BeginInvoke(new Action(delegate { if (_tableWindow != null && _tableWindow.IsShown && _tables.Count > 0) _tableWindow.Activate(); }), DispatcherPriority.ApplicationIdle);
             session.Done = target;
             var message = "表を入れました（" + (target == MailHost.ComposeEditor ? "メールを書く画面の本文" : Path.GetFileName(target.FilePath)) + "）";
             _tableWindow.Status(message);
             if (target == MailHost.ComposeEditor) MailHost.MailStatus(message);
-            else foreach (var window in OpenWindows.Where(window => window._stack.Contains(target))) window.Status(message);
+            else foreach (var window in MainWindow.OpenWindows.Where(window => window.HoldsView(target))) window.Status(message);
             return true;
         }
 
@@ -464,14 +473,14 @@ namespace Tsuzuri
             }
             finally
             {
-                if (hiding && !ExitingApp) AppCore.KeepSomethingShown(place, maximized);
+                if (hiding && !MainWindow.ExitingApp) AppCore.KeepSomethingShown(place, maximized);
             }
         }
 
         /// <summary>最後の表を閉じたあと、書き戻した・入れた本文（無ければ表を開いた本文）へ戻す。</summary>
         private static void ReturnFromTable(TableSession session)
         {
-            if (ExitingApp) return;
+            if (MainWindow.ExitingApp) return;
             var back = session.Done ?? session.Source;
             if (back != null && back == MailHost.ComposeEditor)
             {
@@ -480,11 +489,11 @@ namespace Tsuzuri
                 MailHost.ComposeEditor.TextArea.Focus();
                 return;
             }
-            var owner = back != null ? OpenWindows.FirstOrDefault(window => window._stack.Contains(back)) : null;
-            if (owner == null) owner = FrontWindow();
+            var owner = back != null ? MainWindow.OpenWindows.FirstOrDefault(window => window.HoldsView(back)) : null;
+            if (owner == null) owner = MainWindow.FrontWindow();
             if (owner == null) return;
             owner.BringEditorForward();
-            if (back != null && owner._stack.Contains(back)) back.TextArea.Focus();
+            if (back != null && owner.HoldsView(back)) back.TextArea.Focus();
             else if (owner.Active != null) owner.Active.TextArea.Focus();
         }
     }

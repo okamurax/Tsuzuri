@@ -306,10 +306,10 @@ namespace Tsuzuri
                 if (!DrawingHost.CloseAllDrawings()) return false;
             }
             // 表エディタで表を開いていれば先に閉じる（変えていればそれぞれ書き戻すか・入れるかを尋ねる。キャンセル・書き戻せなければ終えない。2026-12-11）
-            if (_tables.Count > 0)
+            if (TableHost.AnyTableOpen)
             {
-                AppCore.ShowAppWindow(_tableWindow, true);
-                if (!CloseAllTables()) return false;
+                AppCore.ShowAppWindow(TableHost.TableWindow, true);
+                if (!TableHost.CloseAllTables()) return false;
             }
             // メールを書く画面を出していれば、先に閉じる（書いた中身があれば捨てるか尋ねる。送っている途中なら閉じない。2026-11-29）
             if (MailHost.ComposeOpen)
@@ -530,7 +530,7 @@ namespace Tsuzuri
             // 図エディタは、見えないまま出すことはしない（図を開いていないと出せないウィンドウ。出しているかで「図を開いている」を見る所がある）
             add("図エディタ", done => { DrawingHost.EnsureDrawingWindow(); Warm(DrawingHost.DrawingWindow); done(); });
             // 表エディタも同じく、見えないまま出すことはしない（表を開いていないと出せないウィンドウ）
-            add("表エディタ", done => { EnsureTableWindow(); Warm(_tableWindow); done(); });
+            add("表エディタ", done => { TableHost.EnsureTableWindow(); Warm(TableHost.TableWindow); done(); });
             add("メーラーの一覧", done => { Warm(MailHost.MailWindow); WarmShow(MailHost.MailWindow, done); });   // 読み込んだ一覧の行も済ませてから、見えないまま一度出す
             // Excel ビューワーも、見えないまま一度出しておく（2026-12-16。利用者の指摘: つまみで替えたときに少しちらついた。ファイルを開いていなくても出せるウィンドウ）
             // 共通ターミナルとブラウザのウィンドウも（2026-12-16。利用者の希望: つまみで替えたときのちらつきを無くす。ブラウザは、ページを出す部品（WebView2）もここで起きる）

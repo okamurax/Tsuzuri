@@ -229,9 +229,7 @@
     </Compile>
     <Compile Include="DrawingHost.cs" />
     <Compile Include="DrawingHost.Screen.cs" />
-    <Compile Include="MainWindow.Table.cs">
-      <DependentUpon>MainWindow.xaml</DependentUpon>
-    </Compile>
+    <Compile Include="TableHost.cs" />
     <Compile Include="MainWindow.Links.cs">
       <DependentUpon>MainWindow.xaml</DependentUpon>
     </Compile>
